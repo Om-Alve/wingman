@@ -49,6 +49,8 @@ Unit 1.1 ran `apps/glasses/scripts/sim-smoke.mjs` against simulator 0.9.5 and lo
 - `GET /api/console?since_id=N` is exclusive and ids start at 0. Omit the parameter to read every entry.
 - Bridge `setLocalStorage` and `getLocalStorage` work within one simulator session. The values are lost when the simulator restarts. The WebView's `window.localStorage` survives a restart (unit 2.3).
 - The simulator logs nothing to the console when a WebSocket connection is refused.
+- Simulator 0.9.5 rejects `captureImageFromCamera` with `unknown variant`. The bridge methods it accepts are `getUserInfo`, `getGlassesInfo`, `setLocalStorage`, `getLocalStorage`, `createStartUpPageContainer`, `rebuildPageContainer`, `updateImageRawData`, `textContainerUpgrade`, `shutDownPageContainer`, and `audioControl`. The camera, album, location, and IMU calls can only be tested on a phone (unit 6.1g).
+- `audioControl(true)` returns true and delivers 100 ms frames of 3,200 bytes from the host microphone. The SDK itself logs every audio event to the console (unit 4.2g).
 - With `RUST_LOG=debug` the simulator logs each bridge call it receives, for example `TextContainerUpgrade container_id=Some(2)`. The smoke test reads that log to prove an update was a text upgrade and not a rebuild.
 
 ## 1. Bootstrapping
