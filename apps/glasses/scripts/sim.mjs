@@ -246,6 +246,22 @@ export async function waitForLensChange(sim, before, timeoutMs = 5000) {
 }
 
 /**
+ * @param {Sim} sim
+ * @param {number} [timeoutMs]
+ * @returns {Promise<Buffer>} the lens once two frames in a row are identical, or the last frame taken
+ */
+export async function waitForStableLens(sim, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs;
+  let previous = await sim.screenshot();
+  for (;;) {
+    await sleep(250);
+    const next = await sim.screenshot();
+    if (samePixels(previous, next) || Date.now() > deadline) return next;
+    previous = next;
+  }
+}
+
+/**
  * Decodes an 8-bit, non-interlaced RGBA PNG, which is what the simulator returns.
  * @param {Buffer} png
  * @returns {{ width: number; height: number; rgba: Buffer }}

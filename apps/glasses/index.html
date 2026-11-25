@@ -30,12 +30,29 @@
         color: #5cff8a;
         white-space: pre-wrap;
       }
+      #typed:not([hidden]) {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        margin-top: 12px;
+      }
+      #typed input {
+        flex: 1;
+        min-width: 12em;
+        font: inherit;
+      }
     </style>
   </head>
   <body>
     <h1>Backchannel</h1>
     <p id="status">Loading.</p>
     <pre id="lens"></pre>
+    <form id="typed" hidden>
+      <label for="typed-text">Typed transcript (dev)</label>
+      <input id="typed-text" type="text" autocomplete="off" />
+      <button type="submit">Send</button>
+    </form>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

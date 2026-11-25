@@ -5,8 +5,18 @@ import {
   type TextContainerUpgrade,
 } from "@evenrealities/even_hub_sdk";
 import { describe, expect, test, vi } from "vitest";
-import { echoPage } from "../echo-page";
+import type { PageSpec } from "./page-spec";
 import { createSdkDisplay } from "./sdk-display";
+
+function page(body: string): PageSpec {
+  return {
+    captureId: 2,
+    texts: [
+      { id: 1, name: "header", x: 0, y: 0, width: 576, height: 48, content: "BACKCHANNEL" },
+      { id: 2, name: "body", x: 0, y: 48, width: 576, height: 240, content: body },
+    ],
+  };
+}
 
 function fakeBridge(createResult = StartUpPageCreateResult.success) {
   const calls: Array<[string, Record<string, unknown>]> = [];
@@ -32,8 +42,8 @@ describe("sdk display", () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     const { bridge, calls } = fakeBridge();
     const display = createSdkDisplay(bridge);
-    await display.show(echoPage("Ready"));
-    await display.show(echoPage("Last input: tap (#1)"));
+    await display.show(page("Ready"));
+    await display.show(page("Last input: tap (#1)"));
 
     expect(calls.map(([name]) => name)).toEqual(["create", "upgrade"]);
     const created = calls[0]?.[1];
@@ -54,7 +64,7 @@ describe("sdk display", () => {
 
   test("throws when the startup page is rejected", async () => {
     const { bridge } = fakeBridge(StartUpPageCreateResult.invalid);
-    await expect(createSdkDisplay(bridge).show(echoPage("Ready"))).rejects.toThrow(
+    await expect(createSdkDisplay(bridge).show(page("Ready"))).rejects.toThrow(
       "createStartUpPageContainer failed with result 1",
     );
   });
