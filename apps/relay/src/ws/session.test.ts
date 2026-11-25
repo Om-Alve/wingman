@@ -7,16 +7,19 @@ import {
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { openDatabase } from "../db/database";
 import { seedDemo } from "../dev/seed";
-import type { IntentService } from "../intents/service";
+import type { IntroWorkflow } from "../intros/workflow";
 import { createServices, type Services } from "../services";
 import { ALEX, ELENA, fakeDeps } from "../testing";
+import { wireRelay } from "../wiring";
 import { Hub, sessionDeps } from "./hub";
+import type { SessionDeps } from "./session";
 
 const DEMO_TOKEN = "tok_demo";
 const OTHER_TOKEN = "tok_other";
 
 let services: Services;
 let hub: Hub;
+let workflow: IntroWorkflow;
 
 function pairDevice(uid: string): string {
   services.pairing.ensureUser(uid, uid);
@@ -61,8 +64,12 @@ beforeEach(() => {
   pairDevice("demo");
   pairDevice("u_other");
   seedDemo(services, "demo");
-  hub = new Hub(sessionDeps(services));
+  ({ hub, workflow } = wireRelay(services));
 });
+
+function useDeps(overrides: Partial<SessionDeps>): void {
+  hub = new Hub({ ...sessionDeps(services, workflow), ...overrides });
+}
 
 afterEach(() => {
   vi.useRealTimers();
@@ -147,6 +154,22 @@ describe("session before hello", () => {
     expect(client.session.readyUid).toBe("demo");
   });
 
+  test("a radar that rejects during hello yields upstream_failed and closes", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    useDeps({ radar: () => Promise.reject(new Error("calendar down")) });
+    const client = connect();
+    await client.receive({ type: "hello", protocol: 1, deviceToken: DEMO_TOKEN });
+    await client.receive({ type: "lookup", query: "Elena" });
+
+    expect(client.sent).toEqual([
+      { type: "error", code: "upstream_failed", message: "Something went wrong" },
+    ]);
+    expect(client.closes()).toBe(1);
+    expect(client.session.readyUid).toBeNull();
+    expect(logged).toHaveBeenCalledTimes(1);
+    logged.mockRestore();
+  });
+
   test("frames after the session closed are ignored", async () => {
     const client = connect();
     await client.receive({ type: "hello", protocol: 1, deviceToken: "forged" });
@@ -192,7 +215,11 @@ describe("session when ready", () => {
     ],
     ["audio_start", { type: "audio_start" }, [NOT_YET]],
     ["audio_stop", { type: "audio_stop" }, [NOT_YET]],
-    ["execute", { type: "execute", planId: "p_1", itemIds: ["a"] }, [NOT_YET]],
+    [
+      "execute of an unknown plan",
+      { type: "execute", planId: "p_1", itemIds: ["a"] },
+      [{ type: "error", code: "not_found", message: 'No plan "p_1"' }],
+    ],
     ["discard of an unknown plan", { type: "discard", planId: "p_1" }, []],
     ["hello again", { type: "hello", protocol: 1, deviceToken: DEMO_TOKEN }, []],
   ])("%s", async (_label, message, expected) => {
@@ -249,10 +276,6 @@ describe("session intents", () => {
     },
   };
 
-  function useIntents(intents: IntentService): void {
-    hub = new Hub({ ...sessionDeps(services), intents });
-  }
-
   test("an intro utterance yields the plan and discard removes it without a reply", async () => {
     const client = await readySession();
     await client.receive({
@@ -270,10 +293,12 @@ describe("session intents", () => {
 
   test("a handler that rejects or throws yields upstream_failed and the session goes on", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    useIntents({
-      handleUtterance: () => Promise.reject(new Error("llm down")),
-      discard: () => {
-        throw new Error("db locked");
+    useDeps({
+      intents: {
+        handleUtterance: () => Promise.reject(new Error("llm down")),
+        discard: () => {
+          throw new Error("db locked");
+        },
       },
     });
     const client = await readySession();
@@ -296,14 +321,16 @@ describe("session intents", () => {
   test("replies keep frame order even when the first handler resolves last", async () => {
     const SLOW: ServerMessage = { type: "dossier", dossier: ELENA };
     const FAST: ServerMessage = { type: "dossier", dossier: ALEX };
-    useIntents({
-      handleUtterance: (_uid, text) =>
-        new Promise((resolve) =>
-          text === "slow"
-            ? setTimeout(() => resolve(SLOW), 100)
-            : setTimeout(() => resolve(FAST), 10),
-        ),
-      discard: () => undefined,
+    useDeps({
+      intents: {
+        handleUtterance: (_uid, text) =>
+          new Promise((resolve) =>
+            text === "slow"
+              ? setTimeout(() => resolve(SLOW), 100)
+              : setTimeout(() => resolve(FAST), 10),
+          ),
+        discard: () => undefined,
+      },
     });
     const client = await readySession();
 
@@ -315,6 +342,91 @@ describe("session intents", () => {
     await vi.advanceTimersByTimeAsync(100);
     await Promise.all([first, second]);
     expect(client.sent).toEqual([SLOW, FAST]);
+  });
+});
+
+describe("session execute", () => {
+  const SEEDED_PENDING = [
+    {
+      id: "id_1",
+      personAName: "Elena Volkova",
+      personBName: "Alex Chen",
+      context: "G2 distribution",
+      status: "PENDING_OPT_IN",
+      updatedAt: "2026-11-25T10:00:00.000Z",
+    },
+    {
+      id: "id_2",
+      personAName: "Alex Chen",
+      personBName: "Elena Volkova",
+      context: "Demo Day slot",
+      status: "PENDING_OPT_IN",
+      updatedAt: "2026-11-25T10:00:00.000Z",
+    },
+  ] as const;
+
+  const NEW_INTRO = {
+    id: "id_3",
+    personAName: "Elena Volkova",
+    personBName: "Alex Chen",
+    context: "Even G2 distribution",
+    updatedAt: "2026-11-25T10:00:00.000Z",
+  } as const;
+
+  async function planned() {
+    const client = await readySession();
+    await client.receive({
+      type: "utterance",
+      text: "Intro Elena to Alex about Even G2 distribution.",
+    });
+    client.sent.length = 0;
+    return client;
+  }
+
+  test("execute replies executed, then pushes the intro update and a snapshot", async () => {
+    const client = await planned();
+    await client.receive({ type: "execute", planId: "id_4", itemIds: ["tg_opt_in", "notion_log"] });
+
+    expect(client.sent).toEqual([
+      {
+        type: "executed",
+        planId: "id_4",
+        results: [
+          { itemId: "tg_opt_in", ok: true },
+          { itemId: "notion_log", ok: true },
+        ],
+      },
+      { type: "intro_update", intro: { ...NEW_INTRO, status: "PENDING_OPT_IN" } },
+      {
+        type: "snapshot",
+        radar: {
+          nextUp: { startsAtIso: "2026-11-25T10:08:00.000Z", dossier: ALEX },
+          pendingIntros: [...SEEDED_PENDING, { ...NEW_INTRO, status: "PENDING_OPT_IN" }],
+          connectedToday: 0,
+        },
+      },
+    ]);
+  });
+
+  test("an accept on the fake Telegram pushes the connected intro to the wearer", async () => {
+    const client = await planned();
+    await client.receive({ type: "execute", planId: "id_4", itemIds: ["tg_opt_in", "notion_log"] });
+    client.sent.length = 0;
+
+    expect(await services.fakes.telegram?.answer("id_3", true)).toEqual({
+      reply: "Connected. I sent you both an intro.",
+    });
+    expect(client.sent).toEqual([
+      { type: "intro_update", intro: { ...NEW_INTRO, status: "CONNECTED" } },
+      {
+        type: "snapshot",
+        radar: {
+          nextUp: { startsAtIso: "2026-11-25T10:08:00.000Z", dossier: ALEX },
+          pendingIntros: [...SEEDED_PENDING],
+          connectedToday: 1,
+        },
+      },
+    ]);
   });
 });
 

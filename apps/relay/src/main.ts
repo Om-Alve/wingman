@@ -8,7 +8,7 @@ import { parseConfig, RELAY_DIR } from "./config";
 import { openDatabase } from "./db/database";
 import { cryptoRandom } from "./pairing/pairing";
 import { createServices } from "./services";
-import { Hub, sessionDeps } from "./ws/hub";
+import { wireRelay } from "./wiring";
 import { attachWebSocket, WS_PATH } from "./ws/server";
 
 const rootEnvFile = resolve(RELAY_DIR, "../../.env");
@@ -28,7 +28,7 @@ const services = createServices(db, {
   ...cryptoRandom,
 });
 const app = createApp({ services, startedAt: new Date(), devRoutes: config.devRoutes });
-const hub = new Hub(sessionDeps(services));
+const { hub } = wireRelay(services);
 
 const server = createServer(getRequestListener(app.fetch));
 const sockets = attachWebSocket(server, hub);

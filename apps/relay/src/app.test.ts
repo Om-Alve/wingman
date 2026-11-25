@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { createApp } from "./app";
 import { openDatabase } from "./db/database";
+import { seedDemo } from "./dev/seed";
 import { createServices, type Services } from "./services";
 import { type FakeDeps, fakeDeps } from "./testing";
+import { wireRelay } from "./wiring";
 
 let deps: FakeDeps;
 let services: Services;
@@ -34,7 +36,7 @@ describe("relay app", () => {
       protocol: 1,
       database: "ok",
       uptimeSeconds: 90,
-      adapters: { calendar: "fake", llm: "fake" },
+      adapters: { calendar: "fake", llm: "fake", telegram: "fake", crm: "fake" },
     });
   });
 
@@ -55,6 +57,76 @@ describe("relay app", () => {
     const res = await appWith(false).request("/dev/pairing-code", { method: "POST" });
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ ok: false, error: "not_found" });
+  });
+
+  test.each([
+    ["GET", "/dev/telegram/outbox"],
+    ["POST", "/dev/telegram/answer"],
+    ["GET", "/dev/crm/rows"],
+  ])("%s %s is a 404 when dev routes are off", async (method, path) => {
+    const res = await appWith(false).request(path, {
+      method,
+      ...(method === "POST" ? postJson({ introId: "i_1", accepted: true }) : {}),
+    });
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ ok: false, error: "not_found" });
+  });
+
+  test("dev Telegram and CRM routes show the fakes and stand in for the target's tap", async () => {
+    const { workflow } = wireRelay(services);
+    seedDemo(services, "demo");
+    const planned = await services.intents.handleUtterance("demo", "Intro Elena to Alex");
+    if (planned.type !== "plan") throw new Error(`expected a plan, got ${planned.type}`);
+    await workflow.execute("demo", planned.plan.id, ["tg_opt_in", "notion_log"]);
+    const app = appWith(true);
+
+    const outbox = await app.request("/dev/telegram/outbox");
+    expect(await outbox.json()).toEqual({
+      ok: true,
+      outbox: [
+        {
+          kind: "opt_in",
+          toHandle: "alexchen",
+          text: "Want an intro to Elena (TonX) re: a quick intro?",
+          introId: "id_3",
+          messageId: 1,
+        },
+      ],
+    });
+
+    const answered = await app.request(
+      "/dev/telegram/answer",
+      postJson({ introId: "id_3", accepted: true }),
+    );
+    expect(answered.status).toBe(200);
+    expect(await answered.json()).toEqual({
+      ok: true,
+      reply: "Connected. I sent you both an intro.",
+    });
+
+    const rows = await app.request("/dev/crm/rows");
+    expect(await rows.json()).toEqual({
+      ok: true,
+      rows: [
+        {
+          rowId: "row_1",
+          introId: "id_3",
+          personAName: "Elena Volkova",
+          personBName: "Alex Chen",
+          context: "a quick intro",
+          status: "CONNECTED",
+        },
+      ],
+    });
+  });
+
+  test("POST /dev/telegram/answer rejects a body without a boolean accepted", async () => {
+    const res = await appWith(true).request(
+      "/dev/telegram/answer",
+      postJson({ introId: "id_3", accepted: "yes" }),
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ ok: false, error: "bad_request" });
   });
 
   test("dev pairing code, then POST /pair, yields a token for the demo user", async () => {

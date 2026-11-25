@@ -29,8 +29,10 @@ export type IntroStore = {
     context: string;
   }): WarmIntroRequest;
   get(id: string): WarmIntroRequest | null;
+  summary(id: string): IntroSummary | null;
   apply(id: string, event: IntroEvent, patch?: IntroPatch): ApplyResult;
   discardDraft(id: string): boolean;
+  setNotionRow(id: string, notionRowId: string): boolean;
   radarCounts(requesterUid: string, dayStartIso: string): RadarCounts;
   countByRequester(requesterUid: string): number;
 };
@@ -85,6 +87,7 @@ export function createIntroStore(db: Database, deps: StoreDeps): IntroStore {
       notion_row_id = COALESCE(?, notion_row_id)
     WHERE id = ?
   `);
+  const updateNotionRow = db.prepare("UPDATE intros SET notion_row_id = ? WHERE id = ?");
   const deleteDraft = db.prepare("DELETE FROM intros WHERE id = ? AND status = 'DRAFT'");
   const selectPending = db.prepare(`
     SELECT * FROM intros WHERE requester_uid = ? AND status = 'PENDING_OPT_IN'
@@ -124,6 +127,11 @@ export function createIntroStore(db: Database, deps: StoreDeps): IntroStore {
       return read(id)?.intro ?? null;
     },
 
+    summary(id) {
+      const stored = read(id);
+      return stored === null ? null : summarizeIntro(stored.intro, stored.updatedAt);
+    },
+
     apply(id, event, patch = {}) {
       return transaction(db, (): ApplyResult => {
         const stored = read(id);
@@ -148,6 +156,10 @@ export function createIntroStore(db: Database, deps: StoreDeps): IntroStore {
 
     discardDraft(id) {
       return Number(deleteDraft.run(id).changes) > 0;
+    },
+
+    setNotionRow(id, notionRowId) {
+      return Number(updateNotionRow.run(notionRowId, id).changes) > 0;
     },
 
     radarCounts(requesterUid, dayStartIso) {

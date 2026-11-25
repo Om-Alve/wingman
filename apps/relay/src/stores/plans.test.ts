@@ -89,6 +89,21 @@ describe("plan store", () => {
     });
   });
 
+  test("claimForExecution returns the plan once and marks it executed", () => {
+    plans.save({ uid: UID, introId: draftIntro(), plan: PLAN });
+    expect(plans.claimForExecution(UID, "p_1")).toEqual({ plan: PLAN, introId: "i_1" });
+    expect(plans.claimForExecution(UID, "p_1")).toBe("already_executed");
+    expect(plans.get(UID, "p_1")?.executedAt).toBe("2026-11-25T09:00:00.000Z");
+    expect(plans.discard(UID, "p_1")).toBeNull();
+  });
+
+  test("claimForExecution refuses an unknown plan and another uid's plan", () => {
+    plans.save({ uid: UID, introId: null, plan: PLAN });
+    expect(plans.claimForExecution(UID, "p_missing")).toBe("not_found");
+    expect(plans.claimForExecution(OTHER, "p_1")).toBe("not_found");
+    expect(plans.get(UID, "p_1")?.executedAt).toBeNull();
+  });
+
   test("deleting the intro deletes its plan", () => {
     plans.save({ uid: UID, introId: draftIntro(), plan: PLAN });
     intros.discardDraft("i_1");

@@ -1,0 +1,54 @@
+import { describe, expect, test } from "vitest";
+import { createFakeTelegram } from "./telegram";
+
+describe("fake Telegram", () => {
+  test("the outbox keeps sends in order with message ids counting up from 1", async () => {
+    const telegram = createFakeTelegram({ reachable: ["alexchen"] });
+    expect(
+      await telegram.sendOptIn({ introId: "i_1", toHandle: "alexchen", text: "Want an intro?" }),
+    ).toEqual({ messageId: 1 });
+    expect(await telegram.sendMessage({ toHandle: "elena_tonx", text: "Meet Alex" })).toEqual({
+      messageId: 2,
+    });
+    expect(telegram.outbox).toEqual([
+      {
+        kind: "opt_in",
+        toHandle: "alexchen",
+        text: "Want an intro?",
+        introId: "i_1",
+        messageId: 1,
+      },
+      { kind: "message", toHandle: "elena_tonx", text: "Meet Alex", messageId: 2 },
+    ]);
+  });
+
+  test("canReach answers from the reachable handles, ignoring @ and case", async () => {
+    const telegram = createFakeTelegram({ reachable: ["alexchen"] });
+    expect(await telegram.canReach("alexchen")).toBe(true);
+    expect(await telegram.canReach("@AlexChen")).toBe(true);
+    expect(await telegram.canReach("elena_tonx")).toBe(false);
+  });
+
+  test("inviteLink is a deep link to the demo bot", () => {
+    expect(createFakeTelegram({ reachable: [] }).inviteLink("i_7")).toBe(
+      "https://t.me/backchannel_demo_bot?start=intro_i_7",
+    );
+  });
+
+  test("answer invokes the registered handler and returns its reply", async () => {
+    const telegram = createFakeTelegram({ reachable: [] });
+    const answers: unknown[] = [];
+    telegram.onOptInAnswer(async (answer) => {
+      answers.push(answer);
+      return { reply: "Connected." };
+    });
+    expect(await telegram.answer("i_1", true)).toEqual({ reply: "Connected." });
+    expect(answers).toEqual([{ introId: "i_1", accepted: true }]);
+  });
+
+  test("answer with no handler registered throws a clear error", async () => {
+    await expect(createFakeTelegram({ reachable: [] }).answer("i_1", true)).rejects.toThrow(
+      "No opt-in answer handler is registered",
+    );
+  });
+});

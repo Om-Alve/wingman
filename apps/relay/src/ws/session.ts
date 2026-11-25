@@ -6,6 +6,7 @@ import type {
   ServerMessage,
 } from "@backchannel/shared";
 import type { IntentService } from "../intents/service";
+import type { IntroWorkflow } from "../intros/workflow";
 import type { ContactStore } from "../stores/contacts";
 
 export type SessionIO = { send(message: ServerMessage): void; close(): void };
@@ -14,6 +15,7 @@ export type SessionDeps = {
   authenticate(deviceToken: string): { uid: string } | null;
   contacts: ContactStore;
   intents: IntentService;
+  workflow: Pick<IntroWorkflow, "execute">;
   radar(uid: string): Promise<RadarSnapshot>;
 };
 
@@ -26,7 +28,7 @@ type SessionState =
 
 type MessageOfType = { [M in ClientMessage as M["type"]]: M };
 
-type ReadyContext = { uid: string; contacts: ContactStore; intents: IntentService };
+type ReadyContext = Pick<SessionDeps, "contacts" | "intents" | "workflow"> & { uid: string };
 
 type Reply = ServerMessage | null;
 
@@ -64,7 +66,7 @@ const READY_HANDLERS: ReadyHandlers = {
   },
   audio_start: notYet,
   audio_stop: notYet,
-  execute: notYet,
+  execute: ({ uid, workflow }, { planId, itemIds }) => workflow.execute(uid, planId, itemIds),
   discard: ({ uid, intents }, { planId }) => {
     intents.discard(uid, planId);
     return null;
@@ -92,6 +94,7 @@ export class Session {
   private state: SessionState = { kind: "awaiting_hello" };
   private readonly helloTimer: ReturnType<typeof setTimeout>;
   private queue: Promise<void> = Promise.resolve();
+  private queued = 0;
 
   constructor(
     private readonly deps: SessionDeps,
@@ -107,20 +110,37 @@ export class Session {
     return this.state.kind === "ready" ? this.state.uid : null;
   }
 
-  receive(frame: ParseResult<ClientMessage>): Promise<void> {
-    this.queue = this.queue.then(() => this.handle(frame));
-    return this.queue;
+  // Resolves once the frame and every push queued behind it have been sent.
+  async receive(frame: ParseResult<ClientMessage>): Promise<void> {
+    await this.enqueue(() => this.handle(frame));
+    while (this.queued > 0) await this.queue;
   }
 
+  // A push caused by a frame, such as the intro update after an execute, must follow that
+  // frame's reply, so a push waits behind any queued work.
   deliver(message: ServerMessage): boolean {
     if (this.state.kind !== "ready") return false;
-    this.io.send(message);
+    if (this.queued === 0) {
+      this.io.send(message);
+    } else {
+      void this.enqueue(() => {
+        if (this.state.kind === "ready") this.io.send(message);
+      });
+    }
     return true;
   }
 
   dispose(): void {
     clearTimeout(this.helloTimer);
     this.state = { kind: "closed" };
+  }
+
+  private enqueue(work: () => void | Promise<void>): Promise<void> {
+    this.queued++;
+    this.queue = this.queue.then(work).finally(() => {
+      this.queued--;
+    });
+    return this.queue;
   }
 
   private fail(code: ErrorCode, message: string): void {
@@ -140,8 +160,9 @@ export class Session {
           this.io.send(error("bad_message", frame.error));
           return;
         }
-        const { contacts, intents } = this.deps;
-        const reply = await replyTo({ uid: this.state.uid, contacts, intents }, frame.message);
+        const { contacts, intents, workflow } = this.deps;
+        const ctx = { uid: this.state.uid, contacts, intents, workflow };
+        const reply = await replyTo(ctx, frame.message);
         if (reply !== null && this.state.kind === "ready") this.io.send(reply);
         return;
       }
@@ -155,8 +176,12 @@ export class Session {
     if (auth === null) return this.fail("unauthorized", "Unknown device token");
 
     clearTimeout(this.helloTimer);
-    const radar = await this.deps.radar(auth.uid);
+    const radar = await this.deps.radar(auth.uid).catch((cause: unknown) => {
+      console.error("[relay] radar for hello failed", cause);
+      return null;
+    });
     if (this.state.kind === "closed") return;
+    if (radar === null) return this.fail("upstream_failed", "Something went wrong");
     this.state = { kind: "ready", uid: auth.uid };
     this.io.send({ type: "snapshot", radar });
   }

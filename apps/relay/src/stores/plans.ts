@@ -1,14 +1,17 @@
 import { type ActionPlan, ActionPlanSchema } from "@backchannel/shared";
 import { z } from "zod";
-import type { Database } from "../db/database";
+import { type Database, transaction } from "../db/database";
 import type { StoreDeps } from "./deps";
 
 export type StoredPlan = { plan: ActionPlan; introId: string | null; executedAt: string | null };
+
+export type ClaimedPlan = { plan: ActionPlan; introId: string | null };
 
 export type PlanStore = {
   save(input: { uid: string; introId: string | null; plan: ActionPlan }): void;
   get(uid: string, planId: string): StoredPlan | null;
   discard(uid: string, planId: string): { introId: string | null } | null;
+  claimForExecution(uid: string, planId: string): ClaimedPlan | "not_found" | "already_executed";
 };
 
 const PlanRowSchema = z.object({
@@ -38,20 +41,33 @@ export function createPlanStore(db: Database, deps: Pick<StoreDeps, "now">): Pla
   const deleteUnexecuted = db.prepare(
     "DELETE FROM plans WHERE uid = ? AND id = ? AND executed_at IS NULL RETURNING intro_id",
   );
+  const markExecuted = db.prepare("UPDATE plans SET executed_at = ? WHERE uid = ? AND id = ?");
+
+  const get = (uid: string, planId: string): StoredPlan | null => {
+    const row = selectRow.get(uid, planId);
+    return row === undefined ? null : parsePlanRow(row);
+  };
 
   return {
     save({ uid, introId, plan }) {
       insertRow.run(plan.id, uid, introId, JSON.stringify(plan), deps.now().toISOString());
     },
 
-    get(uid, planId) {
-      const row = selectRow.get(uid, planId);
-      return row === undefined ? null : parsePlanRow(row);
-    },
+    get,
 
     discard(uid, planId) {
       const row = deleteUnexecuted.get(uid, planId);
       return row === undefined ? null : { introId: DiscardedRowSchema.parse(row).intro_id };
+    },
+
+    claimForExecution(uid, planId) {
+      return transaction(db, () => {
+        const stored = get(uid, planId);
+        if (stored === null) return "not_found";
+        if (stored.executedAt !== null) return "already_executed";
+        markExecuted.run(deps.now().toISOString(), uid, planId);
+        return { plan: stored.plan, introId: stored.introId };
+      });
     },
   };
 }

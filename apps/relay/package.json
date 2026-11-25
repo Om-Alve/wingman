@@ -7,7 +7,8 @@
     "start": "tsx src/main.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "smoke": "node scripts/pair-smoke.mjs"
+    "smoke": "node scripts/pair-smoke.mjs",
+    "smoke:flow-b": "node scripts/flow-b-smoke.mjs"
   },
   "dependencies": {
     "@backchannel/shared": "workspace:*",

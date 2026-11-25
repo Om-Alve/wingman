@@ -54,3 +54,24 @@ describe("rule-based LLM draftOptIn", () => {
     ).toBe("Want an intro to Elena (TonX) re: Even G2 distribution?");
   });
 });
+
+describe("rule-based LLM draftIntro", () => {
+  test("introduces each person to the other with role and company", async () => {
+    expect(
+      await llm.draftIntro({ personA: ELENA, personB: ALEX, context: "Even G2 distribution" }),
+    ).toBe(
+      "Elena, meet Alex (Partner at Sequoia). Alex, meet Elena (Head of Ecosystem at TonX). " +
+        "You two should talk about Even G2 distribution.",
+    );
+  });
+
+  test("omits a missing role", async () => {
+    const { role: _role, ...alexWithoutRole } = ALEX;
+    expect(
+      await llm.draftIntro({ personA: ELENA, personB: alexWithoutRole, context: "seed rounds" }),
+    ).toBe(
+      "Elena, meet Alex (Sequoia). Alex, meet Elena (Head of Ecosystem at TonX). " +
+        "You two should talk about seed rounds.",
+    );
+  });
+});

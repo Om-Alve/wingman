@@ -7,6 +7,11 @@ export interface LlmPort {
     personB: ContactDossier;
     context: string;
   }): Promise<string>;
+  draftIntro(input: {
+    personA: ContactDossier;
+    personB: ContactDossier;
+    context: string;
+  }): Promise<string>;
 }
 
 const DEFAULT_INTRO_CONTEXT = "a quick intro";
@@ -18,6 +23,12 @@ const LOOKUP_PREFIX = /^(?:check|look up|lookup|who is|find)\s+/i;
 
 export function firstName(contact: ContactDossier): string {
   return contact.name.split(/\s+/)[0] ?? contact.name;
+}
+
+function introduce(contact: ContactDossier): string {
+  const where =
+    contact.role === undefined ? contact.company : `${contact.role} at ${contact.company}`;
+  return `${firstName(contact)} (${where})`;
 }
 
 function cleanTranscript(transcript: string): string {
@@ -44,6 +55,13 @@ export function createRuleBasedLlm(): LlmPort {
     },
     async draftOptIn({ personA, context }) {
       return `Want an intro to ${firstName(personA)} (${personA.company}) re: ${context}?`;
+    },
+    async draftIntro({ personA, personB, context }) {
+      return [
+        `${firstName(personA)}, meet ${introduce(personB)}.`,
+        `${firstName(personB)}, meet ${introduce(personA)}.`,
+        `You two should talk about ${context}.`,
+      ].join(" ");
     },
   };
 }

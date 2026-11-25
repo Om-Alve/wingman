@@ -11,6 +11,8 @@ const DEMO_USER = { uid: "demo", name: "Demo Wearer" } as const;
 
 const PairBodySchema = z.object({ code: z.string() });
 
+const OptInAnswerBodySchema = z.object({ introId: z.string(), accepted: z.boolean() });
+
 export function createApp({ services, startedAt, devRoutes }: AppDeps): Hono {
   const { db, now, pairing } = services;
   const app = new Hono();
@@ -44,6 +46,23 @@ export function createApp({ services, startedAt, devRoutes }: AppDeps): Hono {
       const { code, expiresAtIso } = pairing.issueCode(DEMO_USER.uid);
       return c.json({ ok: true, code, expiresAtIso });
     });
+  }
+
+  const fakeTelegram = services.adapterModes.telegram === "fake" ? services.fakes.telegram : null;
+  if (devRoutes && fakeTelegram !== null) {
+    app.get("/dev/telegram/outbox", (c) => c.json({ ok: true, outbox: fakeTelegram.outbox }));
+
+    app.post("/dev/telegram/answer", async (c) => {
+      const body = OptInAnswerBodySchema.safeParse(await c.req.json().catch(() => null));
+      if (!body.success) return c.json({ ok: false, error: "bad_request" }, 400);
+      const { reply } = await fakeTelegram.answer(body.data.introId, body.data.accepted);
+      return c.json({ ok: true, reply });
+    });
+
+    const fakeCrm = services.fakes.crm;
+    if (fakeCrm !== null) {
+      app.get("/dev/crm/rows", (c) => c.json({ ok: true, rows: fakeCrm.rows }));
+    }
   }
 
   app.notFound((c) => c.json({ ok: false, error: "not_found" }, 404));
