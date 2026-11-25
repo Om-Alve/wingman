@@ -5,6 +5,7 @@ import type {
   RadarSnapshot,
   ServerMessage,
 } from "@backchannel/shared";
+import type { IntentService } from "../intents/service";
 import type { ContactStore } from "../stores/contacts";
 
 export type SessionIO = { send(message: ServerMessage): void; close(): void };
@@ -12,6 +13,7 @@ export type SessionIO = { send(message: ServerMessage): void; close(): void };
 export type SessionDeps = {
   authenticate(deviceToken: string): { uid: string } | null;
   contacts: ContactStore;
+  intents: IntentService;
   radar(uid: string): Promise<RadarSnapshot>;
 };
 
@@ -24,13 +26,15 @@ type SessionState =
 
 type MessageOfType = { [M in ClientMessage as M["type"]]: M };
 
-type ReadyContext = { uid: string; contacts: ContactStore };
+type ReadyContext = { uid: string; contacts: ContactStore; intents: IntentService };
+
+type Reply = ServerMessage | null;
 
 type ReadyHandlers = {
   [T in keyof MessageOfType]: (
     ctx: ReadyContext,
     message: MessageOfType[T],
-  ) => ServerMessage | null;
+  ) => Reply | Promise<Reply>;
 };
 
 const error = (code: ErrorCode, message: string): ServerMessage => ({
@@ -51,7 +55,7 @@ function lookup({ uid, contacts }: ReadyContext, text: string): ServerMessage {
 const READY_HANDLERS: ReadyHandlers = {
   hello: () => null,
   lookup: (ctx, { query }) => lookup(ctx, query),
-  utterance: (ctx, { text }) => lookup(ctx, text),
+  utterance: ({ uid, intents }, { text }) => intents.handleUtterance(uid, text),
   open_dossier: ({ uid, contacts }, { contactId }) => {
     const dossier = contacts.getById(uid, contactId);
     return dossier === null
@@ -61,15 +65,27 @@ const READY_HANDLERS: ReadyHandlers = {
   audio_start: notYet,
   audio_stop: notYet,
   execute: notYet,
-  discard: notYet,
+  discard: ({ uid, intents }, { planId }) => {
+    intents.discard(uid, planId);
+    return null;
+  },
 };
 
 function handleReady<T extends keyof MessageOfType>(
   ctx: ReadyContext,
   type: T,
   message: MessageOfType[T],
-): ServerMessage | null {
+): Reply | Promise<Reply> {
   return READY_HANDLERS[type](ctx, message);
+}
+
+async function replyTo(ctx: ReadyContext, message: ClientMessage): Promise<Reply> {
+  try {
+    return await handleReady(ctx, message.type, message);
+  } catch (cause) {
+    console.error(`[relay] ${message.type} handler failed`, cause);
+    return error("upstream_failed", "Something went wrong");
+  }
 }
 
 export class Session {
@@ -124,9 +140,9 @@ export class Session {
           this.io.send(error("bad_message", frame.error));
           return;
         }
-        const ctx = { uid: this.state.uid, contacts: this.deps.contacts };
-        const reply = handleReady(ctx, frame.message.type, frame.message);
-        if (reply !== null) this.io.send(reply);
+        const { contacts, intents } = this.deps;
+        const reply = await replyTo({ uid: this.state.uid, contacts, intents }, frame.message);
+        if (reply !== null && this.state.kind === "ready") this.io.send(reply);
         return;
       }
     }

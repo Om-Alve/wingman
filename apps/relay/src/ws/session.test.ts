@@ -7,6 +7,7 @@ import {
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { openDatabase } from "../db/database";
 import { seedDemo } from "../dev/seed";
+import type { IntentService } from "../intents/service";
 import { createServices, type Services } from "../services";
 import { ALEX, ELENA, fakeDeps } from "../testing";
 import { Hub, sessionDeps } from "./hub";
@@ -177,7 +178,7 @@ describe("session when ready", () => {
     [
       "utterance miss",
       { type: "utterance", text: "who is that" },
-      [{ type: "error", code: "not_found", message: 'No match for "who is that"' }],
+      [{ type: "error", code: "not_found", message: 'No match for "that"' }],
     ],
     [
       "open_dossier hit",
@@ -192,7 +193,7 @@ describe("session when ready", () => {
     ["audio_start", { type: "audio_start" }, [NOT_YET]],
     ["audio_stop", { type: "audio_stop" }, [NOT_YET]],
     ["execute", { type: "execute", planId: "p_1", itemIds: ["a"] }, [NOT_YET]],
-    ["discard", { type: "discard", planId: "p_1" }, [NOT_YET]],
+    ["discard of an unknown plan", { type: "discard", planId: "p_1" }, []],
     ["hello again", { type: "hello", protocol: 1, deviceToken: DEMO_TOKEN }, []],
   ])("%s", async (_label, message, expected) => {
     const client = await readySession();
@@ -219,6 +220,101 @@ describe("session when ready", () => {
     expect(client.sent).toEqual([
       { type: "error", code: "not_found", message: 'No match for "elena"' },
     ]);
+  });
+});
+
+describe("session intents", () => {
+  const PLAN_REPLY: ServerMessage = {
+    type: "plan",
+    plan: {
+      id: "id_4",
+      kind: "WARM_INTRO",
+      title: "Intro Elena -> Alex",
+      items: [
+        {
+          id: "tg_opt_in",
+          enabled: true,
+          action: {
+            kind: "TG_OPT_IN",
+            to: "alexchen",
+            text: "Want an intro to Elena (TonX) re: Even G2 distribution?",
+          },
+        },
+        {
+          id: "notion_log",
+          enabled: true,
+          action: { kind: "NOTION_LOG_INTRO", summary: "Elena <-> Alex (Pending)" },
+        },
+      ],
+    },
+  };
+
+  function useIntents(intents: IntentService): void {
+    hub = new Hub({ ...sessionDeps(services), intents });
+  }
+
+  test("an intro utterance yields the plan and discard removes it without a reply", async () => {
+    const client = await readySession();
+    await client.receive({
+      type: "utterance",
+      text: "Intro Elena to Alex about Even G2 distribution.",
+    });
+    expect(client.sent).toEqual([PLAN_REPLY]);
+    expect(services.plans.get("demo", "id_4")?.introId).toBe("id_3");
+
+    await client.receive({ type: "discard", planId: "id_4" });
+    expect(client.sent).toEqual([PLAN_REPLY]);
+    expect(services.plans.get("demo", "id_4")).toBeNull();
+    expect(services.intros.get("id_3")).toBeNull();
+  });
+
+  test("a handler that rejects or throws yields upstream_failed and the session goes on", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    useIntents({
+      handleUtterance: () => Promise.reject(new Error("llm down")),
+      discard: () => {
+        throw new Error("db locked");
+      },
+    });
+    const client = await readySession();
+    const FAILED: ServerMessage = {
+      type: "error",
+      code: "upstream_failed",
+      message: "Something went wrong",
+    };
+
+    await client.receive({ type: "utterance", text: "Intro Elena to Alex" });
+    await client.receive({ type: "discard", planId: "p_1" });
+    await client.receive({ type: "lookup", query: "elena" });
+
+    expect(client.sent).toEqual([FAILED, FAILED, { type: "dossier", dossier: ELENA }]);
+    expect(client.closes()).toBe(0);
+    expect(logged).toHaveBeenCalledTimes(2);
+    logged.mockRestore();
+  });
+
+  test("replies keep frame order even when the first handler resolves last", async () => {
+    const SLOW: ServerMessage = { type: "dossier", dossier: ELENA };
+    const FAST: ServerMessage = { type: "dossier", dossier: ALEX };
+    useIntents({
+      handleUtterance: (_uid, text) =>
+        new Promise((resolve) =>
+          text === "slow"
+            ? setTimeout(() => resolve(SLOW), 100)
+            : setTimeout(() => resolve(FAST), 10),
+        ),
+      discard: () => undefined,
+    });
+    const client = await readySession();
+
+    const first = client.receive({ type: "utterance", text: "slow" });
+    const second = client.receive({ type: "utterance", text: "fast" });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(client.sent).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(100);
+    await Promise.all([first, second]);
+    expect(client.sent).toEqual([SLOW, FAST]);
   });
 });
 

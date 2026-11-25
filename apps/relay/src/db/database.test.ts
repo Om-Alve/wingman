@@ -39,10 +39,11 @@ describe("openDatabase", () => {
       "devices",
       "intros",
       "pairing_codes",
+      "plans",
       "schema_migrations",
       "users",
     ]);
-    expect(appliedMigrationIds(db)).toEqual([1, 2]);
+    expect(appliedMigrationIds(db)).toEqual([1, 2, 3]);
   });
 
   test("enables foreign keys", () => {
@@ -66,9 +67,9 @@ describe("openDatabase", () => {
     first.close();
 
     const second = open(path);
-    expect(appliedMigrationIds(second)).toEqual([1, 2]);
+    expect(appliedMigrationIds(second)).toEqual([1, 2, 3]);
     expect(second.prepare("SELECT COUNT(*) AS count FROM schema_migrations").get()).toEqual({
-      count: 2,
+      count: 3,
     });
     expect(second.prepare("SELECT id FROM contacts").all()).toEqual([{ id: "c1" }]);
   });

@@ -7,6 +7,7 @@ export function sessionDeps(services: Services): SessionDeps {
   return {
     authenticate: (deviceToken) => services.pairing.authenticate(deviceToken),
     contacts: services.contacts,
+    intents: services.intents,
     radar: (uid) => buildRadar(services, uid, services.now()),
   };
 }

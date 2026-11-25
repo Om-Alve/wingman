@@ -59,4 +59,18 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX devices_uid ON devices (uid);
     `,
   },
+  {
+    id: 3,
+    sql: `
+      CREATE TABLE plans (
+        id TEXT PRIMARY KEY,
+        uid TEXT NOT NULL,
+        intro_id TEXT REFERENCES intros (id) ON DELETE CASCADE,
+        plan_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        executed_at TEXT
+      );
+      CREATE INDEX plans_uid ON plans (uid);
+    `,
+  },
 ];

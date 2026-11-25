@@ -202,6 +202,8 @@ async function devRelayChecks() {
       JSON.stringify(execute),
     );
 
+    await intentChecks(socket, relay, paired.json.deviceToken);
+
     const again = await postJson(`${relay.base}/pair`, { code: issued.json.code });
     check(
       "redeeming the same code again returns already_used",
@@ -225,6 +227,78 @@ async function devRelayChecks() {
   } finally {
     socket?.close();
     await relay.stop();
+  }
+}
+
+async function intentChecks(socket, relay, deviceToken) {
+  const intro = await request(
+    socket,
+    { type: "utterance", text: "Intro Elena to Alex about Even G2 distribution." },
+    "intro plan",
+  );
+  const [optIn, notionLog] = intro.plan?.items ?? [];
+  check(
+    'utterance "Intro Elena to Alex about Even G2 distribution." returns the intro plan',
+    intro.type === "plan" &&
+      intro.plan.title === "Intro Elena -> Alex" &&
+      optIn?.action.kind === "TG_OPT_IN" &&
+      optIn.action.to === "alexchen" &&
+      optIn.action.text === "Want an intro to Elena (TonX) re: Even G2 distribution?" &&
+      notionLog?.action.kind === "NOTION_LOG_INTRO",
+    JSON.stringify(intro),
+  );
+
+  const reverse = await request(
+    socket,
+    { type: "utterance", text: "Introduce Alex to Elena re: Demo Day slot" },
+    "reverse intro plan",
+  );
+  check(
+    'utterance "Introduce Alex to Elena re: Demo Day slot" returns a second plan',
+    reverse.type === "plan" &&
+      reverse.plan.title === "Intro Alex -> Elena" &&
+      reverse.plan.id !== intro.plan?.id,
+    JSON.stringify(reverse),
+  );
+
+  const whoIs = await request(socket, { type: "utterance", text: "who is Elena" }, "who is");
+  check(
+    'utterance "who is Elena" returns Elena\'s dossier',
+    whoIs.type === "dossier" && whoIs.dossier.name === "Elena Volkova",
+    JSON.stringify(whoIs),
+  );
+
+  const zed = await request(socket, { type: "utterance", text: "Intro Elena to Zed" }, "zed");
+  check(
+    'utterance "Intro Elena to Zed" returns not_found naming Zed',
+    zed.type === "error" && zed.code === "not_found" && zed.message.includes("Zed"),
+    JSON.stringify(zed),
+  );
+
+  socket.send({ type: "discard", planId: intro.plan?.id });
+  socket.send({ type: "discard", planId: reverse.plan?.id });
+  const afterDiscard = await request(socket, { type: "lookup", query: "Alex" }, "after discard");
+  check(
+    "discard replies nothing",
+    afterDiscard.type === "dossier" && afterDiscard.dossier.name === "Alex Chen",
+    JSON.stringify(afterDiscard),
+  );
+
+  const second = openSocket(relay.ws);
+  try {
+    await second.opened;
+    const snapshot = await request(
+      second,
+      { type: "hello", protocol: 1, deviceToken },
+      "second snapshot",
+    );
+    check(
+      "a second socket's snapshot still has exactly 2 pending intros",
+      snapshot.type === "snapshot" && snapshot.radar.pendingIntros.length === 2,
+      JSON.stringify(snapshot.radar?.pendingIntros),
+    );
+  } finally {
+    second.close();
   }
 }
 

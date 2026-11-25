@@ -34,7 +34,7 @@ describe("relay app", () => {
       protocol: 1,
       database: "ok",
       uptimeSeconds: 90,
-      adapters: { calendar: "fake" },
+      adapters: { calendar: "fake", llm: "fake" },
     });
   });
 

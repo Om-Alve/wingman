@@ -1,0 +1,57 @@
+import { type ActionPlan, ActionPlanSchema } from "@backchannel/shared";
+import { z } from "zod";
+import type { Database } from "../db/database";
+import type { StoreDeps } from "./deps";
+
+export type StoredPlan = { plan: ActionPlan; introId: string | null; executedAt: string | null };
+
+export type PlanStore = {
+  save(input: { uid: string; introId: string | null; plan: ActionPlan }): void;
+  get(uid: string, planId: string): StoredPlan | null;
+  discard(uid: string, planId: string): { introId: string | null } | null;
+};
+
+const PlanRowSchema = z.object({
+  plan_json: z.string(),
+  intro_id: z.string().nullable(),
+  executed_at: z.string().nullable(),
+});
+
+const DiscardedRowSchema = z.object({ intro_id: z.string().nullable() });
+
+function parsePlanRow(raw: unknown): StoredPlan {
+  const row = PlanRowSchema.parse(raw);
+  return {
+    plan: ActionPlanSchema.parse(JSON.parse(row.plan_json)),
+    introId: row.intro_id,
+    executedAt: row.executed_at,
+  };
+}
+
+export function createPlanStore(db: Database, deps: Pick<StoreDeps, "now">): PlanStore {
+  const insertRow = db.prepare(
+    "INSERT INTO plans (id, uid, intro_id, plan_json, created_at) VALUES (?, ?, ?, ?, ?)",
+  );
+  const selectRow = db.prepare(
+    "SELECT plan_json, intro_id, executed_at FROM plans WHERE uid = ? AND id = ?",
+  );
+  const deleteUnexecuted = db.prepare(
+    "DELETE FROM plans WHERE uid = ? AND id = ? AND executed_at IS NULL RETURNING intro_id",
+  );
+
+  return {
+    save({ uid, introId, plan }) {
+      insertRow.run(plan.id, uid, introId, JSON.stringify(plan), deps.now().toISOString());
+    },
+
+    get(uid, planId) {
+      const row = selectRow.get(uid, planId);
+      return row === undefined ? null : parsePlanRow(row);
+    },
+
+    discard(uid, planId) {
+      const row = deleteUnexecuted.get(uid, planId);
+      return row === undefined ? null : { introId: DiscardedRowSchema.parse(row).intro_id };
+    },
+  };
+}
