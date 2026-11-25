@@ -108,7 +108,8 @@ Each unit is one commit. The check column is what the coordinator runs before co
 | 2.1 | `apps/relay` scaffold. Config parsing, SQLite migrations, contact and intro stores, `/health`. | `pnpm check`. Store tests on an in-memory database. `curl /health` answers from a running server. |
 | 2.2 | Pairing codes, device tokens, WebSocket hub, radar snapshot from the stores and a fake `CalendarPort`. | Script pairs a client against a running relay, receives the snapshot, and looks up a contact. |
 | 2.3 | Glasses WebSocket link with reconnect. Pairing form on the phone page. Last snapshot cached in bridge storage. | Simulator shows relay data and recovers after a relay restart. |
-| 2.4 | Rule-based intent router and plan builder behind `LlmPort`. Fake `TelegramPort` and `CrmPort`. Execute runs a plan. | Scripted Flow B against the fakes, from utterance to an accepted intro pushed to the client. |
+| 2.4 | Rule-based intent router and warm-intro plan builder behind `LlmPort`. Plans stored with a DRAFT intro. | An utterance over the socket returns a stored plan. Discard removes it. |
+| 2.5 | Execute a plan and complete the double opt-in on fake `TelegramPort` and `CrmPort`. | Scripted Flow B against the fakes, from utterance to an accepted intro pushed to the client. |
 
 ### Phase 3. Telegram
 
