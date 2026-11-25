@@ -88,10 +88,10 @@ try {
       .join(", "),
   );
 
-  lens = await gesture(sim, lens.id, ["down", "down", "click"]);
+  lens = await gesture(sim, lens.id, ["down", "down", "down", "click"]);
   await shoot(sim, "relay-03-intros.png");
   check(
-    "03 down, down, click opens the relay's intro list",
+    "03 down, down, down, click opens the relay's intro list",
     lens.kind === "intros" &&
       lens.title === "PENDING INTROS (2)" &&
       lens.body.some((line) => line.endsWith("Elena <-> Alex: G2 distribution")) &&
@@ -99,10 +99,10 @@ try {
     describeLens(lens),
   );
 
-  lens = await gesture(sim, lens.id, ["double_click", "up", "up", "click"]);
+  lens = await gesture(sim, lens.id, ["double_click", "up", "up", "up", "click"]);
   await shoot(sim, "relay-04-alex.png");
   check(
-    "04 double_click, up, up, click opens Alex's dossier",
+    "04 double_click, up, up, up, click opens Alex's dossier",
     lens.kind === "dossier" && lens.title.startsWith("ALEX CHEN - SEQUOIA"),
     describeLens(lens),
   );

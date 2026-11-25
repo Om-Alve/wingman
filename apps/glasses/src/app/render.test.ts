@@ -25,9 +25,9 @@ describe("radar", () => {
         "NEXT (8m): ALEX CHEN - SEQUOIA",
         'Last TG Oct 12: "send traction"',
         "2 pending intros - 5 connected today",
-        "",
         "> Open Alex dossier",
         "  Speak",
+        "  Scan badge",
         "  Pending intros (2)",
       ],
       hint: "Tap open  Hold speak  2xTap exit",
@@ -35,11 +35,11 @@ describe("radar", () => {
   });
 
   test("without a next meeting the first two lines collapse into one", () => {
-    expect(lens(stateOn({ kind: "radar", cursor: 1 }, { radar: NO_MEETING })).body).toEqual([
+    expect(lens(stateOn({ kind: "radar", cursor: 2 }, { radar: NO_MEETING })).body).toEqual([
       "No meeting coming up",
       "2 pending intros - 5 connected today",
-      "",
       "  Speak",
+      "  Scan badge",
       "> Pending intros (2)",
     ]);
   });
@@ -107,6 +107,33 @@ describe("dossier", () => {
       body: ['Last TG Oct 12: "send traction"'],
       hint: "Tap speak  2xTap back",
     });
+  });
+});
+
+describe("scanning", () => {
+  const scanning: Screen = { kind: "scanning", returnTo: { kind: "radar", cursor: 2 } };
+
+  test("asks the wearer to point the phone at the code", () => {
+    expect(lens(stateOn(scanning))).toEqual({
+      title: "SCAN BADGE",
+      body: ["Point your phone at the QR code", "on their badge or Telegram profile."],
+      hint: "2xTap cancel",
+    });
+  });
+
+  test("uses the radar page's boxes, so opening it is a text upgrade", () => {
+    const radar = render(stateOn({ kind: "radar", cursor: 2 }));
+    const page = render(stateOn(scanning));
+    expect(page.captureId).toBe(radar.captureId);
+    expect(page.texts.map(({ content: _, ...box }) => box)).toEqual([
+      { id: 1, name: "title", x: 0, y: 0, width: 576, height: 36 },
+      { id: 2, name: "body", x: 0, y: 40, width: 576, height: 192 },
+      { id: 3, name: "hint", x: 0, y: 252, width: 576, height: 36 },
+    ]);
+    expect(radar.texts.map(({ content: _, ...box }) => box)).toEqual(
+      page.texts.map(({ content: _, ...box }) => box),
+    );
+    expect(diffPage(radar, page).kind).toBe("upgrade");
   });
 });
 
@@ -280,6 +307,7 @@ const EVERY_SCREEN: Screen[] = [
   previewOf(FOLLOW_UP, 4),
   countdownOf(INTRO_PLAN, 5000),
   countdownOf(INTRO_PLAN, 0),
+  { kind: "scanning", returnTo: { kind: "radar", cursor: 2 } },
 ];
 
 test("every screen uses the same boxes, so any change between screens is a text upgrade", () => {
@@ -389,9 +417,9 @@ describe("link status", () => {
           "NEXT (8m): ALEX CHEN - SEQUOIA",
           'Last TG Oct 12: "send traction"',
           "2 pending intros - 5 connected today",
-          "",
           "> Open Alex dossier",
           "  Speak",
+          "  Scan badge",
           "  Pending intros (2)",
         ],
         hint: "Offline. Reconnecting...",

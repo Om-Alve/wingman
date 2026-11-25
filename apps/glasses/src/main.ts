@@ -19,6 +19,8 @@ import {
 import { createBridgeStore, type KeyValueStore } from "./pairing/store";
 import { createFixtureLink } from "./relay/fixture-link";
 import { createWsLink } from "./relay/ws-link";
+import { browserPixels } from "./scan/browser-pixels";
+import { type ImageAsset, type ScanResult, scanForHandle } from "./scan/scan";
 
 const TICK_MS = 250;
 const FIXTURE_DELAY_MS = 400;
@@ -39,6 +41,18 @@ const NO_CONNECTION: Connection = {
 };
 
 const browserFetch: FetchLike = (url, init) => fetch(url, init);
+
+function readImageFile(file: File): Promise<ImageAsset> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const url = String(reader.result);
+      resolve({ base64: url.slice(url.indexOf(",") + 1), mimeType: file.type });
+    };
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
 
 function lensText(spec: PageSpec): Record<string, string> {
   return Object.fromEntries(spec.texts.map((box) => [box.name, box.content]));
@@ -97,6 +111,8 @@ async function main(): Promise<void> {
   let shown = render(state);
   let connection = NO_CONNECTION;
   let audioSent = { frames: 0, bytes: 0 };
+  // Set only while the dev image picker dispatches scan_start, so its scan reads the file.
+  let devImage: Promise<ImageAsset | null> | null = null;
 
   const openMic = async () => {
     const opened = await bridge.audioControl(true).catch((error: unknown) => {
@@ -105,6 +121,18 @@ async function main(): Promise<void> {
     });
     console.log(`[backchannel] mic open ${opened}`);
     if (!opened) dispatch({ type: "mic_failed" });
+  };
+
+  const scan = async (source: Promise<ImageAsset | null>) => {
+    const result = await source.then(
+      (asset) => scanForHandle(asset, browserPixels),
+      (error: unknown): ScanResult => {
+        console.warn(`[backchannel] image capture failed: ${String(error)}`);
+        return { kind: "failed" };
+      },
+    );
+    console.log(`[backchannel] scan ${result.kind}`);
+    dispatch({ type: "scan_result", result });
   };
 
   const perform = (effect: Effect) => {
@@ -121,6 +149,9 @@ async function main(): Promise<void> {
         return;
       case "exit":
         void bridge.shutDownPageContainer(1);
+        return;
+      case "scan":
+        void scan(devImage ?? bridge.captureImageFromCamera());
         return;
     }
   };
@@ -234,6 +265,20 @@ async function main(): Promise<void> {
       const text = typedField.value.trim();
       if (text !== "") connection.send({ type: "utterance", text });
       typedField.value = "";
+    });
+  }
+
+  const scanForm = document.querySelector<HTMLFormElement>("#scan-image");
+  const scanFile = document.querySelector<HTMLInputElement>("#scan-file");
+  if (scanForm && scanFile && import.meta.env.DEV) {
+    scanForm.hidden = false;
+    scanFile.addEventListener("change", () => {
+      const file = scanFile.files?.[0];
+      scanFile.value = "";
+      if (file === undefined) return;
+      devImage = readImageFile(file);
+      dispatch({ type: "scan_start" });
+      devImage = null;
     });
   }
 

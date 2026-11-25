@@ -31,7 +31,14 @@ export type CountdownScreen = {
   endsAtMs: number;
   returnTo: BaseScreen;
 };
-export type Screen = BaseScreen | ListeningScreen | PreviewScreen | CountdownScreen;
+// The phone camera is open. Only this screen accepts a scan result.
+export type ScanningScreen = { kind: "scanning"; returnTo: RadarScreen };
+export type Screen =
+  | BaseScreen
+  | ListeningScreen
+  | PreviewScreen
+  | CountdownScreen
+  | ScanningScreen;
 
 export type AppState = {
   nowMs: number;
@@ -48,6 +55,7 @@ export type PreviewRow = { kind: "send" } | { kind: "item"; item: PlanItem };
 export type RadarItem =
   | { kind: "open"; dossier: ContactDossier }
   | { kind: "speak" }
+  | { kind: "scan" }
   | { kind: "intros"; count: number };
 
 export const EMPTY_RADAR: RadarSnapshot = { nextUp: null, pendingIntros: [], connectedToday: 0 };
@@ -86,13 +94,19 @@ export function baseOf(screen: Screen): BaseScreen {
     case "listening":
     case "preview":
     case "countdown":
+    case "scanning":
       return screen.returnTo;
   }
 }
 
 export function radarMenu(radar: RadarSnapshot): RadarItem[] {
   const open: RadarItem[] = radar.nextUp ? [{ kind: "open", dossier: radar.nextUp.dossier }] : [];
-  return [...open, { kind: "speak" }, { kind: "intros", count: radar.pendingIntros.length }];
+  return [
+    ...open,
+    { kind: "speak" },
+    { kind: "scan" },
+    { kind: "intros", count: radar.pendingIntros.length },
+  ];
 }
 
 export function firstName(fullName: string): string {
@@ -105,6 +119,8 @@ export function radarItemLabel(item: RadarItem): string {
       return `Open ${firstName(item.dossier.name)} dossier`;
     case "speak":
       return "Speak";
+    case "scan":
+      return "Scan badge";
     case "intros":
       return `Pending intros (${item.count})`;
   }

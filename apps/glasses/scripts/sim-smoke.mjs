@@ -133,8 +133,8 @@ try {
     writeFileSync(path.join(SIM_DIR, "01-radar.png"), await waitForStableLens(sim));
     check("01 radar title", lens.title === "BACKCHANNEL - RADAR", describe(lens));
     check(
-      "01 radar menu has all three items, cursor on the first",
-      ["> Open Alex dossier", "  Speak", "  Pending intros (2)"].every((item) =>
+      "01 radar menu has all four items, cursor on the first",
+      ["> Open Alex dossier", "  Speak", "  Scan badge", "  Pending intros (2)"].every((item) =>
         lens.body.includes(item),
       ),
       lens.body.join(" / "),
@@ -142,9 +142,9 @@ try {
   }
 
   {
-    const { lens } = await step("02-radar-intros-item.png", ["down", "down"], () => true);
+    const { lens } = await step("02-radar-intros-item.png", ["down", "down", "down"], () => true);
     check(
-      "02 down twice puts the cursor on Pending intros",
+      "02 down three times puts the cursor on Pending intros",
       selected(lens) === "> Pending intros (2)",
       selected(lens),
     );
@@ -172,9 +172,9 @@ try {
   }
 
   {
-    const { lens } = await step("05-alex-dossier.png", ["up", "up", "click"], () => true);
+    const { lens } = await step("05-alex-dossier.png", ["up", "up", "up", "click"], () => true);
     check(
-      "05 up twice then click opens Alex's dossier",
+      "05 up three times then click opens Alex's dossier",
       lens.kind === "dossier" &&
         lens.title.startsWith("ALEX CHEN - SEQUOIA") &&
         lens.body[0] === 'Last TG Oct 12: "send traction"' &&

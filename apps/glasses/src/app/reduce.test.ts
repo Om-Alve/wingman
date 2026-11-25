@@ -6,6 +6,7 @@ import {
 } from "@backchannel/shared";
 import { describe, expect, test } from "vitest";
 import type { InputType } from "../input/input";
+import type { ScanResult } from "../scan/scan";
 import { type AppEvent, type Effect, reduce, type Step } from "./reduce";
 import {
   type AppState,
@@ -17,6 +18,9 @@ import {
   type ListeningScreen,
   type PreviewScreen,
   type RadarScreen,
+  radarItemLabel,
+  radarMenu,
+  type ScanningScreen,
   type Screen,
   STALE_TICK_MS,
   shouldForwardAudio,
@@ -66,17 +70,18 @@ const introsAt = (cursor: number): IntrosScreen => ({ kind: "intros", cursor });
 const dossierOf = (dossier = ALEX, page = 0): BaseScreen => ({ kind: "dossier", dossier, page });
 
 const unchanged = (state: AppState): Step => ({ state, effects: [] });
+const SCAN: Effect[] = [{ type: "scan" }];
 const RECONNECT: Effect[] = [{ type: "reconnect" }];
 const PAUSED = "Cancelled (app was paused)";
 
 describe("radar gestures", () => {
   test.each([
     ["scroll_down moves down", radarAt(0), "scroll_down", radarAt(1)],
-    ["scroll_down clamps at the last item", radarAt(2), "scroll_down", radarAt(2)],
-    ["scroll_up moves up", radarAt(2), "scroll_up", radarAt(1)],
+    ["scroll_down clamps at the last item", radarAt(3), "scroll_down", radarAt(3)],
+    ["scroll_up moves up", radarAt(3), "scroll_up", radarAt(2)],
     ["scroll_up clamps at the first item", radarAt(0), "scroll_up", radarAt(0)],
     ["tap on the open item opens the next-up dossier", radarAt(0), "tap", dossierOf(ALEX)],
-    ["tap on pending intros opens the intro list", radarAt(2), "tap", introsAt(0)],
+    ["tap on pending intros opens the intro list", radarAt(3), "tap", introsAt(0)],
   ] as const)("%s", (_, from, input, to) => {
     expect(press(stateOn(from), input)).toEqual({ state: stateOn(to), effects: [] });
   });
@@ -106,18 +111,33 @@ describe("radar gestures", () => {
     expect(press(stateOn(radarAt(1)), input)).toEqual(unchanged(stateOn(radarAt(1))));
   });
 
-  test("without a next meeting the menu is Speak then Pending intros", () => {
+  test("without a next meeting the menu is Speak, Scan badge, then Pending intros", () => {
     const state = stateOn(radarAt(0), { radar: NO_MEETING });
     expect(press(state, "tap")).toEqual({
       state: stateOn(recording({ kind: "radar", cursor: 0 }), { radar: NO_MEETING }),
       effects: OPEN_MIC,
     });
-    expect(press(stateOn(radarAt(1), { radar: NO_MEETING }), "scroll_down")).toEqual(
-      unchanged(stateOn(radarAt(1), { radar: NO_MEETING })),
+    expect(press(stateOn(radarAt(1), { radar: NO_MEETING }), "tap")).toEqual({
+      state: stateOn({ kind: "scanning", returnTo: radarAt(1) }, { radar: NO_MEETING }),
+      effects: SCAN,
+    });
+    expect(press(stateOn(radarAt(2), { radar: NO_MEETING }), "scroll_down")).toEqual(
+      unchanged(stateOn(radarAt(2), { radar: NO_MEETING })),
     );
-    expect(press(stateOn(radarAt(1), { radar: NO_MEETING }), "tap")).toEqual(
+    expect(press(stateOn(radarAt(2), { radar: NO_MEETING }), "tap")).toEqual(
       unchanged(stateOn(introsAt(0), { radar: NO_MEETING })),
     );
+  });
+
+  test.each([
+    [
+      "with a next meeting",
+      RADAR,
+      ["Open Alex dossier", "Speak", "Scan badge", "Pending intros (2)"],
+    ],
+    ["without a next meeting", NO_MEETING, ["Speak", "Scan badge", "Pending intros (2)"]],
+  ] as const)("the menu %s", (_, radar, labels) => {
+    expect(radarMenu(radar).map(radarItemLabel)).toEqual(labels);
   });
 });
 
@@ -129,14 +149,14 @@ describe("intros gestures", () => {
     ["scroll_up clamps at the first intro", introsAt(0), "scroll_up", introsAt(0)],
     ["tap does nothing", introsAt(1), "tap", introsAt(1)],
     ["hold_start does nothing", introsAt(1), "hold_start", introsAt(1)],
-    ["double_tap returns to radar on Pending intros", introsAt(1), "double_tap", radarAt(2)],
+    ["double_tap returns to radar on Pending intros", introsAt(1), "double_tap", radarAt(3)],
   ] as const)("%s", (_, from, input, to) => {
     expect(press(stateOn(from), input)).toEqual(unchanged(stateOn(to)));
   });
 
   test("double_tap without a next meeting lands on the shorter menu's intros item", () => {
     expect(press(stateOn(introsAt(0), { radar: NO_MEETING }), "double_tap")).toEqual(
-      unchanged(stateOn(radarAt(1), { radar: NO_MEETING })),
+      unchanged(stateOn(radarAt(2), { radar: NO_MEETING })),
     );
   });
 
@@ -239,11 +259,11 @@ describe("notice", () => {
 describe("server messages", () => {
   test("snapshot replaces the radar and clamps the radar cursor", () => {
     expect(
-      receive(stateOn(radarAt(2), { radar: { ...NO_MEETING, pendingIntros: [] } }), {
+      receive(stateOn(radarAt(3)), {
         type: "snapshot",
         radar: NO_MEETING,
       }),
-    ).toEqual(unchanged(stateOn(radarAt(1), { radar: NO_MEETING })));
+    ).toEqual(unchanged(stateOn(radarAt(2), { radar: NO_MEETING })));
   });
 
   test("snapshot clamps the intros cursor, also behind the listening screen", () => {
@@ -979,5 +999,153 @@ describe("mic_failed", () => {
   ])("on %s it changes nothing", (_, screen) => {
     const state = stateOn(screen, { notice: "Sent 2/2" });
     expect(micFailed(state)).toEqual(unchanged(stateOn(screen, { notice: "Sent 2/2" })));
+  });
+});
+
+describe("scan badge", () => {
+  const scanning = (returnTo = radarAt(2)): ScanningScreen => ({ kind: "scanning", returnTo });
+  const result = (state: AppState, scanned: ScanResult): Step =>
+    reduce(state, { type: "scan_result", result: scanned });
+  const ELENA_HANDLE: ScanResult = { kind: "handle", handle: "elena_tonx" };
+  const LOOKUP: Effect[] = [{ type: "send", message: { type: "lookup", query: "@elena_tonx" } }];
+
+  test("tap on Scan badge opens the scanning screen and asks for a scan", () => {
+    expect(press(stateOn(radarAt(2), { notice: "Sent 2/2" }), "tap")).toEqual({
+      state: stateOn(scanning(radarAt(2))),
+      effects: SCAN,
+    });
+  });
+
+  test("tap on Scan badge with the fixture link also scans", () => {
+    expect(press(stateOn(radarAt(2), { link: "fixture" }), "tap")).toEqual({
+      state: stateOn(scanning(radarAt(2)), { link: "fixture" }),
+      effects: SCAN,
+    });
+  });
+
+  test.each<LinkStatus>(["offline", "connecting"])(
+    "tap on Scan badge while %s stays on the radar and says Offline",
+    (status) => {
+      expect(press(stateOn(radarAt(2), { link: status }), "tap")).toEqual(
+        unchanged(stateOn(radarAt(2), { link: status, notice: "Offline" })),
+      );
+    },
+  );
+
+  test("tap on Scan badge while unpaired does nothing, because only double tap works unpaired", () => {
+    const state = stateOn(radarAt(2), { link: "unpaired" });
+    expect(press(state, "tap")).toEqual(unchanged(state));
+  });
+
+  test("double_tap while scanning returns to the radar on Scan badge", () => {
+    expect(press(stateOn(scanning()), "double_tap")).toEqual(unchanged(stateOn(radarAt(2))));
+  });
+
+  test.each(["tap", "scroll_up", "scroll_down", "hold_start", "hold_end", "exit"] as const)(
+    "%s while scanning does nothing",
+    (input) => {
+      expect(press(stateOn(scanning()), input)).toEqual(unchanged(stateOn(scanning())));
+    },
+  );
+
+  test("a handle looks it up and waits on the thinking screen", () => {
+    expect(result(stateOn(scanning()), ELENA_HANDLE)).toEqual({
+      state: stateOn(thinking(radarAt(2), "@elena_tonx")),
+      effects: LOOKUP,
+    });
+  });
+
+  test("no_code returns to the radar and says no Telegram QR was found", () => {
+    expect(result(stateOn(scanning()), { kind: "no_code" })).toEqual(
+      unchanged(stateOn(radarAt(2), { notice: "No Telegram QR found" })),
+    );
+  });
+
+  test("cancelled returns to the radar with no notice", () => {
+    expect(result(stateOn(scanning()), { kind: "cancelled" })).toEqual(
+      unchanged(stateOn(radarAt(2))),
+    );
+  });
+
+  test("failed returns to the radar and says the camera is unavailable", () => {
+    expect(result(stateOn(scanning()), { kind: "failed" })).toEqual(
+      unchanged(stateOn(radarAt(2), { notice: "Camera unavailable" })),
+    );
+  });
+
+  test.each<LinkStatus>(["offline", "connecting", "unpaired"])(
+    "a handle that arrives while %s looks nothing up and says Offline",
+    (status) => {
+      expect(result(stateOn(scanning(), { link: status }), ELENA_HANDLE)).toEqual(
+        unchanged(stateOn(radarAt(2), { link: status, notice: "Offline" })),
+      );
+    },
+  );
+
+  test("a result that arrives after the wearer cancelled is ignored", () => {
+    const cancelled = press(stateOn(scanning()), "double_tap").state;
+    for (const late of [ELENA_HANDLE, { kind: "no_code" }, { kind: "failed" }] as const) {
+      expect(result(cancelled, late)).toEqual(unchanged(stateOn(radarAt(2))));
+    }
+  });
+
+  test.each<[string, Screen]>([
+    ["radar", radarAt(2)],
+    ["a dossier", dossierOf(ALEX, 1)],
+    ["thinking", thinking(radarAt(2), "@elena_tonx")],
+    ["the preview", previewOf()],
+    ["a countdown", countdown()],
+  ])("a handle on %s changes nothing", (_, screen) => {
+    expect(result(stateOn(screen), ELENA_HANDLE)).toEqual(unchanged(stateOn(screen)));
+  });
+
+  test("the relay's dossier after a scan opens it, as it does after voice", () => {
+    const waiting = result(stateOn(scanning()), ELENA_HANDLE).state;
+    expect(receive(waiting, { type: "dossier", dossier: ELENA })).toEqual(
+      unchanged(stateOn(dossierOf(ELENA, 0))),
+    );
+  });
+
+  test("the relay's error after a scan returns to the radar with its message", () => {
+    const waiting = result(stateOn(scanning()), ELENA_HANDLE).state;
+    expect(
+      receive(waiting, { type: "error", code: "not_found", message: 'No match for "@elena_tonx"' }),
+    ).toEqual(unchanged(stateOn(radarAt(2), { notice: 'No match for "@elena_tonx"' })));
+  });
+
+  test("double_tap while waiting for the lookup returns to the radar", () => {
+    const waiting = result(stateOn(scanning()), ELENA_HANDLE).state;
+    expect(press(waiting, "double_tap")).toEqual(unchanged(stateOn(radarAt(2))));
+  });
+
+  test("a snapshot while scanning clamps the radar it returns to", () => {
+    expect(receive(stateOn(scanning(radarAt(3))), { type: "snapshot", radar: NO_MEETING })).toEqual(
+      unchanged(stateOn(scanning(radarAt(2)), { radar: NO_MEETING })),
+    );
+  });
+
+  test("scan_start on the radar does what a tap on Scan badge does, from any item", () => {
+    expect(reduce(stateOn(radarAt(0), { notice: "Sent 2/2" }), { type: "scan_start" })).toEqual({
+      state: stateOn(scanning(radarAt(0))),
+      effects: SCAN,
+    });
+    expect(reduce(stateOn(radarAt(0), { link: "offline" }), { type: "scan_start" })).toEqual(
+      unchanged(stateOn(radarAt(0), { link: "offline", notice: "Offline" })),
+    );
+  });
+
+  test.each<[string, Screen]>([
+    ["a dossier", dossierOf(ALEX, 1)],
+    ["scanning", scanning()],
+    ["the preview", previewOf()],
+  ])("scan_start on %s changes nothing", (_, screen) => {
+    expect(reduce(stateOn(screen), { type: "scan_start" })).toEqual(unchanged(stateOn(screen)));
+  });
+
+  test.each<[string, Screen]>([
+    ["scanning", scanning()],
+    ["thinking after a scan", thinking(radarAt(2), "@elena_tonx")],
+  ])("%s forwards no audio", (_, screen) => {
+    expect(shouldForwardAudio(stateOn(screen))).toBe(false);
   });
 });
