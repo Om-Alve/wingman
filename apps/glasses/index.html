@@ -30,6 +30,32 @@
         color: #5cff8a;
         white-space: pre-wrap;
       }
+      h2 {
+        margin: 16px 0 8px;
+        font-size: 14px;
+        letter-spacing: 0.1em;
+      }
+      #pair-form {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+      }
+      #pair-form input,
+      #typed input {
+        font: inherit;
+      }
+      #relay-url {
+        flex: 1;
+        min-width: 14em;
+      }
+      #pair-code {
+        width: 7em;
+      }
+      #pair-status {
+        color: #7a8f7f;
+        margin: 8px 0 0;
+      }
       #typed:not([hidden]) {
         display: flex;
         flex-wrap: wrap;
@@ -40,7 +66,6 @@
       #typed input {
         flex: 1;
         min-width: 12em;
-        font: inherit;
       }
     </style>
   </head>
@@ -48,6 +73,18 @@
     <h1>Backchannel</h1>
     <p id="status">Loading.</p>
     <pre id="lens"></pre>
+    <section>
+      <h2>Pairing</h2>
+      <form id="pair-form">
+        <label for="relay-url">Relay URL</label>
+        <input id="relay-url" type="text" inputmode="url" autocomplete="off" />
+        <label for="pair-code">Code</label>
+        <input id="pair-code" type="text" inputmode="numeric" maxlength="6" autocomplete="off" />
+        <button type="submit">Pair</button>
+        <button type="button" id="unpair" disabled>Unpair</button>
+      </form>
+      <p id="pair-status">Not paired</p>
+    </section>
     <form id="typed" hidden>
       <label for="typed-text">Typed transcript (dev)</label>
       <input id="typed-text" type="text" autocomplete="off" />

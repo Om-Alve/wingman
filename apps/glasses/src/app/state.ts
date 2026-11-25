@@ -3,6 +3,10 @@ import { BODY_LINES } from "./text";
 
 export const COUNTDOWN_MS = 5000;
 export const HOLD_TO_SEND_MS = 2000;
+// Ticks run every 250 ms, so a bigger gap means the WebView was suspended.
+export const STALE_TICK_MS = 1500;
+
+export type LinkStatus = "fixture" | "unpaired" | "connecting" | "online" | "offline";
 
 export type RadarScreen = { kind: "radar"; cursor: number };
 export type IntrosScreen = { kind: "intros"; cursor: number };
@@ -33,6 +37,7 @@ export type AppState = {
   nowMs: number;
   radar: RadarSnapshot;
   screen: Screen;
+  link: LinkStatus;
   notice: string | null;
   // Intros already seen CONNECTED or DECLINED, so a repeated update is a no-op.
   resolvedIntroIds: readonly string[];
@@ -47,11 +52,12 @@ export type RadarItem =
 
 export const EMPTY_RADAR: RadarSnapshot = { nextUp: null, pendingIntros: [], connectedToday: 0 };
 
-export function initialState(nowMs: number): AppState {
+export function initialState(nowMs: number, link: LinkStatus): AppState {
   return {
     nowMs,
     radar: EMPTY_RADAR,
     screen: { kind: "radar", cursor: 0 },
+    link,
     notice: null,
     resolvedIntroIds: [],
   };
@@ -59,6 +65,10 @@ export function initialState(nowMs: number): AppState {
 
 export function previewRows(plan: ActionPlan): PreviewRow[] {
   return [{ kind: "send" }, ...plan.items.map((item) => ({ kind: "item" as const, item }))];
+}
+
+export function canSend(link: LinkStatus): boolean {
+  return link === "online" || link === "fixture";
 }
 
 export function baseOf(screen: Screen): BaseScreen {

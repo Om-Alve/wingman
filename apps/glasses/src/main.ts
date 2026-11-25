@@ -2,17 +2,44 @@ import { type ClientMessage, PROTOCOL_VERSION } from "@backchannel/shared";
 import { waitForEvenAppBridge } from "@evenrealities/even_hub_sdk";
 import { type AppEvent, type Effect, reduce } from "./app/reduce";
 import { render } from "./app/render";
-import { initialState } from "./app/state";
+import { type AppState, initialState, type LinkStatus } from "./app/state";
 import { diffPage, type PageSpec } from "./display/page-spec";
 import { createSdkDisplay } from "./display/sdk-display";
 import { toInput } from "./input/input";
+import {
+  type FetchLike,
+  forgetPairing,
+  loadPairing,
+  loadRadar,
+  type Pairing,
+  pairWithCode,
+  savePairing,
+  saveRadar,
+} from "./pairing/pairing";
+import { createBridgeStore, type KeyValueStore } from "./pairing/store";
 import { createFixtureLink } from "./relay/fixture-link";
+import { createWsLink } from "./relay/ws-link";
 
 const TICK_MS = 250;
 const FIXTURE_DELAY_MS = 400;
+const DEFAULT_RELAY_URL = import.meta.env.VITE_RELAY_URL || "http://localhost:8787";
+
+type Connection = { send(message: ClientMessage): void; reconnectNow(): void; close(): void };
+
+const NO_CONNECTION: Connection = {
+  send: (message) => console.log(`[backchannel] drop ${message.type} (not paired)`),
+  reconnectNow: () => {},
+  close: () => {},
+};
+
+const browserFetch: FetchLike = (url, init) => fetch(url, init);
 
 function lensText(spec: PageSpec): Record<string, string> {
   return Object.fromEntries(spec.texts.map((box) => [box.name, box.content]));
+}
+
+function logScreen(state: AppState, spec: PageSpec): void {
+  console.log(`[backchannel] screen ${state.screen.kind} ${JSON.stringify(lensText(spec))}`);
 }
 
 function mirror(spec: PageSpec, status: string): void {
@@ -22,24 +49,55 @@ function mirror(spec: PageSpec, status: string): void {
   if (statusLine) statusLine.textContent = status;
 }
 
+function showPairing(text: string, paired: boolean): void {
+  const status = document.querySelector("#pair-status");
+  const unpair = document.querySelector<HTMLButtonElement>("#unpair");
+  if (status) status.textContent = text;
+  if (unpair) unpair.disabled = !paired;
+}
+
+// Dev builds accept ?relayUrl=<url>&code=<code> so a script can pair without typing.
+async function devPair(params: URLSearchParams, store: KeyValueStore): Promise<void> {
+  const relayUrl = params.get("relayUrl");
+  const code = params.get("code");
+  if (relayUrl === null || code === null) return;
+  const result = await pairWithCode(relayUrl, code, browserFetch);
+  if (!result.ok) {
+    console.warn(`[backchannel] dev pairing failed: ${result.message}`);
+    return;
+  }
+  await savePairing(store, { relayUrl: result.relayUrl, deviceToken: result.deviceToken });
+  console.log(`[backchannel] paired with ${result.relayUrl}`);
+}
+
 async function main(): Promise<void> {
-  let state = initialState(Date.now());
-  let shown = render(state);
-  mirror(shown, "Waiting for the Even App bridge.");
+  const params = new URLSearchParams(window.location.search);
+  const fixture = params.get("relay") === "fixture";
+  mirror(render(initialState(Date.now(), "connecting")), "Waiting for the Even App bridge.");
 
   const bridge = await waitForEvenAppBridge();
   const display = createSdkDisplay(bridge);
-  const link = createFixtureLink({ now: () => new Date(), delayMs: FIXTURE_DELAY_MS });
+  const store = createBridgeStore(bridge);
 
-  const send = (message: ClientMessage) => {
-    console.log(`[backchannel] send ${message.type}`);
-    link.send(message);
-  };
+  if (!fixture && import.meta.env.DEV) await devPair(params, store);
+  const pairing = fixture ? null : await loadPairing(store);
+  const cached = pairing === null ? null : await loadRadar(store);
+
+  const startLink: LinkStatus = fixture ? "fixture" : pairing === null ? "unpaired" : "connecting";
+  let state: AppState = initialState(Date.now(), startLink);
+  if (cached !== null) {
+    state = reduce(state, { type: "server", message: { type: "snapshot", radar: cached } }).state;
+  }
+  let shown = render(state);
+  let connection = NO_CONNECTION;
 
   const perform = (effect: Effect) => {
     switch (effect.type) {
       case "send":
-        send(effect.message);
+        connection.send(effect.message);
+        return;
+      case "reconnect":
+        connection.reconnectNow();
         return;
       case "mic":
         void bridge.audioControl(effect.open);
@@ -56,16 +114,106 @@ async function main(): Promise<void> {
     const spec = render(state);
     if (diffPage(shown, spec).kind !== "none") {
       shown = spec;
-      const kind = state.screen.kind;
+      const showing = state;
       mirror(spec, "On the lens.");
-      void display
-        .show(spec)
-        .then(() => console.log(`[backchannel] screen ${kind} ${JSON.stringify(lensText(spec))}`));
+      void display.show(spec).then(() => logScreen(showing, spec));
     }
     for (const effect of step.effects) perform(effect);
   };
 
-  link.onMessage((message) => dispatch({ type: "server", message }));
+  const connectFixture = (): Connection => {
+    const link = createFixtureLink({ now: () => new Date(), delayMs: FIXTURE_DELAY_MS });
+    let open = true;
+    link.onMessage((message) => {
+      if (open) dispatch({ type: "server", message });
+    });
+    return {
+      send: (message) => {
+        console.log(`[backchannel] send ${message.type}`);
+        link.send(message);
+      },
+      reconnectNow: () => {},
+      close: () => {
+        open = false;
+      },
+    };
+  };
+
+  const connectRelay = (paired: Pairing): Connection => {
+    const link = createWsLink({
+      relayUrl: paired.relayUrl,
+      deviceToken: paired.deviceToken,
+      onStatus: (status) => {
+        console.log(`[backchannel] link ${status}`);
+        if (status === "unpaired") {
+          connection = NO_CONNECTION;
+          showPairing("Not paired. The relay no longer accepts this device.", false);
+          void forgetPairing(store);
+        }
+        dispatch({ type: "link", status });
+      },
+    });
+    link.onMessage((message) => {
+      if (message.type === "snapshot") void saveRadar(store, message.radar);
+      dispatch({ type: "server", message });
+    });
+    return link;
+  };
+
+  const pairForm = document.querySelector<HTMLFormElement>("#pair-form");
+  const urlField = document.querySelector<HTMLInputElement>("#relay-url");
+  const codeField = document.querySelector<HTMLInputElement>("#pair-code");
+  const unpairButton = document.querySelector<HTMLButtonElement>("#unpair");
+  if (pairForm && urlField && codeField && unpairButton) {
+    urlField.value = pairing?.relayUrl ?? DEFAULT_RELAY_URL;
+    if (fixture) showPairing("Using fixture data. Pair to use a relay.", false);
+    else if (pairing === null) showPairing("Not paired", false);
+    else showPairing(`Paired with ${pairing.relayUrl}`, true);
+
+    const pair = async () => {
+      showPairing("Pairing...", false);
+      const result = await pairWithCode(urlField.value, codeField.value, browserFetch);
+      if (!result.ok) {
+        showPairing(result.message, false);
+        return;
+      }
+      const paired = { relayUrl: result.relayUrl, deviceToken: result.deviceToken };
+      await savePairing(store, paired);
+      codeField.value = "";
+      urlField.value = paired.relayUrl;
+      showPairing(`Paired with ${paired.relayUrl}`, true);
+      connection.close();
+      connection = connectRelay(paired);
+    };
+    pairForm.addEventListener("submit", (submit) => {
+      submit.preventDefault();
+      void pair().catch((error: unknown) => showPairing(String(error), false));
+    });
+
+    const unpair = async () => {
+      connection.close();
+      connection = NO_CONNECTION;
+      await forgetPairing(store);
+      showPairing("Not paired", false);
+      dispatch({ type: "link", status: "unpaired" });
+    };
+    unpairButton.addEventListener("click", () => {
+      void unpair().catch((error: unknown) => showPairing(String(error), false));
+    });
+  }
+
+  const typedForm = document.querySelector<HTMLFormElement>("#typed");
+  const typedField = document.querySelector<HTMLInputElement>("#typed-text");
+  if (typedForm && typedField && import.meta.env.DEV) {
+    typedForm.hidden = false;
+    typedForm.addEventListener("submit", (submit) => {
+      submit.preventDefault();
+      const text = typedField.value.trim();
+      if (text !== "") connection.send({ type: "utterance", text });
+      typedField.value = "";
+    });
+  }
+
   bridge.onEvenHubEvent((event) => {
     if (event.audioEvent) return;
     console.log(`[backchannel] event ${JSON.stringify(event)}`);
@@ -73,22 +221,16 @@ async function main(): Promise<void> {
     if (input !== null) dispatch({ type: "input", input: input.type, atMs: Date.now() });
   });
 
-  const form = document.querySelector<HTMLFormElement>("#typed");
-  const field = document.querySelector<HTMLInputElement>("#typed-text");
-  if (form && field && import.meta.env.DEV) {
-    form.hidden = false;
-    form.addEventListener("submit", (submit) => {
-      submit.preventDefault();
-      const text = field.value.trim();
-      if (text !== "") send({ type: "utterance", text });
-      field.value = "";
-    });
-  }
-
   await display.show(shown);
+  logScreen(state, shown);
   mirror(shown, "On the lens.");
   console.log("[backchannel] ready");
-  send({ type: "hello", protocol: PROTOCOL_VERSION, deviceToken: "fixture" });
+  if (fixture) {
+    connection = connectFixture();
+    connection.send({ type: "hello", protocol: PROTOCOL_VERSION, deviceToken: "fixture" });
+  } else if (pairing !== null) {
+    connection = connectRelay(pairing);
+  }
   setInterval(() => dispatch({ type: "tick", nowMs: Date.now() }), TICK_MS);
 }
 

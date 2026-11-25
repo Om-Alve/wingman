@@ -11,6 +11,7 @@ import {
   type AppState,
   COUNTDOWN_MS,
   type CountdownScreen,
+  canSend,
   type DossierScreen,
   dossierPageCount,
   firstName,
@@ -234,7 +235,15 @@ function countdownContent(nowMs: number, screen: CountdownScreen): Content {
   return { title: `SENDING IN ${seconds}s`, body: [bar, ...actions], hint: "ANY INPUT = CANCEL" };
 }
 
-function contentFor(state: AppState): Content {
+const UNPAIRED: Content = {
+  title: "BACKCHANNEL",
+  body: ["Not paired.", "Open Backchannel on your phone", "and enter your pairing code."],
+  hint: "",
+};
+
+const OFFLINE_HINT = "Offline. Reconnecting...";
+
+function screenContent(state: AppState): Content {
   const { screen } = state;
   switch (screen.kind) {
     case "radar":
@@ -252,6 +261,13 @@ function contentFor(state: AppState): Content {
   }
 }
 
+function contentFor(state: AppState): Content {
+  if (state.link === "unpaired") return UNPAIRED;
+  const content = screenContent(state);
+  const hint = canSend(state.link) ? content.hint : OFFLINE_HINT;
+  return { ...content, hint: state.notice ?? hint };
+}
+
 export function render(state: AppState): PageSpec {
   const content = contentFor(state);
   return {
@@ -259,7 +275,7 @@ export function render(state: AppState): PageSpec {
     texts: [
       { ...TITLE_BOX, content: fitLine(content.title) },
       { ...BODY_BOX, content: fitBody(content.body) },
-      { ...HINT_BOX, content: fitLine(state.notice ?? content.hint) },
+      { ...HINT_BOX, content: fitLine(content.hint) },
     ],
   };
 }

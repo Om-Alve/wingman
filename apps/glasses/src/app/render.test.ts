@@ -360,3 +360,72 @@ test("very long names, touchpoints, and transcripts never exceed the line budget
       .at(-1),
   ).toBe("> Bartholomew <-> Alex: context context context conte...");
 });
+
+describe("link status", () => {
+  const radarScreen = { kind: "radar", cursor: 0 } as const;
+
+  test("unpaired shows the pairing prompt with an empty hint", () => {
+    expect(lens(stateOn(radarScreen, { link: "unpaired" }))).toEqual({
+      title: "BACKCHANNEL",
+      body: ["Not paired.", "Open Backchannel on your phone", "and enter your pairing code."],
+      hint: "",
+    });
+  });
+
+  test("unpaired hides any screen and any notice", () => {
+    expect(lens(stateOn(dossierOf(ALEX), { link: "unpaired", notice: "Cancelled" }))).toEqual({
+      title: "BACKCHANNEL",
+      body: ["Not paired.", "Open Backchannel on your phone", "and enter your pairing code."],
+      hint: "",
+    });
+  });
+
+  test.each(["offline", "connecting"] as const)(
+    "%s keeps the last radar and says it is reconnecting",
+    (link) => {
+      expect(lens(stateOn(radarScreen, { link }))).toEqual({
+        title: "BACKCHANNEL - RADAR",
+        body: [
+          "NEXT (8m): ALEX CHEN - SEQUOIA",
+          'Last TG Oct 12: "send traction"',
+          "2 pending intros - 5 connected today",
+          "",
+          "> Open Alex dossier",
+          "  Speak",
+          "  Pending intros (2)",
+        ],
+        hint: "Offline. Reconnecting...",
+      });
+    },
+  );
+
+  test("offline on a dossier replaces its hint too", () => {
+    expect(lens(stateOn(dossierOf(ALEX), { link: "offline" })).hint).toBe(
+      "Offline. Reconnecting...",
+    );
+  });
+
+  test("a notice wins over the offline hint", () => {
+    expect(lens(stateOn(radarScreen, { link: "offline", notice: "Offline" })).hint).toBe("Offline");
+  });
+
+  test.each(["online", "fixture"] as const)("%s shows the usual hint", (link) => {
+    expect(lens(stateOn(radarScreen, { link })).hint).toBe("Tap open  Hold speak  2xTap exit");
+  });
+
+  test("the unpaired and offline pages use the radar page's boxes", () => {
+    const layout = (state: AppState) => {
+      const page = render(state);
+      return {
+        captureId: page.captureId,
+        boxes: page.texts.map(({ content: _, ...box }) => box),
+      };
+    };
+    const radar = stateOn(radarScreen);
+    expect(layout(stateOn(radarScreen, { link: "unpaired" }))).toEqual(layout(radar));
+    expect(layout(stateOn(radarScreen, { link: "offline" }))).toEqual(layout(radar));
+    expect(diffPage(render(radar), render(stateOn(radarScreen, { link: "unpaired" }))).kind).toBe(
+      "upgrade",
+    );
+  });
+});

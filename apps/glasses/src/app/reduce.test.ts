@@ -13,9 +13,11 @@ import {
   COUNTDOWN_MS,
   type CountdownScreen,
   type IntrosScreen,
+  type LinkStatus,
   type ListeningScreen,
   type PreviewScreen,
   type RadarScreen,
+  STALE_TICK_MS,
 } from "./state";
 import {
   ALEX,
@@ -62,6 +64,8 @@ const introsAt = (cursor: number): IntrosScreen => ({ kind: "intros", cursor });
 const dossierOf = (dossier = ALEX, page = 0): BaseScreen => ({ kind: "dossier", dossier, page });
 
 const unchanged = (state: AppState): Step => ({ state, effects: [] });
+const RECONNECT: Effect[] = [{ type: "reconnect" }];
+const PAUSED = "Cancelled (app was paused)";
 
 describe("radar gestures", () => {
   test.each([
@@ -96,12 +100,9 @@ describe("radar gestures", () => {
     });
   });
 
-  test.each(["hold_end", "foreground_enter", "foreground_exit", "exit"] as const)(
-    "%s does nothing",
-    (input) => {
-      expect(press(stateOn(radarAt(1)), input)).toEqual(unchanged(stateOn(radarAt(1))));
-    },
-  );
+  test.each(["hold_end", "foreground_exit", "exit"] as const)("%s does nothing", (input) => {
+    expect(press(stateOn(radarAt(1)), input)).toEqual(unchanged(stateOn(radarAt(1))));
+  });
 
   test("without a next meeting the menu is Speak then Pending intros", () => {
     const state = stateOn(radarAt(0), { radar: NO_MEETING });
@@ -196,17 +197,17 @@ describe("listening gestures", () => {
     },
   );
 
-  test.each(["tap", "hold_start", "hold_end", "scroll_down", "foreground_enter", "exit"] as const)(
+  test.each(["tap", "hold_start", "hold_end", "scroll_down", "exit"] as const)(
     "%s while thinking does nothing",
     (input) => {
       expect(press(stateOn(thinking(from)), input)).toEqual(unchanged(stateOn(thinking(from))));
     },
   );
 
-  test("foreground_enter while recording reopens the mic", () => {
+  test("foreground_enter while recording reopens the mic and reconnects", () => {
     expect(press(stateOn(recording(from)), "foreground_enter")).toEqual({
       state: stateOn(recording(from)),
-      effects: [{ type: "mic", open: true }],
+      effects: [{ type: "mic", open: true }, { type: "reconnect" }],
     });
   });
 
@@ -506,7 +507,7 @@ describe("plan arrives", () => {
       effects: DISCARD,
     });
     const counting = press(planned, "tap").state;
-    expect(tick(counting, NOW_MS + COUNTDOWN_MS)).toEqual({
+    expect(tick({ ...counting, nowMs: NOW_MS + 4000 }, NOW_MS + COUNTDOWN_MS)).toEqual({
       state: stateOn(dossierOf(ALEX, 1), { nowMs: NOW_MS + COUNTDOWN_MS, notice: "Sending..." }),
       effects: EXECUTE,
     });
@@ -599,12 +600,9 @@ describe("preview gestures", () => {
     });
   });
 
-  test.each(["foreground_enter", "foreground_exit", "exit"] as const)(
-    "%s does nothing",
-    (input) => {
-      expect(press(stateOn(previewOf()), input)).toEqual(unchanged(stateOn(previewOf())));
-    },
-  );
+  test.each(["foreground_exit", "exit"] as const)("%s does nothing", (input) => {
+    expect(press(stateOn(previewOf()), input)).toEqual(unchanged(stateOn(previewOf())));
+  });
 });
 
 describe("countdown", () => {
@@ -628,28 +626,33 @@ describe("countdown", () => {
   });
 
   test("an input after the deadline but before the tick still cancels", () => {
-    expect(press(stateOn(countdown()), "scroll_down", ends + 10)).toEqual(
+    expect(press(stateOn(countdown(), { nowMs: ends - 250 }), "scroll_down", ends + 10)).toEqual(
       unchanged(stateOn(previewOf(), { nowMs: ends + 10, notice: "Cancelled" })),
     );
   });
 
-  test.each(["hold_end", "foreground_enter"] as const)(
-    "%s changes nothing but the clock, and the countdown still runs",
-    (input) => {
-      const state = stateOn(countdown(), { notice: "Intro live: Maya <-> Elena" });
-      const after = press(state, input, NOW_MS + 1000);
-      expect(after).toEqual(unchanged({ ...state, nowMs: NOW_MS + 1000 }));
-      expect(tick(after.state, ends).effects).toEqual(EXECUTE);
-    },
-  );
+  test("hold_end changes nothing but the clock, and the countdown still runs", () => {
+    const state = stateOn(countdown(), { notice: "Intro live: Maya <-> Elena" });
+    const after = press(state, "hold_end", NOW_MS + 1000);
+    expect(after).toEqual(unchanged({ ...state, nowMs: NOW_MS + 1000 }));
+    expect(tick({ ...after.state, nowMs: ends - 250 }, ends).effects).toEqual(EXECUTE);
+  });
+
+  test("foreground_enter only reconnects, and the countdown still runs", () => {
+    const state = stateOn(countdown(), { notice: "Intro live: Maya <-> Elena" });
+    const after = press(state, "foreground_enter", NOW_MS + 1000);
+    expect(after).toEqual({ state: { ...state, nowMs: NOW_MS + 1000 }, effects: RECONNECT });
+    expect(tick({ ...after.state, nowMs: ends - 250 }, ends).effects).toEqual(EXECUTE);
+  });
 
   test("only the tick at the deadline sends, exactly once", () => {
     const state = stateOn(countdown());
     expect(tick(state, NOW_MS + 250)).toEqual(
       unchanged(stateOn(countdown(), { nowMs: NOW_MS + 250 })),
     );
-    expect(tick(state, ends - 1)).toEqual(unchanged(stateOn(countdown(), { nowMs: ends - 1 })));
-    const fired = tick(state, ends);
+    const near = stateOn(countdown(), { nowMs: ends - 250 });
+    expect(tick(near, ends - 1)).toEqual(unchanged(stateOn(countdown(), { nowMs: ends - 1 })));
+    const fired = tick(near, ends);
     expect(fired).toEqual({
       state: stateOn(dossierOf(ELENA, 0), { nowMs: ends, notice: "Sending..." }),
       effects: EXECUTE,
@@ -658,7 +661,8 @@ describe("countdown", () => {
   });
 
   test("a late tick sends only the enabled items", () => {
-    expect(tick(stateOn(countdown(ends, OPT_IN_OFF)), ends + 900).effects).toEqual([
+    const near = stateOn(countdown(ends, OPT_IN_OFF), { nowMs: ends - 250 });
+    expect(tick(near, ends + 900).effects).toEqual([
       { type: "send", message: { type: "execute", planId: "plan-1", itemIds: ["log"] } },
     ]);
   });
@@ -676,10 +680,16 @@ describe("execute safety", () => {
     "foreground_exit",
     "exit",
   ];
-  const GAPS_MS = [0, 1, 250, 1999, 2000, 4999, 5000, 7000];
+  // Mostly gaps a running WebView produces, plus pauses just over and far over the stale limit.
+  const GAPS_MS = [0, 250, 1000, 1500, 1500, 1500, 1501, 5000];
   const PLANS = [INTRO_PLAN, OPT_IN_OFF, NOTHING_ON];
+  const LINKS: readonly LinkStatus[] = ["online", "offline", "connecting"];
   // Ticks are weighted up so that many sequences reach a countdown deadline.
-  const EVENTS = [...INPUTS, "tick", "tick", "tick"] as const;
+  const EVENTS: ReadonlyArray<InputType | "link" | "tick"> = [
+    ...INPUTS,
+    "link",
+    ...Array.from({ length: 20 }, () => "tick" as const),
+  ];
 
   // Park-Miller generator: the sequences look random but are the same on every run.
   function generator(seed: number) {
@@ -698,18 +708,26 @@ describe("execute safety", () => {
 
   test("execute appears only on a tick that ends a countdown, and on every such tick", () => {
     const next = generator(20261125);
-    const counts = { executes: 0, cancelled: 0 };
+    const counts = { executes: 0, cancelled: 0, paused: 0 };
     for (let sequence = 0; sequence < 20_000; sequence++) {
       let clock = NOW_MS;
-      let state = stateOn(previewOf({ plan: pick(next, PLANS), cursor: next(3) }));
-      const length = 1 + next(6);
+      const plan = pick(next, PLANS);
+      let state = stateOn(
+        // Half the runs start mid-countdown so that many of them reach the deadline.
+        next(2) === 0 || plan === NOTHING_ON
+          ? previewOf({ plan, cursor: next(3) })
+          : countdown(NOW_MS + COUNTDOWN_MS, plan),
+      );
+      const length = 1 + next(20);
       for (let index = 0; index < length; index++) {
         clock += pick(next, GAPS_MS);
         const kind = pick(next, EVENTS);
         const event: AppEvent =
           kind === "tick"
             ? { type: "tick", nowMs: clock }
-            : { type: "input", input: kind, atMs: clock };
+            : kind === "link"
+              ? { type: "link", status: pick(next, LINKS) }
+              : { type: "input", input: kind, atMs: clock };
         const before = state;
         const step = reduce(before, event);
         const executes = step.effects.filter(
@@ -718,6 +736,7 @@ describe("execute safety", () => {
         expect(executes).toEqual(
           event.type === "tick" &&
             before.screen.kind === "countdown" &&
+            clock - before.nowMs <= STALE_TICK_MS &&
             clock >= before.screen.endsAtMs
             ? [
                 {
@@ -734,11 +753,192 @@ describe("execute safety", () => {
         if (before.screen.kind === "countdown" && step.state.notice === "Cancelled") {
           counts.cancelled++;
         }
+        if (before.screen.kind === "countdown" && step.state.notice === PAUSED) counts.paused++;
         counts.executes += executes.length;
         state = step.state;
       }
     }
-    expect(counts.executes).toBeGreaterThan(50);
-    expect(counts.cancelled).toBeGreaterThan(500);
+    expect(counts.executes).toBeGreaterThan(200);
+    expect(counts.cancelled).toBeGreaterThan(1000);
+    expect(counts.paused).toBeGreaterThan(1000);
+  });
+});
+
+const link = (state: AppState, status: LinkStatus): Step => reduce(state, { type: "link", status });
+
+describe("link status", () => {
+  test.each<LinkStatus>(["fixture", "unpaired", "connecting", "online", "offline"])(
+    "%s is stored and changes nothing else on the radar",
+    (status) => {
+      expect(link(stateOn(radarAt(1), { notice: "Sent 2/2" }), status)).toEqual(
+        unchanged(stateOn(radarAt(1), { notice: "Sent 2/2", link: status })),
+      );
+    },
+  );
+
+  test.each<LinkStatus>(["offline", "unpaired"])(
+    "%s during a countdown cancels it, and the deadline then sends nothing",
+    (status) => {
+      const cancelled = link(stateOn(countdown()), status);
+      expect(cancelled).toEqual(
+        unchanged(stateOn(previewOf(), { link: status, notice: "Cancelled" })),
+      );
+      expect(tick({ ...cancelled.state, nowMs: NOW_MS + 4900 }, NOW_MS + 5000).effects).toEqual([]);
+    },
+  );
+
+  test.each<LinkStatus>(["connecting", "online", "fixture"])(
+    "%s during a countdown leaves it running",
+    (status) => {
+      expect(link(stateOn(countdown()), status)).toEqual(
+        unchanged(stateOn(countdown(), { link: status })),
+      );
+    },
+  );
+
+  test("offline while recording keeps listening", () => {
+    expect(link(stateOn(recording(radarAt(1))), "offline")).toEqual(
+      unchanged(stateOn(recording(radarAt(1)), { link: "offline" })),
+    );
+  });
+
+  test("unpaired while recording returns to where listening started and closes the mic", () => {
+    expect(link(stateOn(recording(dossierOf(ALEX, 1))), "unpaired")).toEqual({
+      state: stateOn(dossierOf(ALEX, 1), { link: "unpaired" }),
+      effects: [{ type: "mic", open: false }],
+    });
+  });
+
+  test("unpaired while thinking returns to where listening started", () => {
+    expect(link(stateOn(thinking(radarAt(1))), "unpaired")).toEqual(
+      unchanged(stateOn(radarAt(1), { link: "unpaired" })),
+    );
+  });
+});
+
+describe("send while not online", () => {
+  test.each<LinkStatus>(["offline", "connecting"])(
+    "tap on Send while %s starts no countdown and says Offline",
+    (status) => {
+      expect(press(stateOn(previewOf(), { link: status }), "tap")).toEqual(
+        unchanged(stateOn(previewOf(), { link: status, notice: "Offline" })),
+      );
+    },
+  );
+
+  test.each<LinkStatus>(["offline", "connecting"])(
+    "a 2-second hold while %s starts no countdown and says Offline",
+    (status) => {
+      const holding = stateOn(previewOf({ cursor: 1, holdStartedAtMs: NOW_MS }), { link: status });
+      expect(press(holding, "hold_end", NOW_MS + 2000)).toEqual(
+        unchanged(
+          stateOn(previewOf({ cursor: 1 }), {
+            link: status,
+            nowMs: NOW_MS + 2000,
+            notice: "Offline",
+          }),
+        ),
+      );
+    },
+  );
+
+  test("Offline wins over Nothing selected", () => {
+    expect(press(stateOn(previewOf({ plan: NOTHING_ON }), { link: "offline" }), "tap")).toEqual(
+      unchanged(stateOn(previewOf({ plan: NOTHING_ON }), { link: "offline", notice: "Offline" })),
+    );
+  });
+
+  test("tap on Send with the fixture link starts the countdown", () => {
+    expect(press(stateOn(previewOf(), { link: "fixture" }), "tap").state.screen).toEqual(
+      countdown(),
+    );
+  });
+
+  test("tap on Send while unpaired does nothing, because only double tap works unpaired", () => {
+    const state = stateOn(previewOf(), { link: "unpaired" });
+    expect(press(state, "tap")).toEqual(unchanged(state));
+  });
+});
+
+describe("unpaired gestures", () => {
+  test.each(["tap", "scroll_up", "scroll_down", "hold_start", "hold_end"] as const)(
+    "%s does nothing on the radar",
+    (input) => {
+      const state = stateOn(radarAt(0), { link: "unpaired", notice: "Unknown device token" });
+      expect(press(state, input)).toEqual(unchanged(state));
+    },
+  );
+
+  test.each([
+    ["radar", radarAt(1)],
+    ["a dossier", dossierOf(ALEX, 1)],
+    ["the preview", previewOf()],
+  ] as const)("double tap on %s exits", (_, screen) => {
+    expect(press(stateOn(screen, { link: "unpaired" }), "double_tap")).toEqual({
+      state: stateOn(screen, { link: "unpaired" }),
+      effects: [{ type: "exit" }],
+    });
+  });
+});
+
+describe("reconnect on foreground_enter", () => {
+  test.each([
+    ["radar", radarAt(1), []],
+    ["intros", introsAt(1), []],
+    ["a dossier", dossierOf(ALEX, 1), []],
+    ["recording", recording(radarAt(1)), [{ type: "mic", open: true }]],
+    ["thinking", thinking(radarAt(1)), []],
+    ["the preview", previewOf(), []],
+    ["a countdown", countdown(), []],
+  ] as const)("from %s", (_, screen, before) => {
+    expect(press(stateOn(screen), "foreground_enter")).toEqual({
+      state: stateOn(screen),
+      effects: [...before, { type: "reconnect" }],
+    });
+  });
+
+  test("while unpaired it still asks the link to reconnect", () => {
+    const state = stateOn(radarAt(0), { link: "unpaired" });
+    expect(press(state, "foreground_enter")).toEqual({ state, effects: RECONNECT });
+  });
+});
+
+describe("stale tick guard", () => {
+  const ends = NOW_MS + COUNTDOWN_MS;
+
+  test("a jump of exactly 1500 ms past the deadline still sends", () => {
+    expect(tick(stateOn(countdown(), { nowMs: ends - 1000 }), ends + 500)).toEqual({
+      state: stateOn(dossierOf(ELENA, 0), { nowMs: ends + 500, notice: "Sending..." }),
+      effects: EXECUTE,
+    });
+  });
+
+  test("a jump of 1501 ms past the deadline cancels, and a later tick sends nothing", () => {
+    const paused = tick(stateOn(countdown(), { nowMs: ends - 1001 }), ends + 500);
+    expect(paused).toEqual(unchanged(stateOn(previewOf(), { nowMs: ends + 500, notice: PAUSED })));
+    expect(tick(paused.state, ends + 750)).toEqual(
+      unchanged(stateOn(previewOf(), { nowMs: ends + 750, notice: PAUSED })),
+    );
+  });
+
+  test("a jump of 1501 ms before the deadline also cancels", () => {
+    expect(tick(stateOn(countdown()), NOW_MS + 1501)).toEqual(
+      unchanged(stateOn(previewOf(), { nowMs: NOW_MS + 1501, notice: PAUSED })),
+    );
+  });
+
+  test("a jump outside a countdown only sets the clock", () => {
+    expect(tick(stateOn(previewOf()), NOW_MS + 60_000)).toEqual(
+      unchanged(stateOn(previewOf(), { nowMs: NOW_MS + 60_000 })),
+    );
+  });
+
+  test("foreground_enter after a pause cancels the countdown before a tick can send it", () => {
+    const back = press(stateOn(countdown()), "foreground_enter", ends + 3000);
+    expect(back).toEqual({
+      state: stateOn(previewOf(), { nowMs: ends + 3000, notice: PAUSED }),
+      effects: RECONNECT,
+    });
+    expect(tick(back.state, ends + 3250).effects).toEqual([]);
   });
 });

@@ -13,29 +13,34 @@ import {
   baseOf,
   COUNTDOWN_MS,
   type CountdownScreen,
+  canSend,
   clampCursor,
   type DossierScreen,
   dossierPageCount,
   firstName,
   HOLD_TO_SEND_MS,
   type IntrosScreen,
+  type LinkStatus,
   type ListeningScreen,
   type PreviewScreen,
   previewRows,
   type RadarScreen,
   radarMenu,
   type Screen,
+  STALE_TICK_MS,
 } from "./state";
 
 export type AppEvent =
   | { type: "input"; input: InputType; atMs: number }
   | { type: "server"; message: ServerMessage }
-  | { type: "tick"; nowMs: number };
+  | { type: "tick"; nowMs: number }
+  | { type: "link"; status: LinkStatus };
 
 export type Effect =
   | { type: "send"; message: ClientMessage }
   | { type: "mic"; open: boolean }
-  | { type: "exit" };
+  | { type: "exit" }
+  | { type: "reconnect" };
 
 export type Step = { state: AppState; effects: Effect[] };
 
@@ -50,6 +55,8 @@ const goTo = (state: AppState, screen: Screen, effects: Effect[] = []): Step => 
 });
 
 const withNotice = (state: AppState, notice: string): AppState => ({ ...state, notice });
+
+const exitPlugin = (state: AppState): Step => stay(state, [{ type: "exit" }]);
 
 const OPEN_MIC: Effect[] = [
   { type: "mic", open: true },
@@ -121,15 +128,23 @@ const movePreviewCursor =
       cursor: clampCursor(screen.cursor + delta, previewRows(screen.plan).length),
     });
 
-const startCountdown: Gesture<PreviewScreen> = (state, screen) =>
-  enabledItemIds(screen.plan).length === 0
-    ? goTo(withNotice(state, "Nothing selected"), { ...screen, holdStartedAtMs: null })
+function sendRefusal(state: AppState, screen: PreviewScreen): string | null {
+  if (!canSend(state.link)) return "Offline";
+  if (enabledItemIds(screen.plan).length === 0) return "Nothing selected";
+  return null;
+}
+
+const startCountdown: Gesture<PreviewScreen> = (state, screen) => {
+  const refusal = sendRefusal(state, screen);
+  return refusal !== null
+    ? goTo(withNotice(state, refusal), { ...screen, holdStartedAtMs: null })
     : goTo(state, {
         kind: "countdown",
         plan: screen.plan,
         endsAtMs: state.nowMs + COUNTDOWN_MS,
         returnTo: screen.returnTo,
       });
+};
 
 const activatePreviewRow: Gesture<PreviewScreen> = (state, screen) => {
   const row = previewRows(screen.plan)[screen.cursor];
@@ -156,14 +171,19 @@ const discardPlan: Gesture<PreviewScreen> = (state, screen) =>
     { type: "send", message: { type: "discard", planId: screen.plan.id } },
   ]);
 
-const cancelCountdown: Gesture<CountdownScreen> = (state, screen) =>
-  goTo(withNotice(state, "Cancelled"), {
+const backToPreview = (state: AppState, screen: CountdownScreen, notice: string): Step =>
+  goTo(withNotice(state, notice), {
     kind: "preview",
     plan: screen.plan,
     cursor: 0,
     holdStartedAtMs: null,
     returnTo: screen.returnTo,
   });
+
+const cancelCountdown: Gesture<CountdownScreen> = (state, screen) =>
+  backToPreview(state, screen, "Cancelled");
+
+const PAUSED_NOTICE = "Cancelled (app was paused)";
 
 const PREVIEW: Gestures<PreviewScreen> = {
   scroll_up: movePreviewCursor(-1),
@@ -188,7 +208,7 @@ const GESTURES: {
     scroll_down: moveRadarCursor(1),
     tap: activateRadarItem,
     hold_start: startListening,
-    double_tap: (state) => stay(state, [{ type: "exit" }]),
+    double_tap: exitPlugin,
   },
   intros: {
     scroll_up: moveIntrosCursor(-1),
@@ -231,13 +251,20 @@ const GESTURES: {
   },
 };
 
+// Without a pairing only the exit gesture works. Lifecycle events still reach the screen.
+const UNPAIRED: Gestures<Screen> = { double_tap: exitPlugin };
+const LIFECYCLE: ReadonlySet<InputType> = new Set(["foreground_enter", "foreground_exit", "exit"]);
+
 // An input the screen does not handle leaves everything, including the notice, as it was.
 function run<S extends Screen>(gesture: Gesture<S> | undefined, state: AppState, screen: S): Step {
   return gesture === undefined ? stay(state) : gesture({ ...state, notice: null }, screen);
 }
 
-function onInput(state: AppState, input: InputType): Step {
+function onGesture(state: AppState, input: InputType): Step {
   const { screen } = state;
+  if (state.link === "unpaired" && !LIFECYCLE.has(input)) {
+    return run(UNPAIRED[input], state, screen);
+  }
   switch (screen.kind) {
     case "radar":
       return run(GESTURES.radar[input], state, screen);
@@ -258,11 +285,29 @@ function onInput(state: AppState, input: InputType): Step {
   }
 }
 
+// A suspended WebView stops its timers without always sending foreground_exit. A countdown
+// whose clock jumps was not watched by the wearer, so it is cancelled instead of sent.
+const paused = (state: AppState, nowMs: number): boolean => nowMs - state.nowMs > STALE_TICK_MS;
+
+function onInput(state: AppState, input: InputType, atMs: number): Step {
+  const at = { ...state, nowMs: atMs };
+  const step =
+    at.screen.kind === "countdown" && paused(state, atMs)
+      ? backToPreview(at, at.screen, PAUSED_NOTICE)
+      : onGesture(at, input);
+  // The WebView loses its socket while suspended, so coming back must reconnect it.
+  return input === "foreground_enter"
+    ? { ...step, effects: [...step.effects, { type: "reconnect" }] }
+    : step;
+}
+
 // The only place an execute message is built: a countdown that ran out without input.
 function onTick(state: AppState, nowMs: number): Step {
   const ticked = { ...state, nowMs };
   const { screen } = ticked;
-  if (screen.kind !== "countdown" || nowMs < screen.endsAtMs) return stay(ticked);
+  if (screen.kind !== "countdown") return stay(ticked);
+  if (paused(state, nowMs)) return backToPreview(ticked, screen, PAUSED_NOTICE);
+  if (nowMs < screen.endsAtMs) return stay(ticked);
   return goTo(withNotice(ticked, "Sending..."), screen.returnTo, [
     {
       type: "send",
@@ -386,13 +431,26 @@ function onServer(state: AppState, message: ServerMessage): Step {
   }
 }
 
+// Nothing may be sent once the link is gone, so a running countdown ends here, and a
+// listening screen that can never get an answer closes.
+function onLink(state: AppState, link: LinkStatus): Step {
+  const linked = { ...state, link };
+  const { screen } = linked;
+  if (link !== "offline" && link !== "unpaired") return stay(linked);
+  if (screen.kind === "countdown") return backToPreview(linked, screen, "Cancelled");
+  if (link === "unpaired" && screen.kind === "listening") return leaveTo(linked, screen.returnTo);
+  return stay(linked);
+}
+
 export function reduce(state: AppState, event: AppEvent): Step {
   switch (event.type) {
     case "input":
-      return onInput({ ...state, nowMs: event.atMs }, event.input);
+      return onInput(state, event.input, event.atMs);
     case "server":
       return onServer(state, event.message);
     case "tick":
       return onTick(state, event.nowMs);
+    case "link":
+      return onLink(state, event.status);
   }
 }

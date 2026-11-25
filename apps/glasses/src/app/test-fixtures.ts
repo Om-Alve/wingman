@@ -53,5 +53,13 @@ export const INTRO_PLAN: ActionPlan = {
 };
 
 export function stateOn(screen: Screen, overrides: Partial<AppState> = {}): AppState {
-  return { nowMs: NOW_MS, radar: RADAR, screen, notice: null, resolvedIntroIds: [], ...overrides };
+  return {
+    nowMs: NOW_MS,
+    radar: RADAR,
+    screen,
+    link: "online",
+    notice: null,
+    resolvedIntroIds: [],
+    ...overrides,
+  };
 }

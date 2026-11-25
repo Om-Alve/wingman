@@ -17,24 +17,64 @@ const SIMULATOR_BIN = path.join(
 
 /** @typedef {"up" | "down" | "click" | "double_click" | "long_press" | "long_press_release" | "context_menu"} SimAction */
 /** @typedef {{ id: number; level: string; message: string; ts: number }} ConsoleEntry */
+/** @typedef {{ id: number; kind: string; title: string; body: string[]; hint: string }} Lens */
 /** @typedef {{ vitePort: number; automationPort: number }} SimPorts */
 
-/** @returns {SimPorts} */
-export function portsFromArgs() {
+/**
+ * `--path` is the page path and query the simulator loads. `--relay-port` is 0 unless given;
+ * only sim-relay reads it.
+ * @returns {SimPorts & { path: string; relayPort: number }}
+ */
+export function simArgs() {
+  const argv = process.argv.slice(2);
   const { values } = parseArgs({
+    // pnpm 11 passes a literal "--" through to the script.
+    args: argv[0] === "--" ? argv.slice(1) : argv,
     options: {
       "vite-port": { type: "string", default: "5173" },
       "automation-port": { type: "string", default: "9898" },
+      "relay-port": { type: "string", default: "0" },
+      path: { type: "string", default: "/" },
     },
   });
   return {
     vitePort: Number(values["vite-port"]),
     automationPort: Number(values["automation-port"]),
+    relayPort: Number(values["relay-port"]),
+    path: values.path,
   };
 }
 
+const SCREEN_LINE = /^\[backchannel\] screen (\w+) (\{.*\})$/;
+
+/**
+ * Every dispatch logs the screen kind and the three lens boxes after the lens shows them.
+ * @param {ConsoleEntry[]} entries
+ * @returns {Lens[]}
+ */
+export function lensLines(entries) {
+  return entries.flatMap((entry) => {
+    const match = entry.message.match(SCREEN_LINE);
+    if (!match) return [];
+    const boxes = JSON.parse(match[2] ?? "{}");
+    return [
+      {
+        id: entry.id,
+        kind: match[1] ?? "",
+        title: boxes.title ?? "",
+        body: String(boxes.body ?? "").split("\n"),
+        hint: boxes.hint ?? "",
+      },
+    ];
+  });
+}
+
+/** @param {Lens} lens */
+export const describeLens = (lens) =>
+  `${lens.kind}: ${lens.title} | ${lens.body.join(" / ")} | ${lens.hint}`;
+
 /** @param {number} ms */
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * @template T
@@ -59,11 +99,13 @@ async function waitFor(what, probe, timeoutMs) {
  * @param {string} name
  * @param {string[]} args
  * @param {NodeJS.ProcessEnv} env
+ * @param {{ cwd?: string; logFlags?: "w" | "a" }} [options]
  */
-function spawnGroup(name, args, env) {
-  const log = openSync(path.join(SIM_DIR, `${name}.log`), "w");
+export function spawnGroup(name, args, env, { cwd = GLASSES_DIR, logFlags = "w" } = {}) {
+  mkdirSync(SIM_DIR, { recursive: true });
+  const log = openSync(path.join(SIM_DIR, `${name}.log`), logFlags);
   const child = spawn(process.execPath, args, {
-    cwd: GLASSES_DIR,
+    cwd,
     detached: true,
     stdio: ["ignore", log, log],
     env: { ...process.env, ...env },
@@ -83,7 +125,7 @@ function groupAlive(pgid) {
 }
 
 /** @param {number | undefined} pgid */
-async function killGroup(pgid) {
+export async function killGroup(pgid) {
   if (pgid === undefined || !groupAlive(pgid)) return;
   process.kill(-pgid, "SIGTERM");
   const deadline = Date.now() + 5000;
@@ -101,11 +143,18 @@ async function portAnswers(port) {
 }
 
 /**
- * Starts Vite and the simulator, waits until the plugin logs READY_LINE, and returns
- * helpers bound to that session. Call stop() in a finally block.
- * @param {SimPorts & { timeoutMs?: number }} options
+ * Starts Vite and the simulator on `path`, waits until the plugin logs READY_LINE, and
+ * returns helpers bound to that session. Call stop() in a finally block. `label` keeps the
+ * logs of a second session apart from the first.
+ * @param {SimPorts & { path?: string; label?: string; timeoutMs?: number }} options
  */
-export async function startSim({ vitePort, automationPort, timeoutMs = 45_000 }) {
+export async function startSim({
+  vitePort,
+  automationPort,
+  path: pagePath = "/",
+  label = "",
+  timeoutMs = 45_000,
+}) {
   mkdirSync(SIM_DIR, { recursive: true });
   if (await portAnswers(automationPort)) {
     throw new Error(`port ${automationPort} already answers; another simulator is running`);
@@ -149,7 +198,9 @@ export async function startSim({ vitePort, automationPort, timeoutMs = 45_000 })
     (await get(sinceId === undefined ? "/console" : `/console?since_id=${sinceId}`)).json();
 
   try {
-    groups.push(spawnGroup("vite", [VITE_BIN, "--port", String(vitePort), "--strictPort"], {}));
+    groups.push(
+      spawnGroup(`vite${label}`, [VITE_BIN, "--port", String(vitePort), "--strictPort"], {}),
+    );
     await unlessExited(
       waitFor(
         `Vite on ${appUrl}`,
@@ -159,8 +210,8 @@ export async function startSim({ vitePort, automationPort, timeoutMs = 45_000 })
     );
     groups.push(
       spawnGroup(
-        "simulator",
-        [SIMULATOR_BIN, appUrl, "--automation-port", String(automationPort)],
+        `simulator${label}`,
+        [SIMULATOR_BIN, `${appUrl}${pagePath}`, "--automation-port", String(automationPort)],
         {
           RUST_LOG: "debug",
         },

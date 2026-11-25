@@ -8,11 +8,13 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "sim": "node scripts/sim-dev.mjs",
-    "sim:smoke": "node scripts/sim-smoke.mjs"
+    "sim:smoke": "node scripts/sim-smoke.mjs",
+    "sim:relay": "node scripts/sim-relay.mjs"
   },
   "dependencies": {
     "@backchannel/shared": "workspace:*",
-    "@evenrealities/even_hub_sdk": "0.0.16"
+    "@evenrealities/even_hub_sdk": "0.0.16",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@evenrealities/evenhub-simulator": "0.9.5",

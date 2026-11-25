@@ -1,9 +1,10 @@
-import { portsFromArgs, SIM_DIR, startSim } from "./sim.mjs";
+import { SIM_DIR, simArgs, startSim } from "./sim.mjs";
 
-const ports = portsFromArgs();
-const sim = await startSim(ports);
+// Pass --path "/?relay=fixture" for fixture data, or pair on the phone page.
+const args = simArgs();
+const sim = await startSim(args);
 console.log(
-  `Plugin on ${sim.appUrl}. Simulator automation on http://127.0.0.1:${ports.automationPort}.`,
+  `Plugin on ${sim.appUrl}${args.path}. Simulator automation on http://127.0.0.1:${args.automationPort}.`,
 );
 console.log(`Logs in ${SIM_DIR}. Press Ctrl-C or close the simulator window to stop.`);
 

@@ -1,12 +1,19 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { litPixelCount, portsFromArgs, SIM_DIR, startSim, waitForStableLens } from "./sim.mjs";
+import {
+  describeLens as describe,
+  lensLines,
+  litPixelCount,
+  SIM_DIR,
+  simArgs,
+  startSim,
+  waitForStableLens,
+} from "./sim.mjs";
 
 /** @typedef {import("./sim.mjs").SimAction} SimAction */
 /** @typedef {import("./sim.mjs").ConsoleEntry} ConsoleEntry */
-/** @typedef {{ id: number; kind: string; title: string; body: string[]; hint: string }} Lens */
+/** @typedef {import("./sim.mjs").Lens} Lens */
 
-const SCREEN_LINE = /^\[backchannel\] screen (\w+) (\{.*\})$/;
 const WAIT_MS = 8000;
 
 let failures = 0;
@@ -20,31 +27,6 @@ function check(name, ok, detail) {
   if (!ok) failures++;
   console.log(`${ok ? "PASS" : "FAIL"} ${name} (${detail})`);
 }
-
-/**
- * Every dispatch logs the screen kind and the three lens boxes after the lens shows them.
- * @param {ConsoleEntry[]} entries
- * @returns {Lens[]}
- */
-function lensLines(entries) {
-  return entries.flatMap((entry) => {
-    const match = entry.message.match(SCREEN_LINE);
-    if (!match) return [];
-    const boxes = JSON.parse(match[2] ?? "{}");
-    return [
-      {
-        id: entry.id,
-        kind: match[1] ?? "",
-        title: boxes.title ?? "",
-        body: String(boxes.body ?? "").split("\n"),
-        hint: boxes.hint ?? "",
-      },
-    ];
-  });
-}
-
-/** @param {Lens} lens */
-const describe = (lens) => `${lens.kind}: ${lens.title} | ${lens.body.join(" / ")} | ${lens.hint}`;
 
 /** @param {ConsoleEntry[]} entries */
 const bridgeOps = (entries) =>
@@ -60,7 +42,9 @@ const sentCount = async (type) =>
 
 const sleep = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const sim = await startSim(portsFromArgs()).catch((error) => {
+// The walk asserts the fixture link's scripted answers, so it always loads the fixture.
+const { vitePort, automationPort } = simArgs();
+const sim = await startSim({ vitePort, automationPort, path: "/?relay=fixture" }).catch((error) => {
   console.log(`FAIL boot (${error.message})`);
   process.exit(1);
 });
