@@ -61,6 +61,7 @@ export async function startRelay(devRoutes) {
       PORT: String(port),
       DATABASE_PATH: join(dir, "relay.db"),
       DEV_ROUTES: devRoutes ? "1" : "0",
+      DEEPGRAM_API_KEY: "",
     },
     stdio: ["ignore", "inherit", "inherit"],
   });
@@ -147,6 +148,7 @@ export function openSocket(url) {
       "socket open",
     ),
     send: (message) => socket.send(JSON.stringify(message)),
+    sendBinary: (bytes) => socket.send(bytes),
     next: (label) =>
       withTimeout(
         inbox.length > 0 ? Promise.resolve(inbox.shift()) : new Promise((r) => waiters.push(r)),

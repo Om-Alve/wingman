@@ -10,6 +10,7 @@ import {
 import type { CalendarPort } from "./ports/calendar";
 import type { CrmPort } from "./ports/crm";
 import type { LlmPort } from "./ports/llm";
+import type { SttPort } from "./ports/stt";
 import type { TelegramPort } from "./ports/telegram";
 import type { TelegramBotControl } from "./ports/telegram-grammy";
 import { type ContactStore, createContactStore } from "./stores/contacts";
@@ -31,6 +32,7 @@ export type Services = {
   llm: LlmPort;
   telegram: TelegramPort;
   crm: CrmPort;
+  stt: SttPort;
   adapterModes: AdapterModes;
   fakes: Fakes;
   telegramBot: TelegramBotControl | null;
@@ -63,6 +65,7 @@ export function createServices(db: Database, deps: ServiceDeps, config: AdapterC
     llm: adapters.ports.llm,
     telegram: adapters.ports.telegram,
     crm: adapters.ports.crm,
+    stt: adapters.ports.stt,
     adapterModes: adapters.modes,
     fakes: adapters.fakes,
     telegramBot: adapters.telegramBot,

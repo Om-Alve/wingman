@@ -8,6 +8,7 @@ export type ContactStore = {
   getById(ownerUid: string, id: string): ContactDossier | null;
   findByHandle(ownerUid: string, handle: string): ContactDossier | null;
   search(ownerUid: string, query: string): ContactDossier[];
+  listAll(ownerUid: string): ContactDossier[];
 };
 
 const SEARCH_LIMIT = 5;
@@ -85,6 +86,10 @@ export function createContactStore(db: Database, deps: StoreDeps): ContactStore 
         .map(parseDossierRow)
         .filter((dossier) => matchesSearch(dossier, terms))
         .slice(0, SEARCH_LIMIT);
+    },
+
+    listAll(ownerUid) {
+      return selectByOwner.all(ownerUid).map(parseDossierRow);
     },
   };
 }

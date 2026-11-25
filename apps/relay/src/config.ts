@@ -4,11 +4,14 @@ import { z } from "zod";
 
 export type TelegramConfig = { botToken: string; botUsername: string };
 
+export type DeepgramConfig = { apiKey: string; model: string };
+
 export type Config = {
   port: number;
   databasePath: string;
   devRoutes: boolean;
   telegram: TelegramConfig | null;
+  deepgram: DeepgramConfig | null;
 };
 
 export type ConfigResult = { ok: true; config: Config } | { ok: false; problems: string[] };
@@ -46,6 +49,16 @@ const EnvSchema = z
         error: "must be the bot username without @, 5 to 32 letters, digits, or _",
       })
       .optional(),
+    DEEPGRAM_API_KEY: z
+      .string()
+      .regex(/^\S+$/, { error: "must not contain whitespace" })
+      .optional(),
+    DEEPGRAM_MODEL: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9.-]*$/, {
+        error: "must be a Deepgram model name such as nova-3",
+      })
+      .default("nova-3"),
   })
   .superRefine((env, ctx) => {
     const token = env.TELEGRAM_BOT_TOKEN !== undefined;
@@ -77,6 +90,8 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     DEV_ROUTES: env.DEV_ROUTES,
     TELEGRAM_BOT_TOKEN: unlessBlank(env.TELEGRAM_BOT_TOKEN),
     TELEGRAM_BOT_USERNAME: unlessBlank(env.TELEGRAM_BOT_USERNAME),
+    DEEPGRAM_API_KEY: unlessBlank(env.DEEPGRAM_API_KEY),
+    DEEPGRAM_MODEL: unlessBlank(env.DEEPGRAM_MODEL),
   });
   if (!parsed.success) {
     return {
@@ -84,7 +99,12 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
       problems: parsed.error.issues.map((issue) => `${issue.path.join(".")} ${issue.message}`),
     };
   }
-  const { TELEGRAM_BOT_TOKEN: botToken, TELEGRAM_BOT_USERNAME: botUsername } = parsed.data;
+  const {
+    TELEGRAM_BOT_TOKEN: botToken,
+    TELEGRAM_BOT_USERNAME: botUsername,
+    DEEPGRAM_API_KEY: deepgramKey,
+    DEEPGRAM_MODEL: deepgramModel,
+  } = parsed.data;
   return {
     ok: true,
     config: {
@@ -93,6 +113,7 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
       devRoutes: parsed.data.DEV_ROUTES,
       telegram:
         botToken === undefined || botUsername === undefined ? null : { botToken, botUsername },
+      deepgram: deepgramKey === undefined ? null : { apiKey: deepgramKey, model: deepgramModel },
     },
   };
 }

@@ -1,5 +1,6 @@
 import type {
   ClientMessage,
+  ContactDossier,
   ErrorCode,
   ParseResult,
   RadarSnapshot,
@@ -7,6 +8,7 @@ import type {
 } from "@backchannel/shared";
 import type { IntentService } from "../intents/service";
 import type { IntroWorkflow } from "../intros/workflow";
+import type { SttPort, SttStream } from "../ports/stt";
 import type { ContactStore } from "../stores/contacts";
 
 export type SessionIO = { send(message: ServerMessage): void; close(): void };
@@ -16,19 +18,29 @@ export type SessionDeps = {
   contacts: ContactStore;
   intents: IntentService;
   workflow: Pick<IntroWorkflow, "execute">;
+  stt: SttPort;
   radar(uid: string): Promise<RadarSnapshot>;
 };
 
 export const HELLO_TIMEOUT_MS = 5_000;
+export const AUDIO_FRAME_LIMIT_BYTES = 64 * 1024;
+// 60 seconds of 16 kHz, 16-bit, mono PCM.
+export const AUDIO_STREAM_LIMIT_BYTES = 60 * 16_000 * 2;
+const HINT_LIMIT = 50;
 
-type SessionState =
-  | { kind: "awaiting_hello" }
-  | { kind: "ready"; uid: string }
-  | { kind: "closed" };
+type AudioState = { kind: "idle" } | { kind: "streaming"; stream: SttStream; bytes: number };
+
+type ReadyState = { kind: "ready"; uid: string; audio: AudioState };
+
+type SessionState = { kind: "awaiting_hello" } | ReadyState | { kind: "closed" };
 
 type MessageOfType = { [M in ClientMessage as M["type"]]: M };
 
-type ReadyContext = Pick<SessionDeps, "contacts" | "intents" | "workflow"> & { uid: string };
+type ReadyContext = Pick<SessionDeps, "contacts" | "intents" | "workflow" | "stt"> & {
+  uid: string;
+  ready: ReadyState;
+  send(message: ServerMessage): void;
+};
 
 type Reply = ServerMessage | null;
 
@@ -45,7 +57,41 @@ const error = (code: ErrorCode, message: string): ServerMessage => ({
   message,
 });
 
-const notYet = (): ServerMessage => error("bad_message", "Not available yet");
+export function sttHints(contacts: readonly ContactDossier[]): string[] {
+  const names = contacts.map((contact) => contact.name);
+  const companies = contacts.map((contact) => contact.company);
+  const hints = [...names, ...companies].map((hint) => hint.trim()).filter((hint) => hint !== "");
+  return [...new Set(hints)].slice(0, HINT_LIMIT);
+}
+
+function startAudio({ uid, contacts, stt, ready, send }: ReadyContext): null {
+  if (ready.audio.kind === "streaming") ready.audio.stream.abort();
+  const stream: SttStream = stt.open({
+    hints: sttHints(contacts.listAll(uid)),
+    // Interims skip the frame queue: behind queued frames and audio_stop they would land after
+    // the final transcript.
+    onInterim: (text) => {
+      if (ready.audio.kind === "streaming" && ready.audio.stream === stream) {
+        send({ type: "transcript", text, final: false });
+      }
+    },
+  });
+  ready.audio = { kind: "streaming", stream, bytes: 0 };
+  return null;
+}
+
+async function stopAudio({ uid, intents, ready, send }: ReadyContext): Promise<Reply> {
+  const { audio } = ready;
+  if (audio.kind === "idle") return error("bad_message", "Not recording");
+  ready.audio = { kind: "idle" };
+  const text = await audio.stream.finish().catch((cause: unknown) => {
+    console.error("[relay] speech recognition failed", cause);
+    return null;
+  });
+  if (text === null) return error("upstream_failed", "Speech recognition failed");
+  send({ type: "transcript", text, final: true });
+  return intents.handleUtterance(uid, text);
+}
 
 function lookup({ uid, contacts }: ReadyContext, text: string): ServerMessage {
   const [first] = contacts.search(uid, text);
@@ -64,8 +110,8 @@ const READY_HANDLERS: ReadyHandlers = {
       ? error("not_found", `No contact with id "${contactId}"`)
       : { type: "dossier", dossier };
   },
-  audio_start: notYet,
-  audio_stop: notYet,
+  audio_start: startAudio,
+  audio_stop: stopAudio,
   execute: ({ uid, workflow }, { planId, itemIds }) => workflow.execute(uid, planId, itemIds),
   discard: ({ uid, intents }, { planId }) => {
     intents.discard(uid, planId);
@@ -116,6 +162,12 @@ export class Session {
     while (this.queued > 0) await this.queue;
   }
 
+  async receiveAudio(pcm: Uint8Array): Promise<void> {
+    if (pcm.byteLength > AUDIO_FRAME_LIMIT_BYTES) return;
+    await this.enqueue(() => this.handleAudio(pcm));
+    while (this.queued > 0) await this.queue;
+  }
+
   // A push caused by a frame, such as the intro update after an execute, must follow that
   // frame's reply, so a push waits behind any queued work.
   deliver(message: ServerMessage): boolean {
@@ -132,6 +184,9 @@ export class Session {
 
   dispose(): void {
     clearTimeout(this.helloTimer);
+    if (this.state.kind === "ready" && this.state.audio.kind === "streaming") {
+      this.state.audio.stream.abort();
+    }
     this.state = { kind: "closed" };
   }
 
@@ -160,13 +215,26 @@ export class Session {
           this.io.send(error("bad_message", frame.error));
           return;
         }
-        const { contacts, intents, workflow } = this.deps;
-        const ctx = { uid: this.state.uid, contacts, intents, workflow };
+        const { contacts, intents, workflow, stt } = this.deps;
+        const ready = this.state;
+        const send = (message: ServerMessage) => {
+          if (this.state === ready) this.io.send(message);
+        };
+        const ctx = { uid: ready.uid, ready, contacts, intents, workflow, stt, send };
         const reply = await replyTo(ctx, frame.message);
-        if (reply !== null && this.state.kind === "ready") this.io.send(reply);
+        if (reply !== null) send(reply);
         return;
       }
     }
+  }
+
+  private handleAudio(pcm: Uint8Array): void {
+    if (this.state.kind !== "ready") return;
+    const { audio } = this.state;
+    if (audio.kind !== "streaming") return;
+    if (audio.bytes + pcm.byteLength > AUDIO_STREAM_LIMIT_BYTES) return;
+    audio.bytes += pcm.byteLength;
+    audio.stream.write(pcm);
   }
 
   private async handleHello(frame: ParseResult<ClientMessage>): Promise<void> {
@@ -182,7 +250,7 @@ export class Session {
     });
     if (this.state.kind === "closed") return;
     if (radar === null) return this.fail("upstream_failed", "Something went wrong");
-    this.state = { kind: "ready", uid: auth.uid };
+    this.state = { kind: "ready", uid: auth.uid, audio: { kind: "idle" } };
     this.io.send({ type: "snapshot", radar });
   }
 }

@@ -11,6 +11,7 @@ describe("parseConfig", () => {
         databasePath: resolve(RELAY_DIR, "data/backchannel.db"),
         devRoutes: false,
         telegram: null,
+        deepgram: null,
       },
     });
   });
@@ -24,6 +25,7 @@ describe("parseConfig", () => {
         databasePath: join(RELAY_DIR, "tmp", "x.db"),
         devRoutes: false,
         telegram: null,
+        deepgram: null,
       },
     });
   });
@@ -36,6 +38,7 @@ describe("parseConfig", () => {
         databasePath: "/var/lib/backchannel/relay.db",
         devRoutes: false,
         telegram: null,
+        deepgram: null,
       },
     });
   });
@@ -43,7 +46,13 @@ describe("parseConfig", () => {
   test("keeps the in-memory database path literal", () => {
     expect(parseConfig({ DATABASE_PATH: ":memory:" })).toEqual({
       ok: true,
-      config: { port: 8787, databasePath: ":memory:", devRoutes: false, telegram: null },
+      config: {
+        port: 8787,
+        databasePath: ":memory:",
+        devRoutes: false,
+        telegram: null,
+        deepgram: null,
+      },
     });
   });
 
@@ -60,6 +69,7 @@ describe("parseConfig", () => {
         databasePath: resolve(RELAY_DIR, "data/backchannel.db"),
         devRoutes,
         telegram: null,
+        deepgram: null,
       },
     });
   });
@@ -140,6 +150,45 @@ describe("parseConfig Telegram", () => {
       problems: [
         "TELEGRAM_BOT_USERNAME must be the bot username without @, 5 to 32 letters, digits, or _",
       ],
+    });
+  });
+});
+
+describe("parseConfig Deepgram", () => {
+  test("a key alone selects Deepgram with the nova-3 model", () => {
+    const parsed = parseConfig({ DEEPGRAM_API_KEY: "dg_key_123" });
+    expect(parsed.ok && parsed.config.deepgram).toEqual({ apiKey: "dg_key_123", model: "nova-3" });
+  });
+
+  test("DEEPGRAM_MODEL overrides the model", () => {
+    const parsed = parseConfig({
+      DEEPGRAM_API_KEY: "dg_key_123",
+      DEEPGRAM_MODEL: "nova-2-general",
+    });
+    expect(parsed.ok && parsed.config.deepgram).toEqual({
+      apiKey: "dg_key_123",
+      model: "nova-2-general",
+    });
+  });
+
+  test("no key, or a blank key, gives no Deepgram even with a model set", () => {
+    const unset = parseConfig({ DEEPGRAM_MODEL: "nova-2" });
+    const blank = parseConfig({ DEEPGRAM_API_KEY: "", DEEPGRAM_MODEL: "" });
+    expect(unset.ok && unset.config.deepgram).toBe(null);
+    expect(blank.ok && blank.config.deepgram).toBe(null);
+  });
+
+  test("rejects a key with whitespace", () => {
+    expect(parseConfig({ DEEPGRAM_API_KEY: "dg key" })).toEqual({
+      ok: false,
+      problems: ["DEEPGRAM_API_KEY must not contain whitespace"],
+    });
+  });
+
+  test("rejects a model name that is not a Deepgram model id", () => {
+    expect(parseConfig({ DEEPGRAM_API_KEY: "dg_key_123", DEEPGRAM_MODEL: "Nova 3" })).toEqual({
+      ok: false,
+      problems: ["DEEPGRAM_MODEL must be a Deepgram model name such as nova-3"],
     });
   });
 });

@@ -45,6 +45,50 @@ async function sendAndPush(socket, planId, itemIds) {
   return { executed, update, snapshot };
 }
 
+const FRAME_BYTES = 3200;
+const FRAME_COUNT = 12;
+
+async function voicePath(relay, socket) {
+  await postJson(`${relay.base}/dev/stt/script`, { transcripts: [UTTERANCE] });
+  socket.send({ type: "audio_start" });
+  for (let frame = 0; frame < FRAME_COUNT; frame++) {
+    socket.sendBinary(new Uint8Array(FRAME_BYTES).fill(frame));
+  }
+  socket.send({ type: "audio_stop" });
+  const interim = await socket.next("interim transcript");
+  const final = await socket.next("final transcript");
+  const voicePlan = await socket.next("plan after audio_stop");
+  check(
+    "voice: audio_start, 12 frames, audio_stop yield an interim transcript, the final transcript, then the plan",
+    interim.type === "transcript" &&
+      interim.final === false &&
+      final.type === "transcript" &&
+      final.final === true &&
+      final.text === UTTERANCE &&
+      voicePlan.type === "plan" &&
+      voicePlan.plan.title === "Intro Elena -> Alex",
+    show(interim, final, voicePlan),
+  );
+
+  const last = (await getJson(`${relay.base}/dev/stt/last`)).json;
+  check(
+    "voice: the fake stt received 12 frames and 38400 bytes",
+    last.ok === true && last.frames === FRAME_COUNT && last.bytes === FRAME_COUNT * FRAME_BYTES,
+    show(last),
+  );
+
+  const idleStop = await request(socket, { type: "audio_stop" }, "audio_stop while idle");
+  check(
+    "voice: audio_stop with no audio_start returns Not recording",
+    idleStop.type === "error" &&
+      idleStop.code === "bad_message" &&
+      idleStop.message === "Not recording",
+    show(idleStop),
+  );
+
+  if (voicePlan.type === "plan") socket.send({ type: "discard", planId: voicePlan.plan.id });
+}
+
 async function flowB() {
   const relay = await startRelay(true);
   let socket;
@@ -53,6 +97,8 @@ async function flowB() {
     const opened = await helloSocket(relay, deviceToken);
     socket = opened.socket;
     const connectedBefore = opened.snapshot.radar.connectedToday;
+
+    await voicePath(relay, socket);
 
     const first = await request(socket, { type: "utterance", text: UTTERANCE }, "plan");
     const itemIds = first.plan?.items.map((item) => item.id) ?? [];

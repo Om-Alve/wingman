@@ -13,6 +13,8 @@ const PairBodySchema = z.object({ code: z.string() });
 
 const OptInAnswerBodySchema = z.object({ introId: z.string(), accepted: z.boolean() });
 
+const SttScriptBodySchema = z.object({ transcripts: z.array(z.string()) });
+
 export function createApp({ services, startedAt, devRoutes }: AppDeps): Hono {
   const { db, now, pairing } = services;
   const app = new Hono();
@@ -63,6 +65,22 @@ export function createApp({ services, startedAt, devRoutes }: AppDeps): Hono {
     if (fakeCrm !== null) {
       app.get("/dev/crm/rows", (c) => c.json({ ok: true, rows: fakeCrm.rows }));
     }
+  }
+
+  const fakeStt = services.adapterModes.stt === "fake" ? services.fakes.stt : null;
+  if (devRoutes && fakeStt !== null) {
+    app.post("/dev/stt/script", async (c) => {
+      const body = SttScriptBodySchema.safeParse(await c.req.json().catch(() => null));
+      if (!body.success) return c.json({ ok: false, error: "bad_request" }, 400);
+      fakeStt.script(body.data.transcripts);
+      return c.json({ ok: true });
+    });
+
+    app.get("/dev/stt/last", (c) => {
+      const last = fakeStt.lastFinished();
+      if (last === null) return c.json({ ok: false, error: "not_found" }, 404);
+      return c.json({ ok: true, frames: last.frames, bytes: last.bytes });
+    });
   }
 
   app.notFound((c) => c.json({ ok: false, error: "not_found" }, 404));

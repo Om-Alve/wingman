@@ -94,6 +94,23 @@ describe("contact store", () => {
     ]);
   });
 
+  test("listAll returns every contact of the owner ordered by name, with no limit", () => {
+    store.upsert(OTHER, BORIS);
+    for (const n of [1, 2, 3, 4, 5]) {
+      store.upsert(OWNER, { ...BORIS, id: `c_t${n}`, name: `Zed ${n}` });
+    }
+    expect(store.listAll(OWNER).map((dossier) => dossier.name)).toEqual([
+      "Alex Chen",
+      "Elena Volkova",
+      "Zed 1",
+      "Zed 2",
+      "Zed 3",
+      "Zed 4",
+      "Zed 5",
+    ]);
+    expect(store.listAll("u_stranger")).toEqual([]);
+  });
+
   test("another owner's contacts are never returned", () => {
     store.upsert(OTHER, BORIS);
     store.upsert(OTHER, { ...ELENA, name: "Elena Other" });

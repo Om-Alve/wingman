@@ -13,6 +13,7 @@ export function sessionDeps(
     contacts: services.contacts,
     intents: services.intents,
     workflow,
+    stt: services.stt,
     radar: (uid) => buildRadar(services, uid, services.now()),
   };
 }

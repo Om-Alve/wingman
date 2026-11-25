@@ -8,10 +8,10 @@ export const PING_INTERVAL_MS = 30_000;
 
 export type WebSocketHandle = { close(): void };
 
-function decodeText(data: RawData): string {
-  if (data instanceof ArrayBuffer) return Buffer.from(data).toString("utf8");
-  if (Array.isArray(data)) return Buffer.concat(data).toString("utf8");
-  return data.toString("utf8");
+function toBuffer(data: RawData): Buffer {
+  if (data instanceof ArrayBuffer) return Buffer.from(data);
+  if (Array.isArray(data)) return Buffer.concat(data);
+  return data;
 }
 
 export function attachWebSocket(server: Server, hub: Hub): WebSocketHandle {
@@ -28,8 +28,9 @@ export function attachWebSocket(server: Server, hub: Hub): WebSocketHandle {
     });
     socket.on("pong", () => alive.set(socket, true));
     socket.on("message", (data, isBinary) => {
-      if (isBinary) return;
-      void session.receive(parseClientMessage(decodeText(data)));
+      const bytes = toBuffer(data);
+      if (isBinary) void session.receiveAudio(bytes);
+      else void session.receive(parseClientMessage(bytes.toString("utf8")));
     });
     socket.on("error", (err) => console.warn(`[relay] socket error: ${err.message}`));
     socket.on("close", () => hub.disconnect(session));

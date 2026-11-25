@@ -8,11 +8,12 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { openDatabase } from "../db/database";
 import { seedDemo } from "../dev/seed";
 import type { IntroWorkflow } from "../intros/workflow";
+import type { SttPort } from "../ports/stt";
 import { createServices, type Services } from "../services";
 import { ALEX, ELENA, fakeDeps } from "../testing";
 import { wireRelay } from "../wiring";
 import { Hub, sessionDeps } from "./hub";
-import type { SessionDeps } from "./session";
+import { type SessionDeps, sttHints } from "./session";
 
 const DEMO_TOKEN = "tok_demo";
 const OTHER_TOKEN = "tok_other";
@@ -60,7 +61,7 @@ beforeEach(() => {
   services = createServices(
     openDatabase(":memory:"),
     fakeDeps("2026-11-25T10:00:00.000Z", { tokens: [DEMO_TOKEN, OTHER_TOKEN] }),
-    { telegram: null },
+    { telegram: null, deepgram: null },
   );
   pairDevice("demo");
   pairDevice("u_other");
@@ -181,12 +182,6 @@ describe("session before hello", () => {
 });
 
 describe("session when ready", () => {
-  const NOT_YET: ServerMessage = {
-    type: "error",
-    code: "bad_message",
-    message: "Not available yet",
-  };
-
   test.each<[string, ClientMessage, ServerMessage[]]>([
     [
       "lookup hit",
@@ -214,8 +209,12 @@ describe("session when ready", () => {
       { type: "open_dossier", contactId: "nobody" },
       [{ type: "error", code: "not_found", message: 'No contact with id "nobody"' }],
     ],
-    ["audio_start", { type: "audio_start" }, [NOT_YET]],
-    ["audio_stop", { type: "audio_stop" }, [NOT_YET]],
+    ["audio_start", { type: "audio_start" }, []],
+    [
+      "audio_stop without audio_start",
+      { type: "audio_stop" },
+      [{ type: "error", code: "bad_message", message: "Not recording" }],
+    ],
     [
       "execute of an unknown plan",
       { type: "execute", planId: "p_1", itemIds: ["a"] },
@@ -251,32 +250,32 @@ describe("session when ready", () => {
   });
 });
 
-describe("session intents", () => {
-  const PLAN_REPLY: ServerMessage = {
-    type: "plan",
-    plan: {
-      id: "id_4",
-      kind: "WARM_INTRO",
-      title: "Intro Elena -> Alex",
-      items: [
-        {
-          id: "tg_opt_in",
-          enabled: true,
-          action: {
-            kind: "TG_OPT_IN",
-            to: "alexchen",
-            text: "Want an intro to Elena (TonX) re: Even G2 distribution?",
-          },
+const PLAN_REPLY: ServerMessage = {
+  type: "plan",
+  plan: {
+    id: "id_4",
+    kind: "WARM_INTRO",
+    title: "Intro Elena -> Alex",
+    items: [
+      {
+        id: "tg_opt_in",
+        enabled: true,
+        action: {
+          kind: "TG_OPT_IN",
+          to: "alexchen",
+          text: "Want an intro to Elena (TonX) re: Even G2 distribution?",
         },
-        {
-          id: "notion_log",
-          enabled: true,
-          action: { kind: "NOTION_LOG_INTRO", summary: "Elena <-> Alex (Pending)" },
-        },
-      ],
-    },
-  };
+      },
+      {
+        id: "notion_log",
+        enabled: true,
+        action: { kind: "NOTION_LOG_INTRO", summary: "Elena <-> Alex (Pending)" },
+      },
+    ],
+  },
+};
 
+describe("session intents", () => {
   test("an intro utterance yields the plan and discard removes it without a reply", async () => {
     const client = await readySession();
     await client.receive({
@@ -343,6 +342,178 @@ describe("session intents", () => {
     await vi.advanceTimersByTimeAsync(100);
     await Promise.all([first, second]);
     expect(client.sent).toEqual([SLOW, FAST]);
+  });
+});
+
+const FRAME = new Uint8Array(3200);
+const SPOKEN = "Intro Elena to Alex about Even G2 distribution";
+
+type StubStream = {
+  hints: string[];
+  written: number[];
+  aborted: boolean;
+  onInterim(text: string): void;
+};
+
+function stubStt(finish: () => Promise<string> = async () => "") {
+  const streams: StubStream[] = [];
+  const port: SttPort = {
+    open({ hints, onInterim }) {
+      const stream: StubStream = { hints, written: [], aborted: false, onInterim };
+      streams.push(stream);
+      return {
+        write: (pcm) => {
+          stream.written.push(pcm.byteLength);
+        },
+        finish,
+        abort: () => {
+          stream.aborted = true;
+        },
+      };
+    },
+  };
+  useDeps({ stt: port });
+  return streams;
+}
+
+describe("session audio", () => {
+  test("start, frames, stop yields the interim, the final transcript, then the plan", async () => {
+    services.fakes.stt?.script([SPOKEN]);
+    const client = await readySession();
+
+    const sending = [
+      client.receive({ type: "audio_start" }),
+      ...Array.from({ length: 12 }, () => client.session.receiveAudio(FRAME)),
+      client.receive({ type: "audio_stop" }),
+    ];
+    await Promise.all(sending);
+
+    expect(client.sent).toEqual([
+      { type: "transcript", text: "Intro", final: false },
+      { type: "transcript", text: SPOKEN, final: true },
+      PLAN_REPLY,
+    ]);
+    expect(services.fakes.stt?.lastFinished()).toEqual({ frames: 12, bytes: 38_400 });
+  });
+
+  test("an empty transcript is sent as final and then routed like an empty utterance", async () => {
+    const client = await readySession();
+    await client.receive({ type: "audio_start" });
+    await client.session.receiveAudio(FRAME);
+    await client.receive({ type: "audio_stop" });
+
+    expect(client.sent).toEqual([
+      { type: "transcript", text: "", final: true },
+      { type: "error", code: "bad_message", message: "Did not catch that" },
+    ]);
+  });
+
+  test("audio_start opens a stream with the wearer's names and companies as hints", async () => {
+    const streams = stubStt();
+    const client = await readySession();
+    await client.receive({ type: "audio_start" });
+    expect(streams.map((stream) => stream.hints)).toEqual([
+      ["Alex Chen", "Elena Volkova", "Sequoia", "TonX"],
+    ]);
+  });
+
+  test("frames before hello, while idle, and after stop are ignored", async () => {
+    const streams = stubStt();
+    const client = connect();
+    await client.session.receiveAudio(FRAME);
+    await client.receive({ type: "hello", protocol: 1, deviceToken: DEMO_TOKEN });
+    await client.session.receiveAudio(FRAME);
+    await client.receive({ type: "audio_start" });
+    await client.session.receiveAudio(Uint8Array.of(1, 2));
+    await client.receive({ type: "audio_stop" });
+    await client.session.receiveAudio(FRAME);
+
+    expect(streams.map((stream) => stream.written)).toEqual([[2]]);
+  });
+
+  test("a second audio_start aborts the first stream and silences its interims", async () => {
+    const streams = stubStt();
+    const client = await readySession();
+    await client.receive({ type: "audio_start" });
+    await client.session.receiveAudio(FRAME);
+    await client.receive({ type: "audio_start" });
+    await client.session.receiveAudio(Uint8Array.of(7));
+    streams[0]?.onInterim("stale");
+    streams[1]?.onInterim("fresh");
+
+    expect(streams.map(({ written, aborted }) => ({ written, aborted }))).toEqual([
+      { written: [3200], aborted: true },
+      { written: [1], aborted: false },
+    ]);
+    expect(client.sent).toEqual([{ type: "transcript", text: "fresh", final: false }]);
+  });
+
+  test("a stream takes at most 60 seconds of audio and drops every frame past it", async () => {
+    const streams = stubStt();
+    const client = await readySession();
+    await client.receive({ type: "audio_start" });
+    for (let frame = 0; frame < 601; frame++) await client.session.receiveAudio(FRAME);
+    await client.session.receiveAudio(Uint8Array.of(1));
+
+    const written = streams[0]?.written ?? [];
+    expect(written.length).toBe(600);
+    expect(written.reduce((sum, bytes) => sum + bytes, 0)).toBe(1_920_000);
+  });
+
+  test("a frame over 64 KB is dropped", async () => {
+    const streams = stubStt();
+    const client = await readySession();
+    await client.receive({ type: "audio_start" });
+    await client.session.receiveAudio(new Uint8Array(65_537));
+    await client.session.receiveAudio(new Uint8Array(65_536));
+
+    expect(streams.map((stream) => stream.written)).toEqual([[65_536]]);
+  });
+
+  test("a finish that rejects yields upstream_failed and returns to idle", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    stubStt(() => Promise.reject(new Error("Deepgram: socket hang up")));
+    const client = await readySession();
+    await client.receive({ type: "audio_start" });
+    await client.receive({ type: "audio_stop" });
+    await client.receive({ type: "audio_stop" });
+
+    expect(client.sent).toEqual([
+      { type: "error", code: "upstream_failed", message: "Speech recognition failed" },
+      { type: "error", code: "bad_message", message: "Not recording" },
+    ]);
+    expect(logged).toHaveBeenCalledTimes(1);
+    logged.mockRestore();
+  });
+
+  test("disposing the session aborts an open stream", async () => {
+    const streams = stubStt();
+    const client = await readySession();
+    await client.receive({ type: "audio_start" });
+    hub.disconnect(client.session);
+
+    expect(streams.map((stream) => stream.aborted)).toEqual([true]);
+  });
+});
+
+describe("sttHints", () => {
+  const contact = (name: string, company: string) => ({ ...ELENA, id: name, name, company });
+
+  test("lists names, then companies, without duplicates", () => {
+    expect(
+      sttHints([
+        contact("Elena Volkova", "TonX"),
+        contact("Boris Ivanov", " TonX "),
+        contact("Maya", "Maya"),
+      ]),
+    ).toEqual(["Elena Volkova", "Boris Ivanov", "Maya", "TonX"]);
+  });
+
+  test("keeps at most 50 hints, names first", () => {
+    const many = Array.from({ length: 60 }, (_, n) => contact(`Person ${n}`, "Acme"));
+    const hints = sttHints(many);
+    expect(hints.length).toBe(50);
+    expect(hints.at(-1)).toBe("Person 49");
   });
 });
 

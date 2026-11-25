@@ -24,7 +24,7 @@ function postJson(body: unknown): RequestInit {
 
 beforeEach(() => {
   deps = fakeDeps("2026-11-25T10:01:30.900Z", { codes: ["482913"], tokens: ["tok_demo"] });
-  services = createServices(openDatabase(":memory:"), deps, { telegram: null });
+  services = createServices(openDatabase(":memory:"), deps, { telegram: null, deepgram: null });
 });
 
 describe("relay app", () => {
@@ -37,18 +37,19 @@ describe("relay app", () => {
       protocol: 1,
       database: "ok",
       uptimeSeconds: 90,
-      adapters: { calendar: "fake", llm: "fake", telegram: "fake", crm: "fake" },
+      adapters: { calendar: "fake", llm: "fake", telegram: "fake", crm: "fake", stt: "fake" },
     });
   });
 
   test("with a bot token, /health reports live Telegram and the fake Telegram routes are gone", async () => {
     services = createServices(openDatabase(":memory:"), deps, {
       telegram: { botToken: TEST_BOT_TOKEN, botUsername: TEST_BOT_USERNAME },
+      deepgram: null,
     });
     const app = appWith(true);
     const health = await app.request("/health");
     expect(await health.json()).toMatchObject({
-      adapters: { calendar: "fake", llm: "fake", telegram: "live", crm: "fake" },
+      adapters: { calendar: "fake", llm: "fake", telegram: "live", crm: "fake", stt: "fake" },
     });
     expect(services.telegramBot?.botUsername).toBe("bc_demo_bot");
     for (const [method, path] of [
@@ -61,6 +62,49 @@ describe("relay app", () => {
       });
       expect(res.status).toBe(404);
     }
+  });
+
+  test("with a Deepgram key, /health reports live stt and the fake stt routes are gone", async () => {
+    services = createServices(openDatabase(":memory:"), deps, {
+      telegram: null,
+      deepgram: { apiKey: "dg_test_key", model: "nova-3" },
+    });
+    const app = appWith(true);
+    const health = await app.request("/health");
+    expect(await health.json()).toMatchObject({
+      adapters: { calendar: "fake", llm: "fake", telegram: "fake", crm: "fake", stt: "live" },
+    });
+    const script = await app.request("/dev/stt/script", postJson({ transcripts: ["hi"] }));
+    const last = await app.request("/dev/stt/last");
+    expect([script.status, last.status]).toEqual([404, 404]);
+  });
+
+  test("dev stt routes script the fake and report the last finished stream", async () => {
+    const app = appWith(true);
+    const before = await app.request("/dev/stt/last");
+    expect(before.status).toBe(404);
+    expect(await before.json()).toEqual({ ok: false, error: "not_found" });
+
+    const scripted = await app.request(
+      "/dev/stt/script",
+      postJson({ transcripts: ["Intro Elena to Alex", "Elena"] }),
+    );
+    expect(await scripted.json()).toEqual({ ok: true });
+
+    const stream = services.stt.open({ hints: [], onInterim: () => undefined });
+    stream.write(new Uint8Array(3200));
+    stream.write(new Uint8Array(3200));
+    expect(await stream.finish()).toBe("Intro Elena to Alex");
+
+    const last = await app.request("/dev/stt/last");
+    expect(last.status).toBe(200);
+    expect(await last.json()).toEqual({ ok: true, frames: 2, bytes: 6400 });
+  });
+
+  test("POST /dev/stt/script rejects a body without a string array", async () => {
+    const res = await appWith(true).request("/dev/stt/script", postJson({ transcripts: "hi" }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ ok: false, error: "bad_request" });
   });
 
   test("CORS allows any origin", async () => {
@@ -86,6 +130,8 @@ describe("relay app", () => {
     ["GET", "/dev/telegram/outbox"],
     ["POST", "/dev/telegram/answer"],
     ["GET", "/dev/crm/rows"],
+    ["POST", "/dev/stt/script"],
+    ["GET", "/dev/stt/last"],
   ])("%s %s is a 404 when dev routes are off", async (method, path) => {
     const res = await appWith(false).request(path, {
       method,
