@@ -245,9 +245,13 @@ async function main(): Promise<void> {
       audioSent = { frames: audioSent.frames + 1, bytes: audioSent.bytes + pcm.byteLength };
       return;
     }
-    console.log(`[backchannel] event ${JSON.stringify(event)}`);
     const input = toInput(event);
-    if (input !== null) dispatch({ type: "input", input: input.type, atMs: Date.now() });
+    if (input === null) {
+      console.log(`[backchannel] ignored event ${JSON.stringify(event)}`);
+      return;
+    }
+    console.log(`[backchannel] event ${JSON.stringify(event)}`);
+    dispatch({ type: "input", input: input.type, atMs: Date.now() });
   });
 
   await display.show(shown);

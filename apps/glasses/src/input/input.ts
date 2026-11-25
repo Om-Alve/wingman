@@ -26,11 +26,19 @@ const BY_EVENT_TYPE: ReadonlyMap<OsEventTypeList, InputType> = new Map([
   [OsEventTypeList.LONG_PRESS_RELEASE_EVENT, "hold_end"],
 ]);
 
+// Protobuf omits a zero eventType, so a missing type is CLICK_EVENT. The simulator sends taps
+// as a sysEvent with only eventSource set, so a sysEvent with neither field is not a tap.
+function eventTypeOf(event: EvenHubEvent): OsEventTypeList | null {
+  const item = event.textEvent ?? event.listEvent;
+  if (item !== undefined) return item.eventType ?? OsEventTypeList.CLICK_EVENT;
+  const sys = event.sysEvent;
+  if (sys === undefined) return null;
+  if (sys.eventType !== undefined) return sys.eventType;
+  return sys.eventSource ? OsEventTypeList.CLICK_EVENT : null;
+}
+
 export function toInput(event: EvenHubEvent): Input {
-  const source = event.textEvent ?? event.listEvent ?? event.sysEvent;
-  if (source === undefined) return null;
-  // Protobuf omits a zero eventType, so a missing type is CLICK_EVENT. The simulator sends
-  // taps as a sysEvent with only eventSource set.
-  const type = BY_EVENT_TYPE.get(source.eventType ?? OsEventTypeList.CLICK_EVENT);
+  const eventType = eventTypeOf(event);
+  const type = eventType === null ? undefined : BY_EVENT_TYPE.get(eventType);
   return type === undefined ? null : { type };
 }
