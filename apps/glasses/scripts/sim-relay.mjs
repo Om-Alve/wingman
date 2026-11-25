@@ -264,33 +264,27 @@ try {
   await sim.stop();
   sim = null;
 
+  // The relay keeps running; only Vite and the simulator restart, and the page has no query.
   sim = await startSim({ ...ports, path: "/", label: "-restart" });
-  lens = await waitForLens(
-    sim,
-    -1,
-    (line) => showsRelayRadar(line) || line.body[0] === "Not paired.",
-  );
-  if (showsRelayRadar(lens)) {
-    const online = await waitForLens(
-      sim,
-      lens.id - 1,
-      (line) => showsRelayRadar(line) && line.hint === RADAR_HINT,
-    );
-    await shoot(sim, "relay-07-cold-start.png");
-    check(
-      "07 storage persisted: a cold start shows the cached radar before connecting, then goes online",
-      lens.hint === OFFLINE_HINT && logged(await sim.consoleEntries(), "[backchannel] link online"),
-      `first ${describeLens(lens)}; then ${describeLens(online)}`,
-    );
-  } else {
-    await shoot(sim, "relay-07-cold-start.png");
-    check(
-      "07 storage did not persist: a cold start shows the Not paired screen",
-      lens.title === "BACKCHANNEL" && lens.hint === "",
-      describeLens(lens),
-    );
-  }
+  lens = await waitForLens(sim, -1, (line) => showsRelayRadar(line) && line.hint === RADAR_HINT);
+  await shoot(sim, "relay-07-cold-start.png");
   secondConsole = await sim.consoleEntries();
+  const firstLens = lensLines(secondConsole)[0];
+  check(
+    "07 a cold start with no query shows the relay radar again without pairing",
+    lens.title === "BACKCHANNEL - RADAR" &&
+      !secondConsole.some((entry) => entry.message.startsWith("[backchannel] paired with")),
+    `first ${firstLens ? describeLens(firstLens) : "nothing"}; then ${describeLens(lens)}`,
+  );
+  check(
+    "07 the console shows send hello and link online",
+    logged(secondConsole, "[backchannel] send hello") &&
+      logged(secondConsole, "[backchannel] link online"),
+    secondConsole
+      .filter((entry) => /\] (send|link|paired) /.test(entry.message))
+      .map((entry) => entry.message.replace("[backchannel] ", ""))
+      .join(", "),
+  );
   writeFileSync(path.join(SIM_DIR, "relay-console-2.json"), JSON.stringify(secondConsole, null, 2));
 
   const isError = (/** @type {ConsoleEntry} */ entry) =>

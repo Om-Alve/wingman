@@ -1,5 +1,5 @@
 import { fixtureRadar } from "@backchannel/shared";
-import { describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   type FetchLike,
   forgetPairing,
@@ -49,6 +49,18 @@ describe("stored pairing and radar", () => {
     expect(await loadRadar(createMemoryStore({ [RADAR_KEY]: raw }))).toBeNull();
   });
 
+  test("saving a new pairing drops the radar cached under the previous one", async () => {
+    const store = createMemoryStore();
+    await savePairing(store, PAIRING);
+    await saveRadar(store, RADAR);
+    await savePairing(store, { relayUrl: "http://127.0.0.1:8851", deviceToken: "tok_2" });
+    expect(await loadRadar(store)).toBeNull();
+    expect(await loadPairing(store)).toEqual({
+      relayUrl: "http://127.0.0.1:8851",
+      deviceToken: "tok_2",
+    });
+  });
+
   test("forgetPairing removes the pairing and the cached radar", async () => {
     const store = createMemoryStore();
     await savePairing(store, PAIRING);
@@ -59,35 +71,106 @@ describe("stored pairing and radar", () => {
   });
 });
 
-describe("bridge store", () => {
-  function fakeBridge(accept = true) {
+describe("bridge store mirrored into localStorage", () => {
+  type BridgeMode = "accept" | "refuse" | "reject";
+
+  function fakeBridge(mode: BridgeMode = "accept") {
     const values = new Map<string, string>();
+    const failed = () => Promise.reject(new Error("bridge gone"));
     return {
       values,
       bridge: {
-        getLocalStorage: async (key: string) => values.get(key) ?? "",
-        setLocalStorage: async (key: string, value: string) => {
-          if (accept) values.set(key, value);
-          return accept;
+        getLocalStorage: (key: string) =>
+          mode === "reject" ? failed() : Promise.resolve(values.get(key) ?? ""),
+        setLocalStorage: (key: string, value: string) => {
+          if (mode === "reject") return failed();
+          if (mode === "accept") values.set(key, value);
+          return Promise.resolve(mode === "accept");
         },
       },
     };
   }
 
-  test("round trip, with the empty string meaning absent", async () => {
-    const { bridge, values } = fakeBridge();
-    const store = createBridgeStore(bridge);
-    expect(await store.get("k")).toBeNull();
+  function fakeStorage(initial: Record<string, string> = {}) {
+    const values = new Map(Object.entries(initial));
+    return {
+      values,
+      storage: {
+        getItem: (key: string) => values.get(key) ?? null,
+        setItem: (key: string, value: string) => {
+          values.set(key, value);
+        },
+        removeItem: (key: string) => {
+          values.delete(key);
+        },
+      },
+    };
+  }
+
+  beforeEach(() => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test("a write goes to both the bridge and localStorage", async () => {
+    const bridge = fakeBridge();
+    const local = fakeStorage();
+    await createBridgeStore(bridge.bridge, local.storage).set("k", "v");
+    expect([...bridge.values]).toEqual([["k", "v"]]);
+    expect([...local.values]).toEqual([["k", "v"]]);
+  });
+
+  test("a read prefers the bridge value", async () => {
+    const bridge = fakeBridge();
+    bridge.values.set("k", "from bridge");
+    const local = fakeStorage({ k: "from localStorage" });
+    expect(await createBridgeStore(bridge.bridge, local.storage).get("k")).toBe("from bridge");
+  });
+
+  test("a read falls back to localStorage when the bridge returns an empty string", async () => {
+    const local = fakeStorage({ k: "from localStorage" });
+    const store = createBridgeStore(fakeBridge().bridge, local.storage);
+    expect(await store.get("k")).toBe("from localStorage");
+  });
+
+  test("a key in neither place reads as null", async () => {
+    expect(await createBridgeStore(fakeBridge().bridge, fakeStorage().storage).get("k")).toBeNull();
+  });
+
+  test("remove clears both", async () => {
+    const bridge = fakeBridge();
+    const local = fakeStorage();
+    const store = createBridgeStore(bridge.bridge, local.storage);
     await store.set("k", "v");
-    expect(await store.get("k")).toBe("v");
     await store.remove("k");
-    expect(values.get("k")).toBe("");
+    expect(bridge.values.get("k")).toBe("");
+    expect([...local.values]).toEqual([]);
     expect(await store.get("k")).toBeNull();
   });
 
-  test("a refused write rejects", async () => {
-    const store = createBridgeStore(fakeBridge(false).bridge);
-    await expect(store.set("k", "v")).rejects.toThrow("setLocalStorage refused k");
+  test.each<[BridgeMode, string]>([
+    ["reject", "[backchannel] setLocalStorage k failed: Error: bridge gone"],
+    ["refuse", "[backchannel] setLocalStorage k failed: refused"],
+  ])("a bridge that does %s still leaves the localStorage copy usable", async (mode, warning) => {
+    const local = fakeStorage();
+    const store = createBridgeStore(fakeBridge(mode).bridge, local.storage);
+    await store.set("k", "v");
+    expect(await store.get("k")).toBe("v");
+    expect([...local.values]).toEqual([["k", "v"]]);
+    expect(console.warn).toHaveBeenCalledWith(warning);
+  });
+
+  test("a pairing saved through it survives a bridge that forgot everything", async () => {
+    const local = fakeStorage();
+    await savePairing(createBridgeStore(fakeBridge().bridge, local.storage), PAIRING);
+    const restarted = createBridgeStore(fakeBridge().bridge, local.storage);
+    expect(await loadPairing(restarted)).toEqual({
+      relayUrl: "http://127.0.0.1:8850",
+      deviceToken: "tok_1",
+    });
   });
 });
 

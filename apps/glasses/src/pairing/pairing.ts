@@ -42,8 +42,11 @@ async function read<T>(store: KeyValueStore, key: string, schema: z.ZodType<T>):
 
 export const loadPairing = (store: KeyValueStore) => read(store, PAIRING_KEY, PairingSchema);
 
-export const savePairing = (store: KeyValueStore, pairing: Pairing) =>
-  store.set(PAIRING_KEY, JSON.stringify(pairing));
+// A radar cached under an earlier pairing may come from another relay, so it goes too.
+export async function savePairing(store: KeyValueStore, pairing: Pairing): Promise<void> {
+  await store.remove(RADAR_KEY);
+  await store.set(PAIRING_KEY, JSON.stringify(pairing));
+}
 
 export const loadRadar = (store: KeyValueStore): Promise<RadarSnapshot | null> =>
   read(store, RADAR_KEY, RadarSnapshotSchema);

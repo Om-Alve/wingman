@@ -77,7 +77,7 @@ async function main(): Promise<void> {
 
   const bridge = await waitForEvenAppBridge();
   const display = createSdkDisplay(bridge);
-  const store = createBridgeStore(bridge);
+  const store = createBridgeStore(bridge, window.localStorage);
 
   if (!fixture && import.meta.env.DEV) await devPair(params, store);
   const pairing = fixture ? null : await loadPairing(store);
