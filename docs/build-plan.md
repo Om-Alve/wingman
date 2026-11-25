@@ -106,7 +106,9 @@ Each unit is one commit. The check column is what the coordinator runs before co
 | Unit | Change | Check |
 | --- | --- | --- |
 | 2.1 | `apps/relay` scaffold. Config parsing, SQLite migrations, contact and intro stores, `/health`. | `pnpm check`. Store tests on an in-memory database. `curl /health` answers from a running server. |
-| 2.2 | Pairing codes, device tokens, WebSocket hub. Glasses phone page gets the pairing form. Radar loads from the relay and caches in bridge storage. | Script pairs a client and receives a radar snapshot. Simulator shows relay data and survives a relay restart. |
+| 2.2 | Pairing codes, device tokens, WebSocket hub, radar snapshot from the stores and a fake `CalendarPort`. | Script pairs a client against a running relay, receives the snapshot, and looks up a contact. |
+| 2.3 | Glasses WebSocket link with reconnect. Pairing form on the phone page. Last snapshot cached in bridge storage. | Simulator shows relay data and recovers after a relay restart. |
+| 2.4 | Rule-based intent router and plan builder behind `LlmPort`. Fake `TelegramPort` and `CrmPort`. Execute runs a plan. | Scripted Flow B against the fakes, from utterance to an accepted intro pushed to the client. |
 
 ### Phase 3. Telegram
 
@@ -114,7 +116,7 @@ Each unit is one commit. The check column is what the coordinator runs before co
 | --- | --- | --- |
 | 3.1 | grammY bot. `/start`, reachable-contact registry, long polling in dev, live `TelegramPort`. | Bot answers `/start` in a real chat. Needs the bot token. |
 | 3.2 | Mini App. `initData` validation, onboarding, pairing code, connection status. | Mini App opens from the bot and shows a code that pairs the simulator. Needs a tunnel. |
-| 3.3 | Double-opt-in intro. Opt-in card with inline buttons, callback handlers, completion messages, push to the glasses. | Scripted run against the fake. Then a real second account taps Accept and the glasses show the confirmation. |
+| 3.3 | Live double-opt-in intro. Opt-in card with inline buttons, callback handlers, completion messages. | A real second account taps Accept and the glasses show the confirmation. |
 
 ### Phase 4. Voice and intent
 
@@ -144,7 +146,7 @@ Each unit is one commit. The check column is what the coordinator runs before co
 
 ## Order and parallelism
 
-Phase 0 blocks everything. After 0.2, phase 1 and unit 2.1 touch disjoint apps and run at the same time in separate worktrees. Each worker makes one commit on its own branch. The coordinator reviews the diff, reruns the checks, and cherry-picks it onto `main`. Unit 2.2 joins the two. Phases 3 to 5 run in order because each adds to the same relay modules. The lockfile is the one file two parallel workers both change, so the coordinator regenerates it when landing the second of a pair.
+Phase 0 blocks everything. After 0.2, phase 1 and unit 2.1 touch disjoint apps and run at the same time in separate worktrees. Each worker makes one commit on its own branch. The coordinator reviews the diff, reruns the checks, and cherry-picks it onto `main`. Unit 2.3 joins the two. Phases 3 to 5 run in order because each adds to the same relay modules. The lockfile is the one file two parallel workers both change, so the coordinator regenerates it when landing the second of a pair.
 
 ## What the coordinator needs from you
 
