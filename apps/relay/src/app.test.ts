@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "vitest";
 import { createApp } from "./app";
 import { openDatabase } from "./db/database";
 import { seedDemo } from "./dev/seed";
+import { TEST_BOT_TOKEN, TEST_BOT_USERNAME } from "./ports/intercepted-bot";
 import { createServices, type Services } from "./services";
 import { type FakeDeps, fakeDeps } from "./testing";
 import { wireRelay } from "./wiring";
@@ -23,7 +24,7 @@ function postJson(body: unknown): RequestInit {
 
 beforeEach(() => {
   deps = fakeDeps("2026-11-25T10:01:30.900Z", { codes: ["482913"], tokens: ["tok_demo"] });
-  services = createServices(openDatabase(":memory:"), deps);
+  services = createServices(openDatabase(":memory:"), deps, { telegram: null });
 });
 
 describe("relay app", () => {
@@ -38,6 +39,28 @@ describe("relay app", () => {
       uptimeSeconds: 90,
       adapters: { calendar: "fake", llm: "fake", telegram: "fake", crm: "fake" },
     });
+  });
+
+  test("with a bot token, /health reports live Telegram and the fake Telegram routes are gone", async () => {
+    services = createServices(openDatabase(":memory:"), deps, {
+      telegram: { botToken: TEST_BOT_TOKEN, botUsername: TEST_BOT_USERNAME },
+    });
+    const app = appWith(true);
+    const health = await app.request("/health");
+    expect(await health.json()).toMatchObject({
+      adapters: { calendar: "fake", llm: "fake", telegram: "live", crm: "fake" },
+    });
+    expect(services.telegramBot?.botUsername).toBe("bc_demo_bot");
+    for (const [method, path] of [
+      ["GET", "/dev/telegram/outbox"],
+      ["POST", "/dev/telegram/answer"],
+    ] as const) {
+      const res = await app.request(path, {
+        method,
+        ...(method === "POST" ? postJson({ introId: "i_1", accepted: true }) : {}),
+      });
+      expect(res.status).toBe(404);
+    }
   });
 
   test("CORS allows any origin", async () => {

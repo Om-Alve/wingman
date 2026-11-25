@@ -22,23 +22,47 @@ if (!parsed.ok) {
 const { config } = parsed;
 
 const db = openDatabase(config.databasePath);
-const services = createServices(db, {
-  now: () => new Date(),
-  newId: randomUUID,
-  ...cryptoRandom,
-});
+const services = createServices(
+  db,
+  { now: () => new Date(), newId: randomUUID, ...cryptoRandom },
+  config,
+);
 const app = createApp({ services, startedAt: new Date(), devRoutes: config.devRoutes });
 const { hub } = wireRelay(services);
 
 const server = createServer(getRequestListener(app.fetch));
 const sockets = attachWebSocket(server, hub);
 
+const { telegramBot } = services;
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function startTelegram(): void {
+  if (telegramBot === null) {
+    console.log("[relay] telegram adapter: fake");
+    return;
+  }
+  console.log(`[relay] telegram bot @${telegramBot.botUsername} polling`);
+  telegramBot.start().catch((error: unknown) => {
+    console.error(
+      `[relay] telegram bot @${telegramBot.botUsername} stopped: ${errorMessage(error)}`,
+    );
+    process.exit(1);
+  });
+}
+
 server.listen(config.port, () => {
   console.log(`[relay] listening on http://localhost:${config.port} (WebSocket ${WS_PATH})`);
   if (config.devRoutes) console.log("[relay] dev routes enabled");
+  startTelegram();
 });
 
-function shutdown(): void {
+async function shutdown(): Promise<void> {
+  await telegramBot?.stop().catch((error: unknown) => {
+    console.error(`[relay] telegram bot did not stop cleanly: ${errorMessage(error)}`);
+  });
   sockets.close();
   server.close(() => {
     db.close();
@@ -46,5 +70,5 @@ function shutdown(): void {
   });
 }
 
-process.once("SIGINT", shutdown);
-process.once("SIGTERM", shutdown);
+process.once("SIGINT", () => void shutdown());
+process.once("SIGTERM", () => void shutdown());

@@ -4,6 +4,11 @@ export type OptInAnswer = { introId: string; accepted: boolean };
 
 export type OptInHandler = (answer: OptInAnswer) => Promise<{ reply: string }>;
 
+export type InviteOpened = { introId: string; handle: string | undefined };
+
+// A null reply means the handler already sent the person what they need.
+export type InviteHandler = (event: InviteOpened) => Promise<{ reply: string | null }>;
+
 export interface TelegramPort {
   canReach(handle: string): Promise<boolean>;
   sendOptIn(input: {
@@ -14,6 +19,7 @@ export interface TelegramPort {
   sendMessage(input: { toHandle: string; text: string }): Promise<{ messageId: number }>;
   inviteLink(introId: string): string;
   onOptInAnswer(handler: OptInHandler): void;
+  onInviteOpened(handler: InviteHandler): void;
 }
 
 export type OutboxEntry =
@@ -23,6 +29,7 @@ export type OutboxEntry =
 export type FakeTelegram = TelegramPort & {
   readonly outbox: readonly OutboxEntry[];
   answer(introId: string, accepted: boolean): Promise<{ reply: string }>;
+  openInvite(introId: string, handle: string | undefined): Promise<{ reply: string | null }>;
 };
 
 export const FAKE_BOT_USERNAME = "backchannel_demo_bot";
@@ -31,6 +38,7 @@ export function createFakeTelegram({ reachable }: { reachable: readonly string[]
   const reachableHandles = new Set(reachable.map(normalizeHandle));
   const outbox: OutboxEntry[] = [];
   let handler: OptInHandler | null = null;
+  let inviteHandler: InviteHandler | null = null;
 
   return {
     outbox,
@@ -62,6 +70,16 @@ export function createFakeTelegram({ reachable }: { reachable: readonly string[]
     async answer(introId, accepted) {
       if (handler === null) throw new Error("No opt-in answer handler is registered");
       return handler({ introId, accepted });
+    },
+
+    onInviteOpened(next) {
+      inviteHandler = next;
+    },
+
+    async openInvite(introId, handle) {
+      if (inviteHandler === null) throw new Error("No invite handler is registered");
+      if (handle !== undefined) reachableHandles.add(normalizeHandle(handle));
+      return inviteHandler({ introId, handle });
     },
   };
 }

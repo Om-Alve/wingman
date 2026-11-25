@@ -18,5 +18,6 @@ export function wireRelay(services: Services): { hub: Hub; workflow: IntroWorkfl
   });
   const hub = new Hub(sessionDeps(services, workflow));
   services.telegram.onOptInAnswer(workflow.answerOptIn);
+  services.telegram.onInviteOpened(workflow.openInvite);
   return { hub, workflow };
 }

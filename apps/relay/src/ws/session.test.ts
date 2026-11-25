@@ -60,6 +60,7 @@ beforeEach(() => {
   services = createServices(
     openDatabase(":memory:"),
     fakeDeps("2026-11-25T10:00:00.000Z", { tokens: [DEMO_TOKEN, OTHER_TOKEN] }),
+    { telegram: null },
   );
   pairDevice("demo");
   pairDevice("u_other");

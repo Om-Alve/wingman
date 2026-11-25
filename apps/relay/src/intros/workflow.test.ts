@@ -91,6 +91,7 @@ function workflow(
     },
   });
   port.onOptInAnswer(created.answerOptIn);
+  port.onInviteOpened(created.openInvite);
   return created;
 }
 
@@ -372,5 +373,81 @@ describe("answerOptIn", () => {
     expect(notified).toEqual([[UID, { type: "intro_update", intro: summary("CONNECTED") }]]);
     expect(refreshed).toEqual([UID]);
     expect(logged).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("openInvite", () => {
+  let unreachable: FakeTelegram;
+
+  beforeEach(() => {
+    unreachable = createFakeTelegram({ reachable: [] });
+  });
+
+  async function invited(port: FakeTelegram = unreachable): Promise<void> {
+    await workflow({ telegram: port }).execute(UID, "p_1", BOTH);
+    notified = [];
+    refreshed = [];
+  }
+
+  test("person B opening the link gets the opt-in card and the wearer sees it pending", async () => {
+    await invited();
+    expect(await unreachable.openInvite("i_1", "@AlexChen")).toEqual({ reply: null });
+
+    expect(unreachable.outbox).toEqual([
+      { kind: "opt_in", toHandle: "alexchen", text: OPT_IN_TEXT, introId: "i_1", messageId: 1 },
+    ]);
+    expect(intros.get("i_1")).toMatchObject({ status: "PENDING_OPT_IN", telegramMessageId: 1 });
+    expect(crm.rows.map((row) => row.status)).toEqual(["PENDING_OPT_IN"]);
+    expect(notified).toEqual([[UID, { type: "intro_update", intro: summary("PENDING_OPT_IN") }]]);
+    expect(refreshed).toEqual([UID]);
+  });
+
+  test("an unknown intro is no longer valid", async () => {
+    await invited();
+    expect(await unreachable.openInvite("i_missing", "alexchen")).toEqual({
+      reply: "This invite is no longer valid.",
+    });
+  });
+
+  test.each([
+    ["another handle", "elena_tonx"],
+    ["no handle", undefined],
+  ])("a sender with %s is told the invite is for someone else", async (_label, handle) => {
+    await invited();
+    expect(await unreachable.openInvite("i_1", handle)).toEqual({
+      reply: "This invite is for someone else.",
+    });
+    expect(unreachable.outbox).toEqual([]);
+    expect(intros.get("i_1")?.status).toBe("DRAFT");
+    expect(notified).toEqual([]);
+  });
+
+  test("an intro that already went out has already been seen", async () => {
+    await sent();
+    expect(await telegram.openInvite("i_1", "alexchen")).toEqual({
+      reply: "You have already seen this intro.",
+    });
+    expect(telegram.outbox).toHaveLength(1);
+    expect(notified).toEqual([]);
+  });
+
+  test("a card that fails to send asks for another try and leaves the intro DRAFT", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const broken: FakeTelegram = {
+      ...unreachable,
+      sendOptIn: () => Promise.reject(new Error("telegram down")),
+    };
+    await invited(broken);
+
+    expect(await broken.openInvite("i_1", "alexchen")).toEqual({
+      reply: "Something went wrong. Try the link again.",
+    });
+    expect(intros.get("i_1")?.status).toBe("DRAFT");
+    expect(crm.rows.map((row) => row.status)).toEqual(["DRAFT"]);
+    expect(notified).toEqual([]);
+    expect(refreshed).toEqual([]);
+    expect(logged).toHaveBeenCalledWith(
+      "[relay] invite opt-in for intro i_1: Failed: telegram down",
+    );
   });
 });

@@ -1,15 +1,22 @@
 import type { Database } from "./db/database";
 import { createIntentService, type IntentService } from "./intents/service";
 import { createPairing, type Pairing, type PairingDeps } from "./pairing/pairing";
-import { type AdapterModes, createAdapters, type Fakes } from "./ports/adapters";
+import {
+  type AdapterConfig,
+  type AdapterModes,
+  createAdapters,
+  type Fakes,
+} from "./ports/adapters";
 import type { CalendarPort } from "./ports/calendar";
 import type { CrmPort } from "./ports/crm";
 import type { LlmPort } from "./ports/llm";
 import type { TelegramPort } from "./ports/telegram";
+import type { TelegramBotControl } from "./ports/telegram-grammy";
 import { type ContactStore, createContactStore } from "./stores/contacts";
 import type { StoreDeps } from "./stores/deps";
 import { createIntroStore, type IntroStore } from "./stores/intros";
 import { createPlanStore, type PlanStore } from "./stores/plans";
+import { createTelegramChatStore, type TelegramChatStore } from "./stores/telegram-chats";
 
 export type Services = {
   db: Database;
@@ -17,6 +24,7 @@ export type Services = {
   contacts: ContactStore;
   intros: IntroStore;
   plans: PlanStore;
+  telegramChats: TelegramChatStore;
   intents: IntentService;
   pairing: Pairing;
   calendar: CalendarPort;
@@ -25,12 +33,14 @@ export type Services = {
   crm: CrmPort;
   adapterModes: AdapterModes;
   fakes: Fakes;
+  telegramBot: TelegramBotControl | null;
 };
 
 export type ServiceDeps = StoreDeps & PairingDeps;
 
-export function createServices(db: Database, deps: ServiceDeps): Services {
-  const adapters = createAdapters();
+export function createServices(db: Database, deps: ServiceDeps, config: AdapterConfig): Services {
+  const telegramChats = createTelegramChatStore(db, deps);
+  const adapters = createAdapters(config, { telegramChats });
   const contacts = createContactStore(db, deps);
   const intros = createIntroStore(db, deps);
   const plans = createPlanStore(db, deps);
@@ -40,6 +50,7 @@ export function createServices(db: Database, deps: ServiceDeps): Services {
     contacts,
     intros,
     plans,
+    telegramChats,
     intents: createIntentService({
       llm: adapters.ports.llm,
       contacts,
@@ -54,5 +65,6 @@ export function createServices(db: Database, deps: ServiceDeps): Services {
     crm: adapters.ports.crm,
     adapterModes: adapters.modes,
     fakes: adapters.fakes,
+    telegramBot: adapters.telegramBot,
   };
 }

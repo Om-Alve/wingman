@@ -10,6 +10,7 @@ export type ClaimedPlan = { plan: ActionPlan; introId: string | null };
 export type PlanStore = {
   save(input: { uid: string; introId: string | null; plan: ActionPlan }): void;
   get(uid: string, planId: string): StoredPlan | null;
+  findByIntro(introId: string): StoredPlan | null;
   discard(uid: string, planId: string): { introId: string | null } | null;
   claimForExecution(uid: string, planId: string): ClaimedPlan | "not_found" | "already_executed";
 };
@@ -38,6 +39,9 @@ export function createPlanStore(db: Database, deps: Pick<StoreDeps, "now">): Pla
   const selectRow = db.prepare(
     "SELECT plan_json, intro_id, executed_at FROM plans WHERE uid = ? AND id = ?",
   );
+  const selectByIntro = db.prepare(
+    "SELECT plan_json, intro_id, executed_at FROM plans WHERE intro_id = ? ORDER BY created_at, id LIMIT 1",
+  );
   const deleteUnexecuted = db.prepare(
     "DELETE FROM plans WHERE uid = ? AND id = ? AND executed_at IS NULL RETURNING intro_id",
   );
@@ -54,6 +58,11 @@ export function createPlanStore(db: Database, deps: Pick<StoreDeps, "now">): Pla
     },
 
     get,
+
+    findByIntro(introId) {
+      const row = selectByIntro.get(introId);
+      return row === undefined ? null : parsePlanRow(row);
+    },
 
     discard(uid, planId) {
       const row = deleteUnexecuted.get(uid, planId);

@@ -62,6 +62,12 @@ describe("plan store", () => {
     expect(plans.get(OTHER, "p_1")).toBeNull();
   });
 
+  test("findByIntro returns the intro's plan and null for an intro without one", () => {
+    plans.save({ uid: UID, introId: draftIntro(), plan: PLAN });
+    expect(plans.findByIntro("i_1")).toEqual({ plan: PLAN, introId: "i_1", executedAt: null });
+    expect(plans.findByIntro("i_missing")).toBeNull();
+  });
+
   test("discard deletes the plan and returns its intro id", () => {
     plans.save({ uid: UID, introId: draftIntro(), plan: PLAN });
     expect(plans.discard(UID, "p_1")).toEqual({ introId: "i_1" });

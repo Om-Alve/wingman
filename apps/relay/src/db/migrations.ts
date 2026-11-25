@@ -73,4 +73,18 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX plans_uid ON plans (uid);
     `,
   },
+  {
+    id: 4,
+    sql: `
+      CREATE TABLE telegram_chats (
+        telegram_user_id INTEGER PRIMARY KEY,
+        chat_id INTEGER NOT NULL,
+        handle TEXT,
+        first_name TEXT NOT NULL,
+        started_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE UNIQUE INDEX telegram_chats_handle ON telegram_chats (handle) WHERE handle IS NOT NULL;
+    `,
+  },
 ];

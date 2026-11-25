@@ -46,6 +46,27 @@ describe("fake Telegram", () => {
     expect(answers).toEqual([{ introId: "i_1", accepted: true }]);
   });
 
+  test("openInvite makes the opener reachable, then invokes the invite handler", async () => {
+    const telegram = createFakeTelegram({ reachable: [] });
+    const reachableDuringHandler: boolean[] = [];
+    const events: unknown[] = [];
+    telegram.onInviteOpened(async (event) => {
+      events.push(event);
+      reachableDuringHandler.push(await telegram.canReach("alexchen"));
+      return { reply: null };
+    });
+    expect(await telegram.openInvite("i_1", "@AlexChen")).toEqual({ reply: null });
+    expect(events).toEqual([{ introId: "i_1", handle: "@AlexChen" }]);
+    expect(reachableDuringHandler).toEqual([true]);
+    expect(telegram.outbox).toEqual([]);
+  });
+
+  test("openInvite with no handler registered throws a clear error", async () => {
+    await expect(createFakeTelegram({ reachable: [] }).openInvite("i_1", "x")).rejects.toThrow(
+      "No invite handler is registered",
+    );
+  });
+
   test("answer with no handler registered throws a clear error", async () => {
     await expect(createFakeTelegram({ reachable: [] }).answer("i_1", true)).rejects.toThrow(
       "No opt-in answer handler is registered",
