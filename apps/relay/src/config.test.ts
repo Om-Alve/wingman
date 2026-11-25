@@ -12,6 +12,7 @@ describe("parseConfig", () => {
         devRoutes: false,
         telegram: null,
         deepgram: null,
+        anthropic: null,
       },
     });
   });
@@ -26,6 +27,7 @@ describe("parseConfig", () => {
         devRoutes: false,
         telegram: null,
         deepgram: null,
+        anthropic: null,
       },
     });
   });
@@ -39,6 +41,7 @@ describe("parseConfig", () => {
         devRoutes: false,
         telegram: null,
         deepgram: null,
+        anthropic: null,
       },
     });
   });
@@ -52,6 +55,7 @@ describe("parseConfig", () => {
         devRoutes: false,
         telegram: null,
         deepgram: null,
+        anthropic: null,
       },
     });
   });
@@ -70,6 +74,7 @@ describe("parseConfig", () => {
         devRoutes,
         telegram: null,
         deepgram: null,
+        anthropic: null,
       },
     });
   });
@@ -190,5 +195,49 @@ describe("parseConfig Deepgram", () => {
       ok: false,
       problems: ["DEEPGRAM_MODEL must be a Deepgram model name such as nova-3"],
     });
+  });
+});
+
+describe("parseConfig Anthropic", () => {
+  test("a key alone selects Claude with the claude-haiku-5-5 model", () => {
+    const parsed = parseConfig({ ANTHROPIC_API_KEY: "sk-ant-test-123" });
+    expect(parsed.ok && parsed.config.anthropic).toEqual({
+      apiKey: "sk-ant-test-123",
+      model: "claude-haiku-5-5",
+    });
+  });
+
+  test("ANTHROPIC_MODEL overrides the model", () => {
+    const parsed = parseConfig({
+      ANTHROPIC_API_KEY: "sk-ant-test-123",
+      ANTHROPIC_MODEL: "claude-sonnet-5",
+    });
+    expect(parsed.ok && parsed.config.anthropic).toEqual({
+      apiKey: "sk-ant-test-123",
+      model: "claude-sonnet-5",
+    });
+  });
+
+  test("no key, or a blank key, gives no Claude even with a model set", () => {
+    const unset = parseConfig({ ANTHROPIC_MODEL: "claude-sonnet-5" });
+    const blank = parseConfig({ ANTHROPIC_API_KEY: "", ANTHROPIC_MODEL: "" });
+    expect(unset.ok && unset.config.anthropic).toBe(null);
+    expect(blank.ok && blank.config.anthropic).toBe(null);
+  });
+
+  test("rejects a key with whitespace", () => {
+    expect(parseConfig({ ANTHROPIC_API_KEY: "sk-ant test" })).toEqual({
+      ok: false,
+      problems: ["ANTHROPIC_API_KEY must not contain whitespace"],
+    });
+  });
+
+  test("rejects a model that is not a Claude model id", () => {
+    expect(parseConfig({ ANTHROPIC_API_KEY: "sk-ant-test-123", ANTHROPIC_MODEL: "gpt-5" })).toEqual(
+      {
+        ok: false,
+        problems: ["ANTHROPIC_MODEL must be a Claude model id such as claude-haiku-5-5"],
+      },
+    );
   });
 });

@@ -6,12 +6,15 @@ export type TelegramConfig = { botToken: string; botUsername: string };
 
 export type DeepgramConfig = { apiKey: string; model: string };
 
+export type AnthropicConfig = { apiKey: string; model: string };
+
 export type Config = {
   port: number;
   databasePath: string;
   devRoutes: boolean;
   telegram: TelegramConfig | null;
   deepgram: DeepgramConfig | null;
+  anthropic: AnthropicConfig | null;
 };
 
 export type ConfigResult = { ok: true; config: Config } | { ok: false; problems: string[] };
@@ -19,6 +22,9 @@ export type ConfigResult = { ok: true; config: Config } | { ok: false; problems:
 export const RELAY_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const IN_MEMORY = ":memory:";
+
+// The fastest current Claude model. It accepts the forced tool choice that intent routing sends.
+export const DEFAULT_ANTHROPIC_MODEL = "claude-haiku-5-5";
 
 const EnvSchema = z
   .object({
@@ -59,6 +65,16 @@ const EnvSchema = z
         error: "must be a Deepgram model name such as nova-3",
       })
       .default("nova-3"),
+    ANTHROPIC_API_KEY: z
+      .string()
+      .regex(/^\S+$/, { error: "must not contain whitespace" })
+      .optional(),
+    ANTHROPIC_MODEL: z
+      .string()
+      .regex(/^claude-[a-z0-9.-]+$/, {
+        error: `must be a Claude model id such as ${DEFAULT_ANTHROPIC_MODEL}`,
+      })
+      .default(DEFAULT_ANTHROPIC_MODEL),
   })
   .superRefine((env, ctx) => {
     const token = env.TELEGRAM_BOT_TOKEN !== undefined;
@@ -92,6 +108,8 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     TELEGRAM_BOT_USERNAME: unlessBlank(env.TELEGRAM_BOT_USERNAME),
     DEEPGRAM_API_KEY: unlessBlank(env.DEEPGRAM_API_KEY),
     DEEPGRAM_MODEL: unlessBlank(env.DEEPGRAM_MODEL),
+    ANTHROPIC_API_KEY: unlessBlank(env.ANTHROPIC_API_KEY),
+    ANTHROPIC_MODEL: unlessBlank(env.ANTHROPIC_MODEL),
   });
   if (!parsed.success) {
     return {
@@ -104,6 +122,8 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     TELEGRAM_BOT_USERNAME: botUsername,
     DEEPGRAM_API_KEY: deepgramKey,
     DEEPGRAM_MODEL: deepgramModel,
+    ANTHROPIC_API_KEY: anthropicKey,
+    ANTHROPIC_MODEL: anthropicModel,
   } = parsed.data;
   return {
     ok: true,
@@ -114,6 +134,8 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
       telegram:
         botToken === undefined || botUsername === undefined ? null : { botToken, botUsername },
       deepgram: deepgramKey === undefined ? null : { apiKey: deepgramKey, model: deepgramModel },
+      anthropic:
+        anthropicKey === undefined ? null : { apiKey: anthropicKey, model: anthropicModel },
     },
   };
 }

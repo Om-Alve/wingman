@@ -24,7 +24,11 @@ function postJson(body: unknown): RequestInit {
 
 beforeEach(() => {
   deps = fakeDeps("2026-11-25T10:01:30.900Z", { codes: ["482913"], tokens: ["tok_demo"] });
-  services = createServices(openDatabase(":memory:"), deps, { telegram: null, deepgram: null });
+  services = createServices(openDatabase(":memory:"), deps, {
+    telegram: null,
+    deepgram: null,
+    anthropic: null,
+  });
 });
 
 describe("relay app", () => {
@@ -45,6 +49,7 @@ describe("relay app", () => {
     services = createServices(openDatabase(":memory:"), deps, {
       telegram: { botToken: TEST_BOT_TOKEN, botUsername: TEST_BOT_USERNAME },
       deepgram: null,
+      anthropic: null,
     });
     const app = appWith(true);
     const health = await app.request("/health");
@@ -68,6 +73,7 @@ describe("relay app", () => {
     services = createServices(openDatabase(":memory:"), deps, {
       telegram: null,
       deepgram: { apiKey: "dg_test_key", model: "nova-3" },
+      anthropic: null,
     });
     const app = appWith(true);
     const health = await app.request("/health");
@@ -77,6 +83,18 @@ describe("relay app", () => {
     const script = await app.request("/dev/stt/script", postJson({ transcripts: ["hi"] }));
     const last = await app.request("/dev/stt/last");
     expect([script.status, last.status]).toEqual([404, 404]);
+  });
+
+  test("with an Anthropic key, /health reports live llm", async () => {
+    services = createServices(openDatabase(":memory:"), deps, {
+      telegram: null,
+      deepgram: null,
+      anthropic: { apiKey: "sk-ant-test-key", model: "claude-haiku-5-5" },
+    });
+    const health = await appWith(false).request("/health");
+    expect(await health.json()).toMatchObject({
+      adapters: { calendar: "fake", llm: "live", telegram: "fake", crm: "fake", stt: "fake" },
+    });
   });
 
   test("dev stt routes script the fake and report the last finished stream", async () => {

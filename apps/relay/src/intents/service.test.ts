@@ -6,7 +6,7 @@ import {
 } from "@backchannel/shared";
 import { beforeEach, describe, expect, test } from "vitest";
 import { type Database, openDatabase } from "../db/database";
-import { createRuleBasedLlm, type LlmPort } from "../ports/llm";
+import { createRuleBasedLlm, type LlmPort, type RouteIntentInput } from "../ports/llm";
 import { type ContactStore, createContactStore } from "../stores/contacts";
 import { createIntroStore, type IntroStore } from "../stores/intros";
 import { createPlanStore, type PlanStore } from "../stores/plans";
@@ -100,6 +100,48 @@ describe("intent service handleUtterance", () => {
   ])("%s", async (_label, transcript, expected) => {
     expect(await service().handleUtterance(UID, transcript)).toEqual(expected);
     expect(intros.countByRequester(UID)).toBe(0);
+  });
+
+  test("routes the transcript with the wearer's contacts as known people", async () => {
+    contacts.upsert(OTHER, { ...MAYA, id: "zoe-other", name: "Zoe Other", company: "Elsewhere" });
+    const inputs: RouteIntentInput[] = [];
+    const llm: LlmPort = {
+      ...createRuleBasedLlm(),
+      routeIntent: async (input) => {
+        inputs.push(input);
+        return { kind: "LOOKUP", query: "Maya" };
+      },
+    };
+    expect(await service(llm).handleUtterance(UID, "who is Myra?")).toEqual({
+      type: "dossier",
+      dossier: MAYA,
+    });
+    expect(inputs).toEqual([
+      {
+        transcript: "who is Myra?",
+        knownPeople: [
+          { name: "Alex Chen", company: "Sequoia" },
+          { name: "Elena Volkova", company: "TonX" },
+          { name: "Maya Patel", company: "Even Realities" },
+        ],
+      },
+    ]);
+  });
+
+  test("passes at most 50 known people", async () => {
+    for (let n = 10; n < 70; n++) {
+      contacts.upsert(UID, { ...MAYA, id: `p-${n}`, name: `Person ${n}`, company: `Co ${n}` });
+    }
+    const counts: number[] = [];
+    const llm: LlmPort = {
+      ...createRuleBasedLlm(),
+      routeIntent: async ({ transcript, knownPeople }) => {
+        counts.push(knownPeople.length);
+        return { kind: "UNKNOWN", transcript };
+      },
+    };
+    await service(llm).handleUtterance(UID, "hmm");
+    expect(counts).toEqual([50]);
   });
 
   test("FOLLOW_UP is not available yet", async () => {

@@ -31,6 +31,8 @@ const error = (code: ErrorCode, message: string): ServerMessage => ({
 
 const noMatch = (query: string): ServerMessage => error("not_found", `No match for "${query}"`);
 
+const KNOWN_PEOPLE_LIMIT = 50;
+
 export function createIntentService(deps: IntentServiceDeps): IntentService {
   const { llm, contacts, intros, plans, newId } = deps;
 
@@ -91,7 +93,11 @@ export function createIntentService(deps: IntentServiceDeps): IntentService {
 
   return {
     async handleUtterance(uid, transcript) {
-      const intent = await llm.routeIntent(transcript);
+      const knownPeople = contacts
+        .listAll(uid)
+        .slice(0, KNOWN_PEOPLE_LIMIT)
+        .map(({ name, company }) => ({ name, company }));
+      const intent = await llm.routeIntent({ transcript, knownPeople });
       return dispatch(uid, intent.kind, intent);
     },
 

@@ -1,3 +1,4 @@
+import Anthropic from "@anthropic-ai/sdk";
 import { FIXTURE_CONTACTS } from "@backchannel/shared";
 import { Bot } from "grammy";
 import type { Config } from "../config";
@@ -5,6 +6,7 @@ import type { TelegramChatStore } from "../stores/telegram-chats";
 import { type CalendarPort, createFakeCalendar } from "./calendar";
 import { type CrmPort, createFakeCrm, type FakeCrm } from "./crm";
 import { createRuleBasedLlm, type LlmPort } from "./llm";
+import { createClaudeLlm } from "./llm-claude";
 import { createScriptedStt, type ScriptedStt, type SttPort } from "./stt";
 import { createDeepgramStt } from "./stt-deepgram";
 import { createFakeTelegram, type FakeTelegram, type TelegramPort } from "./telegram";
@@ -35,7 +37,7 @@ export type Adapters = {
   telegramBot: TelegramBotControl | null;
 };
 
-export type AdapterConfig = Pick<Config, "telegram" | "deepgram">;
+export type AdapterConfig = Pick<Config, "telegram" | "deepgram" | "anthropic">;
 
 export type AdapterStores = { telegramChats: TelegramChatStore };
 
@@ -44,6 +46,8 @@ type TelegramAdapter =
   | { mode: "live"; port: GrammyTelegram };
 
 type SttAdapter = { mode: "fake"; port: ScriptedStt } | { mode: "live"; port: SttPort };
+
+type LlmAdapter = { mode: AdapterMode; port: LlmPort };
 
 const FIXTURE_HANDLES = FIXTURE_CONTACTS.flatMap((contact) =>
   contact.telegramHandle === undefined ? [] : [contact.telegramHandle],
@@ -70,19 +74,29 @@ function selectStt(config: AdapterConfig): SttAdapter {
     : { mode: "live", port: createDeepgramStt(config.deepgram) };
 }
 
+function selectLlm(config: AdapterConfig): LlmAdapter {
+  const rules = createRuleBasedLlm();
+  if (config.anthropic === null) return { mode: "fake", port: rules };
+  const { apiKey, model } = config.anthropic;
+  // The adapter's own timeout bounds each call, and the rules answer when a call fails.
+  const client = new Anthropic({ apiKey, maxRetries: 0 });
+  return { mode: "live", port: createClaudeLlm({ client, model, fallback: rules }) };
+}
+
 export function createAdapters(config: AdapterConfig, stores: AdapterStores): Adapters {
   const telegram = selectTelegram(config, stores);
   const stt = selectStt(config);
+  const llm = selectLlm(config);
   const crm = createFakeCrm();
   return {
     ports: {
       calendar: createFakeCalendar(),
-      llm: createRuleBasedLlm(),
+      llm: llm.port,
       telegram: telegram.port,
       crm,
       stt: stt.port,
     },
-    modes: { calendar: "fake", llm: "fake", telegram: telegram.mode, crm: "fake", stt: stt.mode },
+    modes: { calendar: "fake", llm: llm.mode, telegram: telegram.mode, crm: "fake", stt: stt.mode },
     fakes: {
       telegram: telegram.mode === "fake" ? telegram.port : null,
       crm,

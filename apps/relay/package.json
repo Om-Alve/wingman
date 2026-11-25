@@ -8,9 +8,11 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "smoke": "node scripts/pair-smoke.mjs",
-    "smoke:flow-b": "node scripts/flow-b-smoke.mjs"
+    "smoke:flow-b": "node scripts/flow-b-smoke.mjs",
+    "eval:llm": "tsx scripts/llm-eval.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.13.0",
     "@backchannel/shared": "workspace:*",
     "@hono/node-server": "^2.1.11",
     "grammy": "^1.48.0",

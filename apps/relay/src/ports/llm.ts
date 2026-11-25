@@ -1,17 +1,15 @@
 import type { ContactDossier, Intent } from "@backchannel/shared";
 
+export type KnownPerson = { name: string; company: string };
+
+export type RouteIntentInput = { transcript: string; knownPeople: KnownPerson[] };
+
+export type DraftInput = { personA: ContactDossier; personB: ContactDossier; context: string };
+
 export interface LlmPort {
-  routeIntent(transcript: string): Promise<Intent>;
-  draftOptIn(input: {
-    personA: ContactDossier;
-    personB: ContactDossier;
-    context: string;
-  }): Promise<string>;
-  draftIntro(input: {
-    personA: ContactDossier;
-    personB: ContactDossier;
-    context: string;
-  }): Promise<string>;
+  routeIntent(input: RouteIntentInput): Promise<Intent>;
+  draftOptIn(input: DraftInput): Promise<string>;
+  draftIntro(input: DraftInput): Promise<string>;
 }
 
 const DEFAULT_INTRO_CONTEXT = "a quick intro";
@@ -50,7 +48,7 @@ function routeByRules(transcript: string): Intent {
 
 export function createRuleBasedLlm(): LlmPort {
   return {
-    async routeIntent(transcript) {
+    async routeIntent({ transcript }) {
       return routeByRules(transcript);
     },
     async draftOptIn({ personA, context }) {

@@ -43,7 +43,16 @@ describe("rule-based LLM routeIntent", () => {
     ["   \t ", { kind: "UNKNOWN", transcript: "" }],
     ["?", { kind: "UNKNOWN", transcript: "" }],
   ])("%j", async (transcript, expected) => {
-    expect(await llm.routeIntent(transcript)).toEqual(expected);
+    expect(await llm.routeIntent({ transcript, knownPeople: [] })).toEqual(expected);
+  });
+
+  test("ignores known people", async () => {
+    expect(
+      await llm.routeIntent({
+        transcript: "Alina from tonics",
+        knownPeople: [{ name: "Elena Volkova", company: "TonX" }],
+      }),
+    ).toEqual({ kind: "LOOKUP", query: "Alina from tonics" });
   });
 });
 

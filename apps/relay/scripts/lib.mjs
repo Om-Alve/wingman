@@ -62,6 +62,7 @@ export async function startRelay(devRoutes) {
       DATABASE_PATH: join(dir, "relay.db"),
       DEV_ROUTES: devRoutes ? "1" : "0",
       DEEPGRAM_API_KEY: "",
+      ANTHROPIC_API_KEY: "",
     },
     stdio: ["ignore", "inherit", "inherit"],
   });
