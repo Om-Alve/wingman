@@ -22,6 +22,7 @@ import { createTelegramChatStore, type TelegramChatStore } from "./stores/telegr
 export type Services = {
   db: Database;
   now: () => Date;
+  newId: () => string;
   contacts: ContactStore;
   intros: IntroStore;
   plans: PlanStore;
@@ -49,6 +50,7 @@ export function createServices(db: Database, deps: ServiceDeps, config: AdapterC
   return {
     db,
     now: deps.now,
+    newId: deps.newId,
     contacts,
     intros,
     plans,

@@ -11,7 +11,13 @@ let deps: FakeDeps;
 let services: Services;
 
 function appWith(devRoutes: boolean) {
-  return createApp({ services, startedAt: new Date("2026-11-25T10:00:00.000Z"), devRoutes });
+  return createApp({
+    services,
+    startedAt: new Date("2026-11-25T10:00:00.000Z"),
+    devRoutes,
+    telegram: null,
+    miniappDist: "/nonexistent/miniapp/dist",
+  });
 }
 
 function postJson(body: unknown): RequestInit {

@@ -41,6 +41,7 @@ test("a target who had not started the bot opens the invite, gets the card, and 
     bot,
     botUsername: TEST_BOT_USERNAME,
     chats: createTelegramChatStore(db, deps),
+    miniAppUrl: null,
   });
   const notified: [string, ServerMessage][] = [];
   const workflow = createIntroWorkflow({

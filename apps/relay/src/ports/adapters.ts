@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { FIXTURE_CONTACTS } from "@backchannel/shared";
 import { Bot } from "grammy";
-import type { Config } from "../config";
+import { type Config, miniappUrl } from "../config";
 import type { TelegramChatStore } from "../stores/telegram-chats";
 import { type CalendarPort, createFakeCalendar } from "./calendar";
 import { type CrmPort, createFakeCrm, type FakeCrm } from "./crm";
@@ -37,7 +37,8 @@ export type Adapters = {
   telegramBot: TelegramBotControl | null;
 };
 
-export type AdapterConfig = Pick<Config, "telegram" | "deepgram" | "anthropic">;
+export type AdapterConfig = Pick<Config, "telegram" | "deepgram" | "anthropic"> &
+  Partial<Pick<Config, "publicUrl">>;
 
 export type AdapterStores = { telegramChats: TelegramChatStore };
 
@@ -58,12 +59,14 @@ function selectTelegram(config: AdapterConfig, stores: AdapterStores): TelegramA
     return { mode: "fake", port: createFakeTelegram({ reachable: FIXTURE_HANDLES }) };
   }
   const { botToken, botUsername } = config.telegram;
+  const publicUrl = config.publicUrl ?? null;
   return {
     mode: "live",
     port: createGrammyTelegram({
       bot: new Bot(botToken),
       botUsername,
       chats: stores.telegramChats,
+      miniAppUrl: publicUrl === null ? null : miniappUrl(publicUrl),
     }),
   };
 }

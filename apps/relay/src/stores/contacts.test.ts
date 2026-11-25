@@ -122,4 +122,13 @@ describe("contact store", () => {
     expect(store.search(OWNER, "tonx").map((dossier) => dossier.name)).toEqual(["Elena Volkova"]);
     expect(store.search("u_stranger", "elena")).toEqual([]);
   });
+
+  test("remove deletes only the owner's row and reports whether one existed", () => {
+    store.upsert(OTHER, ELENA);
+    expect(store.remove(OWNER, "elena-volkova")).toBe(true);
+    expect(store.remove(OWNER, "elena-volkova")).toBe(false);
+    expect(store.remove(OWNER, "c_boris")).toBe(false);
+    expect(store.listAll(OWNER).map((dossier) => dossier.id)).toEqual(["alex-chen"]);
+    expect(store.listAll(OTHER).map((dossier) => dossier.id)).toEqual(["elena-volkova"]);
+  });
 });

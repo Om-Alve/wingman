@@ -87,4 +87,8 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE UNIQUE INDEX telegram_chats_handle ON telegram_chats (handle) WHERE handle IS NOT NULL;
     `,
   },
+  {
+    id: 5,
+    sql: "ALTER TABLE users ADD COLUMN telegram_handle TEXT;",
+  },
 ];

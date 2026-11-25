@@ -35,6 +35,7 @@ export type IntroStore = {
   setNotionRow(id: string, notionRowId: string): boolean;
   radarCounts(requesterUid: string, dayStartIso: string): RadarCounts;
   countByRequester(requesterUid: string): number;
+  listByRequester(requesterUid: string): IntroSummary[];
 };
 
 const IntroRowSchema = z.object({
@@ -101,6 +102,14 @@ export function createIntroStore(db: Database, deps: StoreDeps): IntroStore {
   const countByRequester = db.prepare(
     "SELECT COUNT(*) AS count FROM intros WHERE requester_uid = ?",
   );
+  const selectByRequester = db.prepare(
+    "SELECT * FROM intros WHERE requester_uid = ? ORDER BY updated_at DESC, id",
+  );
+
+  const summarizeRow = (row: unknown): IntroSummary => {
+    const { intro, updatedAt } = parseIntroRow(row);
+    return summarizeIntro(intro, updatedAt);
+  };
 
   const read = (id: string): StoredIntro | null => {
     const row = selectById.get(id);
@@ -163,10 +172,7 @@ export function createIntroStore(db: Database, deps: StoreDeps): IntroStore {
     },
 
     radarCounts(requesterUid, dayStartIso) {
-      const pending = selectPending.all(requesterUid).map((row) => {
-        const { intro, updatedAt } = parseIntroRow(row);
-        return summarizeIntro(intro, updatedAt);
-      });
+      const pending = selectPending.all(requesterUid).map(summarizeRow);
       const since = new Date(dayStartIso).toISOString();
       const counted = CountRowSchema.parse(countConnectedSince.get(requesterUid, since));
       return { pending, connectedToday: counted.count };
@@ -174,6 +180,10 @@ export function createIntroStore(db: Database, deps: StoreDeps): IntroStore {
 
     countByRequester(requesterUid) {
       return CountRowSchema.parse(countByRequester.get(requesterUid)).count;
+    },
+
+    listByRequester(requesterUid) {
+      return selectByRequester.all(requesterUid).map(summarizeRow);
     },
   };
 }

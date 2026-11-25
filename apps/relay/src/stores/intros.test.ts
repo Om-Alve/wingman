@@ -207,3 +207,75 @@ describe("intro store", () => {
     expect(store.radarCounts(REQUESTER, "2026-11-24T00:00:00.000Z").connectedToday).toBe(2);
   });
 });
+
+describe("intro store ordering", () => {
+  const summary = (id: string, context: string, status: string, updatedAt: string) => ({
+    id,
+    personAName: "Elena Volkova",
+    personBName: "Alex Chen",
+    context,
+    status,
+    updatedAt,
+  });
+
+  function storeWithIds(ids: readonly string[]): IntroStore {
+    deps = fakeDeps("2026-11-25T09:00:00.000Z", { ids });
+    return createIntroStore(openDatabase(":memory:"), deps);
+  }
+
+  function sent(intros: IntroStore, context: string): void {
+    const created = intros.createDraft({
+      requesterUid: REQUESTER,
+      personA: ELENA,
+      personB: ALEX,
+      context,
+    });
+    intros.apply(created.id, { type: "send" });
+  }
+
+  test("radarCounts breaks a tie on updated_at by id, whatever the insert order", () => {
+    const intros = storeWithIds(["i_c", "i_a", "i_b"]);
+    sent(intros, "third");
+    sent(intros, "first");
+    sent(intros, "second");
+    expect(intros.radarCounts(REQUESTER, "2026-11-25T00:00:00.000Z").pending).toEqual([
+      summary("i_a", "first", "PENDING_OPT_IN", "2026-11-25T09:00:00.000Z"),
+      summary("i_b", "second", "PENDING_OPT_IN", "2026-11-25T09:00:00.000Z"),
+      summary("i_c", "third", "PENDING_OPT_IN", "2026-11-25T09:00:00.000Z"),
+    ]);
+  });
+
+  test("listByRequester returns every status newest first, ties by id, one requester only", () => {
+    const intros = storeWithIds(["i_c", "i_a", "i_d", "i_x"]);
+    sent(intros, "tied c");
+    sent(intros, "tied a");
+    deps.setNow("2026-11-25T09:30:00.000Z");
+    intros.createDraft({
+      requesterUid: REQUESTER,
+      personA: ELENA,
+      personB: ALEX,
+      context: "draft",
+    });
+    intros.createDraft({ requesterUid: "u_other", personA: ELENA, personB: ALEX, context: "x" });
+    deps.setNow("2026-11-25T10:00:00.000Z");
+    intros.apply("i_c", { type: "accept" });
+    expect(intros.listByRequester(REQUESTER)).toEqual([
+      summary("i_c", "tied c", "CONNECTED", "2026-11-25T10:00:00.000Z"),
+      summary("i_d", "draft", "DRAFT", "2026-11-25T09:30:00.000Z"),
+      summary("i_a", "tied a", "PENDING_OPT_IN", "2026-11-25T09:00:00.000Z"),
+    ]);
+    expect(intros.listByRequester("u_nobody")).toEqual([]);
+  });
+
+  test("listByRequester breaks a tie on updated_at by id", () => {
+    const intros = storeWithIds(["i_c", "i_a", "i_b"]);
+    sent(intros, "third");
+    sent(intros, "first");
+    sent(intros, "second");
+    expect(intros.listByRequester(REQUESTER).map((intro) => intro.id)).toEqual([
+      "i_a",
+      "i_b",
+      "i_c",
+    ]);
+  });
+});

@@ -4,8 +4,9 @@ import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { getRequestListener } from "@hono/node-server";
 import { createApp } from "./app";
-import { parseConfig, RELAY_DIR } from "./config";
+import { miniappUrl, parseConfig, RELAY_DIR } from "./config";
 import { openDatabase } from "./db/database";
+import { MINIAPP_BUILD_COMMAND, miniappBuilt } from "./miniapp/static";
 import { cryptoRandom } from "./pairing/pairing";
 import { createServices } from "./services";
 import { wireRelay } from "./wiring";
@@ -27,7 +28,13 @@ const services = createServices(
   { now: () => new Date(), newId: randomUUID, ...cryptoRandom },
   config,
 );
-const app = createApp({ services, startedAt: new Date(), devRoutes: config.devRoutes });
+const app = createApp({
+  services,
+  startedAt: new Date(),
+  devRoutes: config.devRoutes,
+  telegram: config.telegram,
+  miniappDist: config.miniappDist,
+});
 const { hub } = wireRelay(services);
 
 const server = createServer(getRequestListener(app.fetch));
@@ -56,6 +63,16 @@ function startTelegram(): void {
 server.listen(config.port, () => {
   console.log(`[relay] listening on http://localhost:${config.port} (WebSocket ${WS_PATH})`);
   if (config.devRoutes) console.log("[relay] dev routes enabled");
+  console.log(
+    config.publicUrl === null
+      ? "[relay] mini app: no PUBLIC_URL, bot button disabled"
+      : `[relay] mini app at ${miniappUrl(config.publicUrl)}`,
+  );
+  if (!miniappBuilt(config.miniappDist)) {
+    console.log(
+      `[relay] mini app not built in ${config.miniappDist}; run ${MINIAPP_BUILD_COMMAND}`,
+    );
+  }
   console.log(`[relay] stt adapter: ${services.adapterModes.stt}`);
   console.log(
     `[relay] llm adapter: ${config.anthropic === null ? "fake" : `live (${config.anthropic.model})`}`,

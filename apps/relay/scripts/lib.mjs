@@ -51,7 +51,7 @@ function withTimeout(promise, label) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-export async function startRelay(devRoutes) {
+export async function startRelay(devRoutes, env = {}) {
   const dir = mkdtempSync(join(tmpdir(), "relay-smoke-"));
   const port = await sparePort();
   const child = spawn(process.execPath, ["--import", "tsx", "src/main.ts"], {
@@ -63,6 +63,7 @@ export async function startRelay(devRoutes) {
       DEV_ROUTES: devRoutes ? "1" : "0",
       DEEPGRAM_API_KEY: "",
       ANTHROPIC_API_KEY: "",
+      ...env,
     },
     stdio: ["ignore", "inherit", "inherit"],
   });

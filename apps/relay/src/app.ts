@@ -1,11 +1,22 @@
-import { PROTOCOL_VERSION } from "@backchannel/shared";
+import { MINIAPP_PATHS, PROTOCOL_VERSION } from "@backchannel/shared";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { z } from "zod";
+import type { TelegramConfig } from "./config";
 import { seedDemo } from "./dev/seed";
+import { createMiniappApi } from "./miniapp/api";
+import { miniappStaticHandler } from "./miniapp/static";
 import type { Services } from "./services";
 
-export type AppDeps = { services: Services; startedAt: Date; devRoutes: boolean };
+export type AppDeps = {
+  services: Services;
+  startedAt: Date;
+  devRoutes: boolean;
+  telegram: TelegramConfig | null;
+  miniappDist: string;
+};
+
+const MINIAPP_ROOT = MINIAPP_PATHS.app.replace(/\/$/, "");
 
 const DEMO_USER = { uid: "demo", name: "Demo Wearer" } as const;
 
@@ -15,7 +26,13 @@ const OptInAnswerBodySchema = z.object({ introId: z.string(), accepted: z.boolea
 
 const SttScriptBodySchema = z.object({ transcripts: z.array(z.string()) });
 
-export function createApp({ services, startedAt, devRoutes }: AppDeps): Hono {
+export function createApp({
+  services,
+  startedAt,
+  devRoutes,
+  telegram,
+  miniappDist,
+}: AppDeps): Hono {
   const { db, now, pairing } = services;
   const app = new Hono();
 
@@ -82,6 +99,21 @@ export function createApp({ services, startedAt, devRoutes }: AppDeps): Hono {
       return c.json({ ok: true, frames: last.frames, bytes: last.bytes });
     });
   }
+
+  app.route(
+    "/",
+    createMiniappApi({
+      services,
+      auth: { botToken: telegram?.botToken ?? null, devRoutes },
+      botUsername: telegram?.botUsername ?? null,
+    }),
+  );
+
+  app.get(MINIAPP_ROOT, (c) => {
+    const query = new URL(c.req.url).search;
+    return c.redirect(`${MINIAPP_PATHS.app}${query}`);
+  });
+  app.get(`${MINIAPP_PATHS.app}*`, miniappStaticHandler(miniappDist));
 
   app.notFound((c) => c.json({ ok: false, error: "not_found" }, 404));
 

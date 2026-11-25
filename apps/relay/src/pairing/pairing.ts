@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
+import { normalizeHandle } from "@backchannel/shared";
 import { z } from "zod";
 import { type Database, transaction } from "../db/database";
 
@@ -14,8 +15,18 @@ export type RedeemFailure = "unknown_code" | "expired" | "already_used";
 
 export type RedeemResult = { ok: true; deviceToken: string } | { ok: false; reason: RedeemFailure };
 
+export type UserRecord = {
+  uid: string;
+  name: string;
+  telegram: { userId: number; handle: string | undefined } | null;
+};
+
+export type DeviceSummary = { count: number; lastSeenAtIso: string | null };
+
 export type Pairing = {
   ensureUser(uid: string, name: string): void;
+  upsertUser(user: UserRecord): void;
+  deviceSummary(uid: string): DeviceSummary;
   issueCode(uid: string): IssuedCode;
   redeem(code: string): RedeemResult;
   authenticate(deviceToken: string): { uid: string } | null;
@@ -40,6 +51,11 @@ const CodeRowSchema = z.object({
 });
 type CodeRow = z.infer<typeof CodeRowSchema>;
 
+const DeviceSummaryRowSchema = z.object({
+  count: z.number().int(),
+  last_seen_at: z.string().nullable(),
+});
+
 type CodeState = { kind: "redeemable"; uid: string } | { kind: "rejected"; reason: RedeemFailure };
 
 function classifyCode(row: CodeRow | null, now: Date): CodeState {
@@ -52,6 +68,16 @@ function classifyCode(row: CodeRow | null, now: Date): CodeState {
 export function createPairing(db: Database, deps: PairingDeps): Pairing {
   const insertUser = db.prepare(
     "INSERT INTO users (uid, name, created_at) VALUES (?, ?, ?) ON CONFLICT (uid) DO NOTHING",
+  );
+  const upsertUserRow = db.prepare(`
+    INSERT INTO users (uid, name, telegram_user_id, telegram_handle, created_at) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT (uid) DO UPDATE SET
+      name = excluded.name,
+      telegram_user_id = excluded.telegram_user_id,
+      telegram_handle = excluded.telegram_handle
+  `);
+  const selectDeviceSummary = db.prepare(
+    "SELECT COUNT(*) AS count, MAX(last_seen_at) AS last_seen_at FROM devices WHERE uid = ?",
   );
   const selectCode = db.prepare(
     "SELECT uid, expires_at, redeemed_at FROM pairing_codes WHERE code = ?",
@@ -87,6 +113,22 @@ export function createPairing(db: Database, deps: PairingDeps): Pairing {
   return {
     ensureUser(uid, name) {
       insertUser.run(uid, name, deps.now().toISOString());
+    },
+
+    upsertUser({ uid, name, telegram }) {
+      const handle = telegram?.handle;
+      upsertUserRow.run(
+        uid,
+        name,
+        telegram?.userId ?? null,
+        handle === undefined ? null : normalizeHandle(handle),
+        deps.now().toISOString(),
+      );
+    },
+
+    deviceSummary(uid) {
+      const row = DeviceSummaryRowSchema.parse(selectDeviceSummary.get(uid));
+      return { count: row.count, lastSeenAtIso: row.last_seen_at };
     },
 
     issueCode(uid) {

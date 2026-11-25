@@ -9,6 +9,7 @@
     "test": "vitest run",
     "smoke": "node scripts/pair-smoke.mjs",
     "smoke:flow-b": "node scripts/flow-b-smoke.mjs",
+    "smoke:miniapp": "tsx scripts/miniapp-smoke.mjs",
     "eval:llm": "tsx scripts/llm-eval.mjs"
   },
   "dependencies": {

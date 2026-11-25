@@ -13,11 +13,19 @@ export type TelegramBotControl = {
 
 export type GrammyTelegram = TelegramPort & TelegramBotControl;
 
-export type GrammyTelegramDeps = { bot: Bot; botUsername: string; chats: TelegramChatStore };
+export type GrammyTelegramDeps = {
+  bot: Bot;
+  botUsername: string;
+  chats: TelegramChatStore;
+  miniAppUrl: string | null;
+};
 
 export const WELCOME_TEXT =
   "Backchannel lets people you know introduce you to people they meet, and it asks you first. " +
   "Intros you are invited to will arrive here.";
+export const NO_MINIAPP_TEXT =
+  "The Backchannel Mini App opens from here once the relay has a public HTTPS URL.";
+export const OPEN_MINIAPP_TEXT = "Open Backchannel";
 export const POINT_TO_START_TEXT = "Send /start to see what this bot does.";
 export const UNKNOWN_ACTION_TEXT = "Unknown action";
 export const ANSWER_FAILED_TEXT = "Something went wrong. Try again.";
@@ -59,10 +67,15 @@ function messageText(ctx: Context): string | undefined {
   return message !== undefined && "text" in message ? message.text : undefined;
 }
 
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 export function createGrammyTelegram({
   bot,
   botUsername,
   chats,
+  miniAppUrl,
 }: GrammyTelegramDeps): GrammyTelegram {
   let optInHandler: OptInHandler | null = null;
   let inviteHandler: InviteHandler | null = null;
@@ -117,7 +130,15 @@ export function createGrammyTelegram({
   bot.command("start", async (ctx) => {
     const introId = parseInvitePayload(ctx.match);
     if (introId === null) {
-      await ctx.reply(WELCOME_TEXT);
+      if (miniAppUrl === null) {
+        await ctx.reply(`${WELCOME_TEXT} ${NO_MINIAPP_TEXT}`);
+        return;
+      }
+      await ctx.reply(WELCOME_TEXT, {
+        reply_markup: {
+          inline_keyboard: [[{ text: OPEN_MINIAPP_TEXT, web_app: { url: miniAppUrl } }]],
+        },
+      });
       return;
     }
     if (inviteHandler === null) throw new Error("No invite handler is registered");
@@ -168,7 +189,18 @@ export function createGrammyTelegram({
       inviteHandler = handler;
     },
 
-    start: () => bot.start(),
+    async start() {
+      if (miniAppUrl !== null) {
+        await bot.api
+          .setChatMenuButton({
+            menu_button: { type: "web_app", text: OPEN_MINIAPP_TEXT, web_app: { url: miniAppUrl } },
+          })
+          .catch((error: unknown) => {
+            console.error(`[relay] telegram menu button not set: ${errorMessage(error)}`);
+          });
+      }
+      return bot.start();
+    },
 
     stop: () => bot.stop(),
   };

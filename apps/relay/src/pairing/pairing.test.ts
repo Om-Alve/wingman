@@ -119,6 +119,84 @@ describe("pairing", () => {
       { uid: "u_wearer", name: "Wearer" },
     ]);
   });
+
+  test("upsertUser inserts once, then updates a changed name or handle", () => {
+    const users = () =>
+      db
+        .prepare(
+          "SELECT uid, name, telegram_user_id, telegram_handle, created_at FROM users WHERE uid = 'tg:42'",
+        )
+        .all();
+    const ada = { uid: "tg:42", name: "Ada", telegram: { userId: 42, handle: "Ada_W" } };
+    pairing.upsertUser(ada);
+    deps.setNow("2026-11-25T11:00:00.000Z");
+    pairing.upsertUser(ada);
+    expect(users()).toEqual([
+      {
+        uid: "tg:42",
+        name: "Ada",
+        telegram_user_id: 42,
+        telegram_handle: "ada_w",
+        created_at: "2026-11-25T10:00:00.000Z",
+      },
+    ]);
+
+    const renamed = {
+      uid: "tg:42",
+      name: "Ada Lovelace",
+      telegram: { userId: 42, handle: "countess" },
+    };
+    pairing.upsertUser(renamed);
+    pairing.upsertUser(renamed);
+    expect(users()).toEqual([
+      {
+        uid: "tg:42",
+        name: "Ada Lovelace",
+        telegram_user_id: 42,
+        telegram_handle: "countess",
+        created_at: "2026-11-25T10:00:00.000Z",
+      },
+    ]);
+
+    pairing.upsertUser({ uid: "tg:42", name: "Ada", telegram: { userId: 42, handle: undefined } });
+    expect(users()).toEqual([
+      {
+        uid: "tg:42",
+        name: "Ada",
+        telegram_user_id: 42,
+        telegram_handle: null,
+        created_at: "2026-11-25T10:00:00.000Z",
+      },
+    ]);
+
+    pairing.upsertUser({ uid: "dev:ada", name: "Ada Dev", telegram: null });
+    pairing.upsertUser({ uid: "dev:ada", name: "Ada Renamed", telegram: null });
+    expect(
+      db
+        .prepare(
+          "SELECT uid, name, telegram_user_id, telegram_handle FROM users WHERE uid = 'dev:ada'",
+        )
+        .all(),
+    ).toEqual([
+      { uid: "dev:ada", name: "Ada Renamed", telegram_user_id: null, telegram_handle: null },
+    ]);
+  });
+
+  test("deviceSummary counts a user's devices and reports the latest last-seen time", () => {
+    expect(pairing.deviceSummary("u_wearer")).toEqual({ count: 0, lastSeenAtIso: null });
+    pairing.issueCode("u_wearer");
+    pairing.redeem("111111");
+    deps.setNow("2026-11-25T10:05:00.000Z");
+    pairing.issueCode("u_wearer");
+    pairing.redeem("222222");
+    deps.setNow("2026-11-25T10:07:00.000Z");
+    pairing.authenticate(TOKEN_A);
+    expect(pairing.deviceSummary("u_wearer")).toEqual({
+      count: 2,
+      lastSeenAtIso: "2026-11-25T10:07:00.000Z",
+    });
+    expect(pairing.deviceSummary("u_other")).toEqual({ count: 0, lastSeenAtIso: null });
+  });
 });
 
 describe("cryptoRandom", () => {

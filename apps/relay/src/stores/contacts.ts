@@ -9,6 +9,7 @@ export type ContactStore = {
   findByHandle(ownerUid: string, handle: string): ContactDossier | null;
   search(ownerUid: string, query: string): ContactDossier[];
   listAll(ownerUid: string): ContactDossier[];
+  remove(ownerUid: string, id: string): boolean;
 };
 
 const SEARCH_LIMIT = 5;
@@ -53,6 +54,7 @@ export function createContactStore(db: Database, deps: StoreDeps): ContactStore 
   const selectByOwner = db.prepare(
     "SELECT dossier_json FROM contacts WHERE owner_uid = ? ORDER BY name COLLATE NOCASE, id",
   );
+  const deleteRow = db.prepare("DELETE FROM contacts WHERE owner_uid = ? AND id = ?");
 
   return {
     upsert(ownerUid, dossier) {
@@ -90,6 +92,10 @@ export function createContactStore(db: Database, deps: StoreDeps): ContactStore 
 
     listAll(ownerUid) {
       return selectByOwner.all(ownerUid).map(parseDossierRow);
+    },
+
+    remove(ownerUid, id) {
+      return Number(deleteRow.run(ownerUid, id).changes) > 0;
     },
   };
 }

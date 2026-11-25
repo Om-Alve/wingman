@@ -1,5 +1,6 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { MINIAPP_PATHS } from "@backchannel/shared";
 import { z } from "zod";
 
 export type TelegramConfig = { botToken: string; botUsername: string };
@@ -15,13 +16,41 @@ export type Config = {
   telegram: TelegramConfig | null;
   deepgram: DeepgramConfig | null;
   anthropic: AnthropicConfig | null;
+  publicUrl: string | null;
+  miniappDist: string;
 };
+
+export function miniappUrl(publicUrl: string): string {
+  return `${publicUrl}${MINIAPP_PATHS.app}`;
+}
 
 export type ConfigResult = { ok: true; config: Config } | { ok: false; problems: string[] };
 
 export const RELAY_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
+export const REPO_ROOT = resolve(RELAY_DIR, "../..");
+
 const IN_MEMORY = ":memory:";
+
+const PublicUrlSchema = z.string().transform((raw, ctx) => {
+  const url = URL.parse(raw);
+  if (url === null) {
+    ctx.addIssue({ code: "custom", message: "must be an absolute https:// URL" });
+    return z.NEVER;
+  }
+  if (url.protocol !== "https:") {
+    ctx.addIssue({
+      code: "custom",
+      message: "must start with https://, because Telegram opens Mini Apps only over HTTPS",
+    });
+    return z.NEVER;
+  }
+  if (url.search !== "" || url.hash !== "" || raw.includes("?") || raw.includes("#")) {
+    ctx.addIssue({ code: "custom", message: "must not have a query or fragment" });
+    return z.NEVER;
+  }
+  return url.href.replace(/\/$/, "");
+});
 
 // The fastest current Claude model. It accepts the forced tool choice that intent routing sends.
 export const DEFAULT_ANTHROPIC_MODEL = "claude-haiku-5-5";
@@ -75,6 +104,12 @@ const EnvSchema = z
         error: `must be a Claude model id such as ${DEFAULT_ANTHROPIC_MODEL}`,
       })
       .default(DEFAULT_ANTHROPIC_MODEL),
+    PUBLIC_URL: PublicUrlSchema.optional(),
+    MINIAPP_DIST: z
+      .string()
+      .min(1)
+      .default("apps/miniapp/dist")
+      .transform((path) => resolve(REPO_ROOT, path)),
   })
   .superRefine((env, ctx) => {
     const token = env.TELEGRAM_BOT_TOKEN !== undefined;
@@ -110,6 +145,8 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     DEEPGRAM_MODEL: unlessBlank(env.DEEPGRAM_MODEL),
     ANTHROPIC_API_KEY: unlessBlank(env.ANTHROPIC_API_KEY),
     ANTHROPIC_MODEL: unlessBlank(env.ANTHROPIC_MODEL),
+    PUBLIC_URL: unlessBlank(env.PUBLIC_URL),
+    MINIAPP_DIST: unlessBlank(env.MINIAPP_DIST),
   });
   if (!parsed.success) {
     return {
@@ -136,6 +173,8 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
       deepgram: deepgramKey === undefined ? null : { apiKey: deepgramKey, model: deepgramModel },
       anthropic:
         anthropicKey === undefined ? null : { apiKey: anthropicKey, model: anthropicModel },
+      publicUrl: parsed.data.PUBLIC_URL ?? null,
+      miniappDist: parsed.data.MINIAPP_DIST,
     },
   };
 }

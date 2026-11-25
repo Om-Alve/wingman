@@ -1,6 +1,8 @@
 import { join, resolve } from "node:path";
 import { describe, expect, test } from "vitest";
-import { parseConfig, RELAY_DIR } from "./config";
+import { parseConfig, RELAY_DIR, REPO_ROOT } from "./config";
+
+const DEFAULT_MINIAPP_DIST = join(REPO_ROOT, "apps", "miniapp", "dist");
 
 describe("parseConfig", () => {
   test("applies defaults on an empty env", () => {
@@ -13,6 +15,8 @@ describe("parseConfig", () => {
         telegram: null,
         deepgram: null,
         anthropic: null,
+        publicUrl: null,
+        miniappDist: DEFAULT_MINIAPP_DIST,
       },
     });
   });
@@ -28,6 +32,8 @@ describe("parseConfig", () => {
         telegram: null,
         deepgram: null,
         anthropic: null,
+        publicUrl: null,
+        miniappDist: DEFAULT_MINIAPP_DIST,
       },
     });
   });
@@ -42,6 +48,8 @@ describe("parseConfig", () => {
         telegram: null,
         deepgram: null,
         anthropic: null,
+        publicUrl: null,
+        miniappDist: DEFAULT_MINIAPP_DIST,
       },
     });
   });
@@ -56,6 +64,8 @@ describe("parseConfig", () => {
         telegram: null,
         deepgram: null,
         anthropic: null,
+        publicUrl: null,
+        miniappDist: DEFAULT_MINIAPP_DIST,
       },
     });
   });
@@ -75,6 +85,8 @@ describe("parseConfig", () => {
         telegram: null,
         deepgram: null,
         anthropic: null,
+        publicUrl: null,
+        miniappDist: DEFAULT_MINIAPP_DIST,
       },
     });
   });
@@ -239,5 +251,62 @@ describe("parseConfig Anthropic", () => {
         problems: ["ANTHROPIC_MODEL must be a Claude model id such as claude-haiku-5-5"],
       },
     );
+  });
+});
+
+describe("parseConfig PUBLIC_URL", () => {
+  test.each([
+    ["https://bc.trycloudflare.com", "https://bc.trycloudflare.com"],
+    ["https://bc.trycloudflare.com/", "https://bc.trycloudflare.com"],
+    ["https://relay.example/backchannel/", "https://relay.example/backchannel"],
+    ["https://relay.example:8443", "https://relay.example:8443"],
+  ])("accepts %s as %s", (raw, publicUrl) => {
+    const parsed = parseConfig({ PUBLIC_URL: raw });
+    expect(parsed.ok && parsed.config.publicUrl).toBe(publicUrl);
+  });
+
+  test("unset or blank gives no public URL", () => {
+    const unset = parseConfig({});
+    const blank = parseConfig({ PUBLIC_URL: "" });
+    expect(unset.ok && unset.config.publicUrl).toBe(null);
+    expect(blank.ok && blank.config.publicUrl).toBe(null);
+  });
+
+  test("rejects http, because Telegram opens Mini Apps only over HTTPS", () => {
+    expect(parseConfig({ PUBLIC_URL: "http://localhost:8787" })).toEqual({
+      ok: false,
+      problems: [
+        "PUBLIC_URL must start with https://, because Telegram opens Mini Apps only over HTTPS",
+      ],
+    });
+  });
+
+  test.each(["not a url", "bc.trycloudflare.com", "/miniapp"])("rejects %j", (raw) => {
+    expect(parseConfig({ PUBLIC_URL: raw })).toEqual({
+      ok: false,
+      problems: ["PUBLIC_URL must be an absolute https:// URL"],
+    });
+  });
+
+  test("rejects a query or fragment", () => {
+    expect(parseConfig({ PUBLIC_URL: "https://relay.example/?x=1" })).toEqual({
+      ok: false,
+      problems: ["PUBLIC_URL must not have a query or fragment"],
+    });
+  });
+});
+
+describe("parseConfig MINIAPP_DIST", () => {
+  test("defaults to apps/miniapp/dist under the repository root", () => {
+    expect(REPO_ROOT).toBe(resolve(RELAY_DIR, "..", ".."));
+    const parsed = parseConfig({});
+    expect(parsed.ok && parsed.config.miniappDist).toBe(join(REPO_ROOT, "apps/miniapp/dist"));
+  });
+
+  test("a relative path resolves against the repository root, an absolute one stays", () => {
+    const relative = parseConfig({ MINIAPP_DIST: "build/miniapp" });
+    const absolute = parseConfig({ MINIAPP_DIST: "/srv/miniapp" });
+    expect(relative.ok && relative.config.miniappDist).toBe(join(REPO_ROOT, "build", "miniapp"));
+    expect(absolute.ok && absolute.config.miniappDist).toBe("/srv/miniapp");
   });
 });

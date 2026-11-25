@@ -20,6 +20,9 @@ const CARD = { messageId: 41, text: CARD_TEXT };
 const WELCOME =
   "Backchannel lets people you know introduce you to people they meet, and it asks you first. " +
   "Intros you are invited to will arrive here.";
+const NO_MINIAPP =
+  "The Backchannel Mini App opens from here once the relay has a public HTTPS URL.";
+const MINIAPP_URL = "https://bc.trycloudflare.com/miniapp/";
 
 let intercepted: InterceptedBot;
 let calls: RecordedCall[];
@@ -30,7 +33,12 @@ beforeEach(() => {
   intercepted = interceptedBot();
   calls = intercepted.calls;
   chats = createTelegramChatStore(openDatabase(":memory:"), fakeDeps("2026-11-25T10:00:00.000Z"));
-  telegram = createGrammyTelegram({ bot: intercepted.bot, botUsername: TEST_BOT_USERNAME, chats });
+  telegram = createGrammyTelegram({
+    bot: intercepted.bot,
+    botUsername: TEST_BOT_USERNAME,
+    chats,
+    miniAppUrl: null,
+  });
 });
 
 afterEach(() => {
@@ -50,7 +58,7 @@ function answeringWith(reply: string): void {
 }
 
 describe("grammY Telegram adapter", () => {
-  test("/start registers the chat and sends the welcome", async () => {
+  test("/start registers the chat and, with no public URL, sends the welcome with no markup", async () => {
     await intercepted.bot.handleUpdate(textUpdate(ALEX, "/start"));
     expect(chats.findByUserId(501)).toEqual({
       telegramUserId: 501,
@@ -58,7 +66,9 @@ describe("grammY Telegram adapter", () => {
       handle: "alexchen",
       firstName: "Alex",
     });
-    expect(calls).toEqual([{ method: "sendMessage", payload: { chat_id: 501, text: WELCOME } }]);
+    expect(calls).toEqual([
+      { method: "sendMessage", payload: { chat_id: 501, text: `${WELCOME} ${NO_MINIAPP}` } },
+    ]);
   });
 
   test("canReach is false before /start and true after", async () => {
@@ -234,4 +244,79 @@ describe("grammY Telegram adapter", () => {
       "Intro id not ok cannot be a Telegram start parameter",
     );
   });
+});
+
+describe("grammY Telegram adapter with a Mini App URL", () => {
+  beforeEach(() => {
+    intercepted = interceptedBot();
+    calls = intercepted.calls;
+    telegram = createGrammyTelegram({
+      bot: intercepted.bot,
+      botUsername: TEST_BOT_USERNAME,
+      chats,
+      miniAppUrl: MINIAPP_URL,
+    });
+  });
+
+  test("/start sends the welcome with one Open Backchannel web_app button", async () => {
+    await intercepted.bot.handleUpdate(textUpdate(ALEX, "/start"));
+    expect(calls).toEqual([
+      {
+        method: "sendMessage",
+        payload: {
+          chat_id: 501,
+          text: WELCOME,
+          reply_markup: {
+            inline_keyboard: [
+              [
+                {
+                  text: "Open Backchannel",
+                  web_app: { url: "https://bc.trycloudflare.com/miniapp/" },
+                },
+              ],
+            ],
+          },
+        },
+      },
+    ]);
+  });
+
+  test("start sets the web_app menu button once, then polls", async () => {
+    const polling = vi.spyOn(intercepted.bot, "start").mockResolvedValue(undefined);
+    await telegram.start();
+    expect(calls).toEqual([
+      {
+        method: "setChatMenuButton",
+        payload: {
+          menu_button: {
+            type: "web_app",
+            text: "Open Backchannel",
+            web_app: { url: "https://bc.trycloudflare.com/miniapp/" },
+          },
+        },
+      },
+    ]);
+    expect(polling).toHaveBeenCalledTimes(1);
+  });
+
+  test("a failed setChatMenuButton is logged and polling still starts", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const polling = vi.spyOn(intercepted.bot, "start").mockResolvedValue(undefined);
+    intercepted.bot.api.config.use(async (prev, method, payload, signal) => {
+      if (method === "setChatMenuButton") throw new Error("Bad Request: invalid url");
+      return prev(method, payload, signal);
+    });
+    await telegram.start();
+    expect(polling).toHaveBeenCalledTimes(1);
+    expect(logged.mock.calls).toEqual([
+      ["[relay] telegram menu button not set: Bad Request: invalid url"],
+    ]);
+  });
+});
+
+test("without a Mini App URL, start does not touch the menu button", async () => {
+  const polling = vi.spyOn(intercepted.bot, "start").mockResolvedValue(undefined);
+  await telegram.start();
+  expect(calls).toEqual([]);
+  expect(polling).toHaveBeenCalledTimes(1);
 });
