@@ -18,7 +18,9 @@ One pnpm workspace rooted at `backchannel/`.
 
 ## Design decisions
 
-**Every third-party service sits behind a port with a fake and a live adapter.** The ports are `TelegramPort`, `CrmPort`, `MailPort`, `CalendarPort`, `SttPort`, and `LlmPort`. Config parsing picks the live adapter when its credentials exist and the fake otherwise. `GET /health` reports which is which. Every unit can be verified before its credentials arrive, and the demo never depends on a service that is down.
+**Every third-party service sits behind a port with a fake and a live adapter.** The ports are `TelegramPort`, `CrmPort`, `MailPort`, `CalendarPort`, `SttPort`, and `LlmPort`. Each port is defined in the unit that first calls it, together with its fake. Config parsing picks the live adapter when its credentials exist and the fake otherwise. `GET /health` reports which is which. Every unit can be verified before its credentials arrive, and the demo never depends on a service that is down.
+
+**The glasses talk to the relay through one `RelayLink` port.** It sends a `ClientMessage` and delivers each `ServerMessage`. A fixture link answers from the demo dataset in `packages/shared`, so the plugin runs with no relay. Unit 2.2 adds the WebSocket link.
 
 **Three structures carry the domain.** They live in `packages/shared` and are chosen before any logic is written.
 
@@ -63,13 +65,16 @@ type Screen =
 
 **Telegram chat history is a stretch.** The Bot API cannot read the wearer's private chats. The core dossier reads Notion, Gmail, Calendar, and what the bot has seen. A GramJS reader is unit 6.4.
 
-**The lens is drawn with text containers and an app-drawn cursor.** `docs/even-hub-sdk-notes.md` records that a list container cannot change without a full page rebuild, which flickers on hardware, while `textContainerUpgrade` does not flicker. `render(state)` returns a `PageSpec` of text containers, at most one image, and exactly one event-capturing container. The display adapter sends a text upgrade when only content changed and a rebuild when the layout changed.
+**The lens is drawn with text containers and an app-drawn cursor.** `docs/even-hub-sdk-notes.md` records that a list container cannot change without a full page rebuild, which flickers on hardware, while `textContainerUpgrade` does not flicker. `render(state)` returns a `PageSpec`. The display adapter sends a text upgrade when only content changed and a rebuild when the layout changed.
+
+**Every screen uses the same three text boxes.** They are a title line, a body that captures input, and a hint line. Because the geometry never changes, every screen change is a text upgrade and the lens never flickers. The two-column Radar mockup in the spec becomes stacked lines. Unit 6.2 can add the status image to Radar at the cost of one rebuild on entry.
 
 **Gestures follow what the SDK delivers.** The inputs are tap, double tap, scroll up, scroll down, long-press start, and long-press release. There is no sideways swipe and no timed hold. The system can claim a long press for its own menu, so every hold has a tap path.
 
 | Spec gesture | Built as |
 | --- | --- |
-| Hold to speak | Long-press start opens the mic and release closes it. The Radar and Dossier menus also have a Speak item that a tap toggles. |
+| Hold to speak | Long-press start opens the mic and release closes it. Radar has a Speak item, and a tap on the Dossier starts listening. A second tap stops. |
+| Tap to bookmark on the Dossier | Dropped. The tap is the fallback for hold to speak, which the demo needs more. |
 | Hold 2 s to send | The Send item on the preview starts the countdown on tap. A press held 2 s, timed in the reducer, does the same. |
 | Swipe to cancel | Double tap leaves the preview. Any input cancels the countdown. |
 
@@ -93,14 +98,14 @@ Each unit is one commit. The check column is what the coordinator runs before co
 | Unit | Change | Check |
 | --- | --- | --- |
 | 1.1 | `apps/glasses` scaffold. Bridge boot, display port with SDK and in-memory adapters, one page on the lens. | The simulator shows the page. Screenshot saved. |
-| 1.2 | Screen reducer and renderers for Radar Home and Contact Dossier from fixtures. Gesture mapping. | Reducer and render tests. Simulator walk through radar, dossier, back. |
+| 1.2 | Screen reducer and renderers for Radar, pending intros, Dossier, and listening, fed by a fixture relay link. Gesture mapping. | Reducer and render tests. Scripted simulator walk through radar, dossier, listening, and back. |
 | 1.3 | Action preview, countdown with undo, toast, lifecycle handling, double-tap exit. | Tests prove no `execute` effect fires when any input arrives during the countdown. Simulator walk. |
 
 ### Phase 2. Relay core
 
 | Unit | Change | Check |
 | --- | --- | --- |
-| 2.1 | `apps/relay` scaffold. Config parsing, SQLite schema, ports with fakes, `/health`. | `pnpm check`. `curl /health` lists every port as fake. |
+| 2.1 | `apps/relay` scaffold. Config parsing, SQLite migrations, contact and intro stores, `/health`. | `pnpm check`. Store tests on an in-memory database. `curl /health` answers from a running server. |
 | 2.2 | Pairing codes, device tokens, WebSocket hub. Glasses phone page gets the pairing form. Radar loads from the relay and caches in bridge storage. | Script pairs a client and receives a radar snapshot. Simulator shows relay data and survives a relay restart. |
 
 ### Phase 3. Telegram
@@ -139,7 +144,7 @@ Each unit is one commit. The check column is what the coordinator runs before co
 
 ## Order and parallelism
 
-Phase 0 blocks everything. After 0.2, phase 1 and unit 2.1 touch disjoint apps and can run at the same time in separate worktrees. Unit 2.2 joins the two. Phases 3 to 5 run in order because each adds to the same relay modules. The lockfile is the one file two parallel workers both change, so the coordinator regenerates it when landing the second of a pair.
+Phase 0 blocks everything. After 0.2, phase 1 and unit 2.1 touch disjoint apps and run at the same time in separate worktrees. Each worker makes one commit on its own branch. The coordinator reviews the diff, reruns the checks, and cherry-picks it onto `main`. Unit 2.2 joins the two. Phases 3 to 5 run in order because each adds to the same relay modules. The lockfile is the one file two parallel workers both change, so the coordinator regenerates it when landing the second of a pair.
 
 ## What the coordinator needs from you
 
@@ -153,7 +158,7 @@ Phase 0 blocks everything. After 0.2, phase 1 and unit 2.1 touch disjoint apps a
 | 5.2 | A Google Cloud OAuth client ID and secret with Gmail and Calendar scopes, with your account as a test user. |
 | Any time | Whether you have G2 hardware or will demo on the simulator only. |
 
-Secrets go in `backchannel/.env`, which git ignores. `backchannel/.env.example` lists every variable.
+Secrets go in `.env` at the repository root, which git ignores. `.env.example` lists every variable.
 
 ## Risks
 
