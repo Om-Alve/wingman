@@ -47,6 +47,8 @@ Unit 1.1 ran `apps/glasses/scripts/sim-smoke.mjs` against simulator 0.9.5 and lo
 - `shutDownPageContainer(1)` blanks the lens with no confirmation dialog. A scripted run cannot continue after a double tap on the root page.
 - The `[backchannel] ready` console line appears about 1 s after launch.
 - `GET /api/console?since_id=N` is exclusive and ids start at 0. Omit the parameter to read every entry.
+- Bridge `setLocalStorage` and `getLocalStorage` work within one simulator session. The values are lost when the simulator restarts. The WebView's `window.localStorage` survives a restart (unit 2.3).
+- The simulator logs nothing to the console when a WebSocket connection is refused.
 - With `RUST_LOG=debug` the simulator logs each bridge call it receives, for example `TextContainerUpgrade container_id=Some(2)`. The smoke test reads that log to prove an update was a text upgrade and not a rebuild.
 
 ## 1. Bootstrapping
