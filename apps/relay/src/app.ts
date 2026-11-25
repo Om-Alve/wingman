@@ -1,11 +1,18 @@
 import { PROTOCOL_VERSION } from "@backchannel/shared";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import type { Database } from "./db/database";
+import { z } from "zod";
+import { seedDemo } from "./dev/seed";
+import type { Services } from "./services";
 
-export type AppDeps = { db: Database; startedAt: Date; now?: () => Date };
+export type AppDeps = { services: Services; startedAt: Date; devRoutes: boolean };
 
-export function createApp({ db, startedAt, now = () => new Date() }: AppDeps): Hono {
+const DEMO_USER = { uid: "demo", name: "Demo Wearer" } as const;
+
+const PairBodySchema = z.object({ code: z.string() });
+
+export function createApp({ services, startedAt, devRoutes }: AppDeps): Hono {
+  const { db, now, pairing } = services;
   const app = new Hono();
 
   app.use("*", cors());
@@ -18,8 +25,26 @@ export function createApp({ db, startedAt, now = () => new Date() }: AppDeps): H
       protocol: PROTOCOL_VERSION,
       database: "ok",
       uptimeSeconds: Math.floor((now().getTime() - startedAt.getTime()) / 1000),
+      adapters: services.adapterModes,
     });
   });
+
+  app.post("/pair", async (c) => {
+    const body = PairBodySchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ ok: false, error: "bad_request" }, 400);
+    const result = pairing.redeem(body.data.code);
+    if (!result.ok) return c.json({ ok: false, error: result.reason }, 400);
+    return c.json({ ok: true, deviceToken: result.deviceToken });
+  });
+
+  if (devRoutes) {
+    app.post("/dev/pairing-code", (c) => {
+      pairing.ensureUser(DEMO_USER.uid, DEMO_USER.name);
+      seedDemo(services, DEMO_USER.uid);
+      const { code, expiresAtIso } = pairing.issueCode(DEMO_USER.uid);
+      return c.json({ ok: true, code, expiresAtIso });
+    });
+  }
 
   app.notFound((c) => c.json({ ok: false, error: "not_found" }, 404));
 

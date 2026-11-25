@@ -1,19 +1,19 @@
 import type { WarmIntroRequest } from "@backchannel/shared";
 import { beforeEach, describe, expect, test } from "vitest";
 import { type Database, openDatabase } from "../db/database";
-import { ALEX, ELENA, fakeDeps } from "./fixtures";
+import { ALEX, ELENA, type FakeDeps, fakeDeps } from "../testing";
 import { createIntroStore, type IntroStore } from "./intros";
 
 const REQUESTER = "u_wearer";
 const CONTEXT = "Both building on TON";
 
 let db: Database;
-let deps: ReturnType<typeof fakeDeps>;
+let deps: FakeDeps;
 let store: IntroStore;
 
 beforeEach(() => {
   db = openDatabase(":memory:");
-  deps = fakeDeps("2026-11-25T09:00:00.000Z", ["i_1", "i_2", "i_3", "i_4", "i_5", "i_6"]);
+  deps = fakeDeps("2026-11-25T09:00:00.000Z", { ids: ["i_1", "i_2", "i_3", "i_4", "i_5", "i_6"] });
   store = createIntroStore(db, deps);
 });
 
@@ -141,6 +141,16 @@ describe("intro store", () => {
     store.apply("i_1", { type: "send" });
     expect(store.discardDraft("i_1")).toBe(false);
     expect(store.get("i_1")?.status).toBe("PENDING_OPT_IN");
+  });
+
+  test("countByRequester counts every intro of one requester whatever its status", () => {
+    expect(store.countByRequester(REQUESTER)).toBe(0);
+    draft();
+    draft();
+    store.apply("i_2", { type: "send" });
+    store.createDraft({ requesterUid: "u_other", personA: ALEX, personB: ELENA, context: "x" });
+    expect(store.countByRequester(REQUESTER)).toBe(2);
+    expect(store.countByRequester("u_other")).toBe(1);
   });
 
   test("radarCounts lists pending newest first and counts connections since the day start", () => {

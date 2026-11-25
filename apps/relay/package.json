@@ -6,16 +6,19 @@
     "dev": "tsx watch src/main.ts",
     "start": "tsx src/main.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "smoke": "node scripts/pair-smoke.mjs"
   },
   "dependencies": {
     "@backchannel/shared": "workspace:*",
     "@hono/node-server": "^2.1.11",
     "hono": "^4.13.21",
+    "ws": "^8.23.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",
+    "@types/ws": "^8.18.2",
     "tsx": "^4.23.15"
   }
 }

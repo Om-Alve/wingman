@@ -34,8 +34,15 @@ afterEach(() => {
 describe("openDatabase", () => {
   test.each([":memory:", "file"])("migrates %s to the current schema", (kind) => {
     const db = open(kind === "file" ? tempDbPath() : ":memory:");
-    expect(tableNames(db)).toEqual(["contacts", "intros", "schema_migrations"]);
-    expect(appliedMigrationIds(db)).toEqual([1]);
+    expect(tableNames(db)).toEqual([
+      "contacts",
+      "devices",
+      "intros",
+      "pairing_codes",
+      "schema_migrations",
+      "users",
+    ]);
+    expect(appliedMigrationIds(db)).toEqual([1, 2]);
   });
 
   test("enables foreign keys", () => {
@@ -59,11 +66,27 @@ describe("openDatabase", () => {
     first.close();
 
     const second = open(path);
-    expect(appliedMigrationIds(second)).toEqual([1]);
+    expect(appliedMigrationIds(second)).toEqual([1, 2]);
     expect(second.prepare("SELECT COUNT(*) AS count FROM schema_migrations").get()).toEqual({
-      count: 1,
+      count: 2,
     });
     expect(second.prepare("SELECT id FROM contacts").all()).toEqual([{ id: "c1" }]);
+  });
+
+  test("pairing codes and devices must belong to an existing user", () => {
+    const db = open(":memory:");
+    expect(() =>
+      db
+        .prepare("INSERT INTO pairing_codes (code, uid, expires_at) VALUES (?, ?, ?)")
+        .run("123456", "ghost", "2026-11-25T10:10:00.000Z"),
+    ).toThrow(/FOREIGN KEY constraint failed/);
+    expect(() =>
+      db
+        .prepare(
+          "INSERT INTO devices (token_hash, uid, created_at, last_seen_at) VALUES (?, ?, ?, ?)",
+        )
+        .run("hash", "ghost", "2026-11-25T10:00:00.000Z", "2026-11-25T10:00:00.000Z"),
+    ).toThrow(/FOREIGN KEY constraint failed/);
   });
 
   test("the status CHECK constraint rejects an unknown intro status", () => {

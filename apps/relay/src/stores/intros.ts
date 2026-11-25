@@ -32,6 +32,7 @@ export type IntroStore = {
   apply(id: string, event: IntroEvent, patch?: IntroPatch): ApplyResult;
   discardDraft(id: string): boolean;
   radarCounts(requesterUid: string, dayStartIso: string): RadarCounts;
+  countByRequester(requesterUid: string): number;
 };
 
 const IntroRowSchema = z.object({
@@ -46,6 +47,8 @@ const IntroRowSchema = z.object({
   created_at: z.string(),
   updated_at: z.string(),
 });
+
+const CountRowSchema = z.object({ count: z.number() });
 
 type StoredIntro = { intro: WarmIntroRequest; updatedAt: string };
 
@@ -91,6 +94,10 @@ export function createIntroStore(db: Database, deps: StoreDeps): IntroStore {
     SELECT COUNT(*) AS count FROM intros
     WHERE requester_uid = ? AND status = 'CONNECTED' AND updated_at >= ?
   `);
+
+  const countByRequester = db.prepare(
+    "SELECT COUNT(*) AS count FROM intros WHERE requester_uid = ?",
+  );
 
   const read = (id: string): StoredIntro | null => {
     const row = selectById.get(id);
@@ -149,10 +156,12 @@ export function createIntroStore(db: Database, deps: StoreDeps): IntroStore {
         return summarizeIntro(intro, updatedAt);
       });
       const since = new Date(dayStartIso).toISOString();
-      const counted = z
-        .object({ count: z.number() })
-        .parse(countConnectedSince.get(requesterUid, since));
+      const counted = CountRowSchema.parse(countConnectedSince.get(requesterUid, since));
       return { pending, connectedToday: counted.count };
+    },
+
+    countByRequester(requesterUid) {
+      return CountRowSchema.parse(countByRequester.get(requesterUid)).count;
     },
   };
 }

@@ -6,7 +6,11 @@ describe("parseConfig", () => {
   test("applies defaults on an empty env", () => {
     expect(parseConfig({})).toEqual({
       ok: true,
-      config: { port: 8787, databasePath: resolve(RELAY_DIR, "data/backchannel.db") },
+      config: {
+        port: 8787,
+        databasePath: resolve(RELAY_DIR, "data/backchannel.db"),
+        devRoutes: false,
+      },
     });
   });
 
@@ -14,21 +18,40 @@ describe("parseConfig", () => {
     expect(RELAY_DIR.endsWith(join("apps", "relay"))).toBe(true);
     expect(parseConfig({ DATABASE_PATH: "tmp/x.db" })).toEqual({
       ok: true,
-      config: { port: 8787, databasePath: join(RELAY_DIR, "tmp", "x.db") },
+      config: { port: 8787, databasePath: join(RELAY_DIR, "tmp", "x.db"), devRoutes: false },
     });
   });
 
   test("accepts valid overrides", () => {
     expect(parseConfig({ PORT: "9000", DATABASE_PATH: "/var/lib/backchannel/relay.db" })).toEqual({
       ok: true,
-      config: { port: 9000, databasePath: "/var/lib/backchannel/relay.db" },
+      config: { port: 9000, databasePath: "/var/lib/backchannel/relay.db", devRoutes: false },
     });
   });
 
   test("keeps the in-memory database path literal", () => {
     expect(parseConfig({ DATABASE_PATH: ":memory:" })).toEqual({
       ok: true,
-      config: { port: 8787, databasePath: ":memory:" },
+      config: { port: 8787, databasePath: ":memory:", devRoutes: false },
+    });
+  });
+
+  test.each([
+    ["1", true],
+    ["true", true],
+    ["0", false],
+    ["false", false],
+  ])("DEV_ROUTES=%s parses to %s", (flag, devRoutes) => {
+    expect(parseConfig({ DEV_ROUTES: flag })).toEqual({
+      ok: true,
+      config: { port: 8787, databasePath: resolve(RELAY_DIR, "data/backchannel.db"), devRoutes },
+    });
+  });
+
+  test("rejects an unknown DEV_ROUTES value", () => {
+    expect(parseConfig({ DEV_ROUTES: "yes" })).toEqual({
+      ok: false,
+      problems: ["DEV_ROUTES must be 1, 0, true, or false"],
     });
   });
 

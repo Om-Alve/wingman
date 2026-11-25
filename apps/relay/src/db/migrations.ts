@@ -32,4 +32,31 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX intros_requester_status ON intros (requester_uid, status);
     `,
   },
+  {
+    id: 2,
+    sql: `
+      CREATE TABLE users (
+        uid TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        telegram_user_id INTEGER UNIQUE,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE pairing_codes (
+        code TEXT PRIMARY KEY,
+        uid TEXT NOT NULL REFERENCES users (uid),
+        expires_at TEXT NOT NULL,
+        redeemed_at TEXT
+      );
+      CREATE INDEX pairing_codes_uid ON pairing_codes (uid);
+
+      CREATE TABLE devices (
+        token_hash TEXT PRIMARY KEY,
+        uid TEXT NOT NULL REFERENCES users (uid),
+        created_at TEXT NOT NULL,
+        last_seen_at TEXT NOT NULL
+      );
+      CREATE INDEX devices_uid ON devices (uid);
+    `,
+  },
 ];

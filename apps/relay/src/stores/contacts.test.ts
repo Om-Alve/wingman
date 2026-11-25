@@ -1,7 +1,19 @@
+import type { ContactDossier } from "@backchannel/shared";
 import { beforeEach, describe, expect, test } from "vitest";
 import { type Database, openDatabase } from "../db/database";
+import { ALEX, ELENA, fakeDeps } from "../testing";
 import { type ContactStore, createContactStore } from "./contacts";
-import { ALEX, BORIS, ELENA, fakeDeps } from "./fixtures";
+
+const BORIS: ContactDossier = {
+  id: "c_boris",
+  name: "Boris Ivanov",
+  company: "TonX",
+  lastTouchpoint: "Intro call",
+  mutuals: [],
+  hooks: [],
+  touchpoints: [],
+  sources: ["notion"],
+};
 
 const OWNER = "u_owner";
 const OTHER = "u_other";
@@ -18,17 +30,20 @@ beforeEach(() => {
 
 describe("contact store", () => {
   test("upsert then getById round-trips the dossier", () => {
-    expect(store.getById(OWNER, "c_elena")).toEqual({
-      id: "c_elena",
+    expect(store.getById(OWNER, "elena-volkova")).toEqual({
+      id: "elena-volkova",
       name: "Elena Volkova",
       company: "TonX",
-      role: "Head of Partnerships",
+      role: "Head of Ecosystem",
       telegramHandle: "elena_tonx",
-      email: "elena@tonx.io",
-      lastTouchpoint: "Met at TOKEN2049 Dubai",
-      mutuals: ["Alex Chen"],
-      hooks: ["Hiring a growth lead"],
-      touchpoints: ["2026-10-02 coffee in Dubai"],
+      note: "Prefers Telegram over email",
+      lastTouchpoint: 'TG Nov 2: "Let\'s sync in Dubai on G2 apps"',
+      mutuals: ["alexchen", "maya"],
+      hooks: ["Open ask: Demo Day slot"],
+      touchpoints: [
+        'TG Oct 18: "Loved the G2 demo video"',
+        'Notion Sep 30: "Met at TOKEN2049 Singapore"',
+      ],
       sources: ["telegram", "notion"],
     });
   });
@@ -39,25 +54,25 @@ describe("contact store", () => {
 
   test("a second upsert replaces the row in place", () => {
     store.upsert(OWNER, { ...ELENA, company: "TonX Foundation" });
-    expect(store.getById(OWNER, "c_elena")?.company).toBe("TonX Foundation");
+    expect(store.getById(OWNER, "elena-volkova")?.company).toBe("TonX Foundation");
     expect(
       db
         .prepare("SELECT company FROM contacts WHERE owner_uid = ? AND id = ?")
-        .all(OWNER, "c_elena"),
+        .all(OWNER, "elena-volkova"),
     ).toEqual([{ company: "TonX Foundation" }]);
   });
 
   test("findByHandle normalises whitespace, @ and case", () => {
-    expect(store.findByHandle(OWNER, " @ELENA_TONX ")?.id).toBe("c_elena");
+    expect(store.findByHandle(OWNER, " @ELENA_TONX ")?.id).toBe("elena-volkova");
     expect(store.findByHandle(OWNER, "nobody")).toBeNull();
   });
 
   test.each([
-    ["Elena from TonX", ["c_elena"]],
-    ["elena", ["c_elena"]],
-    ["tonx", ["c_elena"]],
-    ["@alexchen", ["c_alex"]],
-    ["the Alex of Lumen", ["c_alex"]],
+    ["Elena from TonX", ["elena-volkova"]],
+    ["elena", ["elena-volkova"]],
+    ["tonx", ["elena-volkova"]],
+    ["@alexchen", ["alex-chen"]],
+    ["the Alex of Sequoia", ["alex-chen"]],
     ["zzz", []],
     ["elena zzz", []],
     ["   ", []],
@@ -84,8 +99,8 @@ describe("contact store", () => {
     store.upsert(OTHER, { ...ELENA, name: "Elena Other" });
 
     expect(store.getById(OWNER, "c_boris")).toBeNull();
-    expect(store.getById(OWNER, "c_elena")?.name).toBe("Elena Volkova");
-    expect(store.getById(OTHER, "c_elena")?.name).toBe("Elena Other");
+    expect(store.getById(OWNER, "elena-volkova")?.name).toBe("Elena Volkova");
+    expect(store.getById(OTHER, "elena-volkova")?.name).toBe("Elena Other");
     expect(store.findByHandle(OWNER, "elena_tonx")?.name).toBe("Elena Volkova");
     expect(store.search(OWNER, "tonx").map((dossier) => dossier.name)).toEqual(["Elena Volkova"]);
     expect(store.search("u_stranger", "elena")).toEqual([]);
