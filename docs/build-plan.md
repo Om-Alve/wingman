@@ -115,7 +115,7 @@ Each unit is one commit. The check column is what the coordinator runs before co
 
 | Unit | Change | Check |
 | --- | --- | --- |
-| 3.1 | grammY bot. `/start`, reachable-contact registry, long polling in dev, live `TelegramPort`. | Bot answers `/start` in a real chat. Needs the bot token. |
+| 3.1 | grammY bot by long polling as the live `TelegramPort`. `/start`, reachable-chat registry, opt-in buttons, invite deep link. | Tests on an intercepted Bot API transport. Then the bot answers `/start` in a real chat, which needs the bot token. |
 | 3.2 | Mini App. `initData` validation, onboarding, pairing code, connection status. | Mini App opens from the bot and shows a code that pairs the simulator. Needs a tunnel. |
 | 3.3 | Live double-opt-in intro. Opt-in card with inline buttons, callback handlers, completion messages. | A real second account taps Accept and the glasses show the confirmation. |
 
@@ -124,7 +124,8 @@ Each unit is one commit. The check column is what the coordinator runs before co
 | Unit | Change | Check |
 | --- | --- | --- |
 | 4.1 | Live `LlmPort` on Claude. Intent routing by tool call, intro drafting, dossier compression. | Fixture set of utterances routes to the expected intents. Needs the Anthropic key. |
-| 4.2 | Live `SttPort`. PCM over WebSocket to Deepgram. Listening screen. Typed transcript fallback. | A recorded 16 kHz clip yields the expected transcript. Needs the Deepgram key. |
+| 4.2g | Glasses forward microphone PCM as binary frames while recording. Pairing mirrored into WebView storage. | Simulator run reports frames and bytes sent. Cold start shows the radar without pairing again. |
+| 4.2r | Relay accepts audio frames, `SttPort` with a scripted fake, live Deepgram streaming adapter. | Scripted voice path against the fake. Adapter tests against a local server. Then a recorded 16 kHz clip yields the expected transcript, which needs the Deepgram key. |
 | 4.3 | Flow B end to end on the simulator. | Utterance to preview to countdown to opt-in card to Accept to lens confirmation, with timings recorded. |
 
 ### Phase 5. Cross-app dossier and writebacks
