@@ -17,7 +17,7 @@ const SIMULATOR_BIN = path.join(
 
 /** @typedef {"up" | "down" | "click" | "double_click" | "long_press" | "long_press_release" | "context_menu"} SimAction */
 /** @typedef {{ id: number; level: string; message: string; ts: number }} ConsoleEntry */
-/** @typedef {{ id: number; kind: string; title: string; body: string[]; hint: string }} Lens */
+/** @typedef {{ id: number; ts: number; kind: string; title: string; body: string[]; hint: string }} Lens */
 /** @typedef {{ vitePort: number; automationPort: number }} SimPorts */
 
 /**
@@ -60,6 +60,7 @@ export function lensLines(entries) {
     return [
       {
         id: entry.id,
+        ts: entry.ts,
         kind: match[1] ?? "",
         title: boxes.title ?? "",
         body: String(boxes.body ?? "").split("\n"),
@@ -115,7 +116,7 @@ export function spawnGroup(name, args, env, { cwd = GLASSES_DIR, logFlags = "w" 
 }
 
 /** @param {number} pgid */
-function groupAlive(pgid) {
+export function groupAlive(pgid) {
   try {
     process.kill(-pgid, 0);
     return true;
@@ -239,15 +240,23 @@ export async function startSim({
     throw error;
   }
 
+  /** @type {SimAction[]} */
+  const inputsSent = [];
+
   return {
     appUrl,
+    /** Process group ids of Vite and the simulator, which stop() kills. */
+    pids: groups.map((group) => group.child.pid ?? -1),
     exited: Promise.race(groups.map((group) => group.exited)),
     stop,
     consolePage,
     /** @returns {Promise<ConsoleEntry[]>} */
     consoleEntries: async () => (await consolePage()).entries,
+    /** Every action posted to the automation port so far, in order. */
+    inputsSent: () => [...inputsSent],
     /** @param {SimAction} action */
     input: async (action) => {
+      inputsSent.push(action);
       const response = await fetch(`${api}/input`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -272,6 +281,81 @@ export async function startSim({
 }
 
 /** @typedef {Awaited<ReturnType<typeof startSim>>} Sim */
+
+/** Prints one PASS or FAIL line per check and counts the failures. */
+export function createChecks() {
+  let failures = 0;
+  return {
+    /**
+     * @param {string} name
+     * @param {boolean} ok
+     * @param {string} detail
+     */
+    check(name, ok, detail) {
+      if (!ok) failures++;
+      console.log(`${ok ? "PASS" : "FAIL"} ${name} (${detail})`);
+    },
+    failures: () => failures,
+  };
+}
+
+/**
+ * Waits for a screen line after `sinceId` that satisfies `done`. A negative `sinceId`
+ * searches the whole console.
+ * @param {Sim} sim
+ * @param {number} sinceId
+ * @param {(lens: Lens) => boolean} done
+ * @param {number} [timeoutMs]
+ * @returns {Promise<Lens>}
+ */
+export async function waitForLens(sim, sinceId, done, timeoutMs = 8000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const seen = lensLines((await sim.consolePage(sinceId < 0 ? undefined : sinceId)).entries);
+    const lens = seen.find(done);
+    if (lens) return lens;
+    if (Date.now() > deadline) {
+      const last = seen.at(-1);
+      throw new Error(
+        `no matching screen within ${timeoutMs} ms; last ${last ? describeLens(last) : "nothing"}`,
+      );
+    }
+    await sleep(100);
+  }
+}
+
+/**
+ * Sends each action and waits for the screen line it produces.
+ * @param {Sim} sim
+ * @param {number} sinceId
+ * @param {SimAction[]} actions
+ * @returns {Promise<Lens>}
+ */
+export async function gesture(sim, sinceId, actions) {
+  let lastId = sinceId;
+  /** @type {Lens | undefined} */
+  let lens;
+  for (const action of actions) {
+    await sim.input(action);
+    lens = await waitForLens(sim, lastId, () => true);
+    lastId = lens.id;
+  }
+  if (lens === undefined) throw new Error("no actions");
+  return lens;
+}
+
+/**
+ * Saves the settled lens under SIM_DIR. `stableMs` caps the wait for a lens that keeps
+ * redrawing, such as the countdown.
+ * @param {Sim} sim
+ * @param {string} file
+ * @param {number} [stableMs]
+ */
+export async function shoot(sim, file, stableMs) {
+  const png = await waitForStableLens(sim, stableMs);
+  writeFileSync(path.join(SIM_DIR, file), png);
+  return png;
+}
 
 /**
  * @param {Sim} sim

@@ -1,142 +1,33 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { resetRelayLog, sparePort, startRelay } from "./relay-process.mjs";
 import {
+  createChecks,
   describeLens,
-  GLASSES_DIR,
-  killGroup,
+  gesture,
   lensLines,
   litPixelCount,
   SIM_DIR,
+  shoot,
   simArgs,
   sleep,
-  spawnGroup,
   startSim,
-  waitForStableLens,
+  waitForLens,
 } from "./sim.mjs";
 
 /** @typedef {import("./sim.mjs").Sim} Sim */
 /** @typedef {import("./sim.mjs").Lens} Lens */
-/** @typedef {import("./sim.mjs").SimAction} SimAction */
 /** @typedef {import("./sim.mjs").ConsoleEntry} ConsoleEntry */
 
-const RELAY_DIR = path.resolve(GLASSES_DIR, "../relay");
 const RADAR_HINT = "Tap open  Hold speak  2xTap exit";
 const OFFLINE_HINT = "Offline. Reconnecting...";
 const RELAY_STATUS = "2 pending intros - 0 connected today";
-const STEP_MS = 8000;
 const OFFLINE_WITHIN_MS = 5000;
 const BACK_WITHIN_MS = 12_000;
+const RELAY_LOG = "relay";
 
-let failures = 0;
-
-/**
- * @param {string} name
- * @param {boolean} ok
- * @param {string} detail
- */
-function check(name, ok, detail) {
-  if (!ok) failures++;
-  console.log(`${ok ? "PASS" : "FAIL"} ${name} (${detail})`);
-}
-
-/** @returns {Promise<number>} */
-function sparePort() {
-  return new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.once("error", reject);
-    probe.listen(0, "127.0.0.1", () => {
-      const address = probe.address();
-      const port = typeof address === "object" && address !== null ? address.port : 0;
-      probe.close(() => resolve(port));
-    });
-  });
-}
-
-/**
- * @param {number} port
- * @param {string} databasePath
- */
-async function startRelay(port, databasePath) {
-  const base = `http://127.0.0.1:${port}`;
-  const group = spawnGroup(
-    "relay",
-    ["--import", "tsx", "src/main.ts"],
-    { PORT: String(port), DATABASE_PATH: databasePath, DEV_ROUTES: "1" },
-    { cwd: RELAY_DIR, logFlags: "a" },
-  );
-  const stop = () => killGroup(group.child.pid);
-  const deadline = Date.now() + 15_000;
-  let exited = false;
-  void group.exited.then(() => {
-    exited = true;
-  });
-  for (;;) {
-    if (exited) throw new Error(`relay exited early; see ${SIM_DIR}/relay.log`);
-    const health = await fetch(`${base}/health`).catch(() => null);
-    if (health?.ok) return { base, stop };
-    if (Date.now() > deadline) {
-      await stop();
-      throw new Error("relay /health did not answer within 15 seconds");
-    }
-    await sleep(100);
-  }
-}
-
-/**
- * Waits for a screen line after `sinceId` that satisfies `done`.
- * @param {Sim} sim
- * @param {number} sinceId
- * @param {(lens: Lens) => boolean} done
- * @param {number} [timeoutMs]
- * @returns {Promise<Lens>}
- */
-async function waitForLens(sim, sinceId, done, timeoutMs = STEP_MS) {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    const seen = lensLines((await sim.consolePage(sinceId < 0 ? undefined : sinceId)).entries);
-    const lens = seen.find(done);
-    if (lens) return lens;
-    if (Date.now() > deadline) {
-      const last = seen.at(-1);
-      throw new Error(
-        `no matching screen within ${timeoutMs} ms; last ${last ? describeLens(last) : "nothing"}`,
-      );
-    }
-    await sleep(100);
-  }
-}
-
-/**
- * Sends each action and waits for the screen line it produces.
- * @param {Sim} sim
- * @param {number} sinceId
- * @param {SimAction[]} actions
- * @returns {Promise<Lens>}
- */
-async function gesture(sim, sinceId, actions) {
-  let lastId = sinceId;
-  /** @type {Lens | undefined} */
-  let lens;
-  for (const action of actions) {
-    await sim.input(action);
-    lens = await waitForLens(sim, lastId, () => true);
-    lastId = lens.id;
-  }
-  if (lens === undefined) throw new Error("no actions");
-  return lens;
-}
-
-/**
- * @param {Sim} sim
- * @param {string} file
- */
-async function shoot(sim, file) {
-  const png = await waitForStableLens(sim);
-  writeFileSync(path.join(SIM_DIR, file), png);
-  return png;
-}
+const { check, failures } = createChecks();
 
 /** @param {Lens} lens */
 const showsRelayRadar = (lens) =>
@@ -154,8 +45,8 @@ const relayPort = args.relayPort || (await sparePort());
 const ports = { vitePort: args.vitePort, automationPort: args.automationPort };
 const dataDir = mkdtempSync(path.join(tmpdir(), "backchannel-sim-relay-"));
 const databasePath = path.join(dataDir, "relay.db");
-mkdirSync(SIM_DIR, { recursive: true });
-writeFileSync(path.join(SIM_DIR, "relay.log"), "");
+resetRelayLog(RELAY_LOG);
+const relayOptions = { port: relayPort, databasePath, logName: RELAY_LOG };
 
 /** @type {Awaited<ReturnType<typeof startRelay>> | null} */
 let relay = null;
@@ -167,7 +58,7 @@ let firstConsole = [];
 let secondConsole = [];
 
 try {
-  relay = await startRelay(relayPort, databasePath);
+  relay = await startRelay(relayOptions);
   const issued = await (await fetch(`${relay.base}/dev/pairing-code`, { method: "POST" })).json();
   if (issued.ok !== true) throw new Error(`no pairing code: ${JSON.stringify(issued)}`);
   const query = `/?relayUrl=${encodeURIComponent(relay.base)}&code=${issued.code}`;
@@ -243,7 +134,7 @@ try {
 
   // Let at least one retry fail against the closed port before the relay comes back.
   await sleep(2000);
-  relay = await startRelay(relayPort, databasePath);
+  relay = await startRelay(relayOptions);
   const restartedAt = Date.now();
   lens = await waitForLens(
     sim,
@@ -308,5 +199,7 @@ try {
   rmSync(dataDir, { recursive: true, force: true });
 }
 
-console.log(failures === 0 ? "relay walk: all checks passed" : `relay walk: ${failures} failed`);
-process.exit(failures === 0 ? 0 : 1);
+console.log(
+  failures() === 0 ? "relay walk: all checks passed" : `relay walk: ${failures()} failed`,
+);
+process.exit(failures() === 0 ? 0 : 1);

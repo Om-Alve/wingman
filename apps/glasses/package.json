@@ -9,7 +9,8 @@
     "test": "vitest run",
     "sim": "node scripts/sim-dev.mjs",
     "sim:smoke": "node scripts/sim-smoke.mjs",
-    "sim:relay": "node scripts/sim-relay.mjs"
+    "sim:relay": "node scripts/sim-relay.mjs",
+    "sim:flow-b": "node scripts/sim-flow-b.mjs"
   },
   "dependencies": {
     "@backchannel/shared": "workspace:*",
