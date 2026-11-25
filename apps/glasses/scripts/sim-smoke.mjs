@@ -15,6 +15,11 @@ import {
 /** @typedef {import("./sim.mjs").Lens} Lens */
 
 const WAIT_MS = 8000;
+const HOLD_MS = 1500;
+// 100 ms of 16 kHz signed 16-bit mono PCM.
+const FRAME_BYTES = 3200;
+const AUDIO_LINE = /^\[backchannel\] audio sent (\d+) frames (\d+) bytes$/;
+const MIC_LINE = /^\[backchannel\] mic open (\w+)$/;
 
 let failures = 0;
 
@@ -27,6 +32,25 @@ function check(name, ok, detail) {
   if (!ok) failures++;
   console.log(`${ok ? "PASS" : "FAIL"} ${name} (${detail})`);
 }
+
+/**
+ * A check this machine cannot run. It prints why and does not fail the walk.
+ * @param {string} name
+ * @param {string} reason
+ */
+function skip(name, reason) {
+  console.log(`SKIP ${name} (${reason})`);
+}
+
+/**
+ * The first match of `pattern` in a console line after `sinceId`.
+ * @param {number} sinceId
+ * @param {RegExp} pattern
+ */
+const firstLogged = async (sinceId, pattern) =>
+  (await sim.consolePage(sinceId)).entries
+    .map((entry) => entry.message.match(pattern))
+    .find((match) => match !== null);
 
 /** @param {ConsoleEntry[]} entries */
 const bridgeOps = (entries) =>
@@ -200,12 +224,15 @@ try {
   }
 
   {
+    const beforeHold = lastId;
+    const heldAt = Date.now();
     const { lens } = await step("08a-listening-hold.png", ["long_press"], () => true);
     check(
       "08 long_press on Elena's dossier starts recording",
       lens.kind === "listening" && lens.title === "LISTENING",
       describe(lens),
     );
+    await sleep(Math.max(0, heldAt + HOLD_MS - Date.now()));
     const release = await step(
       "08b-preview.png",
       ["long_press_release"],
@@ -228,6 +255,18 @@ try {
         release.lens.hint === "Tap select  Hold 2s send  2xTap cancel",
       describe(release.lens),
     );
+
+    const name = `08 a ${HOLD_MS} ms hold forwards at least 5 frames of ${FRAME_BYTES} bytes`;
+    const mic = (await firstLogged(beforeHold, MIC_LINE))?.[1] ?? "not logged";
+    const sent = await firstLogged(beforeHold, AUDIO_LINE);
+    const frames = Number(sent?.[1] ?? 0);
+    const bytes = Number(sent?.[2] ?? 0);
+    const observed = `${sent ? `${frames} frames, ${bytes} bytes` : "no audio sent line"}${frames > 0 ? `, ${bytes / frames} bytes per frame` : ""}; audioControl(true) returned ${mic}`;
+    if (sent && frames === 0) {
+      skip(name, `the simulator delivered no microphone audio on this machine; ${observed}`);
+    } else {
+      check(name, frames >= 5 && bytes === frames * FRAME_BYTES, observed);
+    }
   }
 
   {

@@ -34,7 +34,8 @@ export type AppEvent =
   | { type: "input"; input: InputType; atMs: number }
   | { type: "server"; message: ServerMessage }
   | { type: "tick"; nowMs: number }
-  | { type: "link"; status: LinkStatus };
+  | { type: "link"; status: LinkStatus }
+  | { type: "mic_failed" };
 
 export type Effect =
   | { type: "send"; message: ClientMessage }
@@ -442,6 +443,15 @@ function onLink(state: AppState, link: LinkStatus): Step {
   return stay(linked);
 }
 
+// The mic never opened, so there is nothing to close. A failure that lands after the wearer
+// already stopped is left to the relay's answer to audio_stop.
+function onMicFailed(state: AppState): Step {
+  const { screen } = state;
+  return screen.kind === "listening" && screen.phase === "recording"
+    ? goTo(withNotice(state, "Mic unavailable"), screen.returnTo)
+    : stay(state);
+}
+
 export function reduce(state: AppState, event: AppEvent): Step {
   switch (event.type) {
     case "input":
@@ -452,5 +462,7 @@ export function reduce(state: AppState, event: AppEvent): Step {
       return onTick(state, event.nowMs);
     case "link":
       return onLink(state, event.status);
+    case "mic_failed":
+      return onMicFailed(state);
   }
 }

@@ -240,6 +240,19 @@ describe("fixture link", () => {
     expect(await exchange(message)).toEqual([]);
   });
 
+  test("sendAudio discards the bytes, answers nothing, and counts frames and bytes", async () => {
+    const link = createFixtureLink({ now: () => NOW, delayMs: 0 });
+    const received: ServerMessage[] = [];
+    link.onMessage((reply) => received.push(reply));
+    expect(link.audioReceived()).toEqual({ frames: 0, bytes: 0 });
+    link.sendAudio(new Uint8Array(3200));
+    link.sendAudio(new Uint8Array(3200));
+    link.sendAudio(new Uint8Array(1600));
+    await settle();
+    expect(link.audioReceived()).toEqual({ frames: 3, bytes: 8000 });
+    expect(received).toEqual([]);
+  });
+
   test("delivers to every handler", async () => {
     const link = createFixtureLink({ now: () => NOW, delayMs: 0 });
     const first: string[] = [];

@@ -17,7 +17,9 @@ import {
   type ListeningScreen,
   type PreviewScreen,
   type RadarScreen,
+  type Screen,
   STALE_TICK_MS,
+  shouldForwardAudio,
 } from "./state";
 import {
   ALEX,
@@ -940,5 +942,42 @@ describe("stale tick guard", () => {
       effects: RECONNECT,
     });
     expect(tick(back.state, ends + 3250).effects).toEqual([]);
+  });
+});
+
+describe("audio gate", () => {
+  test.each<[string, boolean, Screen]>([
+    ["radar", false, radarAt(1)],
+    ["intros", false, introsAt(0)],
+    ["dossier", false, dossierOf(ALEX, 1)],
+    ["listening while recording", true, recording(radarAt(1))],
+    ["listening while thinking", false, thinking(radarAt(1))],
+    ["preview", false, previewOf()],
+    ["countdown", false, countdown()],
+  ])("%s forwards audio: %s", (_, forwards, screen) => {
+    expect(shouldForwardAudio(stateOn(screen))).toBe(forwards);
+  });
+});
+
+describe("mic_failed", () => {
+  const micFailed = (state: AppState): Step => reduce(state, { type: "mic_failed" });
+
+  test("while recording it returns to the previous screen with the notice and no effects", () => {
+    expect(micFailed(stateOn(recording(dossierOf(ELENA, 1), "Elena")))).toEqual({
+      state: stateOn(dossierOf(ELENA, 1), { notice: "Mic unavailable" }),
+      effects: [],
+    });
+  });
+
+  test.each<[string, Screen]>([
+    ["radar", radarAt(1)],
+    ["intros", introsAt(0)],
+    ["dossier", dossierOf(ALEX, 1)],
+    ["listening while thinking", thinking(radarAt(1))],
+    ["preview", previewOf()],
+    ["countdown", countdown()],
+  ])("on %s it changes nothing", (_, screen) => {
+    const state = stateOn(screen, { notice: "Sent 2/2" });
+    expect(micFailed(state)).toEqual(unchanged(stateOn(screen, { notice: "Sent 2/2" })));
   });
 });

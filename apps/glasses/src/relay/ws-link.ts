@@ -12,7 +12,7 @@ export type WsLinkStatus = "connecting" | "online" | "offline" | "unpaired";
 export type SocketEvents = { open(): void; message(data: string): void; close(): void };
 
 export interface WebSocketLike {
-  send(data: string): void;
+  send(data: string | Uint8Array): void;
   close(): void;
 }
 
@@ -53,13 +53,22 @@ export function retryDelayMs(failures: number): number {
   return RETRY_DELAYS_MS[failures - 1] ?? MAX_RETRY_MS;
 }
 
+// WebSocket.send refuses a view over a SharedArrayBuffer. The bridge decodes every audio frame
+// into its own ArrayBuffer, so the copy below never runs for frames it delivers.
+const ownsArrayBuffer = (bytes: Uint8Array): bytes is Uint8Array<ArrayBuffer> =>
+  bytes.buffer instanceof ArrayBuffer;
+
 function browserSocket(url: string, events: SocketEvents): WebSocketLike {
   const socket = new WebSocket(url);
   socket.onopen = () => events.open();
   socket.onmessage = (event) => events.message(typeof event.data === "string" ? event.data : "");
   socket.onerror = () => events.close();
   socket.onclose = () => events.close();
-  return socket;
+  return {
+    send: (data) =>
+      socket.send(typeof data === "string" || ownsArrayBuffer(data) ? data : data.slice()),
+    close: () => socket.close(),
+  };
 }
 
 export function createWsLink(options: WsLinkOptions): WsLink {
@@ -151,6 +160,11 @@ export function createWsLink(options: WsLinkOptions): WsLink {
       // wearer no longer expects.
       console.log(`[backchannel] drop ${message.type} (offline)`);
       deliver(OFFLINE_ERROR);
+    },
+    // Audio is never queued either, and a dropped frame reports nothing: audio_start already
+    // reported Offline for the recording it belongs to.
+    sendAudio(pcm) {
+      if (connection.kind === "online") connection.socket.send(pcm);
     },
     onMessage(handler) {
       handlers.push(handler);

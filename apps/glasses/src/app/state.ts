@@ -71,6 +71,12 @@ export function canSend(link: LinkStatus): boolean {
   return link === "online" || link === "fixture";
 }
 
+// Frames that arrive after the wearer stopped would land after audio_stop, so only a
+// recording screen forwards them.
+export function shouldForwardAudio(state: AppState): boolean {
+  return state.screen.kind === "listening" && state.screen.phase === "recording";
+}
+
 export function baseOf(screen: Screen): BaseScreen {
   switch (screen.kind) {
     case "radar":

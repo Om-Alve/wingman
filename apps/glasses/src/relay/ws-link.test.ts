@@ -18,9 +18,10 @@ const SNAPSHOT: ServerMessage = { type: "snapshot", radar: RADAR };
 const HELLO = '{"type":"hello","protocol":1,"deviceToken":"tok_1"}';
 const OFFLINE: ServerMessage = { type: "error", code: "upstream_failed", message: "Offline" };
 const EXECUTE: ClientMessage = { type: "execute", planId: "plan-1", itemIds: ["opt-in"] };
+const PCM = new Uint8Array([1, 0, 255, 127]);
 
 class FakeSocket implements WebSocketLike {
-  readonly sent: string[] = [];
+  readonly sent: Array<string | Uint8Array> = [];
   closed = false;
 
   constructor(
@@ -28,7 +29,7 @@ class FakeSocket implements WebSocketLike {
     private readonly events: SocketEvents,
   ) {}
 
-  send(data: string): void {
+  send(data: string | Uint8Array): void {
     this.sent.push(data);
   }
 
@@ -283,6 +284,33 @@ describe("send", () => {
     goOnline();
     expect(sockets.map((socket) => socket.sent)).toEqual([[HELLO], [HELLO]]);
     expect(received).toEqual([OFFLINE, OFFLINE, SNAPSHOT, OFFLINE, SNAPSHOT]);
+  });
+});
+
+describe("sendAudio", () => {
+  test("while online it sends the frame's bytes as one binary frame, unchanged", () => {
+    const { goOnline, latest, link } = harness();
+    goOnline();
+    link.sendAudio(PCM);
+    link.sendAudio(PCM);
+    expect(latest().sent).toEqual([HELLO, new Uint8Array([1, 0, 255, 127]), PCM]);
+    expect(latest().sent[1]).toBe(PCM);
+  });
+
+  test("while not online it is dropped silently and never queued, even after reconnecting", () => {
+    const { goOnline, latest, link, elapse, sockets, received } = harness();
+    link.sendAudio(PCM);
+    latest().open();
+    link.sendAudio(PCM);
+    latest().receive(SNAPSHOT);
+    latest().drop();
+    link.sendAudio(PCM);
+    elapse();
+    goOnline();
+    link.close();
+    link.sendAudio(PCM);
+    expect(sockets.map((socket) => socket.sent)).toEqual([[HELLO], [HELLO]]);
+    expect(received).toEqual([SNAPSHOT, SNAPSHOT]);
   });
 });
 

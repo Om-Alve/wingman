@@ -53,16 +53,21 @@ function dossierMatching(text: string): ServerMessage {
   return contact ? { type: "dossier", dossier: contact } : notFound(`No match for "${text}"`);
 }
 
+export type AudioTally = { frames: number; bytes: number };
+
+export type FixtureLink = RelayLink & { audioReceived(): AudioTally };
+
 export function createFixtureLink(options: {
   now: () => Date;
   delayMs: number;
   acceptDelayMs?: number;
-}): RelayLink {
+}): FixtureLink {
   const acceptDelayMs = options.acceptDelayMs ?? 4000;
   const handlers: Array<(message: ServerMessage) => void> = [];
   const drafts = new Map<string, DraftIntro>();
   let audioStops = 0;
   let plansMade = 0;
+  const audio: AudioTally = { frames: 0, bytes: 0 };
 
   function planIntro(request: IntroRequest, at: Date): ServerMessage {
     const a = contactNamed(request.personA);
@@ -188,8 +193,13 @@ export function createFixtureLink(options: {
         );
       });
     },
+    sendAudio(pcm) {
+      audio.frames += 1;
+      audio.bytes += pcm.byteLength;
+    },
     onMessage(handler) {
       handlers.push(handler);
     },
+    audioReceived: () => ({ ...audio }),
   };
 }

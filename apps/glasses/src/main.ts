@@ -2,7 +2,7 @@ import { type ClientMessage, PROTOCOL_VERSION } from "@backchannel/shared";
 import { waitForEvenAppBridge } from "@evenrealities/even_hub_sdk";
 import { type AppEvent, type Effect, reduce } from "./app/reduce";
 import { render } from "./app/render";
-import { type AppState, initialState, type LinkStatus } from "./app/state";
+import { type AppState, initialState, type LinkStatus, shouldForwardAudio } from "./app/state";
 import { diffPage, type PageSpec } from "./display/page-spec";
 import { createSdkDisplay } from "./display/sdk-display";
 import { toInput } from "./input/input";
@@ -24,10 +24,16 @@ const TICK_MS = 250;
 const FIXTURE_DELAY_MS = 400;
 const DEFAULT_RELAY_URL = import.meta.env.VITE_RELAY_URL || "http://localhost:8787";
 
-type Connection = { send(message: ClientMessage): void; reconnectNow(): void; close(): void };
+type Connection = {
+  send(message: ClientMessage): void;
+  sendAudio(pcm: Uint8Array): void;
+  reconnectNow(): void;
+  close(): void;
+};
 
 const NO_CONNECTION: Connection = {
   send: (message) => console.log(`[backchannel] drop ${message.type} (not paired)`),
+  sendAudio: () => {},
   reconnectNow: () => {},
   close: () => {},
 };
@@ -90,6 +96,16 @@ async function main(): Promise<void> {
   }
   let shown = render(state);
   let connection = NO_CONNECTION;
+  let audioSent = { frames: 0, bytes: 0 };
+
+  const openMic = async () => {
+    const opened = await bridge.audioControl(true).catch((error: unknown) => {
+      console.warn(`[backchannel] audioControl(true) failed: ${String(error)}`);
+      return false;
+    });
+    console.log(`[backchannel] mic open ${opened}`);
+    if (!opened) dispatch({ type: "mic_failed" });
+  };
 
   const perform = (effect: Effect) => {
     switch (effect.type) {
@@ -100,7 +116,8 @@ async function main(): Promise<void> {
         connection.reconnectNow();
         return;
       case "mic":
-        void bridge.audioControl(effect.open);
+        if (effect.open) void openMic();
+        else void bridge.audioControl(false);
         return;
       case "exit":
         void bridge.shutDownPageContainer(1);
@@ -109,8 +126,13 @@ async function main(): Promise<void> {
   };
 
   const dispatch = (event: AppEvent) => {
+    const wasRecording = shouldForwardAudio(state);
     const step = reduce(state, event);
     state = step.state;
+    if (wasRecording && !shouldForwardAudio(state)) {
+      console.log(`[backchannel] audio sent ${audioSent.frames} frames ${audioSent.bytes} bytes`);
+      audioSent = { frames: 0, bytes: 0 };
+    }
     const spec = render(state);
     if (diffPage(shown, spec).kind !== "none") {
       shown = spec;
@@ -132,6 +154,7 @@ async function main(): Promise<void> {
         console.log(`[backchannel] send ${message.type}`);
         link.send(message);
       },
+      sendAudio: (pcm) => link.sendAudio(pcm),
       reconnectNow: () => {},
       close: () => {
         open = false;
@@ -215,7 +238,13 @@ async function main(): Promise<void> {
   }
 
   bridge.onEvenHubEvent((event) => {
-    if (event.audioEvent) return;
+    if (event.audioEvent) {
+      if (!shouldForwardAudio(state)) return;
+      const pcm = event.audioEvent.audioPcm;
+      connection.sendAudio(pcm);
+      audioSent = { frames: audioSent.frames + 1, bytes: audioSent.bytes + pcm.byteLength };
+      return;
+    }
     console.log(`[backchannel] event ${JSON.stringify(event)}`);
     const input = toInput(event);
     if (input !== null) dispatch({ type: "input", input: input.type, atMs: Date.now() });
