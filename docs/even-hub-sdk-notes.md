@@ -29,6 +29,26 @@ These are statements in `spec.md` that the SDK, docs, or tools contradict or onl
 
 Things the spec assumes that **do** hold: `captureImageFromCamera` exists (phone camera only; G2 has no camera). `shutDownPageContainer(1)` is the correct root exit. `setLocalStorage` exists. `FOREGROUND_EXIT_EVENT`, `SYSTEM_EXIT_EVENT`, `ABNORMAL_EXIT_EVENT` exist with those exact names. Canvas is 576 x 288. Mic is 16 kHz PCM.
 
+## Observed on the simulator
+
+Unit 1.1 ran `apps/glasses/scripts/sim-smoke.mjs` against simulator 0.9.5 and logged every raw event. Where these rows disagree with sections 3 and 8 below, these rows are what the simulator does. Hardware is still unverified.
+
+| Simulator action | Arrives as |
+| --- | --- |
+| `click` | `sysEvent: { eventSource: 1 }` with no `eventType`. It does not arrive on the capturing container. |
+| `double_click` | `sysEvent: { eventType: 3, eventSource: 1 }` |
+| `up` | `textEvent: { containerID, containerName, eventType: 1 }` |
+| `down` | `textEvent: { containerID, containerName, eventType: 2 }` |
+| `long_press` | `sysEvent: { eventType: 9 }` with no `eventSource` |
+| `long_press_release` | `sysEvent: { eventType: 10 }` with no `eventSource` |
+
+- `toInput` in `apps/glasses/src/input/input.ts` reads `eventType` from whichever of `textEvent`, `listEvent`, or `sysEvent` is present and treats a missing value as a tap.
+- A capturing text box that does not overflow still delivers scroll events. The simulator plays a short bounce that clips the text, so a screenshot taken straight after a scroll can catch a shifted frame. The driver waits for two identical frames.
+- `shutDownPageContainer(1)` blanks the lens with no confirmation dialog. A scripted run cannot continue after a double tap on the root page.
+- The `[backchannel] ready` console line appears about 1 s after launch.
+- `GET /api/console?since_id=N` is exclusive and ids start at 0. Omit the parameter to read every entry.
+- With `RUST_LOG=debug` the simulator logs each bridge call it receives, for example `TextContainerUpgrade container_id=Some(2)`. The smoke test reads that log to prove an update was a text upgrade and not a rebuild.
+
 ## 1. Bootstrapping
 
 ```ts
