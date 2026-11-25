@@ -1,4 +1,5 @@
 import {
+  type ActionPlan,
   type ContactDossier,
   FIXTURE_CONTACTS,
   fixtureRadar,
@@ -29,6 +30,28 @@ function fixtureIntro(index: number): IntroSummary {
 export const ELENA_ALEX = fixtureIntro(0);
 export const MAYA_ELENA = fixtureIntro(1);
 
+export const INTRO_PLAN: ActionPlan = {
+  id: "plan-1",
+  kind: "WARM_INTRO",
+  title: "Intro Elena to Alex",
+  items: [
+    {
+      id: "opt-in",
+      enabled: true,
+      action: {
+        kind: "TG_OPT_IN",
+        to: "alexchen",
+        text: "Want an intro to Elena (TonX) re: Even G2 distribution?",
+      },
+    },
+    {
+      id: "log",
+      enabled: true,
+      action: { kind: "NOTION_LOG_INTRO", summary: "Elena <-> Alex (Pending)" },
+    },
+  ],
+};
+
 export function stateOn(screen: Screen, overrides: Partial<AppState> = {}): AppState {
-  return { nowMs: NOW_MS, radar: RADAR, screen, notice: null, ...overrides };
+  return { nowMs: NOW_MS, radar: RADAR, screen, notice: null, resolvedIntroIds: [], ...overrides };
 }

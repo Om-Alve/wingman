@@ -1,17 +1,24 @@
 import {
+  type ActionPlan,
   type ContactDossier,
   type ContactSource,
   DISPLAY,
+  type PlannedAction,
   type RadarSnapshot,
 } from "@backchannel/shared";
 import type { PageSpec, TextBox } from "../display/page-spec";
 import {
   type AppState,
+  COUNTDOWN_MS,
+  type CountdownScreen,
   type DossierScreen,
   dossierPageCount,
   firstName,
   type IntrosScreen,
   type ListeningScreen,
+  type PreviewRow,
+  type PreviewScreen,
+  previewRows,
   type RadarScreen,
   radarItemLabel,
   radarMenu,
@@ -153,6 +160,80 @@ function listeningContent(screen: ListeningScreen): Content {
   };
 }
 
+type ActionKind = PlannedAction["kind"];
+type ActionOf<K extends ActionKind> = Extract<PlannedAction, { kind: K }>;
+
+const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
+
+function utcSlot(iso: string): string {
+  const at = new Date(iso);
+  return `${WEEKDAY.format(at)} ${at.toISOString().slice(11, 16)}`;
+}
+
+const ACTION_LABELS: { [K in ActionKind]: (action: ActionOf<K>) => string } = {
+  TG_OPT_IN: (action) => `TG opt-in -> @${action.to}`,
+  TG_MESSAGE: (action) => `TG msg -> @${action.to}`,
+  NOTION_LOG_INTRO: (action) => `Notion: ${action.summary}`,
+  NOTION_SAVE_CONTACT: (action) => `Notion: save ${action.name}`,
+  GCAL_HOLD: (action) =>
+    `Cal hold ${utcSlot(action.startIso)} ${action.free ? "(free)" : "(busy)"}`,
+};
+
+function actionLabel<K extends ActionKind>(action: ActionOf<K>): string {
+  const label: (action: ActionOf<K>) => string = ACTION_LABELS[action.kind];
+  return label(action);
+}
+
+const PREVIEW_TITLES: Record<ActionPlan["kind"], string> = {
+  WARM_INTRO: "INTRO PREVIEW",
+  FOLLOW_UP: "FOLLOW-UP PREVIEW",
+};
+
+function previewRowLabel(row: PreviewRow): string {
+  switch (row.kind) {
+    case "send":
+      return "Send (5s undo)";
+    case "item":
+      return `${row.item.enabled ? "[x]" : "[ ]"} ${actionLabel(row.item.action)}`;
+  }
+}
+
+function firstTelegramText(plan: ActionPlan): string | null {
+  for (const { enabled, action } of plan.items) {
+    if (enabled && (action.kind === "TG_OPT_IN" || action.kind === "TG_MESSAGE")) {
+      return action.text;
+    }
+  }
+  return null;
+}
+
+function previewContent(screen: PreviewScreen): Content {
+  const rows = previewRows(screen.plan).map((row, index) =>
+    selectable(previewRowLabel(row), index === screen.cursor),
+  );
+  const start = Math.max(0, screen.cursor - BODY_LINES + 1);
+  const text = firstTelegramText(screen.plan);
+  const quote = rows.length < BODY_LINES && text !== null ? wrapWords(`"${text}"`) : [];
+  return {
+    title: PREVIEW_TITLES[screen.plan.kind],
+    body: [...rows.slice(start, start + BODY_LINES), ...quote],
+    hint: "Tap select  Hold 2s send  2xTap cancel",
+  };
+}
+
+const BAR_CELLS = 10;
+
+function countdownContent(nowMs: number, screen: CountdownScreen): Content {
+  const remainingMs = Math.max(0, screen.endsAtMs - nowMs);
+  const seconds = Math.max(1, Math.ceil(remainingMs / 1000));
+  const filled = Math.ceil((remainingMs * BAR_CELLS) / COUNTDOWN_MS);
+  const bar = `[${"#".repeat(filled)}${"-".repeat(BAR_CELLS - filled)}]`;
+  const actions = screen.plan.items
+    .filter((item) => item.enabled)
+    .map((item) => `-> ${actionLabel(item.action)}`);
+  return { title: `SENDING IN ${seconds}s`, body: [bar, ...actions], hint: "ANY INPUT = CANCEL" };
+}
+
 function contentFor(state: AppState): Content {
   const { screen } = state;
   switch (screen.kind) {
@@ -164,6 +245,10 @@ function contentFor(state: AppState): Content {
       return dossierContent(screen);
     case "listening":
       return listeningContent(screen);
+    case "preview":
+      return previewContent(screen);
+    case "countdown":
+      return countdownContent(state.nowMs, screen);
   }
 }
 

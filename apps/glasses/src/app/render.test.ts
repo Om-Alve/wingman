@@ -1,9 +1,9 @@
-import type { ContactDossier } from "@backchannel/shared";
+import { type ActionPlan, type ContactDossier, togglePlanItem } from "@backchannel/shared";
 import { describe, expect, test } from "vitest";
 import { diffPage } from "../display/page-spec";
 import { render } from "./render";
-import type { AppState, BaseScreen, Screen } from "./state";
-import { ALEX, ELENA, NO_MEETING, NOW_MS, RADAR, stateOn } from "./test-fixtures";
+import type { AppState, BaseScreen, CountdownScreen, PreviewScreen, Screen } from "./state";
+import { ALEX, ELENA, INTRO_PLAN, NO_MEETING, NOW_MS, RADAR, stateOn } from "./test-fixtures";
 import { BODY_LINES, LINE_CHARS } from "./text";
 
 function lens(state: AppState) {
@@ -139,6 +139,131 @@ describe("listening", () => {
   });
 });
 
+const previewOf = (plan: ActionPlan, cursor = 0): PreviewScreen => ({
+  kind: "preview",
+  plan,
+  cursor,
+  holdStartedAtMs: null,
+  returnTo: { kind: "radar", cursor: 0 },
+});
+
+const countdownOf = (plan: ActionPlan, remainingMs: number): CountdownScreen => ({
+  kind: "countdown",
+  plan,
+  endsAtMs: NOW_MS + remainingMs,
+  returnTo: { kind: "radar", cursor: 0 },
+});
+
+const FOLLOW_UP: ActionPlan = {
+  id: "plan-2",
+  kind: "FOLLOW_UP",
+  title: "Follow up with Elena",
+  items: [
+    {
+      id: "msg",
+      enabled: true,
+      action: { kind: "TG_MESSAGE", to: "elena_tonx", text: "Great chat! Deck attached." },
+    },
+    {
+      id: "save",
+      enabled: false,
+      action: { kind: "NOTION_SAVE_CONTACT", name: "Elena (TonX)", note: "G2 pilot" },
+    },
+    {
+      id: "free",
+      enabled: true,
+      action: {
+        kind: "GCAL_HOLD",
+        title: "Coffee with Elena",
+        startIso: "2026-11-26T11:00:00.000Z",
+        endIso: "2026-11-26T11:30:00.000Z",
+        free: true,
+      },
+    },
+    {
+      id: "busy",
+      enabled: true,
+      action: {
+        kind: "GCAL_HOLD",
+        title: "Coffee with Elena",
+        startIso: "2026-11-29T07:05:00.000+04:00",
+        endIso: "2026-11-29T07:35:00.000+04:00",
+        free: false,
+      },
+    },
+  ],
+};
+
+describe("preview", () => {
+  test("an intro plan shows Send, both items, and the opt-in text", () => {
+    expect(lens(stateOn(previewOf(INTRO_PLAN)))).toEqual({
+      title: "INTRO PREVIEW",
+      body: [
+        "> Send (5s undo)",
+        "  [x] TG opt-in -> @alexchen",
+        "  [x] Notion: Elena <-> Alex (Pending)",
+        '"Want an intro to Elena (TonX) re: Even G2',
+        'distribution?"',
+      ],
+      hint: "Tap select  Hold 2s send  2xTap cancel",
+    });
+  });
+
+  test("an unchecked item shows an empty box and its text is not quoted", () => {
+    expect(lens(stateOn(previewOf(togglePlanItem(INTRO_PLAN, "opt-in"), 1))).body).toEqual([
+      "  Send (5s undo)",
+      "> [ ] TG opt-in -> @alexchen",
+      "  [x] Notion: Elena <-> Alex (Pending)",
+    ]);
+  });
+
+  test("a follow-up plan labels every action kind, with calendar times in UTC", () => {
+    expect(lens(stateOn(previewOf(FOLLOW_UP, 3)))).toEqual({
+      title: "FOLLOW-UP PREVIEW",
+      body: [
+        "  Send (5s undo)",
+        "  [x] TG msg -> @elena_tonx",
+        "  [ ] Notion: save Elena (TonX)",
+        "> [x] Cal hold Thu 11:00 (free)",
+        "  [x] Cal hold Sun 03:05 (busy)",
+        '"Great chat! Deck attached."',
+      ],
+      hint: "Tap select  Hold 2s send  2xTap cancel",
+    });
+  });
+
+  test("a notice replaces the hint", () => {
+    expect(lens(stateOn(previewOf(INTRO_PLAN), { notice: "Cancelled" })).hint).toBe("Cancelled");
+  });
+});
+
+describe("countdown", () => {
+  const ACTIONS = ["-> TG opt-in -> @alexchen", "-> Notion: Elena <-> Alex (Pending)"];
+
+  test.each([
+    [5000, "SENDING IN 5s", "[##########]"],
+    [4001, "SENDING IN 5s", "[#########-]"],
+    [4000, "SENDING IN 4s", "[########--]"],
+    [1, "SENDING IN 1s", "[#---------]"],
+    [0, "SENDING IN 1s", "[----------]"],
+  ])("%i ms left reads %s with %s", (remainingMs, title, bar) => {
+    expect(lens(stateOn(countdownOf(INTRO_PLAN, remainingMs)))).toEqual({
+      title,
+      body: [bar, ...ACTIONS],
+      hint: "ANY INPUT = CANCEL",
+    });
+  });
+
+  test("lists only the enabled items", () => {
+    expect(lens(stateOn(countdownOf(FOLLOW_UP, 2500))).body).toEqual([
+      "[#####-----]",
+      "-> TG msg -> @elena_tonx",
+      "-> Cal hold Thu 11:00 (free)",
+      "-> Cal hold Sun 03:05 (busy)",
+    ]);
+  });
+});
+
 const EVERY_SCREEN: Screen[] = [
   { kind: "radar", cursor: 0 },
   { kind: "intros", cursor: 1 },
@@ -151,6 +276,10 @@ const EVERY_SCREEN: Screen[] = [
     transcript: "Elena from TonX",
     returnTo: { kind: "radar", cursor: 0 },
   },
+  previewOf(INTRO_PLAN),
+  previewOf(FOLLOW_UP, 4),
+  countdownOf(INTRO_PLAN, 5000),
+  countdownOf(INTRO_PLAN, 0),
 ];
 
 test("every screen uses the same boxes, so any change between screens is a text upgrade", () => {
@@ -192,7 +321,18 @@ test("very long names, touchpoints, and transcripts never exceed the line budget
       updatedAt: "2026-11-25T09:00:00.000Z",
     })),
   };
+  const longPlan: ActionPlan = {
+    ...INTRO_PLAN,
+    items: Array.from({ length: 9 }, (_, i) => ({
+      id: `item-${i}`,
+      enabled: true,
+      action: { kind: "TG_MESSAGE" as const, to: long("handle"), text: long("words") },
+    })),
+  };
   const screens: Screen[] = [
+    previewOf(longPlan, 8),
+    previewOf({ ...longPlan, items: longPlan.items.slice(0, 2) }),
+    countdownOf(longPlan, 3000),
     { kind: "radar", cursor: 2 },
     { kind: "intros", cursor: 11 },
     dossierOf(huge, 0),

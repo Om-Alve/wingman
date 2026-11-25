@@ -1,14 +1,14 @@
-import { PROTOCOL_VERSION } from "@backchannel/shared";
+import { type ClientMessage, PROTOCOL_VERSION } from "@backchannel/shared";
 import { waitForEvenAppBridge } from "@evenrealities/even_hub_sdk";
 import { type AppEvent, type Effect, reduce } from "./app/reduce";
 import { render } from "./app/render";
 import { initialState } from "./app/state";
-import type { PageSpec } from "./display/page-spec";
+import { diffPage, type PageSpec } from "./display/page-spec";
 import { createSdkDisplay } from "./display/sdk-display";
 import { toInput } from "./input/input";
 import { createFixtureLink } from "./relay/fixture-link";
 
-const TICK_MS = 30_000;
+const TICK_MS = 250;
 const FIXTURE_DELAY_MS = 400;
 
 function lensText(spec: PageSpec): Record<string, string> {
@@ -24,16 +24,22 @@ function mirror(spec: PageSpec, status: string): void {
 
 async function main(): Promise<void> {
   let state = initialState(Date.now());
-  mirror(render(state), "Waiting for the Even App bridge.");
+  let shown = render(state);
+  mirror(shown, "Waiting for the Even App bridge.");
 
   const bridge = await waitForEvenAppBridge();
   const display = createSdkDisplay(bridge);
   const link = createFixtureLink({ now: () => new Date(), delayMs: FIXTURE_DELAY_MS });
 
+  const send = (message: ClientMessage) => {
+    console.log(`[backchannel] send ${message.type}`);
+    link.send(message);
+  };
+
   const perform = (effect: Effect) => {
     switch (effect.type) {
       case "send":
-        link.send(effect.message);
+        send(effect.message);
         return;
       case "mic":
         void bridge.audioControl(effect.open);
@@ -48,11 +54,14 @@ async function main(): Promise<void> {
     const step = reduce(state, event);
     state = step.state;
     const spec = render(state);
-    const kind = state.screen.kind;
-    mirror(spec, "On the lens.");
-    void display
-      .show(spec)
-      .then(() => console.log(`[backchannel] screen ${kind} ${JSON.stringify(lensText(spec))}`));
+    if (diffPage(shown, spec).kind !== "none") {
+      shown = spec;
+      const kind = state.screen.kind;
+      mirror(spec, "On the lens.");
+      void display
+        .show(spec)
+        .then(() => console.log(`[backchannel] screen ${kind} ${JSON.stringify(lensText(spec))}`));
+    }
     for (const effect of step.effects) perform(effect);
   };
 
@@ -61,7 +70,7 @@ async function main(): Promise<void> {
     if (event.audioEvent) return;
     console.log(`[backchannel] event ${JSON.stringify(event)}`);
     const input = toInput(event);
-    if (input !== null) dispatch({ type: "input", input: input.type });
+    if (input !== null) dispatch({ type: "input", input: input.type, atMs: Date.now() });
   });
 
   const form = document.querySelector<HTMLFormElement>("#typed");
@@ -71,16 +80,15 @@ async function main(): Promise<void> {
     form.addEventListener("submit", (submit) => {
       submit.preventDefault();
       const text = field.value.trim();
-      if (text !== "") link.send({ type: "utterance", text });
+      if (text !== "") send({ type: "utterance", text });
       field.value = "";
     });
   }
 
-  const first = render(state);
-  await display.show(first);
-  mirror(first, "On the lens.");
+  await display.show(shown);
+  mirror(shown, "On the lens.");
   console.log("[backchannel] ready");
-  link.send({ type: "hello", protocol: PROTOCOL_VERSION, deviceToken: "fixture" });
+  send({ type: "hello", protocol: PROTOCOL_VERSION, deviceToken: "fixture" });
   setInterval(() => dispatch({ type: "tick", nowMs: Date.now() }), TICK_MS);
 }
 

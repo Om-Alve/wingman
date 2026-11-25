@@ -1,5 +1,8 @@
-import type { ContactDossier, RadarSnapshot } from "@backchannel/shared";
+import type { ActionPlan, ContactDossier, PlanItem, RadarSnapshot } from "@backchannel/shared";
 import { BODY_LINES } from "./text";
+
+export const COUNTDOWN_MS = 5000;
+export const HOLD_TO_SEND_MS = 2000;
 
 export type RadarScreen = { kind: "radar"; cursor: number };
 export type IntrosScreen = { kind: "intros"; cursor: number };
@@ -11,14 +14,31 @@ export type ListeningScreen = {
   transcript: string;
   returnTo: BaseScreen;
 };
-export type Screen = BaseScreen | ListeningScreen;
+export type PreviewScreen = {
+  kind: "preview";
+  plan: ActionPlan;
+  cursor: number;
+  holdStartedAtMs: number | null;
+  returnTo: BaseScreen;
+};
+export type CountdownScreen = {
+  kind: "countdown";
+  plan: ActionPlan;
+  endsAtMs: number;
+  returnTo: BaseScreen;
+};
+export type Screen = BaseScreen | ListeningScreen | PreviewScreen | CountdownScreen;
 
 export type AppState = {
   nowMs: number;
   radar: RadarSnapshot;
   screen: Screen;
   notice: string | null;
+  // Intros already seen CONNECTED or DECLINED, so a repeated update is a no-op.
+  resolvedIntroIds: readonly string[];
 };
+
+export type PreviewRow = { kind: "send" } | { kind: "item"; item: PlanItem };
 
 export type RadarItem =
   | { kind: "open"; dossier: ContactDossier }
@@ -28,7 +48,30 @@ export type RadarItem =
 export const EMPTY_RADAR: RadarSnapshot = { nextUp: null, pendingIntros: [], connectedToday: 0 };
 
 export function initialState(nowMs: number): AppState {
-  return { nowMs, radar: EMPTY_RADAR, screen: { kind: "radar", cursor: 0 }, notice: null };
+  return {
+    nowMs,
+    radar: EMPTY_RADAR,
+    screen: { kind: "radar", cursor: 0 },
+    notice: null,
+    resolvedIntroIds: [],
+  };
+}
+
+export function previewRows(plan: ActionPlan): PreviewRow[] {
+  return [{ kind: "send" }, ...plan.items.map((item) => ({ kind: "item" as const, item }))];
+}
+
+export function baseOf(screen: Screen): BaseScreen {
+  switch (screen.kind) {
+    case "radar":
+    case "intros":
+    case "dossier":
+      return screen;
+    case "listening":
+    case "preview":
+    case "countdown":
+      return screen.returnTo;
+  }
 }
 
 export function radarMenu(radar: RadarSnapshot): RadarItem[] {
