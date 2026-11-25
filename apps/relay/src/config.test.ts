@@ -4,6 +4,8 @@ import { parseConfig, RELAY_DIR, REPO_ROOT } from "./config";
 
 const DEFAULT_MINIAPP_DIST = join(REPO_ROOT, "apps", "miniapp", "dist");
 
+const PROCESS_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 describe("parseConfig", () => {
   test("applies defaults on an empty env", () => {
     expect(parseConfig({})).toEqual({
@@ -17,6 +19,8 @@ describe("parseConfig", () => {
         anthropic: null,
         publicUrl: null,
         miniappDist: DEFAULT_MINIAPP_DIST,
+        timeZone: PROCESS_ZONE,
+        deckUrl: null,
       },
     });
   });
@@ -34,6 +38,8 @@ describe("parseConfig", () => {
         anthropic: null,
         publicUrl: null,
         miniappDist: DEFAULT_MINIAPP_DIST,
+        timeZone: PROCESS_ZONE,
+        deckUrl: null,
       },
     });
   });
@@ -50,6 +56,8 @@ describe("parseConfig", () => {
         anthropic: null,
         publicUrl: null,
         miniappDist: DEFAULT_MINIAPP_DIST,
+        timeZone: PROCESS_ZONE,
+        deckUrl: null,
       },
     });
   });
@@ -66,6 +74,8 @@ describe("parseConfig", () => {
         anthropic: null,
         publicUrl: null,
         miniappDist: DEFAULT_MINIAPP_DIST,
+        timeZone: PROCESS_ZONE,
+        deckUrl: null,
       },
     });
   });
@@ -87,6 +97,8 @@ describe("parseConfig", () => {
         anthropic: null,
         publicUrl: null,
         miniappDist: DEFAULT_MINIAPP_DIST,
+        timeZone: PROCESS_ZONE,
+        deckUrl: null,
       },
     });
   });
@@ -308,5 +320,43 @@ describe("parseConfig MINIAPP_DIST", () => {
     const absolute = parseConfig({ MINIAPP_DIST: "/srv/miniapp" });
     expect(relative.ok && relative.config.miniappDist).toBe(join(REPO_ROOT, "build", "miniapp"));
     expect(absolute.ok && absolute.config.miniappDist).toBe("/srv/miniapp");
+  });
+});
+
+describe("parseConfig follow-ups", () => {
+  test("DEFAULT_TIME_ZONE and DECK_URL set the zone and the deck link", () => {
+    const parsed = parseConfig({
+      DEFAULT_TIME_ZONE: "Asia/Dubai",
+      DECK_URL: "https://example.com/deck",
+    });
+    expect(parsed.ok && [parsed.config.timeZone, parsed.config.deckUrl]).toEqual([
+      "Asia/Dubai",
+      "https://example.com/deck",
+    ]);
+  });
+
+  test("blank values fall back to the process zone and no deck", () => {
+    const parsed = parseConfig({ DEFAULT_TIME_ZONE: "", DECK_URL: "" });
+    expect(parsed.ok && [parsed.config.timeZone, parsed.config.deckUrl]).toEqual([
+      PROCESS_ZONE,
+      null,
+    ]);
+  });
+
+  test("rejects a zone Intl does not know", () => {
+    expect(parseConfig({ DEFAULT_TIME_ZONE: "Mars/Olympus" })).toEqual({
+      ok: false,
+      problems: ["DEFAULT_TIME_ZONE must be an IANA time zone such as Asia/Dubai"],
+    });
+  });
+
+  test.each([
+    ["an http URL", "http://example.com/deck"],
+    ["a relative path", "/deck.pdf"],
+  ])("rejects a deck URL that is %s", (_label, url) => {
+    expect(parseConfig({ DECK_URL: url })).toEqual({
+      ok: false,
+      problems: ["DECK_URL must be an absolute https URL"],
+    });
   });
 });

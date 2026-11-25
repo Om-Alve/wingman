@@ -45,7 +45,12 @@ describe("plan store", () => {
   test("save then get round-trips the plan with its intro", () => {
     const introId = draftIntro();
     plans.save({ uid: UID, introId, plan: PLAN });
-    expect(plans.get(UID, "p_1")).toEqual({ plan: PLAN, introId: "i_1", executedAt: null });
+    expect(plans.get(UID, "p_1")).toEqual({
+      plan: PLAN,
+      introId: "i_1",
+      contactId: null,
+      executedAt: null,
+    });
     expect(db.prepare("SELECT created_at FROM plans WHERE id = 'p_1'").get()).toEqual({
       created_at: "2026-11-25T09:00:00.000Z",
     });
@@ -53,7 +58,27 @@ describe("plan store", () => {
 
   test("a plan without an intro round-trips with a null intro id", () => {
     plans.save({ uid: UID, introId: null, plan: PLAN });
-    expect(plans.get(UID, "p_1")).toEqual({ plan: PLAN, introId: null, executedAt: null });
+    expect(plans.get(UID, "p_1")).toEqual({
+      plan: PLAN,
+      introId: null,
+      contactId: null,
+      executedAt: null,
+    });
+  });
+
+  test("a plan with a contact returns the contact id from get and claimForExecution", () => {
+    plans.save({ uid: UID, introId: null, contactId: "elena-volkova", plan: PLAN });
+    expect(plans.get(UID, "p_1")).toEqual({
+      plan: PLAN,
+      introId: null,
+      contactId: "elena-volkova",
+      executedAt: null,
+    });
+    expect(plans.claimForExecution(UID, "p_1")).toEqual({
+      plan: PLAN,
+      introId: null,
+      contactId: "elena-volkova",
+    });
   });
 
   test("get returns null for an unknown plan and for another uid's plan", () => {
@@ -64,7 +89,12 @@ describe("plan store", () => {
 
   test("findByIntro returns the intro's plan and null for an intro without one", () => {
     plans.save({ uid: UID, introId: draftIntro(), plan: PLAN });
-    expect(plans.findByIntro("i_1")).toEqual({ plan: PLAN, introId: "i_1", executedAt: null });
+    expect(plans.findByIntro("i_1")).toEqual({
+      plan: PLAN,
+      introId: "i_1",
+      contactId: null,
+      executedAt: null,
+    });
     expect(plans.findByIntro("i_missing")).toBeNull();
   });
 
@@ -91,13 +121,18 @@ describe("plan store", () => {
     expect(plans.get(UID, "p_1")).toEqual({
       plan: PLAN,
       introId: "i_1",
+      contactId: null,
       executedAt: "2026-11-25T09:05:00.000Z",
     });
   });
 
   test("claimForExecution returns the plan once and marks it executed", () => {
     plans.save({ uid: UID, introId: draftIntro(), plan: PLAN });
-    expect(plans.claimForExecution(UID, "p_1")).toEqual({ plan: PLAN, introId: "i_1" });
+    expect(plans.claimForExecution(UID, "p_1")).toEqual({
+      plan: PLAN,
+      introId: "i_1",
+      contactId: null,
+    });
     expect(plans.claimForExecution(UID, "p_1")).toBe("already_executed");
     expect(plans.get(UID, "p_1")?.executedAt).toBe("2026-11-25T09:00:00.000Z");
     expect(plans.discard(UID, "p_1")).toBeNull();

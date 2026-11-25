@@ -51,7 +51,12 @@ function fellBack() {
 const llm = createClaudeLlm({
   client: new Anthropic({ apiKey: anthropic.apiKey, maxRetries: 0 }),
   model: anthropic.model,
-  fallback: { routeIntent: fellBack, draftOptIn: fellBack, draftIntro: fellBack },
+  fallback: {
+    routeIntent: fellBack,
+    draftOptIn: fellBack,
+    draftIntro: fellBack,
+    planFollowUp: fellBack,
+  },
 });
 
 const knownPeople = FIXTURE_CONTACTS.map(({ name, company }) => ({ name, company }));

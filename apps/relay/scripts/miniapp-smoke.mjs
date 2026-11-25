@@ -289,14 +289,7 @@ async function socketChecks(relay, deviceToken) {
 
 async function miniappSmoke() {
   ensureBuilt();
-  const relay = await startRelay(true, {
-    TELEGRAM_BOT_TOKEN: "",
-    TELEGRAM_BOT_USERNAME: "",
-    DEEPGRAM_API_KEY: "",
-    ANTHROPIC_API_KEY: "",
-    PUBLIC_URL: "",
-    MINIAPP_DIST,
-  });
+  const relay = await startRelay(true, { MINIAPP_DIST });
   try {
     await staticChecks(relay);
     await authChecks(relay);

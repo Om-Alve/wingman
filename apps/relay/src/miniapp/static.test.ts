@@ -21,6 +21,9 @@ function appFor(miniappDist: string) {
     telegram: null,
     deepgram: null,
     anthropic: null,
+    publicUrl: null,
+    timeZone: "Asia/Dubai",
+    deckUrl: null,
   });
   return createApp({
     services,

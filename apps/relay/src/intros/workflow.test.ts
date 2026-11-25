@@ -1,9 +1,12 @@
 import type { ActionPlan, ServerMessage } from "@backchannel/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { openDatabase } from "../db/database";
+import { createPlanExecution, type PlanExecution } from "../plans/execution";
+import { createFakeCalendar } from "../ports/calendar";
 import { type CrmPort, createFakeCrm, type FakeCrm } from "../ports/crm";
 import { createRuleBasedLlm } from "../ports/llm";
 import { createFakeTelegram, type FakeTelegram, type TelegramPort } from "../ports/telegram";
+import { type ContactStore, createContactStore } from "../stores/contacts";
 import { createIntroStore, type IntroStore } from "../stores/intros";
 import { createPlanStore, type PlanStore } from "../stores/plans";
 import { ALEX, ELENA, fakeDeps } from "../testing";
@@ -44,6 +47,7 @@ const summary = (status: string) => ({
   updatedAt: AT,
 });
 
+let contacts: ContactStore;
 let intros: IntroStore;
 let plans: PlanStore;
 let telegram: FakeTelegram;
@@ -54,6 +58,7 @@ let refreshed: string[];
 beforeEach(() => {
   const db = openDatabase(":memory:");
   const deps = fakeDeps(AT, { ids: ["i_1", "i_2"] });
+  contacts = createContactStore(db, deps);
   intros = createIntroStore(db, deps);
   plans = createPlanStore(db, deps);
   telegram = createFakeTelegram({ reachable: ["alexchen", "elena_tonx"] });
@@ -66,9 +71,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+type Flow = IntroWorkflow & Pick<PlanExecution, "execute">;
+
 function workflow(
   overrides: { telegram?: TelegramPort; crm?: CrmPort; personA?: typeof ELENA } = {},
-): IntroWorkflow {
+): Flow {
   const intro = intros.createDraft({
     requesterUid: UID,
     personA: overrides.personA ?? ELENA,
@@ -77,12 +84,16 @@ function workflow(
   });
   plans.save({ uid: UID, introId: intro.id, plan: PLAN });
   const port = overrides.telegram ?? telegram;
-  const created = createIntroWorkflow({
-    intros,
+  const crmPort = overrides.crm ?? crm;
+  const execution = createPlanExecution({
     plans,
+    intros,
+    contacts,
     telegram: port,
-    crm: overrides.crm ?? crm,
-    llm: createRuleBasedLlm(),
+    crm: crmPort,
+    calendar: createFakeCalendar({ now: () => new Date(AT) }),
+    now: () => new Date(AT),
+    timeZone: "Asia/Dubai",
     notify: (uid, message) => {
       notified.push([uid, message]);
     },
@@ -90,12 +101,20 @@ function workflow(
       refreshed.push(uid);
     },
   });
+  const created = createIntroWorkflow({
+    intros,
+    plans,
+    telegram: port,
+    crm: crmPort,
+    llm: createRuleBasedLlm(),
+    execution,
+  });
   port.onOptInAnswer(created.answerOptIn);
   port.onInviteOpened(created.openInvite);
-  return created;
+  return { ...created, execute: execution.execute };
 }
 
-async function sent(overrides: Parameters<typeof workflow>[0] = {}): Promise<IntroWorkflow> {
+async function sent(overrides: Parameters<typeof workflow>[0] = {}): Promise<Flow> {
   const flow = workflow(overrides);
   await flow.execute(UID, "p_1", BOTH);
   notified = [];
@@ -221,48 +240,6 @@ describe("execute", () => {
     expect(crm.rows.map((row) => row.status)).toEqual(["DRAFT"]);
     expect(intros.get("i_1")?.status).toBe("DRAFT");
   });
-
-  test("actions that later units own report Not available yet", async () => {
-    const flow = workflow();
-    const followUp: ActionPlan = {
-      id: "p_2",
-      kind: "FOLLOW_UP",
-      title: "Follow up with Elena",
-      items: [
-        { id: "tg", enabled: true, action: { kind: "TG_MESSAGE", to: "elena_tonx", text: "Deck" } },
-        {
-          id: "save",
-          enabled: true,
-          action: { kind: "NOTION_SAVE_CONTACT", name: "Elena", note: "Pilot" },
-        },
-        {
-          id: "hold",
-          enabled: true,
-          action: {
-            kind: "GCAL_HOLD",
-            title: "Coffee",
-            startIso: "2026-11-26T11:00:00.000Z",
-            endIso: "2026-11-26T11:30:00.000Z",
-            free: true,
-          },
-        },
-        { id: "opt_in", enabled: true, action: { kind: "TG_OPT_IN", to: "alexchen", text: "Hi" } },
-      ],
-    };
-    plans.save({ uid: UID, introId: null, plan: followUp });
-
-    expect(await flow.execute(UID, "p_2", ["tg", "save", "hold", "opt_in"])).toEqual({
-      type: "executed",
-      planId: "p_2",
-      results: [
-        { itemId: "tg", ok: false, detail: "Not available yet" },
-        { itemId: "save", ok: false, detail: "Not available yet" },
-        { itemId: "hold", ok: false, detail: "Not available yet" },
-        { itemId: "opt_in", ok: false, detail: "Failed: This plan has no intro" },
-      ],
-    });
-    expect(telegram.outbox).toEqual([]);
-  });
 });
 
 describe("answerOptIn", () => {
@@ -363,6 +340,7 @@ describe("answerOptIn", () => {
     const flaky: CrmPort = {
       logIntro: crm.logIntro,
       setIntroStatus: () => Promise.reject(new Error("notion down")),
+      savePerson: crm.savePerson,
     };
     await sent({ crm: flaky });
 

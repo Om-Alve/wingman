@@ -91,4 +91,8 @@ export const MIGRATIONS: readonly Migration[] = [
     id: 5,
     sql: "ALTER TABLE users ADD COLUMN telegram_handle TEXT;",
   },
+  {
+    id: 6,
+    sql: "ALTER TABLE plans ADD COLUMN contact_id TEXT;",
+  },
 ];

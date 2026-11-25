@@ -7,7 +7,7 @@ import type {
   ServerMessage,
 } from "@backchannel/shared";
 import type { IntentService } from "../intents/service";
-import type { IntroWorkflow } from "../intros/workflow";
+import type { PlanExecution } from "../plans/execution";
 import type { SttPort, SttStream } from "../ports/stt";
 import type { ContactStore } from "../stores/contacts";
 
@@ -17,7 +17,7 @@ export type SessionDeps = {
   authenticate(deviceToken: string): { uid: string } | null;
   contacts: ContactStore;
   intents: IntentService;
-  workflow: Pick<IntroWorkflow, "execute">;
+  execution: Pick<PlanExecution, "execute">;
   stt: SttPort;
   radar(uid: string): Promise<RadarSnapshot>;
 };
@@ -36,7 +36,7 @@ type SessionState = { kind: "awaiting_hello" } | ReadyState | { kind: "closed" }
 
 type MessageOfType = { [M in ClientMessage as M["type"]]: M };
 
-type ReadyContext = Pick<SessionDeps, "contacts" | "intents" | "workflow" | "stt"> & {
+type ReadyContext = Pick<SessionDeps, "contacts" | "intents" | "execution" | "stt"> & {
   uid: string;
   ready: ReadyState;
   send(message: ServerMessage): void;
@@ -112,7 +112,7 @@ const READY_HANDLERS: ReadyHandlers = {
   },
   audio_start: startAudio,
   audio_stop: stopAudio,
-  execute: ({ uid, workflow }, { planId, itemIds }) => workflow.execute(uid, planId, itemIds),
+  execute: ({ uid, execution }, { planId, itemIds }) => execution.execute(uid, planId, itemIds),
   discard: ({ uid, intents }, { planId }) => {
     intents.discard(uid, planId);
     return null;
@@ -215,12 +215,12 @@ export class Session {
           this.io.send(error("bad_message", frame.error));
           return;
         }
-        const { contacts, intents, workflow, stt } = this.deps;
+        const { contacts, intents, execution, stt } = this.deps;
         const ready = this.state;
         const send = (message: ServerMessage) => {
           if (this.state === ready) this.io.send(message);
         };
-        const ctx = { uid: ready.uid, ready, contacts, intents, workflow, stt, send };
+        const ctx = { uid: ready.uid, ready, contacts, intents, execution, stt, send };
         const reply = await replyTo(ctx, frame.message);
         if (reply !== null) send(reply);
         return;

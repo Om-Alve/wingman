@@ -6,6 +6,7 @@ import {
 } from "@backchannel/shared";
 import { beforeEach, describe, expect, test } from "vitest";
 import { type Database, openDatabase } from "../db/database";
+import { createFakeCalendar, type FakeCalendar } from "../ports/calendar";
 import { createRuleBasedLlm, type LlmPort, type RouteIntentInput } from "../ports/llm";
 import { type ContactStore, createContactStore } from "../stores/contacts";
 import { createIntroStore, type IntroStore } from "../stores/intros";
@@ -53,17 +54,32 @@ let db: Database;
 let contacts: ContactStore;
 let intros: IntroStore;
 let plans: PlanStore;
+let calendar: FakeCalendar;
+
+const NOW = "2026-11-25T10:00:00.000Z";
+const DECK_URL = "https://example.com/deck";
 
 function service(llm: LlmPort = createRuleBasedLlm()): IntentService {
-  return createIntentService({ llm, contacts, intros, plans, newId: () => "p_1" });
+  return createIntentService({
+    llm,
+    contacts,
+    intros,
+    plans,
+    calendar,
+    newId: () => "p_1",
+    now: () => new Date(NOW),
+    timeZone: "Asia/Dubai",
+    deckUrl: DECK_URL,
+  });
 }
 
 beforeEach(() => {
   db = openDatabase(":memory:");
-  const deps = fakeDeps("2026-11-25T10:00:00.000Z", { ids: ["i_1", "i_2"] });
+  const deps = fakeDeps(NOW, { ids: ["i_1", "i_2"] });
   contacts = createContactStore(db, deps);
   intros = createIntroStore(db, deps);
   plans = createPlanStore(db, deps);
+  calendar = createFakeCalendar({ now: deps.now });
   for (const contact of [...FIXTURE_CONTACTS, MAYA]) contacts.upsert(UID, contact);
 });
 
@@ -144,18 +160,6 @@ describe("intent service handleUtterance", () => {
     expect(counts).toEqual([50]);
   });
 
-  test("FOLLOW_UP is not available yet", async () => {
-    const llm: LlmPort = {
-      ...createRuleBasedLlm(),
-      routeIntent: async () => ({ kind: "FOLLOW_UP", person: "Alex", asks: ["deck"] }),
-    };
-    expect(await service(llm).handleUtterance(UID, "Follow up with Alex")).toEqual({
-      type: "error",
-      code: "bad_message",
-      message: "Follow-ups are not available yet",
-    });
-  });
-
   test("WARM_INTRO returns the plan, stores it, and backs it with one DRAFT intro", async () => {
     const reply = await service().handleUtterance(
       UID,
@@ -166,6 +170,7 @@ describe("intent service handleUtterance", () => {
     expect(plans.get(UID, "p_1")).toEqual({
       plan: ELENA_TO_ALEX_PLAN,
       introId: "i_1",
+      contactId: null,
       executedAt: null,
     });
     expect(intros.countByRequester(UID)).toBe(1);
@@ -189,6 +194,132 @@ describe("intent service handleUtterance", () => {
       "model overloaded",
     );
     expect(intros.countByRequester(UID)).toBe(0);
+    expect(plans.get(UID, "p_1")).toBeNull();
+  });
+});
+
+const ELENA_MESSAGE =
+  "Great meeting you, Elena. Here is our deck: https://example.com/deck " +
+  "Are you free for coffee Thursday at 11?";
+const ELENA_NOTE = "send her our deck; suggest coffee Thursday at 11";
+const THURSDAY_HOLD = {
+  kind: "GCAL_HOLD",
+  title: "Coffee with Elena",
+  startIso: "2026-11-26T11:00:00+04:00",
+  endIso: "2026-11-26T11:30:00+04:00",
+} as const;
+const SPEC_UTTERANCE = "Great chat with Elena, send her our deck and suggest coffee Thursday at 11";
+
+describe("intent service FOLLOW_UP", () => {
+  test("a person with a handle and a named time gets the message, the CRM save, and the hold", async () => {
+    const reply = await service().handleUtterance(UID, SPEC_UTTERANCE);
+    const plan: ActionPlan = {
+      id: "p_1",
+      kind: "FOLLOW_UP",
+      title: "Follow up with Elena",
+      items: [
+        {
+          id: "tg_message",
+          enabled: true,
+          action: { kind: "TG_MESSAGE", to: "elena_tonx", text: ELENA_MESSAGE },
+        },
+        {
+          id: "notion_save",
+          enabled: true,
+          action: { kind: "NOTION_SAVE_CONTACT", name: "Elena Volkova", note: ELENA_NOTE },
+        },
+        { id: "gcal_hold", enabled: true, action: { ...THURSDAY_HOLD, free: true } },
+      ],
+    };
+    expect(reply).toEqual({ type: "plan", plan });
+    expect(plans.get(UID, "p_1")).toEqual({
+      plan,
+      introId: null,
+      contactId: "elena-volkova",
+      executedAt: null,
+    });
+    expect(intros.countByRequester(UID)).toBe(0);
+  });
+
+  test("a person without a Telegram handle gets no message item", async () => {
+    const reply = await service().handleUtterance(
+      UID,
+      "Great chat with Maya, send her our deck and suggest coffee Thursday at 11",
+    );
+    expect(reply).toEqual({
+      type: "plan",
+      plan: {
+        id: "p_1",
+        kind: "FOLLOW_UP",
+        title: "Follow up with Maya",
+        items: [
+          {
+            id: "notion_save",
+            enabled: true,
+            action: { kind: "NOTION_SAVE_CONTACT", name: "Maya Patel", note: ELENA_NOTE },
+          },
+          {
+            id: "gcal_hold",
+            enabled: true,
+            action: { ...THURSDAY_HOLD, title: "Coffee with Maya", free: true },
+          },
+        ],
+      },
+    });
+    expect(plans.get(UID, "p_1")?.contactId).toBe("maya-patel");
+  });
+
+  test("asks without a time get no hold item", async () => {
+    expect(await service().handleUtterance(UID, "Tell Alex thanks for the intro")).toEqual({
+      type: "plan",
+      plan: {
+        id: "p_1",
+        kind: "FOLLOW_UP",
+        title: "Follow up with Alex",
+        items: [
+          {
+            id: "tg_message",
+            enabled: true,
+            action: {
+              kind: "TG_MESSAGE",
+              to: "alexchen",
+              text: "Great meeting you, Alex. Thanks for the intro.",
+            },
+          },
+          {
+            id: "notion_save",
+            enabled: true,
+            action: {
+              kind: "NOTION_SAVE_CONTACT",
+              name: "Alex Chen",
+              note: "thanks for the intro",
+            },
+          },
+        ],
+      },
+    });
+  });
+
+  test("a busy slot is offered switched off with free false", async () => {
+    await calendar.hold(UID, {
+      title: "Board call",
+      startIso: "2026-11-26T07:15:00.000Z",
+      endIso: "2026-11-26T08:00:00.000Z",
+    });
+    const reply = await service().handleUtterance(UID, SPEC_UTTERANCE);
+    expect(reply.type === "plan" && reply.plan.items[2]).toEqual({
+      id: "gcal_hold",
+      enabled: false,
+      action: { ...THURSDAY_HOLD, free: false },
+    });
+  });
+
+  test("an unknown person is not_found and stores no plan", async () => {
+    expect(await service().handleUtterance(UID, "Follow up with Zed, send the deck")).toEqual({
+      type: "error",
+      code: "not_found",
+      message: 'No match for "Zed"',
+    });
     expect(plans.get(UID, "p_1")).toBeNull();
   });
 });

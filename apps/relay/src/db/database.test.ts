@@ -44,7 +44,7 @@ describe("openDatabase", () => {
       "telegram_chats",
       "users",
     ]);
-    expect(appliedMigrationIds(db)).toEqual([1, 2, 3, 4, 5]);
+    expect(appliedMigrationIds(db)).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
   test("enables foreign keys", () => {
@@ -68,9 +68,9 @@ describe("openDatabase", () => {
     first.close();
 
     const second = open(path);
-    expect(appliedMigrationIds(second)).toEqual([1, 2, 3, 4, 5]);
+    expect(appliedMigrationIds(second)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(second.prepare("SELECT COUNT(*) AS count FROM schema_migrations").get()).toEqual({
-      count: 5,
+      count: 6,
     });
     expect(second.prepare("SELECT id FROM contacts").all()).toEqual([{ id: "c1" }]);
   });

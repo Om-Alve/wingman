@@ -1,5 +1,13 @@
-import type { ActionPlan, ErrorCode, Intent, ServerMessage } from "@backchannel/shared";
-import { firstName, type LlmPort } from "../ports/llm";
+import type {
+  ActionPlan,
+  ContactDossier,
+  ErrorCode,
+  Intent,
+  PlanItem,
+  ServerMessage,
+} from "@backchannel/shared";
+import type { CalendarPort } from "../ports/calendar";
+import { type FollowUpMeeting, firstName, type LlmPort } from "../ports/llm";
 import type { ContactStore } from "../stores/contacts";
 import type { IntroStore } from "../stores/intros";
 import type { PlanStore } from "../stores/plans";
@@ -9,7 +17,11 @@ export type IntentServiceDeps = {
   contacts: ContactStore;
   intros: IntroStore;
   plans: PlanStore;
+  calendar: CalendarPort;
   newId: () => string;
+  now: () => Date;
+  timeZone: string;
+  deckUrl: string | null;
 };
 
 export type IntentService = {
@@ -33,8 +45,29 @@ const noMatch = (query: string): ServerMessage => error("not_found", `No match f
 
 const KNOWN_PEOPLE_LIMIT = 50;
 
+function messageItems({ telegramHandle }: ContactDossier, text: string): PlanItem[] {
+  if (telegramHandle === undefined) return [];
+  return [
+    { id: "tg_message", enabled: true, action: { kind: "TG_MESSAGE", to: telegramHandle, text } },
+  ];
+}
+
 export function createIntentService(deps: IntentServiceDeps): IntentService {
-  const { llm, contacts, intros, plans, newId } = deps;
+  const { llm, contacts, intros, plans, calendar, newId, now, timeZone, deckUrl } = deps;
+
+  // A busy slot is still offered, switched off, so the wearer can see why and turn it back on.
+  async function holdItems(uid: string, meeting: FollowUpMeeting | null): Promise<PlanItem[]> {
+    if (meeting === null) return [];
+    const { title, startIso, endIso } = meeting;
+    const free = await calendar.isFree(uid, startIso, endIso);
+    return [
+      {
+        id: "gcal_hold",
+        enabled: free,
+        action: { kind: "GCAL_HOLD", title, startIso, endIso, free },
+      },
+    ];
+  }
 
   const handlers: IntentHandlers = {
     LOOKUP: async (uid, { query }) => {
@@ -78,7 +111,28 @@ export function createIntentService(deps: IntentServiceDeps): IntentService {
       return { type: "plan", plan };
     },
 
-    FOLLOW_UP: async () => error("bad_message", "Follow-ups are not available yet"),
+    FOLLOW_UP: async (uid, { person: name, asks }) => {
+      const [person] = contacts.search(uid, name);
+      if (person === undefined) return noMatch(name);
+
+      const draft = await llm.planFollowUp({ person, asks, now: now(), timeZone, deckUrl });
+      const plan: ActionPlan = {
+        id: newId(),
+        kind: "FOLLOW_UP",
+        title: `Follow up with ${firstName(person)}`,
+        items: [
+          ...messageItems(person, draft.message),
+          {
+            id: "notion_save",
+            enabled: true,
+            action: { kind: "NOTION_SAVE_CONTACT", name: person.name, note: draft.note },
+          },
+          ...(await holdItems(uid, draft.meeting)),
+        ],
+      };
+      plans.save({ uid, introId: null, contactId: person.id, plan });
+      return { type: "plan", plan };
+    },
 
     UNKNOWN: async () => error("bad_message", "Did not catch that"),
   };

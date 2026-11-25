@@ -1,3 +1,4 @@
+import type { Config } from "./config";
 import type { Database } from "./db/database";
 import { createIntentService, type IntentService } from "./intents/service";
 import { createPairing, type Pairing, type PairingDeps } from "./pairing/pairing";
@@ -37,13 +38,16 @@ export type Services = {
   adapterModes: AdapterModes;
   fakes: Fakes;
   telegramBot: TelegramBotControl | null;
+  timeZone: string;
 };
 
 export type ServiceDeps = StoreDeps & PairingDeps;
 
-export function createServices(db: Database, deps: ServiceDeps, config: AdapterConfig): Services {
+export type ServiceConfig = AdapterConfig & Pick<Config, "timeZone" | "deckUrl">;
+
+export function createServices(db: Database, deps: ServiceDeps, config: ServiceConfig): Services {
   const telegramChats = createTelegramChatStore(db, deps);
-  const adapters = createAdapters(config, { telegramChats });
+  const adapters = createAdapters(config, { telegramChats }, deps.now);
   const contacts = createContactStore(db, deps);
   const intros = createIntroStore(db, deps);
   const plans = createPlanStore(db, deps);
@@ -60,7 +64,11 @@ export function createServices(db: Database, deps: ServiceDeps, config: AdapterC
       contacts,
       intros,
       plans,
+      calendar: adapters.ports.calendar,
       newId: deps.newId,
+      now: deps.now,
+      timeZone: config.timeZone,
+      deckUrl: config.deckUrl,
     }),
     pairing: createPairing(db, deps),
     calendar: adapters.ports.calendar,
@@ -71,5 +79,6 @@ export function createServices(db: Database, deps: ServiceDeps, config: AdapterC
     adapterModes: adapters.modes,
     fakes: adapters.fakes,
     telegramBot: adapters.telegramBot,
+    timeZone: config.timeZone,
   };
 }

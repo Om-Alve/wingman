@@ -3,7 +3,11 @@ import type { CalendarPort } from "./ports/calendar";
 import type { ContactStore } from "./stores/contacts";
 import type { IntroStore } from "./stores/intros";
 
-export type RadarDeps = { calendar: CalendarPort; contacts: ContactStore; intros: IntroStore };
+export type RadarDeps = {
+  calendar: Pick<CalendarPort, "nextMeeting">;
+  contacts: ContactStore;
+  intros: IntroStore;
+};
 
 export function startOfUtcDay(now: Date): Date {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));

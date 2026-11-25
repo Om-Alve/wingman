@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { openDatabase } from "./db/database";
 import { seedDemo } from "./dev/seed";
-import type { CalendarPort } from "./ports/calendar";
 import { createFakeCalendar } from "./ports/calendar";
 import { buildRadar, type RadarDeps, startOfUtcDay } from "./radar";
 import { createContactStore } from "./stores/contacts";
@@ -14,7 +13,7 @@ const NOW = new Date("2026-11-25T10:00:00.000Z");
 let deps: FakeDeps;
 let radarDeps: RadarDeps;
 
-function withCalendar(calendar: CalendarPort): RadarDeps {
+function withCalendar(calendar: RadarDeps["calendar"]): RadarDeps {
   return { ...radarDeps, calendar };
 }
 
@@ -22,7 +21,7 @@ beforeEach(() => {
   const db = openDatabase(":memory:");
   deps = fakeDeps("2026-11-25T09:00:00.000Z", { ids: ["i_1", "i_2", "i_3", "i_4"] });
   radarDeps = {
-    calendar: createFakeCalendar(),
+    calendar: createFakeCalendar({ now: deps.now }),
     contacts: createContactStore(db, deps),
     intros: createIntroStore(db, deps),
   };
@@ -72,7 +71,7 @@ describe("buildRadar", () => {
   });
 
   test("nextUp is null when the attendee matches no contact", async () => {
-    const calendar: CalendarPort = {
+    const calendar: RadarDeps["calendar"] = {
       nextMeeting: async () => ({
         startsAtIso: "2026-11-25T10:30:00.000Z",
         attendeeName: "Zara Nobody",

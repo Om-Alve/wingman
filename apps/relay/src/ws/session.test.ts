@@ -7,7 +7,7 @@ import {
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { openDatabase } from "../db/database";
 import { seedDemo } from "../dev/seed";
-import type { IntroWorkflow } from "../intros/workflow";
+import type { PlanExecution } from "../plans/execution";
 import type { SttPort } from "../ports/stt";
 import { createServices, type Services } from "../services";
 import { ALEX, ELENA, fakeDeps } from "../testing";
@@ -20,7 +20,7 @@ const OTHER_TOKEN = "tok_other";
 
 let services: Services;
 let hub: Hub;
-let workflow: IntroWorkflow;
+let execution: PlanExecution;
 
 function pairDevice(uid: string): string {
   services.pairing.ensureUser(uid, uid);
@@ -61,16 +61,23 @@ beforeEach(() => {
   services = createServices(
     openDatabase(":memory:"),
     fakeDeps("2026-11-25T10:00:00.000Z", { tokens: [DEMO_TOKEN, OTHER_TOKEN] }),
-    { telegram: null, deepgram: null, anthropic: null },
+    {
+      telegram: null,
+      deepgram: null,
+      anthropic: null,
+      publicUrl: null,
+      timeZone: "Asia/Dubai",
+      deckUrl: null,
+    },
   );
   pairDevice("demo");
   pairDevice("u_other");
   seedDemo(services, "demo");
-  ({ hub, workflow } = wireRelay(services));
+  ({ hub, execution } = wireRelay(services));
 });
 
 function useDeps(overrides: Partial<SessionDeps>): void {
-  hub = new Hub({ ...sessionDeps(services, workflow), ...overrides });
+  hub = new Hub({ ...sessionDeps(services, execution), ...overrides });
 }
 
 afterEach(() => {
@@ -186,6 +193,16 @@ describe("session when ready", () => {
     [
       "lookup hit",
       { type: "lookup", query: "Elena from TonX" },
+      [{ type: "dossier", dossier: ELENA }],
+    ],
+    [
+      "lookup by a scanned Telegram handle",
+      { type: "lookup", query: "@elena_tonx" },
+      [{ type: "dossier", dossier: ELENA }],
+    ],
+    [
+      "lookup by a scanned Telegram handle in upper case",
+      { type: "lookup", query: "@ELENA_TONX" },
       [{ type: "dossier", dossier: ELENA }],
     ],
     [

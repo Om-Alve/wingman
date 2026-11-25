@@ -2,14 +2,14 @@ import {
   type IntroRejection,
   normalizeHandle,
   type PlannedAction,
-  type ServerMessage,
   type WarmIntroRequest,
 } from "@backchannel/shared";
+import type { PlanExecution } from "../plans/execution";
 import type { CrmPort } from "../ports/crm";
 import { firstName, type LlmPort } from "../ports/llm";
 import type { InviteOpened, OptInAnswer, TelegramPort } from "../ports/telegram";
 import type { IntroStore } from "../stores/intros";
-import type { PlanStore } from "../stores/plans";
+import type { PlanStore, StoredPlan } from "../stores/plans";
 
 export type IntroWorkflowDeps = {
   intros: IntroStore;
@@ -17,26 +17,15 @@ export type IntroWorkflowDeps = {
   telegram: TelegramPort;
   crm: CrmPort;
   llm: LlmPort;
-  notify(uid: string, message: ServerMessage): void;
-  refreshRadar(uid: string): Promise<void>;
+  execution: Pick<PlanExecution, "attempt" | "announceIntro">;
 };
 
 export type IntroWorkflow = {
-  execute(uid: string, planId: string, itemIds: string[]): Promise<ServerMessage>;
   answerOptIn(answer: OptInAnswer): Promise<{ reply: string }>;
   openInvite(event: InviteOpened): Promise<{ reply: string | null }>;
 };
 
-type Outcome = { ok: true } | { ok: false; detail: string };
-
-type ActionOfKind = { [A in PlannedAction as A["kind"]]: A };
-
-type Executors = {
-  [K in keyof ActionOfKind]: (introId: string | null, action: ActionOfKind[K]) => Promise<Outcome>;
-};
-
-const OK: Outcome = { ok: true };
-const NOT_YET: Outcome = { ok: false, detail: "Not available yet" };
+type OptInAction = Extract<PlannedAction, { kind: "TG_OPT_IN" }>;
 
 const REJECTION_REPLIES: Record<IntroRejection | "not_found", string> = {
   not_found: "This intro no longer exists.",
@@ -75,69 +64,12 @@ async function settle<T>(label: string, effect: () => Promise<T>): Promise<T | u
 }
 
 export function createIntroWorkflow(deps: IntroWorkflowDeps): IntroWorkflow {
-  const { intros, plans, telegram, crm, llm, notify, refreshRadar } = deps;
+  const { intros, plans, telegram, crm, llm, execution } = deps;
 
   function requireIntro(introId: string | null): WarmIntroRequest {
     const intro = introId === null ? null : intros.get(introId);
     if (intro === null) throw new Error("This plan has no intro");
     return intro;
-  }
-
-  const executors: Executors = {
-    TG_OPT_IN: async (introId, { to, text }) => {
-      const intro = requireIntro(introId);
-      if (!(await telegram.canReach(to))) {
-        return {
-          ok: false,
-          detail: `@${to} has not started the bot. Share ${telegram.inviteLink(intro.id)}`,
-        };
-      }
-      const { messageId } = await telegram.sendOptIn({ introId: intro.id, toHandle: to, text });
-      const sent = intros.apply(intro.id, { type: "send" }, { telegramMessageId: messageId });
-      return sent.ok ? OK : { ok: false, detail: `Failed: ${sent.reason}` };
-    },
-
-    NOTION_LOG_INTRO: async (introId) => {
-      const intro = requireIntro(introId);
-      const { rowId } = await crm.logIntro({
-        introId: intro.id,
-        personAName: intro.personA.name,
-        personBName: intro.personB.name,
-        context: intro.context,
-        status: intro.status,
-      });
-      intros.setNotionRow(intro.id, rowId);
-      return OK;
-    },
-
-    TG_MESSAGE: async () => NOT_YET,
-    NOTION_SAVE_CONTACT: async () => NOT_YET,
-    GCAL_HOLD: async () => NOT_YET,
-  };
-
-  function run<K extends PlannedAction["kind"]>(
-    introId: string | null,
-    kind: K,
-    action: ActionOfKind[K],
-  ): Promise<Outcome> {
-    return executors[kind](introId, action);
-  }
-
-  async function attempt(introId: string | null, action: PlannedAction): Promise<Outcome> {
-    try {
-      return await run(introId, action.kind, action);
-    } catch (cause) {
-      return {
-        ok: false,
-        detail: `Failed: ${cause instanceof Error ? cause.message : String(cause)}`,
-      };
-    }
-  }
-
-  async function announce(uid: string, introId: string): Promise<void> {
-    const summary = intros.summary(introId);
-    if (summary !== null) notify(uid, { type: "intro_update", intro: summary });
-    await settle("radar refresh", () => refreshRadar(uid));
   }
 
   async function connect(intro: WarmIntroRequest): Promise<string> {
@@ -170,8 +102,7 @@ export function createIntroWorkflow(deps: IntroWorkflowDeps): IntroWorkflow {
     return DECLINED_REPLY;
   }
 
-  function optInActionFor(introId: string): ActionOfKind["TG_OPT_IN"] | null {
-    const stored = plans.findByIntro(introId);
+  function optInActionOf(stored: StoredPlan | null): OptInAction | null {
     for (const { action } of stored?.plan.items ?? []) {
       if (action.kind === "TG_OPT_IN") return action;
     }
@@ -200,30 +131,6 @@ export function createIntroWorkflow(deps: IntroWorkflowDeps): IntroWorkflow {
   }
 
   return {
-    async execute(uid, planId, itemIds) {
-      const claimed = plans.claimForExecution(uid, planId);
-      if (claimed === "not_found") {
-        return { type: "error", code: "not_found", message: `No plan "${planId}"` };
-      }
-      if (claimed === "already_executed") {
-        return { type: "error", code: "bad_message", message: "Already sent" };
-      }
-
-      const { plan, introId } = claimed;
-      const selected = new Set(itemIds);
-      const results: Extract<ServerMessage, { type: "executed" }>["results"] = [];
-      for (const item of plan.items) {
-        if (!selected.has(item.id)) continue;
-        const outcome = await attempt(introId, item.action);
-        results.push({ itemId: item.id, ...outcome });
-      }
-
-      if (introId !== null && intros.get(introId)?.status === "PENDING_OPT_IN") {
-        await announce(uid, introId);
-      }
-      return { type: "executed", planId, results };
-    },
-
     async answerOptIn({ introId, accepted }) {
       const result = intros.apply(introId, { type: accepted ? "accept" : "decline" });
       if (!result.ok) return { reply: REJECTION_REPLIES[result.reason] };
@@ -231,24 +138,33 @@ export function createIntroWorkflow(deps: IntroWorkflowDeps): IntroWorkflow {
       if (!changed) return { reply: await redeliveredReply(intro) };
 
       const reply = accepted ? await connect(intro) : await decline(intro);
-      await announce(intro.requesterUid, intro.id);
+      await execution.announceIntro(intro.requesterUid, intro.id);
       return { reply };
     },
 
     async openInvite({ introId, handle }) {
       const intro = intros.get(introId);
-      const optIn = intro === null ? null : optInActionFor(intro.id);
-      if (intro === null || optIn === null) return { reply: INVITE_REPLIES.invalid };
+      const stored = intro === null ? null : plans.findByIntro(intro.id);
+      const optIn = optInActionOf(stored);
+      if (intro === null || stored === null || optIn === null) {
+        return { reply: INVITE_REPLIES.invalid };
+      }
       if (!isPersonB(intro, handle)) return { reply: INVITE_REPLIES.someoneElse };
       if (intro.status !== "DRAFT") return { reply: INVITE_REPLIES.alreadySeen };
 
-      const outcome = await attempt(intro.id, optIn);
+      const context = {
+        uid: intro.requesterUid,
+        planId: stored.plan.id,
+        introId: intro.id,
+        contactId: stored.contactId,
+      };
+      const outcome = await execution.attempt(context, optIn);
       if (!outcome.ok) {
         console.error(`[relay] invite opt-in for intro ${intro.id}: ${outcome.detail}`);
         return { reply: INVITE_REPLIES.sendFailed };
       }
       await recordStatus(requireIntro(intro.id));
-      await announce(intro.requesterUid, intro.id);
+      await execution.announceIntro(intro.requesterUid, intro.id);
       return { reply: null };
     },
   };

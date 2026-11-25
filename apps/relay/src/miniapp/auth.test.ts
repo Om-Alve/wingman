@@ -22,7 +22,14 @@ let services: Services;
 beforeEach(() => {
   db = openDatabase(":memory:");
   deps = fakeDeps(NOW);
-  services = createServices(db, deps, { telegram: null, deepgram: null, anthropic: null });
+  services = createServices(db, deps, {
+    telegram: null,
+    deepgram: null,
+    anthropic: null,
+    publicUrl: null,
+    timeZone: "Asia/Dubai",
+    deckUrl: null,
+  });
 });
 
 function initDataFor(user: Parameters<typeof telegramUserJson>[0], token = TEST_BOT_TOKEN) {

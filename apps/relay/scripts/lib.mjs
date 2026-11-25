@@ -8,7 +8,21 @@ import { fileURLToPath } from "node:url";
 const RELAY_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const STEP_TIMEOUT_MS = 5_000;
 // Smoke relays stay inside this range so they never collide with other local relays.
-const SMOKE_PORTS = { first: 8800, last: 8849 };
+// SMOKE_PORT_FIRST and SMOKE_PORT_LAST narrow it when several smoke runs share a machine.
+const SMOKE_PORTS = {
+  first: Number(process.env.SMOKE_PORT_FIRST ?? 8800),
+  last: Number(process.env.SMOKE_PORT_LAST ?? 8849),
+};
+
+// Smoke relays never reach a live service, whatever the developer .env holds. The relay
+// loads .env without overriding variables that are already set, even to an empty string.
+const OFFLINE_ENV = {
+  TELEGRAM_BOT_TOKEN: "",
+  TELEGRAM_BOT_USERNAME: "",
+  DEEPGRAM_API_KEY: "",
+  ANTHROPIC_API_KEY: "",
+  PUBLIC_URL: "",
+};
 
 const results = [];
 
@@ -28,19 +42,21 @@ export async function runSmoke(steps) {
   process.exit(results.length > 0 && results.every(Boolean) ? 0 : 1);
 }
 
+// Binds the way the relay does, on every interface. A probe on 127.0.0.1 alone succeeds
+// on macOS while another relay holds the same port on the IPv6 wildcard.
 function portIsFree(port) {
   return new Promise((resolvePort) => {
     const probe = createServer();
     probe.once("error", () => resolvePort(false));
-    probe.listen(port, "127.0.0.1", () => probe.close(() => resolvePort(true)));
+    probe.listen(port, () => probe.close(() => resolvePort(true)));
   });
 }
 
-async function sparePort() {
-  for (let port = SMOKE_PORTS.first; port <= SMOKE_PORTS.last; port++) {
+export async function sparePort(range = SMOKE_PORTS, from = range.first) {
+  for (let port = from; port <= range.last; port++) {
     if (await portIsFree(port)) return port;
   }
-  throw new Error(`no free port from ${SMOKE_PORTS.first} to ${SMOKE_PORTS.last}`);
+  throw new Error(`no free port from ${from} to ${range.last}`);
 }
 
 function withTimeout(promise, label) {
@@ -51,9 +67,23 @@ function withTimeout(promise, label) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+// Another process can take the probed port before the relay binds it. The relay then
+// exits, the port stays held, and the next candidate is tried.
 export async function startRelay(devRoutes, env = {}) {
+  let from = SMOKE_PORTS.first;
+  for (;;) {
+    const port = await sparePort(SMOKE_PORTS, from);
+    try {
+      return await launchRelay(port, devRoutes, env);
+    } catch (error) {
+      if (await portIsFree(port)) throw error;
+      from = port + 1;
+    }
+  }
+}
+
+async function launchRelay(port, devRoutes, env) {
   const dir = mkdtempSync(join(tmpdir(), "relay-smoke-"));
-  const port = await sparePort();
   const child = spawn(process.execPath, ["--import", "tsx", "src/main.ts"], {
     cwd: RELAY_DIR,
     env: {
@@ -61,8 +91,7 @@ export async function startRelay(devRoutes, env = {}) {
       PORT: String(port),
       DATABASE_PATH: join(dir, "relay.db"),
       DEV_ROUTES: devRoutes ? "1" : "0",
-      DEEPGRAM_API_KEY: "",
-      ANTHROPIC_API_KEY: "",
+      ...OFFLINE_ENV,
       ...env,
     },
     stdio: ["ignore", "inherit", "inherit"],

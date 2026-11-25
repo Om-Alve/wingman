@@ -3,7 +3,7 @@ import { FIXTURE_CONTACTS } from "@backchannel/shared";
 import { Bot } from "grammy";
 import { type Config, miniappUrl } from "../config";
 import type { TelegramChatStore } from "../stores/telegram-chats";
-import { type CalendarPort, createFakeCalendar } from "./calendar";
+import { type CalendarPort, createFakeCalendar, type FakeCalendar } from "./calendar";
 import { type CrmPort, createFakeCrm, type FakeCrm } from "./crm";
 import { createRuleBasedLlm, type LlmPort } from "./llm";
 import { createClaudeLlm } from "./llm-claude";
@@ -28,7 +28,12 @@ export type Ports = {
 
 export type AdapterModes = { [Port in keyof Ports]: AdapterMode };
 
-export type Fakes = { telegram: FakeTelegram | null; crm: FakeCrm | null; stt: ScriptedStt | null };
+export type Fakes = {
+  telegram: FakeTelegram | null;
+  crm: FakeCrm | null;
+  stt: ScriptedStt | null;
+  calendar: FakeCalendar | null;
+};
 
 export type Adapters = {
   ports: Ports;
@@ -37,8 +42,7 @@ export type Adapters = {
   telegramBot: TelegramBotControl | null;
 };
 
-export type AdapterConfig = Pick<Config, "telegram" | "deepgram" | "anthropic"> &
-  Partial<Pick<Config, "publicUrl">>;
+export type AdapterConfig = Pick<Config, "telegram" | "deepgram" | "anthropic" | "publicUrl">;
 
 export type AdapterStores = { telegramChats: TelegramChatStore };
 
@@ -59,7 +63,7 @@ function selectTelegram(config: AdapterConfig, stores: AdapterStores): TelegramA
     return { mode: "fake", port: createFakeTelegram({ reachable: FIXTURE_HANDLES }) };
   }
   const { botToken, botUsername } = config.telegram;
-  const publicUrl = config.publicUrl ?? null;
+  const { publicUrl } = config;
   return {
     mode: "live",
     port: createGrammyTelegram({
@@ -86,14 +90,19 @@ function selectLlm(config: AdapterConfig): LlmAdapter {
   return { mode: "live", port: createClaudeLlm({ client, model, fallback: rules }) };
 }
 
-export function createAdapters(config: AdapterConfig, stores: AdapterStores): Adapters {
+export function createAdapters(
+  config: AdapterConfig,
+  stores: AdapterStores,
+  now: () => Date,
+): Adapters {
   const telegram = selectTelegram(config, stores);
   const stt = selectStt(config);
   const llm = selectLlm(config);
   const crm = createFakeCrm();
+  const calendar = createFakeCalendar({ now });
   return {
     ports: {
-      calendar: createFakeCalendar(),
+      calendar,
       llm: llm.port,
       telegram: telegram.port,
       crm,
@@ -104,6 +113,7 @@ export function createAdapters(config: AdapterConfig, stores: AdapterStores): Ad
       telegram: telegram.mode === "fake" ? telegram.port : null,
       crm,
       stt: stt.mode === "fake" ? stt.port : null,
+      calendar,
     },
     telegramBot: telegram.mode === "live" ? telegram.port : null,
   };

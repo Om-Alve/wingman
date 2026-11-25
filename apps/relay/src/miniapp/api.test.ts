@@ -60,6 +60,9 @@ beforeEach(() => {
     telegram: null,
     deepgram: null,
     anthropic: null,
+    publicUrl: null,
+    timeZone: "Asia/Dubai",
+    deckUrl: null,
   });
   app = createApp({
     services,

@@ -2,6 +2,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MINIAPP_PATHS } from "@backchannel/shared";
 import { z } from "zod";
+import { isTimeZone, processTimeZone } from "./time-zone";
 
 export type TelegramConfig = { botToken: string; botUsername: string };
 
@@ -18,6 +19,8 @@ export type Config = {
   anthropic: AnthropicConfig | null;
   publicUrl: string | null;
   miniappDist: string;
+  timeZone: string;
+  deckUrl: string | null;
 };
 
 export function miniappUrl(publicUrl: string): string {
@@ -110,6 +113,11 @@ const EnvSchema = z
       .min(1)
       .default("apps/miniapp/dist")
       .transform((path) => resolve(REPO_ROOT, path)),
+    DEFAULT_TIME_ZONE: z
+      .string()
+      .refine(isTimeZone, { error: "must be an IANA time zone such as Asia/Dubai" })
+      .default(processTimeZone),
+    DECK_URL: z.url({ protocol: /^https$/, error: "must be an absolute https URL" }).optional(),
   })
   .superRefine((env, ctx) => {
     const token = env.TELEGRAM_BOT_TOKEN !== undefined;
@@ -147,6 +155,8 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     ANTHROPIC_MODEL: unlessBlank(env.ANTHROPIC_MODEL),
     PUBLIC_URL: unlessBlank(env.PUBLIC_URL),
     MINIAPP_DIST: unlessBlank(env.MINIAPP_DIST),
+    DEFAULT_TIME_ZONE: unlessBlank(env.DEFAULT_TIME_ZONE),
+    DECK_URL: unlessBlank(env.DECK_URL),
   });
   if (!parsed.success) {
     return {
@@ -175,6 +185,8 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
         anthropicKey === undefined ? null : { apiKey: anthropicKey, model: anthropicModel },
       publicUrl: parsed.data.PUBLIC_URL ?? null,
       miniappDist: parsed.data.MINIAPP_DIST,
+      timeZone: parsed.data.DEFAULT_TIME_ZONE,
+      deckUrl: parsed.data.DECK_URL ?? null,
     },
   };
 }

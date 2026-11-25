@@ -34,6 +34,9 @@ beforeEach(() => {
     telegram: null,
     deepgram: null,
     anthropic: null,
+    publicUrl: null,
+    timeZone: "Asia/Dubai",
+    deckUrl: null,
   });
 });
 
@@ -56,6 +59,9 @@ describe("relay app", () => {
       telegram: { botToken: TEST_BOT_TOKEN, botUsername: TEST_BOT_USERNAME },
       deepgram: null,
       anthropic: null,
+      publicUrl: null,
+      timeZone: "Asia/Dubai",
+      deckUrl: null,
     });
     const app = appWith(true);
     const health = await app.request("/health");
@@ -80,6 +86,9 @@ describe("relay app", () => {
       telegram: null,
       deepgram: { apiKey: "dg_test_key", model: "nova-3" },
       anthropic: null,
+      publicUrl: null,
+      timeZone: "Asia/Dubai",
+      deckUrl: null,
     });
     const app = appWith(true);
     const health = await app.request("/health");
@@ -96,6 +105,9 @@ describe("relay app", () => {
       telegram: null,
       deepgram: null,
       anthropic: { apiKey: "sk-ant-test-key", model: "claude-haiku-5-5" },
+      publicUrl: null,
+      timeZone: "Asia/Dubai",
+      deckUrl: null,
     });
     const health = await appWith(false).request("/health");
     expect(await health.json()).toMatchObject({
@@ -156,6 +168,8 @@ describe("relay app", () => {
     ["GET", "/dev/crm/rows"],
     ["POST", "/dev/stt/script"],
     ["GET", "/dev/stt/last"],
+    ["GET", "/dev/calendar/events"],
+    ["GET", "/dev/crm/people"],
   ])("%s %s is a 404 when dev routes are off", async (method, path) => {
     const res = await appWith(false).request(path, {
       method,
@@ -166,11 +180,11 @@ describe("relay app", () => {
   });
 
   test("dev Telegram and CRM routes show the fakes and stand in for the target's tap", async () => {
-    const { workflow } = wireRelay(services);
+    const { execution } = wireRelay(services);
     seedDemo(services, "demo");
     const planned = await services.intents.handleUtterance("demo", "Intro Elena to Alex");
     if (planned.type !== "plan") throw new Error(`expected a plan, got ${planned.type}`);
-    await workflow.execute("demo", planned.plan.id, ["tg_opt_in", "notion_log"]);
+    await execution.execute("demo", planned.plan.id, ["tg_opt_in", "notion_log"]);
     const app = appWith(true);
 
     const outbox = await app.request("/dev/telegram/outbox");

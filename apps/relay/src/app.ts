@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { z } from "zod";
 import type { TelegramConfig } from "./config";
+import { registerFollowUpDevRoutes } from "./dev/follow-up-routes";
 import { seedDemo } from "./dev/seed";
 import { createMiniappApi } from "./miniapp/api";
 import { miniappStaticHandler } from "./miniapp/static";
@@ -99,6 +100,8 @@ export function createApp({
       return c.json({ ok: true, frames: last.frames, bytes: last.bytes });
     });
   }
+
+  if (devRoutes) registerFollowUpDevRoutes(app, services);
 
   app.route(
     "/",

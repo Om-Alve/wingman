@@ -1,6 +1,13 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import { type ContactDossier, type Intent, IntentSchema } from "@backchannel/shared";
-import type { DraftInput, KnownPerson, LlmPort } from "./llm";
+import {
+  type ContactDossier,
+  type Intent,
+  IntentSchema,
+  IsoDateTimeSchema,
+} from "@backchannel/shared";
+import { z } from "zod";
+import { weekdayName, zonedIso } from "../time-zone";
+import type { DraftInput, FollowUpDraft, FollowUpInput, KnownPerson, LlmPort } from "./llm";
 
 type ResponseBlock = { type: string; text?: string; name?: string; input?: unknown };
 
@@ -26,6 +33,7 @@ type Outcome<T> = { ok: true; value: T } | { ok: false; reason: string };
 type Method = keyof LlmPort;
 
 export const ROUTE_TOOL_NAME = "route_intent";
+export const FOLLOW_UP_TOOL_NAME = "plan_follow_up";
 
 const DEFAULT_TIMEOUT_MS = 4_000;
 const ROUTE_MAX_TOKENS = 300;
@@ -33,6 +41,9 @@ const ROUTE_MAX_TOKENS = 300;
 const DRAFT_MAX_TOKENS = 1_000;
 const OPT_IN_MAX_CHARS = 140;
 const INTRO_MAX_CHARS = 400;
+const FOLLOW_UP_MAX_TOKENS = 600;
+const FOLLOW_UP_MESSAGE_MAX_CHARS = 400;
+const FOLLOW_UP_NOTE_MAX_CHARS = 200;
 const ELLIPSIS = "...";
 
 const ROUTE_SYSTEM = [
@@ -108,6 +119,48 @@ const INTRO_SYSTEM = [
   "Reply with the message only.",
 ].join(" ");
 
+const FOLLOW_UP_SYSTEM = [
+  "You plan the follow-up after someone wearing smart glasses met a person at a networking event.",
+  "Write the Telegram message the wearer sends that person: thank them by first name, then cover each ask in one short sentence.",
+  "When an ask mentions the deck and a deck URL is given, include the URL.",
+  `The message is at most ${FOLLOW_UP_MESSAGE_MAX_CHARS} characters. No emojis, no markdown.`,
+  `Write a one-line CRM note of the asks, at most ${FOLLOW_UP_NOTE_MAX_CHARS} characters.`,
+  "Set meeting only when an ask names a day and a time: the next such time after now in the wearer's time zone, 30 minutes long, as ISO 8601 with that zone's offset.",
+  "An hour from 1 to 7 with no am or pm means the afternoon.",
+  "Title the meeting 'Coffee with <first name>' when the ask mentions coffee, else 'Meet <first name>'.",
+].join(" ");
+
+const FOLLOW_UP_TOOL: Anthropic.Tool = {
+  name: FOLLOW_UP_TOOL_NAME,
+  description: "Record the follow-up message, the CRM note, and the meeting to hold.",
+  input_schema: {
+    type: "object",
+    properties: {
+      message: { type: "string", description: "The Telegram message to the person." },
+      note: { type: "string", description: "The one-line CRM note." },
+      meeting: {
+        type: "object",
+        description: "Only when an ask names a day and a time. Omit otherwise.",
+        properties: {
+          title: { type: "string" },
+          startIso: { type: "string", description: "ISO 8601 with the zone's offset." },
+          endIso: { type: "string", description: "ISO 8601 with the zone's offset." },
+        },
+        required: ["title", "startIso", "endIso"],
+      },
+    },
+    required: ["message", "note"],
+  },
+};
+
+const FollowUpToolInputSchema = z.object({
+  message: z.string(),
+  note: z.string(),
+  meeting: z
+    .object({ title: z.string(), startIso: IsoDateTimeSchema, endIso: IsoDateTimeSchema })
+    .nullish(),
+});
+
 const WRAPPING_QUOTES: ReadonlyArray<readonly [string, string]> = [
   ['"', '"'],
   ["'", "'"],
@@ -154,6 +207,16 @@ function draftMessage({ personA, personB, context }: DraftInput): string {
   ].join("\n");
 }
 
+function followUpMessage({ person, asks, now, timeZone, deckUrl }: FollowUpInput): string {
+  return [
+    describePerson("Person", person),
+    "Asks:",
+    ...asks.map((ask) => `- ${ask}`),
+    `Deck URL: ${deckUrl ?? "none"}`,
+    `Now: ${weekdayName(now, timeZone)} ${zonedIso(now, timeZone)} (${timeZone})`,
+  ].join("\n");
+}
+
 const ok = <T>(value: T): Outcome<T> => ({ ok: true, value });
 const fail = (reason: string): Outcome<never> => ({ ok: false, reason });
 
@@ -180,6 +243,27 @@ function readText(response: MessagesResponse, maxChars: number): Outcome<string>
     maxChars,
   );
   return text === "" ? fail("no text") : ok(text);
+}
+
+function readFollowUp(response: MessagesResponse, now: Date): Outcome<FollowUpDraft> {
+  const call = response.content.find(
+    (block) => block.type === "tool_use" && block.name === FOLLOW_UP_TOOL_NAME,
+  );
+  if (call === undefined) {
+    return fail(`no ${FOLLOW_UP_TOOL_NAME} tool call (stop reason ${response.stop_reason})`);
+  }
+  const parsed = FollowUpToolInputSchema.safeParse(call.input);
+  if (!parsed.success) return fail(`${FOLLOW_UP_TOOL_NAME} input failed the schema`);
+  const message = tidy(parsed.data.message, FOLLOW_UP_MESSAGE_MAX_CHARS);
+  const note = tidy(parsed.data.note, FOLLOW_UP_NOTE_MAX_CHARS);
+  if (message === "" || note === "") return fail("no message or note");
+  const meeting = parsed.data.meeting ?? null;
+  if (meeting !== null) {
+    const start = Date.parse(meeting.startIso);
+    if (Date.parse(meeting.endIso) <= start) return fail("meeting ends before it starts");
+    if (start <= now.getTime()) return fail("meeting starts in the past");
+  }
+  return ok({ message, note, meeting });
 }
 
 function describeError(error: unknown): string {
@@ -259,6 +343,22 @@ export function createClaudeLlm(options: ClaudeLlmOptions): LlmPort {
         draftRequest(INTRO_SYSTEM, input),
         (response) => readText(response, INTRO_MAX_CHARS),
         () => fallback.draftIntro(input),
+      );
+    },
+
+    async planFollowUp(input) {
+      return guarded(
+        "planFollowUp",
+        {
+          model,
+          max_tokens: FOLLOW_UP_MAX_TOKENS,
+          system: FOLLOW_UP_SYSTEM,
+          tools: [FOLLOW_UP_TOOL],
+          tool_choice: { type: "tool", name: FOLLOW_UP_TOOL_NAME },
+          messages: [{ role: "user", content: followUpMessage(input) }],
+        },
+        (response) => readFollowUp(response, input.now),
+        () => fallback.planFollowUp(input),
       );
     },
   };

@@ -3,11 +3,13 @@ import { expect, test } from "vitest";
 import { openDatabase } from "../db/database";
 import { createIntentService } from "../intents/service";
 import { createIntroWorkflow } from "../intros/workflow";
+import { createPlanExecution } from "../plans/execution";
 import { createContactStore } from "../stores/contacts";
 import { createIntroStore } from "../stores/intros";
 import { createPlanStore } from "../stores/plans";
 import { createTelegramChatStore } from "../stores/telegram-chats";
 import { ALEX, ELENA, fakeDeps } from "../testing";
+import { createFakeCalendar } from "./calendar";
 import { createFakeCrm } from "./crm";
 import {
   callbackUpdate,
@@ -43,18 +45,23 @@ test("a target who had not started the bot opens the invite, gets the card, and 
     chats: createTelegramChatStore(db, deps),
     miniAppUrl: null,
   });
+  const calendar = createFakeCalendar({ now: deps.now });
   const notified: [string, ServerMessage][] = [];
-  const workflow = createIntroWorkflow({
-    intros,
+  const execution = createPlanExecution({
     plans,
+    intros,
+    contacts,
     telegram,
     crm,
-    llm,
+    calendar,
+    now: deps.now,
+    timeZone: "Asia/Dubai",
     notify: (uid, message) => {
       notified.push([uid, message]);
     },
     refreshRadar: async () => undefined,
   });
+  const workflow = createIntroWorkflow({ intros, plans, telegram, crm, llm, execution });
   telegram.onOptInAnswer(workflow.answerOptIn);
   telegram.onInviteOpened(workflow.openInvite);
   contacts.upsert(UID, ELENA);
@@ -67,10 +74,14 @@ test("a target who had not started the bot opens the invite, gets the card, and 
     contacts,
     intros,
     plans,
+    calendar,
     newId: deps.newId,
+    now: deps.now,
+    timeZone: "Asia/Dubai",
+    deckUrl: null,
   }).handleUtterance(UID, "Intro Elena to Alex about G2 distribution");
   expect(planned.type).toBe("plan");
-  expect(await workflow.execute(UID, "p_1", ["tg_opt_in", "notion_log"])).toEqual({
+  expect(await execution.execute(UID, "p_1", ["tg_opt_in", "notion_log"])).toEqual({
     type: "executed",
     planId: "p_1",
     results: [

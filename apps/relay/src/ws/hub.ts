@@ -1,18 +1,18 @@
 import type { ServerMessage } from "@backchannel/shared";
-import type { IntroWorkflow } from "../intros/workflow";
+import type { PlanExecution } from "../plans/execution";
 import { buildRadar } from "../radar";
 import type { Services } from "../services";
 import { Session, type SessionDeps, type SessionIO } from "./session";
 
 export function sessionDeps(
   services: Services,
-  workflow: Pick<IntroWorkflow, "execute">,
+  execution: Pick<PlanExecution, "execute">,
 ): SessionDeps {
   return {
     authenticate: (deviceToken) => services.pairing.authenticate(deviceToken),
     contacts: services.contacts,
     intents: services.intents,
-    workflow,
+    execution,
     stt: services.stt,
     radar: (uid) => buildRadar(services, uid, services.now()),
   };
