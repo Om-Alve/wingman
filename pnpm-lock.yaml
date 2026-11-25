@@ -16,7 +16,26 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^5.1.1
-        version: 5.1.1(vite@8.3.8)
+        version: 5.1.1(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5))
+
+  apps/glasses:
+    dependencies:
+      '@backchannel/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      '@evenrealities/even_hub_sdk':
+        specifier: 0.0.16
+        version: 0.0.16
+    devDependencies:
+      '@evenrealities/evenhub-simulator':
+        specifier: 0.9.5
+        version: 0.9.5
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      vite:
+        specifier: ^8.3.8
+        version: 8.3.8(@types/node@22.20.5)
 
   packages/shared:
     dependencies:
@@ -103,6 +122,50 @@ packages:
 
   '@emnapi/wasi-threads@2.2.0':
     resolution: {integrity: sha512-JP7OYH38Q7+pyTAe14raZHLQIK7BDKbdwji+Xi3pcd/6QkJYQH3SX4wu6EplGrGJWRepoNzedfm0G3B9Z4e9Rw==}
+
+  '@evenrealities/even_hub_sdk@0.0.16':
+    resolution: {integrity: sha512-8/qMR4W3vna6xAM5/dFDmKoTR98D7Vo3TDBrtS0JgdUSvBVyAnUXuhODI3H587fI2TfLbp4T+FNT3EdkB3+Big==}
+    engines: {node: ^20.0.0 || >=22.0.0}
+
+  '@evenrealities/evenhub-simulator@0.9.5':
+    resolution: {integrity: sha512-pGqNoog8BI9qatQQOwqgaz+jWHvktjIcrCIHkWNrwGpN8oCZIkz9oIFdtstpk6CG/QiO3NhFuaVpInBYb3KhfQ==}
+    hasBin: true
+
+  '@evenrealities/sim-darwin-arm64@0.9.5':
+    resolution: {integrity: sha512-BDEFOrECb/jyocMuw5LbVew/KgBElgtLAQgNngcvOf6/Rx6GLadeLDj3LMKLbbhIYHLmM5cx1HX8AgSjon3kvg==}
+    cpu: [arm64]
+    os: [darwin]
+    hasBin: true
+
+  '@evenrealities/sim-darwin-x64@0.9.5':
+    resolution: {integrity: sha512-fZ+FcZUZ0kQqY56vmUI9blPpNEQ1bGmdyrvAz/ibxpXd4dtD8ej4qjGKPl1ZI2+OSTy7b4oS512o/day+Cp+FA==}
+    cpu: [x64]
+    os: [darwin]
+    hasBin: true
+
+  '@evenrealities/sim-linux-arm64@0.9.5':
+    resolution: {integrity: sha512-HAYPupYYQ75d/+fevQtTk6ZNxNuU5/ZFJ/GUmd6mhIwsiiCAUr1rXyO1wJJwP59gQut/Y62rEdh950yzP+5oag==}
+    cpu: [arm64]
+    os: [linux]
+    hasBin: true
+
+  '@evenrealities/sim-linux-x64@0.9.5':
+    resolution: {integrity: sha512-N2Aoye8an5CWew7WaVREFXOtdt4cxta9pzpZq0ojd+IInGjBvTilqepPn5PJay8w3Al5m25G5nz+JT/KepTzgg==}
+    cpu: [x64]
+    os: [linux]
+    hasBin: true
+
+  '@evenrealities/sim-win32-arm64@0.9.5':
+    resolution: {integrity: sha512-lXCRa9cFz9YXzWhLlct3Qk7WpolUl/zbWZFfZYMYCaCnDT1i5ME1Obs4eQv65e/IPjNL7nu67Ff4Dwp1WCrG8g==}
+    cpu: [arm64]
+    os: [win32]
+    hasBin: true
+
+  '@evenrealities/sim-win32-x64@0.9.5':
+    resolution: {integrity: sha512-AwN4O1tOxFr+VwXKZjCHb353HyJOSHTlagnsgoOehabNY1p3GmlpUfwD2R30uSCKUNO4gEzEKtbkSCbncqcZ4g==}
+    cpu: [x64]
+    os: [win32]
+    hasBin: true
 
   '@jridgewell/resolve-uri@3.1.3':
     resolution: {integrity: sha512-lhTtjtoEArWBjismtfS761S9Hlyn+nIZqOZVYoZ1Xn82PMNMVnk+jj/NhC4fAXGTs7ydONcJiR5vyQBTMDu27g==}
@@ -239,6 +302,9 @@ packages:
 
   '@types/estree@1.0.10':
     resolution: {integrity: sha512-lTyOMnOcmRBzdCv6/4zUZCrEhV0xrqQiUZBZtVcbmLHBXKLnN8q89v/wKRF/Q0HbwVsqbIG3o5HDoFl9sduM+g==}
+
+  '@types/node@22.20.5':
+    resolution: {integrity: sha512-U2+DNr+wSjpsTS/wZGYHq7GcwfuSmKiKvoPvK22zwTlRhU91yOniN4qRR5KhIjvif7ysw/dz/hKmfDH0Ris4aA==}
 
   '@typescript/typescript-aix-ppc64@7.0.2':
     resolution: {integrity: sha512-MTKKkWB7p/0E9xi1d1tHtZ5PiLkGEMIq88pK2CubZjOsLtYTLqhgIgi6zepFa+9GHZ6h05NMCkQxGKiPXMxXtQ==}
@@ -539,6 +605,9 @@ packages:
     engines: {node: '>=16.20.0'}
     hasBin: true
 
+  undici-types@6.21.0:
+    resolution: {integrity: sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ==}
+
   vite@8.3.8:
     resolution: {integrity: sha512-LzOn3h9rG/0vhLdXrV4yJ4QFA9eEoqCl+Yx+kGJd7aB9w6nfNgVHKSYwLPZUHrz4ZGa+t+kXjV9itvcHDLQouA==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -692,6 +761,35 @@ snapshots:
       tslib: 2.9.1
     optional: true
 
+  '@evenrealities/even_hub_sdk@0.0.16': {}
+
+  '@evenrealities/evenhub-simulator@0.9.5':
+    optionalDependencies:
+      '@evenrealities/sim-darwin-arm64': 0.9.5
+      '@evenrealities/sim-darwin-x64': 0.9.5
+      '@evenrealities/sim-linux-arm64': 0.9.5
+      '@evenrealities/sim-linux-x64': 0.9.5
+      '@evenrealities/sim-win32-arm64': 0.9.5
+      '@evenrealities/sim-win32-x64': 0.9.5
+
+  '@evenrealities/sim-darwin-arm64@0.9.5':
+    optional: true
+
+  '@evenrealities/sim-darwin-x64@0.9.5':
+    optional: true
+
+  '@evenrealities/sim-linux-arm64@0.9.5':
+    optional: true
+
+  '@evenrealities/sim-linux-x64@0.9.5':
+    optional: true
+
+  '@evenrealities/sim-win32-arm64@0.9.5':
+    optional: true
+
+  '@evenrealities/sim-win32-x64@0.9.5':
+    optional: true
+
   '@jridgewell/resolve-uri@3.1.3': {}
 
   '@jridgewell/sourcemap-codec@1.6.0': {}
@@ -778,6 +876,10 @@ snapshots:
 
   '@types/estree@1.0.10': {}
 
+  '@types/node@22.20.5':
+    dependencies:
+      undici-types: 6.21.0
+
   '@typescript/typescript-aix-ppc64@7.0.2':
     optional: true
 
@@ -838,14 +940,14 @@ snapshots:
   '@typescript/typescript-win32-x64@7.0.2':
     optional: true
 
-  '@vitest/mocker@5.1.1(vite@8.3.8)':
+  '@vitest/mocker@5.1.1(vite@8.3.8(@types/node@22.20.5))':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
       '@vitest/spy': 5.1.1
       estree-walker: 3.0.3
       magic-string: 1.4.5
     optionalDependencies:
-      vite: 8.3.8
+      vite: 8.3.8(@types/node@22.20.5)
 
   '@vitest/spy@5.1.1': {}
 
@@ -998,7 +1100,9 @@ snapshots:
       '@typescript/typescript-win32-arm64': 7.0.2
       '@typescript/typescript-win32-x64': 7.0.2
 
-  vite@8.3.8:
+  undici-types@6.21.0: {}
+
+  vite@8.3.8(@types/node@22.20.5):
     dependencies:
       lightningcss: 1.33.0
       picomatch: 4.0.7
@@ -1006,12 +1110,13 @@ snapshots:
       rolldown: 1.2.19
       tinyglobby: 0.2.17
     optionalDependencies:
+      '@types/node': 22.20.5
       fsevents: 2.3.3
 
-  vitest@5.1.1(vite@8.3.8):
+  vitest@5.1.1(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)):
     dependencies:
       '@types/chai': 5.2.3
-      '@vitest/mocker': 5.1.1(vite@8.3.8)
+      '@vitest/mocker': 5.1.1(vite@8.3.8(@types/node@22.20.5))
       chai: 6.3.0
       es-module-lexer: 2.3.2
       expect-type: 1.4.0
@@ -1022,8 +1127,10 @@ snapshots:
       tinybench: 6.2.5
       tinyexec: 1.3.1
       tinyglobby: 0.2.17
-      vite: 8.3.8
+      vite: 8.3.8(@types/node@22.20.5)
       why-is-node-running: 3.2.1
+    optionalDependencies:
+      '@types/node': 22.20.5
     transitivePeerDependencies:
       - msw
 

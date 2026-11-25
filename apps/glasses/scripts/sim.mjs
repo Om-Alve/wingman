@@ -1,0 +1,331 @@
+import { spawn } from "node:child_process";
+import { mkdirSync, openSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { inflateSync } from "node:zlib";
+
+export const GLASSES_DIR = fileURLToPath(new URL("..", import.meta.url));
+export const SIM_DIR = path.join(GLASSES_DIR, ".sim");
+export const READY_LINE = "[backchannel] ready";
+
+const VITE_BIN = path.join(GLASSES_DIR, "node_modules/vite/bin/vite.js");
+const SIMULATOR_BIN = path.join(
+  GLASSES_DIR,
+  "node_modules/@evenrealities/evenhub-simulator/bin/index.js",
+);
+
+/** @typedef {"up" | "down" | "click" | "double_click" | "long_press" | "long_press_release" | "context_menu"} SimAction */
+/** @typedef {{ id: number; level: string; message: string; ts: number }} ConsoleEntry */
+/** @typedef {{ vitePort: number; automationPort: number }} SimPorts */
+
+/** @returns {SimPorts} */
+export function portsFromArgs() {
+  const { values } = parseArgs({
+    options: {
+      "vite-port": { type: "string", default: "5173" },
+      "automation-port": { type: "string", default: "9898" },
+    },
+  });
+  return {
+    vitePort: Number(values["vite-port"]),
+    automationPort: Number(values["automation-port"]),
+  };
+}
+
+/** @param {number} ms */
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * @template T
+ * @param {string} what
+ * @param {() => Promise<T | undefined>} probe
+ * @param {number} timeoutMs
+ * @returns {Promise<T>}
+ */
+async function waitFor(what, probe, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const value = await probe().catch(() => undefined);
+    if (value !== undefined) return value;
+    await sleep(200);
+  }
+  throw new Error(`timed out after ${timeoutMs} ms waiting for ${what}`);
+}
+
+/**
+ * Spawns a command in its own process group so stop() can kill everything it started,
+ * including the native simulator binary that the npm shim runs as a grandchild.
+ * @param {string} name
+ * @param {string[]} args
+ * @param {NodeJS.ProcessEnv} env
+ */
+function spawnGroup(name, args, env) {
+  const log = openSync(path.join(SIM_DIR, `${name}.log`), "w");
+  const child = spawn(process.execPath, args, {
+    cwd: GLASSES_DIR,
+    detached: true,
+    stdio: ["ignore", log, log],
+    env: { ...process.env, ...env },
+  });
+  const exited = new Promise((resolve) => child.once("exit", () => resolve(name)));
+  return { name, child, exited };
+}
+
+/** @param {number} pgid */
+function groupAlive(pgid) {
+  try {
+    process.kill(-pgid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** @param {number | undefined} pgid */
+async function killGroup(pgid) {
+  if (pgid === undefined || !groupAlive(pgid)) return;
+  process.kill(-pgid, "SIGTERM");
+  const deadline = Date.now() + 5000;
+  while (groupAlive(pgid) && Date.now() < deadline) await sleep(100);
+  if (groupAlive(pgid)) process.kill(-pgid, "SIGKILL");
+  while (groupAlive(pgid)) await sleep(50);
+}
+
+/** @param {number} port */
+async function portAnswers(port) {
+  return fetch(`http://127.0.0.1:${port}/api/ping`).then(
+    () => true,
+    () => false,
+  );
+}
+
+/**
+ * Starts Vite and the simulator, waits until the plugin logs READY_LINE, and returns
+ * helpers bound to that session. Call stop() in a finally block.
+ * @param {SimPorts & { timeoutMs?: number }} options
+ */
+export async function startSim({ vitePort, automationPort, timeoutMs = 45_000 }) {
+  mkdirSync(SIM_DIR, { recursive: true });
+  if (await portAnswers(automationPort)) {
+    throw new Error(`port ${automationPort} already answers; another simulator is running`);
+  }
+  const appUrl = `http://localhost:${vitePort}`;
+  const api = `http://127.0.0.1:${automationPort}/api`;
+  /** @type {ReturnType<typeof spawnGroup>[]} */
+  const groups = [];
+
+  const stop = async () => {
+    await Promise.all(groups.map((group) => killGroup(group.child.pid)));
+  };
+  for (const signal of /** @type {const} */ (["SIGINT", "SIGTERM"])) {
+    process.once(signal, () => stop().then(() => process.exit(130)));
+  }
+
+  /** @param {Promise<unknown>} work */
+  const unlessExited = (work) =>
+    Promise.race([
+      work,
+      ...groups.map((group) =>
+        group.exited.then(() => {
+          throw new Error(`${group.name} exited early; see ${SIM_DIR}/${group.name}.log`);
+        }),
+      ),
+    ]);
+
+  /** @param {string} route */
+  const get = async (route) => {
+    const response = await fetch(`${api}${route}`);
+    if (!response.ok) throw new Error(`GET ${route} returned ${response.status}`);
+    return response;
+  };
+
+  /**
+   * Entries with an id above sinceId, or every entry when sinceId is omitted.
+   * @param {number} [sinceId]
+   * @returns {Promise<{ entries: ConsoleEntry[]; total: number }>}
+   */
+  const consolePage = async (sinceId) =>
+    (await get(sinceId === undefined ? "/console" : `/console?since_id=${sinceId}`)).json();
+
+  try {
+    groups.push(spawnGroup("vite", [VITE_BIN, "--port", String(vitePort), "--strictPort"], {}));
+    await unlessExited(
+      waitFor(
+        `Vite on ${appUrl}`,
+        async () => ((await fetch(appUrl)).ok ? true : undefined),
+        timeoutMs,
+      ),
+    );
+    groups.push(
+      spawnGroup(
+        "simulator",
+        [SIMULATOR_BIN, appUrl, "--automation-port", String(automationPort)],
+        {
+          RUST_LOG: "debug",
+        },
+      ),
+    );
+    await unlessExited(
+      waitFor(
+        "the simulator automation port",
+        async () => ((await (await get("/ping")).text()).trim() === "pong" ? true : undefined),
+        timeoutMs,
+      ),
+    );
+    await unlessExited(
+      waitFor(
+        `the "${READY_LINE}" console line`,
+        async () =>
+          (await consolePage()).entries.some((entry) => entry.message === READY_LINE)
+            ? true
+            : undefined,
+        timeoutMs,
+      ),
+    );
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+
+  return {
+    appUrl,
+    exited: Promise.race(groups.map((group) => group.exited)),
+    stop,
+    consolePage,
+    /** @returns {Promise<ConsoleEntry[]>} */
+    consoleEntries: async () => (await consolePage()).entries,
+    /** @param {SimAction} action */
+    input: async (action) => {
+      const response = await fetch(`${api}/input`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      const body = await response.text();
+      if (!response.ok) throw new Error(`input ${action} returned ${response.status}: ${body}`);
+    },
+    /** @param {string} [file] a path under SIM_DIR, or absolute */
+    screenshot: async (file) => {
+      const png = Buffer.from(await (await get("/screenshot/glasses")).arrayBuffer());
+      if (file) writeFileSync(path.resolve(SIM_DIR, file), png);
+      return png;
+    },
+    /** @param {string} [file] */
+    webviewScreenshot: async (file) => {
+      const png = Buffer.from(await (await get("/screenshot/webview")).arrayBuffer());
+      if (file) writeFileSync(path.resolve(SIM_DIR, file), png);
+      return png;
+    },
+  };
+}
+
+/** @typedef {Awaited<ReturnType<typeof startSim>>} Sim */
+
+/**
+ * @param {Sim} sim
+ * @param {Buffer} before
+ * @param {number} [timeoutMs]
+ * @returns {Promise<Buffer>} the settled lens once it differs from `before`, or the last frame taken
+ */
+export async function waitForLensChange(sim, before, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs;
+  let latest = await sim.screenshot();
+  while (samePixels(before, latest) && Date.now() < deadline) {
+    await sleep(150);
+    latest = await sim.screenshot();
+  }
+  // Scrolls animate a bounce, so wait for two identical frames before returning.
+  let settled = latest;
+  do {
+    latest = settled;
+    await sleep(250);
+    settled = await sim.screenshot();
+  } while (!samePixels(latest, settled) && Date.now() < deadline);
+  return settled;
+}
+
+/**
+ * Decodes an 8-bit, non-interlaced RGBA PNG, which is what the simulator returns.
+ * @param {Buffer} png
+ * @returns {{ width: number; height: number; rgba: Buffer }}
+ */
+export function decodeRgbaPng(png) {
+  if (!png.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
+    throw new Error("not a PNG");
+  }
+  let width = 0;
+  let height = 0;
+  /** @type {Buffer[]} */
+  const idat = [];
+  for (let offset = 8; offset < png.length; ) {
+    const length = png.readUInt32BE(offset);
+    const type = png.toString("ascii", offset + 4, offset + 8);
+    const data = png.subarray(offset + 8, offset + 8 + length);
+    offset += 12 + length;
+    if (type === "IHDR") {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      const [bitDepth, colorType, , , interlace] = data.subarray(8, 13);
+      if (bitDepth !== 8 || colorType !== 6 || interlace !== 0) {
+        throw new Error(
+          `unsupported PNG: depth ${bitDepth}, color ${colorType}, interlace ${interlace}`,
+        );
+      }
+    } else if (type === "IDAT") {
+      idat.push(data);
+    } else if (type === "IEND") {
+      break;
+    }
+  }
+
+  const bpp = 4;
+  const stride = width * bpp;
+  const raw = inflateSync(Buffer.concat(idat));
+  const rgba = Buffer.alloc(stride * height);
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (stride + 1)];
+    const line = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+    const out = y * stride;
+    for (let x = 0; x < stride; x++) {
+      const a = x >= bpp ? (rgba[out + x - bpp] ?? 0) : 0;
+      const b = y > 0 ? (rgba[out + x - stride] ?? 0) : 0;
+      const c = x >= bpp && y > 0 ? (rgba[out + x - stride - bpp] ?? 0) : 0;
+      const value = line[x] ?? 0;
+      let predicted = 0;
+      if (filter === 1) predicted = a;
+      else if (filter === 2) predicted = b;
+      else if (filter === 3) predicted = (a + b) >> 1;
+      else if (filter === 4) {
+        const p = a + b - c;
+        const pa = Math.abs(p - a);
+        const pb = Math.abs(p - b);
+        const pc = Math.abs(p - c);
+        predicted = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      } else if (filter !== 0) {
+        throw new Error(`bad PNG filter ${filter} on row ${y}`);
+      }
+      rgba[out + x] = (value + predicted) & 0xff;
+    }
+  }
+  return { width, height, rgba };
+}
+
+/**
+ * The lens stores brightness in alpha, so a lit pixel is one with alpha above zero.
+ * @param {Buffer} png
+ */
+export function litPixelCount(png) {
+  const { rgba } = decodeRgbaPng(png);
+  let lit = 0;
+  for (let i = 3; i < rgba.length; i += 4) if ((rgba[i] ?? 0) > 0) lit++;
+  return lit;
+}
+
+/**
+ * @param {Buffer} a
+ * @param {Buffer} b
+ */
+export function samePixels(a, b) {
+  return decodeRgbaPng(a).rgba.equals(decodeRgbaPng(b).rgba);
+}

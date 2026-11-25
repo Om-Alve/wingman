@@ -8,3 +8,4 @@ coverage
 *.db-*
 .audit/
 .DS_Store
+apps/glasses/.sim/
