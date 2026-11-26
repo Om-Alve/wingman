@@ -88,3 +88,17 @@ Measured on Nov 26 with a real Exa key and `curl` against `https://api.exa.ai/se
 | Does `category: "linkedin profile"` still work? | query "Tim Cook Apple CEO" | It returned non-LinkedIn pages. Use `people`. |
 
 Three research calls in parallel should finish in about 2.5 seconds. The brief's total time will be set by Claude, which is unmeasured.
+
+Measured on Nov 26 with the real Claude endpoint, Deepgram, and Notion.
+
+| Question | Request | Result |
+| --- | --- | --- |
+| Which Claude API does the Azure resource serve? | The OpenAI-style `/openai/v1/chat/completions`, then the Anthropic Messages path | The OpenAI-style path answers 404 `api_not_supported`. The Anthropic Messages path at `<resource>.services.ai.azure.com/anthropic/v1/messages` answers 200. |
+| Which models are deployed? | `claude-opus-5-5`, `claude-haiku-5-5`, `claude-sonnet-5-5` | Only `claude-opus-5-5`. The others answer 400 `DeploymentError`. Every job uses the same model. |
+| Does forced tool use work? | `tool_choice` of type `tool`, then `any`, then none | Forced choice answers 400. With no `tool_choice` and a system line to always call the tool, the model returned `{ kind: "BRIEF", person: "Tim Cook", company: "Apple", goal: "Get an internship" }` in 2.4 s. |
+| How fast is a tiny completion? | 30 output tokens | 1.6 s. This is the floor for a cue. |
+| Does the Deepgram adapter work against the real API? | A 2.5 s synthetic clip through `createDeepgramStt` | Transcript "tim cook from apple i want an internship". `finish()` resolved 371 ms after the last frame. |
+| Does streaming diarization separate two speakers? | Four synthetic utterances, two voices, `diarize=true`, `endpointing=300` | Speakers labelled 0, 1, 0, 0, 1, all correct. Each final result arrived 0.5 to 0.7 s after its utterance ended. One name was dropped ("I'm Om" became "I'm"). |
+| What can the Notion integration see? | `POST /v1/search` | The page "Even G2 Hackathon", which is empty, and another project's pages. No profile content is shared with it yet. |
+
+A cue should therefore reach the lens about 2.5 to 3 seconds after the other person stops speaking, 0.6 s for the transcript and about 2 s for the model. The synthetic voices are cleaner than a real room, so real numbers will be worse.
