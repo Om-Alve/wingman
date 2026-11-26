@@ -20,7 +20,7 @@ import {
 /** @typedef {import("./sim.mjs").Lens} Lens */
 /** @typedef {import("./sim.mjs").ConsoleEntry} ConsoleEntry */
 
-const RADAR_HINT = "Tap open  Hold speak  2xTap exit";
+const HOME_HINT = "Tap choose  Hold speak  2xTap exit";
 const OFFLINE_HINT = "Offline. Reconnecting...";
 const RESEARCH_MS = 15_000;
 const OFFLINE_WITHIN_MS = 5000;
@@ -30,11 +30,11 @@ const RELAY_LOG = "relay";
 const { check, failures } = createChecks();
 
 /** @param {Lens} lens */
-const showsRelayRadar = (lens) =>
-  lens.kind === "radar" &&
+const showsRelayHome = (lens) =>
+  lens.kind === "home" &&
   lens.body[0]?.startsWith("NEXT (") === true &&
   lens.body[0].includes("ALEX CHEN") &&
-  lens.body.includes("  Scan badge");
+  lens.body.includes("  Coach me now");
 
 /** @param {ConsoleEntry[]} entries */
 const logged = (entries, /** @type {string} */ line) =>
@@ -65,15 +65,11 @@ try {
   console.log(`relay ${relay.base}, database ${databasePath}, page ${query}`);
   sim = await startSim({ ...ports, path: query });
 
-  let lens = await waitForLens(
-    sim,
-    -1,
-    (line) => showsRelayRadar(line) && line.hint === RADAR_HINT,
-  );
-  await shoot(sim, "relay-01-radar.png");
+  let lens = await waitForLens(sim, -1, (line) => showsRelayHome(line) && line.hint === HOME_HINT);
+  await shoot(sim, "relay-01-home.png");
   check(
-    "01 the lens shows the relay radar with Alex next up and the cursor on Speak",
-    lens.title === "BACKCHANNEL - RADAR" && lens.body.includes("> Speak"),
+    "01 the lens shows the relay home with Alex next up and the cursor on Brief Alex",
+    lens.title === "BACKCHANNEL" && lens.body.includes("> Brief Alex"),
     describeLens(lens),
   );
 
@@ -88,34 +84,54 @@ try {
       .join(", "),
   );
 
+  const live = sim;
+  const homeId = lens.id;
+  lens = await gesture(live, homeId, ["click"]);
+  const askedFor = lens;
+  lens = await waitForLens(live, homeId, (line) => line.kind === "brief", RESEARCH_MS);
+  await shoot(live, "relay-03-brief-alex.png");
+  check(
+    "03 click on Brief Alex asks the relay to prepare the meeting and opens his brief",
+    askedFor.title === "THINKING" &&
+      askedFor.body[0] === "Alex Chen from Sequoia, prepare me for our meeting" &&
+      lens.title === "ALEX CHEN - SEQUOIA 1/4" &&
+      lens.body.includes("Goal: our meeting"),
+    `${describeLens(askedFor)} => ${describeLens(lens)}`,
+  );
+  lens = await gesture(live, lens.id, ["double_click"]);
+  check(
+    "03 double_click returns home on Brief Alex",
+    showsRelayHome(lens) && lens.body.includes("> Brief Alex"),
+    describeLens(lens),
+  );
+
   const scripted = await fetch(`${relay.base}/dev/stt/script`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ transcripts: ["Elena from TonX"] }),
   });
   if (!scripted.ok) throw new Error(`stt script failed: ${scripted.status}`);
-  const live = sim;
-  const radarId = lens.id;
-  lens = await gesture(live, radarId, ["click", "click"]);
-  lens = await waitForLens(live, radarId, (line) => line.kind === "brief", RESEARCH_MS);
-  await shoot(live, "relay-03-brief.png");
-  const toBrief = lensLines((await live.consolePage(radarId)).entries).filter(
+  const speakId = lens.id;
+  lens = await gesture(live, speakId, ["down", "click", "click"]);
+  lens = await waitForLens(live, speakId, (line) => line.kind === "brief", RESEARCH_MS);
+  await shoot(live, "relay-04-brief-elena.png");
+  const toBrief = lensLines((await live.consolePage(speakId)).entries).filter(
     (line) => line.id <= lens.id,
   );
   check(
-    '03 saying "Elena from TonX" researches through the relay and opens her brief',
+    '04 down to Speak and saying "Elena from TonX" researches through the relay and opens her brief',
     toBrief.some((line) => line.kind === "researching") && lens.title === "ELENA - TONX 1/4",
     `${toBrief.map((line) => line.title).join(" -> ")}; ${describeLens(lens)}`,
   );
   check(
-    "03 the brief starts from the wearer's own record of her, with no goal line",
+    "04 the brief starts from the wearer's own record of her, with no goal line",
     lens.body.some((line) => line.startsWith("Before: TG Nov 2: \"Let's sync in Dubai")) &&
       !lens.body.some((line) => line.startsWith("Goal:")),
     lens.body.join(" / "),
   );
 
   lens = await gesture(sim, lens.id, ["double_click"]);
-  check("04 double_click returns to the radar", showsRelayRadar(lens), describeLens(lens));
+  check("04 double_click returns home", showsRelayHome(lens), describeLens(lens));
 
   const stoppedAt = Date.now();
   await relay.stop();
@@ -134,8 +150,8 @@ try {
     `${offlineMs} ms`,
   );
   check(
-    "05 the radar body is still on the lens",
-    showsRelayRadar(lens) && litPixelCount(offlinePng) > 0,
+    "05 the home body is still on the lens",
+    showsRelayHome(lens) && litPixelCount(offlinePng) > 0,
     `${describeLens(lens)}; ${litPixelCount(offlinePng)} lit pixels`,
   );
 
@@ -146,7 +162,7 @@ try {
   lens = await waitForLens(
     sim,
     lens.id,
-    (line) => showsRelayRadar(line) && line.hint === RADAR_HINT,
+    (line) => showsRelayHome(line) && line.hint === HOME_HINT,
     BACK_WITHIN_MS + 3000,
   );
   const backMs = Date.now() - restartedAt;
@@ -164,13 +180,13 @@ try {
 
   // The relay keeps running; only Vite and the simulator restart, and the page has no query.
   sim = await startSim({ ...ports, path: "/", label: "-restart" });
-  lens = await waitForLens(sim, -1, (line) => showsRelayRadar(line) && line.hint === RADAR_HINT);
+  lens = await waitForLens(sim, -1, (line) => showsRelayHome(line) && line.hint === HOME_HINT);
   await shoot(sim, "relay-07-cold-start.png");
   secondConsole = await sim.consoleEntries();
   const firstLens = lensLines(secondConsole)[0];
   check(
-    "07 a cold start with no query shows the relay radar again without pairing",
-    lens.title === "BACKCHANNEL - RADAR" &&
+    "07 a cold start with no query shows the relay home again without pairing",
+    lens.title === "BACKCHANNEL" &&
       !secondConsole.some((entry) => entry.message.startsWith("[backchannel] paired with")),
     `first ${firstLens ? describeLens(firstLens) : "nothing"}; then ${describeLens(lens)}`,
   );

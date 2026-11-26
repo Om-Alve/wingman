@@ -19,16 +19,19 @@ import {
   type DebriefPage,
   type DebriefScreen,
   debriefPages,
+  type HomeScreen,
+  homeItemLabel,
+  homeMenu,
   type ListeningScreen,
   type LiveScreen,
   type PreviewRow,
   type PreviewScreen,
   previewRows,
-  type RadarScreen,
+  type RecentScreen,
   type ResearchEntry,
   type ResearchingScreen,
-  radarItemLabel,
-  radarMenu,
+  relativeDay,
+  talkLabel,
 } from "./state";
 import { BODY_LINES, fitBody, fitLine, fitLines, LINE_CHARS, lensAscii, wrap } from "./text";
 
@@ -73,25 +76,51 @@ function untilLabel(nowMs: number, startsAtIso: string): string {
   return minutes <= 0 ? "now" : `${minutes}m`;
 }
 
-function nextUpLines(nowMs: number, next: RadarSnapshot["nextUp"]): string[] {
-  if (next === null) return ["No meeting coming up"];
-  const who = `${next.dossier.name} - ${next.dossier.company}`.toUpperCase();
-  return [
-    `NEXT (${untilLabel(nowMs, next.startsAtIso)}): ${who}`,
-    `Last ${next.dossier.lastTouchpoint}`,
-  ];
+const NO_MEETING_LINE = "Say who you are about to meet and what you want.";
+
+function nextUpLine(nowMs: number, next: RadarSnapshot["nextUp"]): string {
+  if (next === null) return NO_MEETING_LINE;
+  const { name, company } = next.dossier;
+  const who = (company === "" ? name : `${name} - ${company}`).toUpperCase();
+  return `NEXT (${untilLabel(nowMs, next.startsAtIso)}): ${who}`;
 }
 
-function radarContent(state: AppState, screen: RadarScreen): Content {
+// The menu always fits, so the Last line is the first to go when the body runs out of lines.
+export function homeBody(head: string, last: string | null, menu: readonly string[]): string[] {
+  const full = [head, ...(last === null ? [] : [last]), ...menu];
+  return full.length <= BODY_LINES ? full : [head, ...menu];
+}
+
+function homeContent(state: AppState, screen: HomeScreen): Content {
   const { radar } = state;
-  const nextLines = nextUpLines(state.nowMs, radar.nextUp);
-  const menu = radarMenu(radar).map((item, index) =>
-    selectable(radarItemLabel(item), index === screen.cursor),
+  const [latest] = radar.recent;
+  const menu = homeMenu(radar).map((item, index) =>
+    selectable(homeItemLabel(item), index === screen.cursor),
   );
   return {
-    title: "BACKCHANNEL - RADAR",
-    body: [...nextLines, ...menu],
-    hint: "Tap open  Hold speak  2xTap exit",
+    title: "BACKCHANNEL",
+    body: homeBody(
+      nextUpLine(state.nowMs, radar.nextUp),
+      latest === undefined ? null : `Last: ${talkLabel(latest)}`,
+      menu,
+    ),
+    hint: "Tap choose  Hold speak  2xTap exit",
+  };
+}
+
+function recentContent(state: AppState, screen: RecentScreen): Content {
+  const { recent } = state.radar;
+  const lines = recent.map((talk, index) =>
+    selectable(
+      `${talkLabel(talk)}  ${relativeDay(talk.atIso, state.nowMs)}`,
+      index === screen.cursor,
+    ),
+  );
+  const start = Math.max(0, screen.cursor - BODY_LINES + 1);
+  return {
+    title: `RECENT TALKS (${recent.length})`,
+    body: lines.length === 0 ? ["No talks yet"] : lines.slice(start, start + BODY_LINES),
+    hint: "Scroll talks  2xTap back",
   };
 }
 
@@ -466,8 +495,10 @@ const OFFLINE_HINT = "Offline. Reconnecting...";
 function screenContent(state: AppState): Content {
   const { screen } = state;
   switch (screen.kind) {
-    case "radar":
-      return radarContent(state, screen);
+    case "home":
+      return homeContent(state, screen);
+    case "recent":
+      return recentContent(state, screen);
     case "brief":
       return briefContent(screen);
     case "listening":

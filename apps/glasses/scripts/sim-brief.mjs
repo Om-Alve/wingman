@@ -23,7 +23,7 @@ const PAGE_PATH = "/?relay=fixture&script=1";
 const HOLD_MS = 1000;
 const RESEARCH_MS = 15_000;
 const SETTLE_MS = 800;
-const RADAR_TITLE = "BACKCHANNEL - RADAR";
+const HOME_TITLE = "BACKCHANNEL";
 const BRIEF_HINT = "Tap live  Scroll pages  Hold speak  2xTap back";
 const ELENA_TITLE = "ELENA VOLKOVA - TONX 1/4";
 const STEP_LABELS = [
@@ -98,16 +98,16 @@ try {
   };
 
   // 1
-  let lens = await waitForLens(live, -1, (line) => line.kind === "radar");
-  await shoot(live, "brief-01-radar.png");
-  const radarId = lens.id;
+  let lens = await waitForLens(live, -1, (line) => line.kind === "home");
+  await shoot(live, "brief-01-home.png");
+  const homeId = lens.id;
   const research = await holdToSpeak(
-    radarId,
+    homeId,
     (line) => line.kind === "researching" && line.body.some((row) => !row.endsWith(": ...")),
   );
   await shoot(live, "brief-01-researching.png");
   lens = await waitForLens(live, research.lens.id, (line) => line.kind === "brief", RESEARCH_MS);
-  const toBrief = lensLines((await live.consolePage(radarId)).entries).filter(
+  const toBrief = lensLines((await live.consolePage(homeId)).entries).filter(
     (line) => line.id <= lens.id,
   );
   const researchingLines = toBrief.filter((line) => line.kind === "researching");
@@ -192,10 +192,10 @@ try {
 
   // 4
   lens = await gesture(live, lens.id, ["double_click"]);
-  await shoot(live, "brief-04-radar.png");
+  await shoot(live, "brief-04-home.png");
   check(
-    "04 double_click returns to the radar",
-    lens.kind === "radar" && lens.title === RADAR_TITLE,
+    "04 double_click returns home",
+    lens.kind === "home" && lens.title === HOME_TITLE,
     describeLens(lens),
   );
 

@@ -2,6 +2,7 @@ import {
   type ActionPlan,
   type Brief,
   type ClientMessage,
+  type ContactDossier,
   type Debrief,
   type ErrorCode,
   enabledItemIds,
@@ -27,16 +28,18 @@ import {
   debriefPages,
   END_CONFIRM_MS,
   HOLD_TO_SEND_MS,
+  type HomeScreen,
+  homeMenu,
   type LinkStatus,
   type ListeningScreen,
   type LiveScreen,
   micOpen,
   type PreviewScreen,
+  prepareUtterance,
   previewRows,
-  type RadarScreen,
+  type RecentScreen,
   type ResearchEntry,
   type ResearchingScreen,
-  radarMenu,
   type ScanningScreen,
   type Screen,
   STALE_TICK_MS,
@@ -93,21 +96,48 @@ function startListening(state: AppState, from: BaseScreen): Step {
 }
 
 // Same rule as Send: the brief that a scan leads to needs a live link.
-const startScan: Gesture<RadarScreen> = (state, screen) =>
+const startScan: Gesture<HomeScreen> = (state, screen) =>
   canSend(state.link)
     ? goTo(state, { kind: "scanning", returnTo: screen }, [{ type: "scan" }])
     : stay(withNotice(state, "Offline"));
 
-const backToRadar = (state: AppState, cursor: number, effects: Effect[] = []): Step =>
-  goTo(state, { kind: "radar", cursor }, effects);
+// The wearer's own words would only name the person again, so the item speaks for them.
+function prepareFor(state: AppState, screen: HomeScreen, person: ContactDossier): Step {
+  if (!canSend(state.link)) return stay(withNotice(state, "Offline"));
+  const text = prepareUtterance(person);
+  return goTo(state, { kind: "listening", phase: "thinking", transcript: text, returnTo: screen }, [
+    { type: "send", message: { type: "utterance", text } },
+  ]);
+}
 
-const moveRadarCursor =
-  (delta: number): Gesture<RadarScreen> =>
+const backHome = (state: AppState, cursor: number, effects: Effect[] = []): Step =>
+  goTo(state, { kind: "home", cursor }, effects);
+
+const moveHomeCursor =
+  (delta: number): Gesture<HomeScreen> =>
   (state, screen) =>
     goTo(state, {
       ...screen,
-      cursor: clampCursor(screen.cursor + delta, radarMenu(state.radar).length),
+      cursor: clampCursor(screen.cursor + delta, homeMenu(state.radar).length),
     });
+
+const moveRecentCursor =
+  (delta: number): Gesture<RecentScreen> =>
+  (state, screen) =>
+    goTo(state, {
+      ...screen,
+      cursor: clampCursor(screen.cursor + delta, state.radar.recent.length),
+    });
+
+// Back on the Recent talks item, or on the first item if a snapshot emptied the list.
+const leaveRecent: Gesture<RecentScreen> = (state) =>
+  backHome(
+    state,
+    Math.max(
+      0,
+      homeMenu(state.radar).findIndex((item) => item.kind === "recent"),
+    ),
+  );
 
 const turnBriefPage =
   (delta: number): Gesture<BriefScreen> =>
@@ -118,17 +148,23 @@ const turnBriefPage =
 const leaveBrief: Gesture<BriefScreen> = (state, screen) => {
   const { returnTo } = screen;
   return returnTo.kind === "brief" && returnTo.brief.id === screen.brief.id
-    ? backToRadar(state, 0)
+    ? backHome(state, 0)
     : goTo(state, returnTo);
 };
 
-const activateRadarItem: Gesture<RadarScreen> = (state, screen) => {
-  const item = radarMenu(state.radar)[screen.cursor];
+const activateHomeItem: Gesture<HomeScreen> = (state, screen) => {
+  const item = homeMenu(state.radar)[screen.cursor];
   switch (item?.kind) {
+    case "brief":
+      return prepareFor(state, screen, item.person);
     case "speak":
       return startListening(state, screen);
+    case "coach":
+      return startLive(state, null, screen);
     case "scan":
       return startScan(state, screen);
+    case "recent":
+      return goTo(state, { kind: "recent", cursor: 0 });
     case undefined:
       return stay(state);
   }
@@ -210,30 +246,31 @@ const cancelCountdown: Gesture<CountdownScreen> = (state, screen) =>
 const PAUSED_NOTICE = "Cancelled (app was paused)";
 
 // Same rule as Send: a conversation the relay never hears about would get no cues.
-const startLive: Gesture<BriefScreen> = (state, screen) =>
-  canSend(state.link)
-    ? goTo(
-        state,
-        {
-          kind: "live",
-          briefId: screen.brief.id,
-          brief: screen.brief,
-          phase: "starting",
-          view: { kind: "cue" },
-          cue: null,
-          cueAtMs: null,
-          cueRequestedAtMs: null,
-          heard: null,
-          startedAtMs: state.nowMs,
-          endArmedAtMs: null,
-          returnTo: screen,
-        },
-        [
-          { type: "mic", open: true },
-          { type: "send", message: { type: "live_start", briefId: screen.brief.id } },
-        ],
-      )
-    : stay(withNotice(state, "Offline"));
+function startLive(state: AppState, brief: Brief | null, from: BaseScreen): Step {
+  if (!canSend(state.link)) return stay(withNotice(state, "Offline"));
+  const briefId = brief?.id ?? null;
+  return goTo(
+    state,
+    {
+      kind: "live",
+      briefId,
+      brief,
+      phase: "starting",
+      view: { kind: "cue" },
+      cue: null,
+      cueAtMs: null,
+      cueRequestedAtMs: null,
+      heard: null,
+      startedAtMs: state.nowMs,
+      endArmedAtMs: null,
+      returnTo: from,
+    },
+    [
+      { type: "mic", open: true },
+      { type: "send", message: { type: "live_start", briefId } },
+    ],
+  );
+}
 
 const requestCue: Gesture<LiveScreen> = (state, screen) => {
   if (screen.cueRequestedAtMs !== null) return stay(state);
@@ -307,9 +344,7 @@ const previewDebrief: Gesture<DebriefScreen> = (state, screen) =>
 
 const discardDebrief: Gesture<DebriefScreen> = (state, screen) =>
   armedWithin(screen.discardArmedAtMs, state.nowMs)
-    ? backToRadar(state, 0, [
-        { type: "send", message: { type: "discard", planId: screen.plan.id } },
-      ])
+    ? backHome(state, 0, [{ type: "send", message: { type: "discard", planId: screen.plan.id } }])
     : goTo(withNotice(state, DISCARD_ARMED_NOTICE), {
         ...screen,
         discardArmedAtMs: state.nowMs,
@@ -324,7 +359,8 @@ const PREVIEW: Gestures<PreviewScreen> = {
 };
 
 const GESTURES: {
-  radar: Gestures<RadarScreen>;
+  home: Gestures<HomeScreen>;
+  recent: Gestures<RecentScreen>;
   brief: Gestures<BriefScreen>;
   recording: Gestures<ListeningScreen>;
   thinking: Gestures<ListeningScreen>;
@@ -339,17 +375,22 @@ const GESTURES: {
   wrapping: Gestures<WrappingScreen>;
   debrief: Gestures<DebriefScreen>;
 } = {
-  radar: {
-    scroll_up: moveRadarCursor(-1),
-    scroll_down: moveRadarCursor(1),
-    tap: activateRadarItem,
+  home: {
+    scroll_up: moveHomeCursor(-1),
+    scroll_down: moveHomeCursor(1),
+    tap: activateHomeItem,
     hold_start: startListening,
     double_tap: exitPlugin,
+  },
+  recent: {
+    scroll_up: moveRecentCursor(-1),
+    scroll_down: moveRecentCursor(1),
+    double_tap: leaveRecent,
   },
   brief: {
     scroll_up: turnBriefPage(-1),
     scroll_down: turnBriefPage(1),
-    tap: startLive,
+    tap: (state, screen) => startLive(state, screen.brief, screen),
     hold_start: startListening,
     double_tap: leaveBrief,
   },
@@ -388,7 +429,7 @@ const GESTURES: {
     double_tap: (state, screen) => leaveLive(state, screen.returnTo),
   },
   wrapping: {
-    double_tap: (state) => backToRadar(state, 0),
+    double_tap: (state) => backHome(state, 0),
   },
   debrief: {
     scroll_up: turnDebriefPage(-1),
@@ -431,8 +472,10 @@ function onGesture(state: AppState, input: InputType): Step {
     return run(UNPAIRED[input], state, screen);
   }
   switch (screen.kind) {
-    case "radar":
-      return run(GESTURES.radar[input], state, screen);
+    case "home":
+      return run(GESTURES.home[input], state, screen);
+    case "recent":
+      return run(GESTURES.recent[input], state, screen);
     case "brief":
       return run(GESTURES.brief[input], state, screen);
     case "listening":
@@ -531,7 +574,7 @@ function tickDebrief(state: AppState, screen: DebriefScreen): Step {
 
 const tickWrapping = (state: AppState, screen: WrappingScreen): Step =>
   olderThan(screen.sinceMs, state.nowMs, WRAPPING_TIMEOUT_MS)
-    ? backToRadar(withNotice(state, "No debrief"), 0)
+    ? backHome(withNotice(state, "No debrief"), 0)
     : stay(state);
 
 function onTick(state: AppState, nowMs: number): Step {
@@ -546,7 +589,8 @@ function onTick(state: AppState, nowMs: number): Step {
       return tickDebrief(ticked, screen);
     case "wrapping":
       return tickWrapping(ticked, screen);
-    case "radar":
+    case "home":
+    case "recent":
     case "brief":
     case "listening":
     case "researching":
@@ -556,15 +600,17 @@ function onTick(state: AppState, nowMs: number): Step {
   }
 }
 
-const clampRadar = (screen: RadarScreen, radar: RadarSnapshot): RadarScreen => ({
+const clampHome = (screen: HomeScreen, radar: RadarSnapshot): HomeScreen => ({
   ...screen,
-  cursor: clampCursor(screen.cursor, radarMenu(radar).length),
+  cursor: clampCursor(screen.cursor, homeMenu(radar).length),
 });
 
 function clampBase(screen: BaseScreen, radar: RadarSnapshot): BaseScreen {
   switch (screen.kind) {
-    case "radar":
-      return clampRadar(screen, radar);
+    case "home":
+      return clampHome(screen, radar);
+    case "recent":
+      return { ...screen, cursor: clampCursor(screen.cursor, radar.recent.length) };
     case "debrief":
       return screen;
     case "brief":
@@ -574,7 +620,8 @@ function clampBase(screen: BaseScreen, radar: RadarSnapshot): BaseScreen {
 
 function clampScreen(screen: Screen, radar: RadarSnapshot): Screen {
   switch (screen.kind) {
-    case "radar":
+    case "home":
+    case "recent":
     case "brief":
     case "debrief":
       return clampBase(screen, radar);
@@ -586,7 +633,7 @@ function clampScreen(screen: Screen, radar: RadarSnapshot): Screen {
     case "wrapping":
       return { ...screen, returnTo: clampBase(screen.returnTo, radar) };
     case "scanning":
-      return { ...screen, returnTo: clampRadar(screen.returnTo, radar) };
+      return { ...screen, returnTo: clampHome(screen.returnTo, radar) };
   }
 }
 
@@ -621,7 +668,8 @@ function onResearchProgress(state: AppState, entry: ResearchEntry): Step {
     case "researching":
       return goTo(state, { ...screen, steps: withStep(screen.steps, entry) });
     case "listening":
-    case "radar":
+    case "home":
+    case "recent":
     case "brief":
       return leaveTo(state, { kind: "researching", steps: [entry], returnTo: baseOf(screen) });
     case "preview":
@@ -696,8 +744,9 @@ function onError(state: AppState, code: ErrorCode, notice: string): Step {
       return ENDS_LIVE.has(code) ? leaveLive(noticed, screen.returnTo) : stay(noticed);
     // The relay could not write the debrief, so there is nothing left to wait for.
     case "wrapping":
-      return backToRadar(noticed, 0);
-    case "radar":
+      return backHome(noticed, 0);
+    case "home":
+    case "recent":
     case "brief":
     case "preview":
     case "countdown":
@@ -716,7 +765,7 @@ function onDebrief(state: AppState, debrief: Debrief, plan: ActionPlan): Step {
   return stay(state);
 }
 
-// A saved debrief is done with, so the wearer lands back on the radar.
+// A saved debrief is done with, so the wearer lands back home.
 function onExecuted(state: AppState, planId: string, results: ExecuteResult[]): Step {
   const { screen } = state;
   const saved =
@@ -725,7 +774,7 @@ function onExecuted(state: AppState, planId: string, results: ExecuteResult[]): 
     screen.plan.kind === "DEBRIEF" &&
     results.every((result) => result.ok);
   return saved
-    ? backToRadar(withNotice(state, `Saved ${results.length}/${results.length}`), 0)
+    ? backHome(withNotice(state, `Saved ${results.length}/${results.length}`), 0)
     : stay(withNotice(state, resultNotice(results)));
 }
 
@@ -835,7 +884,7 @@ function onScanResult(state: AppState, result: ScanResult): Step {
 
 function onScanStart(state: AppState): Step {
   const { screen } = state;
-  return screen.kind === "radar" ? startScan({ ...state, notice: null }, screen) : stay(state);
+  return screen.kind === "home" ? startScan({ ...state, notice: null }, screen) : stay(state);
 }
 
 export function reduce(state: AppState, event: AppEvent): Step {

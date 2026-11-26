@@ -92,6 +92,7 @@ async function devPair(params: URLSearchParams, store: KeyValueStore): Promise<v
 }
 
 // ?relay=fixture&script=<n> starts the fixture's audio script at line n, so a walk can skip ahead.
+// &meeting=none plays a day with no meeting coming up.
 function fixtureScriptStart(params: URLSearchParams): number {
   const start = Number(params.get("script") ?? "0");
   return Number.isInteger(start) && start >= 0 ? start : 0;
@@ -196,6 +197,7 @@ async function main(): Promise<void> {
       now: () => new Date(),
       delayMs: FIXTURE_DELAY_MS,
       audioScriptStart: fixtureScriptStart(params),
+      meeting: params.get("meeting") !== "none",
     });
     let open = true;
     link.onMessage((message) => {

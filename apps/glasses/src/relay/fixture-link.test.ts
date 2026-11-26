@@ -252,16 +252,36 @@ describe("fixture live conversation", () => {
       const received: string[] = [];
       link.onMessage((reply) => received.push(reply.type));
       link.send(LIVE_START);
-      vi.advanceTimersByTime(0);
+      vi.advanceTimersByTime(1500);
       link.send({ type: "live_stop" });
       const typesAt = (ms: number) => {
         vi.advanceTimersByTime(ms);
-        return received.slice(1).join(",");
+        return received.slice(2).join(",");
       };
       expect([typesAt(0), typesAt(1199), typesAt(1)]).toEqual([
         "live_state",
         "live_state",
         "live_state,debrief",
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("a conversation stopped before anything was said is too short to debrief", () => {
+    vi.useFakeTimers();
+    try {
+      const link = createFixtureLink({ now: () => NOW, delayMs: 0, liveStepMs: 1500 });
+      const received: ServerMessage[] = [];
+      link.onMessage((reply) => received.push(reply));
+      link.send({ type: "live_start", briefId: null });
+      vi.advanceTimersByTime(1499);
+      link.send({ type: "live_stop" });
+      vi.advanceTimersByTime(60_000);
+      expect(received).toEqual([
+        LISTENING_1,
+        { type: "live_state", state: "ended", conversationId: "conv-1" },
+        { type: "error", code: "bad_message", message: "Too short to debrief" },
       ]);
     } finally {
       vi.useRealTimers();
@@ -289,6 +309,14 @@ describe("fixture live conversation", () => {
     await link.exchange(LIVE_START);
     await link.exchange({ type: "live_stop" });
     const itemIds = ["person", "lessons", "recap"];
+    const saved = {
+      conversationId: "conv-1",
+      personName: "Unknown",
+      company: "",
+      goal: "",
+      outcome: "progress",
+      atIso: "2026-11-25T10:00:00.000Z",
+    } as const;
     expect(await link.exchange({ type: "execute", planId: "plan-1", itemIds })).toEqual([
       {
         type: "executed",
@@ -299,7 +327,11 @@ describe("fixture live conversation", () => {
           { itemId: "recap", ok: true },
         ],
       },
+      { type: "snapshot", radar: { ...fixtureRadar(NOW), recent: [saved] } },
     ]);
+    expect(
+      await link.exchange({ type: "hello", protocol: PROTOCOL_VERSION, deviceToken: "fixture" }),
+    ).toEqual([{ type: "snapshot", radar: { ...fixtureRadar(NOW), recent: [saved] } }]);
     expect(await link.exchange({ type: "execute", planId: "plan-1", itemIds })).toEqual([
       { type: "error", code: "not_found", message: 'No plan "plan-1"' },
     ]);
@@ -330,6 +362,15 @@ describe("fixture link", () => {
     expect(
       await exchange({ type: "hello", protocol: PROTOCOL_VERSION, deviceToken: "fixture" }),
     ).toEqual([{ type: "snapshot", radar: fixtureRadar(NOW) }]);
+  });
+
+  test("with meeting false, hello answers with no meeting coming up", async () => {
+    const link = createFixtureLink({ now: () => NOW, delayMs: 0, meeting: false });
+    const received: ServerMessage[] = [];
+    link.onMessage((reply) => received.push(reply));
+    link.send({ type: "hello", protocol: PROTOCOL_VERSION, deviceToken: "fixture" });
+    await settle();
+    expect(received).toEqual([{ type: "snapshot", radar: { nextUp: null, recent: [] } }]);
   });
 
   test("a person with no goal answers with research and the fixture brief without its goal", async () => {

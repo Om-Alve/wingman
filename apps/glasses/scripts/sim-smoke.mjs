@@ -126,26 +126,32 @@ try {
   {
     const { lens } = await waitForLens(-1, (line) => line.body[0]?.startsWith("NEXT (") === true);
     lastId = lens.id;
-    writeFileSync(path.join(SIM_DIR, "01-radar.png"), await waitForStableLens(sim));
-    check("01 radar title", lens.title === "BACKCHANNEL - RADAR", describe(lens));
+    writeFileSync(path.join(SIM_DIR, "01-home.png"), await waitForStableLens(sim));
+    check("01 home title", lens.title === "BACKCHANNEL", describe(lens));
     check(
-      "01 radar shows the next meeting, then Speak and Scan badge with the cursor on Speak",
-      lens.body[0] === "NEXT (8m): ALEX CHEN - SEQUOIA" &&
-        ["> Speak", "  Scan badge"].every((item) => lens.body.includes(item)),
-      lens.body.join(" / "),
+      "01 home shows the next meeting, then the four items with the cursor on Brief Alex",
+      lens.body.join(" / ") ===
+        [
+          "NEXT (8m): ALEX CHEN - SEQUOIA",
+          "> Brief Alex",
+          "  Speak",
+          "  Coach me now",
+          "  Scan badge",
+        ].join(" / ") && lens.hint === "Tap choose  Hold speak  2xTap exit",
+      `${lens.body.join(" / ")} | ${lens.hint}`,
     );
   }
 
   {
-    const { lens } = await step("02-radar-scan-item.png", ["down"], () => true);
+    const { lens } = await step("02-home-scan-item.png", ["down", "down", "down"], () => true);
     check(
-      "02 down puts the cursor on Scan badge",
+      "02 down three times reaches the last item, Scan badge",
       selected(lens) === "> Scan badge",
       selected(lens),
     );
-    const back = await step("02-radar-speak-item.png", ["up"], () => true);
+    const back = await step("02-home-speak-item.png", ["up", "up"], () => true);
     check(
-      "02 up puts it back on Speak and the lens stays lit",
+      "02 up twice puts the cursor on Speak and the lens stays lit",
       selected(back.lens) === "> Speak" && litPixelCount(back.png) > 0,
       `${selected(back.lens)}; ${litPixelCount(back.png)} lit pixels`,
     );
@@ -199,8 +205,12 @@ try {
   }
 
   {
-    const { lens } = await step("06-radar-back.png", ["double_click"], () => true);
-    check("06 double_click returns to the radar", lens.kind === "radar", describe(lens));
+    const { lens } = await step("06-home-back.png", ["double_click"], () => true);
+    check(
+      "06 double_click returns home on Speak",
+      lens.kind === "home" && selected(lens) === "> Speak",
+      describe(lens),
+    );
   }
 
   {
@@ -208,7 +218,7 @@ try {
     const heldAt = Date.now();
     const { lens } = await step("07a-listening-hold.png", ["long_press"], () => true);
     check(
-      "07 long_press on the radar starts recording",
+      "07 long_press at home starts recording",
       lens.kind === "listening" && lens.title === "LISTENING",
       describe(lens),
     );
@@ -243,8 +253,8 @@ try {
   {
     const { lens } = await step("08a-research-cancelled.png", ["double_click"], () => true);
     check(
-      "08 double_click while researching cancels back to the radar",
-      lens.kind === "radar",
+      "08 double_click while researching cancels back home",
+      lens.kind === "home",
       describe(lens),
     );
     const cancelledAt = lastId;
@@ -258,7 +268,7 @@ try {
     const briefs = await lateBriefs();
     const late = lensLines((await sim.consolePage(cancelledAt)).entries);
     check(
-      "08 the rest of the cancelled run arrives and the lens stays on the radar",
+      "08 the rest of the cancelled run arrives and the lens stays home",
       briefs.length === 1 && late.length === 0,
       `${briefs.length} late brief; ${late.map(describe).join(" || ") || "no new screen line"}`,
     );

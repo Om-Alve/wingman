@@ -1,6 +1,7 @@
 import {
   type ActionPlan,
   type ContactDossier,
+  type ConversationSummary,
   FIXTURE_CONTACTS,
   fixtureRadar,
   type RadarSnapshot,
@@ -10,6 +11,36 @@ import type { AppState, Screen } from "./state";
 export const NOW_MS = Date.parse("2026-11-25T10:00:00.000Z");
 export const RADAR = fixtureRadar(new Date(NOW_MS));
 export const NO_MEETING: RadarSnapshot = { ...RADAR, nextUp: null };
+
+// Newest first, as the relay sends them: today, yesterday, and five days ago.
+export const RECENT: ConversationSummary[] = [
+  {
+    conversationId: "conv-3",
+    personName: "Elena Volkova",
+    company: "TonX",
+    goal: "get a Demo Day slot",
+    outcome: "progress",
+    atIso: "2026-11-25T08:30:00.000Z",
+  },
+  {
+    conversationId: "conv-2",
+    personName: "Tim Cook",
+    company: "Apple",
+    goal: "an internship",
+    outcome: "achieved",
+    atIso: "2026-11-24T16:00:00.000Z",
+  },
+  {
+    conversationId: "conv-1",
+    personName: "Satya Nadella",
+    company: "Microsoft",
+    goal: "",
+    outcome: "missed",
+    atIso: "2026-11-20T09:00:00.000Z",
+  },
+];
+export const WITH_RECENT: RadarSnapshot = { ...RADAR, recent: RECENT };
+export const RECENT_ONLY: RadarSnapshot = { ...NO_MEETING, recent: RECENT };
 
 function fixtureContact(id: string): ContactDossier {
   const found = FIXTURE_CONTACTS.find((contact) => contact.id === id);

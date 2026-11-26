@@ -1,8 +1,11 @@
 import type {
   ActionPlan,
   Brief,
+  ContactDossier,
+  ConversationSummary,
   Cue,
   Debrief,
+  Outcome,
   PlanItem,
   RadarSnapshot,
   ResearchStatus,
@@ -21,7 +24,9 @@ export const WRAPPING_TIMEOUT_MS = 45_000;
 
 export type LinkStatus = "fixture" | "unpaired" | "connecting" | "online" | "offline";
 
-export type RadarScreen = { kind: "radar"; cursor: number };
+export type HomeScreen = { kind: "home"; cursor: number };
+// Read-only: the wearer's recent conversations, newest first.
+export type RecentScreen = { kind: "recent"; cursor: number };
 export type BriefScreen = { kind: "brief"; brief: Brief; page: number; returnTo: BaseScreen };
 // The preview of its plan returns here, so a cancelled save is not a lost debrief.
 export type DebriefScreen = {
@@ -31,7 +36,7 @@ export type DebriefScreen = {
   page: number;
   discardArmedAtMs: number | null;
 };
-export type BaseScreen = RadarScreen | BriefScreen | DebriefScreen;
+export type BaseScreen = HomeScreen | RecentScreen | BriefScreen | DebriefScreen;
 export type ResearchEntry = { step: ResearchStep; status: ResearchStatus; detail: string };
 export type ResearchingScreen = {
   kind: "researching";
@@ -59,7 +64,7 @@ export type CountdownScreen = {
   returnTo: BaseScreen;
 };
 // The phone camera is open. Only this screen accepts a scan result.
-export type ScanningScreen = { kind: "scanning"; returnTo: RadarScreen };
+export type ScanningScreen = { kind: "scanning"; returnTo: HomeScreen };
 export type LiveView = { kind: "cue" } | { kind: "brief"; page: number };
 export type LiveScreen = {
   kind: "live";
@@ -102,7 +107,12 @@ export type AppState = {
 
 export type PreviewRow = { kind: "send" } | { kind: "item"; item: PlanItem };
 
-export type RadarItem = { kind: "speak" } | { kind: "scan" };
+export type HomeItem =
+  | { kind: "brief"; person: ContactDossier }
+  | { kind: "speak" }
+  | { kind: "coach" }
+  | { kind: "scan" }
+  | { kind: "recent"; count: number };
 
 export const EMPTY_RADAR: RadarSnapshot = { nextUp: null, recent: [] };
 
@@ -110,7 +120,7 @@ export function initialState(nowMs: number, link: LinkStatus): AppState {
   return {
     nowMs,
     radar: EMPTY_RADAR,
-    screen: { kind: "radar", cursor: 0 },
+    screen: { kind: "home", cursor: 0 },
     link,
     notice: null,
     dismissedResearch: false,
@@ -131,7 +141,8 @@ export function micOpen(screen: Screen): boolean {
       return screen.phase === "recording";
     case "live":
       return screen.phase !== "ending";
-    case "radar":
+    case "home":
+    case "recent":
     case "brief":
     case "researching":
     case "preview":
@@ -151,7 +162,8 @@ export function shouldForwardAudio(state: AppState): boolean {
 
 export function baseOf(screen: Screen): BaseScreen {
   switch (screen.kind) {
-    case "radar":
+    case "home":
+    case "recent":
     case "brief":
     case "debrief":
       return screen;
@@ -176,21 +188,67 @@ export function debriefPages(debrief: Debrief): DebriefPage[] {
   ];
 }
 
-export function radarMenu(_radar: RadarSnapshot): RadarItem[] {
-  return [{ kind: "speak" }, { kind: "scan" }];
+export function homeMenu({ nextUp, recent }: RadarSnapshot): HomeItem[] {
+  return [
+    ...(nextUp === null ? [] : [{ kind: "brief", person: nextUp.dossier } as const]),
+    { kind: "speak" },
+    { kind: "coach" },
+    { kind: "scan" },
+    ...(recent.length === 0 ? [] : [{ kind: "recent", count: recent.length } as const]),
+  ];
 }
 
 export function firstName(fullName: string): string {
   return fullName.trim().split(/\s+/)[0] ?? fullName;
 }
 
-export function radarItemLabel(item: RadarItem): string {
+export function homeItemLabel(item: HomeItem): string {
   switch (item.kind) {
+    case "brief":
+      return `Brief ${firstName(item.person.name)}`;
     case "speak":
       return "Speak";
+    case "coach":
+      return "Coach me now";
     case "scan":
       return "Scan badge";
+    case "recent":
+      return `Recent talks (${item.count})`;
   }
+}
+
+// What the Brief item says for the wearer, as if spoken.
+export function prepareUtterance({ name, company }: ContactDossier): string {
+  const who = company.trim() === "" ? name : `${name} from ${company}`;
+  return `${who}, prepare me for our meeting`;
+}
+
+const OUTCOME_LABELS: Record<Outcome, string> = {
+  achieved: "Got it",
+  progress: "Progress",
+  missed: "Missed",
+  unclear: "Unclear",
+};
+
+export function talkLabel({ personName, outcome }: ConversationSummary): string {
+  return `${firstName(personName)} - ${OUTCOME_LABELS[outcome]}`;
+}
+
+const DAY_MS = 24 * 60 * 60_000;
+const MONTH_DAY = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
+
+// Days are UTC days, like the calendar times on the preview.
+export function relativeDay(atIso: string, nowMs: number): string {
+  const day = (ms: number) => Math.floor(ms / DAY_MS);
+  const at = Date.parse(atIso);
+  const daysAgo = day(nowMs) - day(at);
+  if (daysAgo === 0) return "today";
+  if (daysAgo === 1) return "yesterday";
+  return MONTH_DAY.format(at);
 }
 
 export function clampCursor(cursor: number, length: number): number {

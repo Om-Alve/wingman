@@ -41,7 +41,7 @@ const CONVERSATION = [
   [0, "Honestly, I am not sure yet. We have mostly looked at our own runs."],
   [
     1,
-    "Fair enough. Collect failure data from a few outside teams, then talk to Priya Raman on the Copilot extensibility team. I'll introduce you by email.",
+    "Fair enough. Collect failure data from a few outside teams, then talk to Priya Raman on the Copilot extensibility team. I'll put you in touch by email.",
   ],
   [
     0,

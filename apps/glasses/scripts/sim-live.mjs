@@ -19,7 +19,10 @@ import {
 /** @typedef {import("./sim.mjs").ConsoleEntry} ConsoleEntry */
 
 // Line 1 of the fixture's audio script is the Tim Cook request, so the first hold plays it.
-const PAGE_PATH = "/?relay=fixture&script=1";
+// The day has no meeting coming up, so home opens on Speak.
+const PAGE_PATH = "/?relay=fixture&script=1&meeting=none";
+const HOME_TITLE = "BACKCHANNEL";
+const NO_MEETING_LINE = "Say who you are about to meet and what you want.";
 const HOLD_MS = 1000;
 const RESEARCH_MS = 15_000;
 // The fixture plays its six conversation steps 1.5 s apart.
@@ -99,8 +102,56 @@ try {
     return last;
   };
 
+  // 00
+  let lens = await waitForLens(
+    live,
+    -1,
+    (line) => line.kind === "home" && line.body[0] === NO_MEETING_LINE,
+  );
+  await shoot(live, "live-00-home.png");
+  check(
+    "00 home with no meeting shows the prompt and Speak, Coach me now, Scan badge",
+    lens.title === HOME_TITLE &&
+      lens.body.join(" / ") ===
+        [NO_MEETING_LINE, "> Speak", "  Coach me now", "  Scan badge"].join(" / "),
+    describeLens(lens),
+  );
+  const coachFrom = lens.id;
+  lens = await gesture(live, coachFrom, ["down", "click"]);
+  await shoot(live, "live-00-coach.png");
+  check(
+    "00 down and click on Coach me now start a conversation with no brief",
+    lens.kind === "live" &&
+      lens.title === "LIVE" &&
+      ["Starting...", "Listening..."].includes(lens.body[0] ?? ""),
+    describeLens(lens),
+  );
+  const coached = await gesture(live, lens.id, ["double_click", "double_click"]);
+  lens = await waitForLens(
+    live,
+    coached.id,
+    (line) => line.kind === "home" && line.hint === "Too short to debrief",
+    ANSWER_MS,
+  );
+  await shoot(live, "live-00-too-short.png");
+  const coachTrail = lensLines((await live.consolePage(coachFrom)).entries).filter(
+    (line) => line.id <= lens.id,
+  );
+  check(
+    "00 two double_clicks end it, WRAPPING UP reports Too short to debrief, and home returns",
+    coachTrail.some((line) => line.kind === "wrapping") &&
+      lens.title === HOME_TITLE &&
+      lens.body.includes("> Speak"),
+    coachTrail.map(describeLens).join(" -> "),
+  );
+  const coachStarts = await logged(-1, "[backchannel] send live_start");
+  check(
+    "00 that conversation sent one live_start",
+    coachStarts.length === 1,
+    `${coachStarts.length} live_start`,
+  );
+
   // 01
-  let lens = await waitForLens(live, -1, (line) => line.kind === "radar");
   const heldAt = Date.now();
   const listening = await gesture(live, lens.id, ["long_press"]);
   await sleep(Math.max(0, heldAt + HOLD_MS - Date.now()));
@@ -204,7 +255,7 @@ try {
   await sleep(DISARM_WAIT_MS);
   const disarmed = await lastLens();
   await shoot(live, "live-05-disarmed.png");
-  const earlyStops = await logged(-1, "[backchannel] send live_stop");
+  const earlyStops = await logged(startedId, "[backchannel] send live_stop");
   check(
     "05 four seconds later it is still live and the notice is gone",
     disarmed.kind === "live" && disarmed.hint === LIVE_HINT && earlyStops.length === 0,
@@ -228,8 +279,8 @@ try {
   const stops = await logged(-1, "[backchannel] send live_stop");
   const starts = await logged(-1, "[backchannel] send live_start");
   check(
-    "06 one live_start and one live_stop were sent",
-    starts.length === 1 && stops.length === 1,
+    "06 two live_start and two live_stop were sent in all, one each per conversation",
+    starts.length === 2 && stops.length === 2,
     `${starts.length} live_start, ${stops.length} live_stop`,
   );
   const audio = (await live.consolePage(startedId)).entries
@@ -314,7 +365,7 @@ try {
   lens = await waitForLens(
     live,
     counting.id,
-    (line) => line.kind === "radar" && line.hint === "Saved 3/3",
+    (line) => line.kind === "home" && line.hint === "Saved 3/3",
     COUNTDOWN_MS + ANSWER_MS,
   );
   await sleep(SETTLE_MS);
@@ -327,8 +378,44 @@ try {
     `${executes.length} execute sends; ${sendTrail.map((line) => `${line.kind}: ${line.hint}`).join(" -> ")}`,
   );
   check(
-    "10 the lens says Saved 3/3 on the radar",
-    lens.title === "BACKCHANNEL - RADAR" && sendTrail.at(-1)?.hint === "Saved 3/3",
+    "10 the lens says Saved 3/3 at home",
+    lens.title === HOME_TITLE && sendTrail.some((line) => line.hint === "Saved 3/3"),
+    describeLens(lens),
+  );
+  lens = await waitForLens(
+    live,
+    counting.id,
+    (line) => line.kind === "home" && line.body.includes("  Recent talks (1)"),
+    ANSWER_MS,
+  );
+  await shoot(live, "live-10-home-recent.png");
+  check(
+    "10 the saved talk shows as the Last line and a Recent talks item",
+    lens.body.join(" / ") ===
+      [
+        NO_MEETING_LINE,
+        "Last: Tim - Progress",
+        "> Speak",
+        "  Coach me now",
+        "  Scan badge",
+        "  Recent talks (1)",
+      ].join(" / "),
+    describeLens(lens),
+  );
+  lens = await gesture(live, lens.id, ["down", "down", "down", "click"]);
+  await shoot(live, "live-10-recent.png");
+  check(
+    "10 down three times and click open the recent talks",
+    lens.kind === "recent" &&
+      lens.title === "RECENT TALKS (1)" &&
+      lens.body.join(" / ") === "> Tim - Progress  today" &&
+      lens.hint === "Scroll talks  2xTap back",
+    describeLens(lens),
+  );
+  lens = await gesture(live, lens.id, ["double_click"]);
+  check(
+    "10 double_click returns home on Recent talks",
+    lens.kind === "home" && lens.body.includes("> Recent talks (1)"),
     describeLens(lens),
   );
 

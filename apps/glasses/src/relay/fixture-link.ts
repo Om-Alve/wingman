@@ -3,12 +3,14 @@ import {
   type Brief,
   type ClientMessage,
   type ContactDossier,
+  type ConversationSummary,
   FIXTURE_BRIEF,
   FIXTURE_CONTACTS,
   FIXTURE_CUES,
   FIXTURE_DEBRIEF,
   fixtureRadar,
   normalizeHandle,
+  RECENT_CONVERSATIONS_MAX,
   type ResearchStatus,
   type ResearchStep,
   type ServerMessage,
@@ -80,6 +82,12 @@ const notFound = (message: string): ServerMessage => ({
   code: "not_found",
   message,
 });
+
+const TOO_SHORT: ServerMessage = {
+  type: "error",
+  code: "bad_message",
+  message: "Too short to debrief",
+};
 
 const NOT_CAUGHT: ServerMessage = {
   type: "error",
@@ -156,19 +164,29 @@ export function createFixtureLink(options: {
   audioScriptStart?: number;
   liveStepMs?: number;
   debriefMs?: number;
+  // False plays a day with no meeting coming up.
+  meeting?: boolean;
 }): FixtureLink {
   const stepMs = options.researchStepMs ?? 250;
   const liveStepMs = options.liveStepMs ?? 1500;
   const debriefMs = options.debriefMs ?? 1200;
   const failSteps = options.failSteps ?? [];
   const handlers: Array<(message: ServerMessage) => void> = [];
-  const debriefPlans = new Set<string>();
+  // Each debrief plan's conversation, saved to recent once the plan is executed.
+  const debriefPlans = new Map<string, ConversationSummary>();
+  let recent: ConversationSummary[] = [];
   const liveTimers = new Set<ReturnType<typeof setTimeout>>();
   let audioStops = options.audioScriptStart ?? 0;
   let plansMade = 0;
   let lastBrief: Brief | null = null;
   let conversationsStarted = 0;
-  let conversation: { id: string; brief: Brief | null; cuesRequested: number } | null = null;
+  // `lines` counts the scripted lines the wearer has heard so far.
+  let conversation: {
+    id: string;
+    brief: Brief | null;
+    cuesRequested: number;
+    lines: number;
+  } | null = null;
   const audio: AudioTally = { frames: 0, bytes: 0 };
 
   // A second live_start, as after a reconnect, resumes the conversation without replaying it.
@@ -180,6 +198,7 @@ export function createFixtureLink(options: {
         id: `conv-${conversationsStarted}`,
         brief: lastBrief !== null && lastBrief.id === briefId ? lastBrief : null,
         cuesRequested: 0,
+        lines: 0,
       };
     }
     const listening = immediate({
@@ -204,11 +223,18 @@ export function createFixtureLink(options: {
     return cue === undefined ? [] : [immediate({ type: "cue", cue })];
   }
 
-  function debriefPlan(brief: Brief | null): ActionPlan {
+  function debriefPlan(conversationId: string, brief: Brief | null): ActionPlan {
     plansMade += 1;
     const id = `plan-${plansMade}`;
     const name = brief?.person.name ?? "your contact";
-    debriefPlans.add(id);
+    debriefPlans.set(id, {
+      conversationId,
+      personName: brief?.person.name ?? "Unknown",
+      company: brief?.person.company ?? "",
+      goal: brief?.goal ?? "",
+      outcome: FIXTURE_DEBRIEF.outcome,
+      atIso: options.now().toISOString(),
+    });
     return {
       id,
       kind: "DEBRIEF",
@@ -234,20 +260,23 @@ export function createFixtureLink(options: {
     };
   }
 
-  // The debrief takes a moment to write, like the relay's model call.
+  // The debrief takes a moment to write, like the relay's model call. Like the relay, a
+  // conversation in which nothing was said is too short to debrief.
   function liveStop(): Reply[] {
     if (conversation === null) return [];
     for (const timer of liveTimers) clearTimeout(timer);
     liveTimers.clear();
-    const { id, brief } = conversation;
+    const { id, brief, lines } = conversation;
     conversation = null;
+    const ended = immediate({ type: "live_state", state: "ended", conversationId: id });
+    if (lines === 0) return [ended, immediate(TOO_SHORT)];
     return [
-      immediate({ type: "live_state", state: "ended", conversationId: id }),
+      ended,
       {
         message: {
           type: "debrief",
           debrief: { ...FIXTURE_DEBRIEF, conversationId: id },
-          plan: debriefPlan(brief),
+          plan: debriefPlan(id, brief),
         },
         afterMs: debriefMs,
       },
@@ -279,21 +308,34 @@ export function createFixtureLink(options: {
     return research(text, request);
   }
 
-  function execute(planId: string, itemIds: string[]): Reply[] {
-    if (!debriefPlans.delete(planId)) return [immediate(notFound(`No plan "${planId}"`))];
+  const snapshot = (at: Date): ServerMessage => {
+    const radar = fixtureRadar(at);
+    return {
+      type: "snapshot",
+      radar: { nextUp: options.meeting === false ? null : radar.nextUp, recent },
+    };
+  };
+
+  // Like the relay, a saved conversation joins recent and a fresh snapshot follows the result.
+  function execute(planId: string, itemIds: string[], at: Date): Reply[] {
+    const saved = debriefPlans.get(planId);
+    if (saved === undefined) return [immediate(notFound(`No plan "${planId}"`))];
+    debriefPlans.delete(planId);
+    recent = [saved, ...recent].slice(0, RECENT_CONVERSATIONS_MAX);
     return [
       immediate({
         type: "executed",
         planId,
         results: itemIds.map((itemId) => ({ itemId, ok: true })),
       }),
+      immediate(snapshot(at)),
     ];
   }
 
   function answer(message: ClientMessage, at: Date): Reply[] {
     switch (message.type) {
       case "hello":
-        return [immediate({ type: "snapshot", radar: fixtureRadar(at) })];
+        return [immediate(snapshot(at))];
       case "utterance":
         return utterance(message.text);
       case "audio_stop": {
@@ -310,7 +352,7 @@ export function createFixtureLink(options: {
           ),
         ];
       case "execute":
-        return execute(message.planId, message.itemIds);
+        return execute(message.planId, message.itemIds, at);
       case "discard":
         debriefPlans.delete(message.planId);
         return [];
@@ -331,6 +373,9 @@ export function createFixtureLink(options: {
         const timer = setTimeout(
           () => {
             liveTimers.delete(timer);
+            if (reply.live && conversation !== null && reply.message.type === "heard") {
+              conversation.lines += 1;
+            }
             for (const handler of handlers) handler(reply.message);
           },
           options.delayMs * (index + 1) + reply.afterMs,

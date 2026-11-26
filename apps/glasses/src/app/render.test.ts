@@ -13,7 +13,7 @@ import {
 } from "@backchannel/shared";
 import { describe, expect, test } from "vitest";
 import { diffPage } from "../display/page-spec";
-import { render } from "./render";
+import { homeBody, render } from "./render";
 import type {
   AppState,
   BriefScreen,
@@ -25,7 +25,17 @@ import type {
   ResearchingScreen,
   Screen,
 } from "./state";
-import { FOLLOW_UP_PLAN, NO_MEETING, NOW_MS, RADAR, stateOn } from "./test-fixtures";
+import { relativeDay } from "./state";
+import {
+  FOLLOW_UP_PLAN,
+  NO_MEETING,
+  NOW_MS,
+  RADAR,
+  RECENT,
+  RECENT_ONLY,
+  stateOn,
+  WITH_RECENT,
+} from "./test-fixtures";
 import { BODY_LINES, LINE_CHARS } from "./text";
 
 function lens(state: AppState) {
@@ -33,31 +43,83 @@ function lens(state: AppState) {
   return { title, body: body?.split("\n"), hint };
 }
 
-describe("radar", () => {
-  test("shows the next meeting and the menu", () => {
-    expect(lens(stateOn({ kind: "radar", cursor: 0 }))).toEqual({
-      title: "BACKCHANNEL - RADAR",
+const HOME_HINT = "Tap choose  Hold speak  2xTap exit";
+const NO_MEETING_LINE = "Say who you are about to meet and what you want.";
+
+describe("home", () => {
+  test("with a next meeting and recent talks, every line fits: next, last, and five items", () => {
+    expect(lens(stateOn({ kind: "home", cursor: 0 }, { radar: WITH_RECENT }))).toEqual({
+      title: "BACKCHANNEL",
       body: [
         "NEXT (8m): ALEX CHEN - SEQUOIA",
-        'Last TG Oct 12: "send traction"',
-        "> Speak",
+        "Last: Elena - Progress",
+        "> Brief Alex",
+        "  Speak",
+        "  Coach me now",
         "  Scan badge",
+        "  Recent talks (3)",
       ],
-      hint: "Tap open  Hold speak  2xTap exit",
+      hint: HOME_HINT,
     });
   });
 
-  test("without a next meeting the first two lines collapse into one", () => {
-    expect(lens(stateOn({ kind: "radar", cursor: 1 }, { radar: NO_MEETING })).body).toEqual([
-      "No meeting coming up",
+  test("with a next meeting only there is no Last line and no Recent talks", () => {
+    expect(lens(stateOn({ kind: "home", cursor: 2 })).body).toEqual([
+      "NEXT (8m): ALEX CHEN - SEQUOIA",
+      "  Brief Alex",
       "  Speak",
-      "> Scan badge",
+      "> Coach me now",
+      "  Scan badge",
     ]);
+  });
+
+  test("with recent talks only, the first line asks who the wearer is about to meet", () => {
+    expect(lens(stateOn({ kind: "home", cursor: 3 }, { radar: RECENT_ONLY })).body).toEqual([
+      NO_MEETING_LINE,
+      "Last: Elena - Progress",
+      "  Speak",
+      "  Coach me now",
+      "  Scan badge",
+      "> Recent talks (3)",
+    ]);
+  });
+
+  test("with neither, it is the prompt and three items", () => {
+    expect(lens(stateOn({ kind: "home", cursor: 0 }, { radar: NO_MEETING }))).toEqual({
+      title: "BACKCHANNEL",
+      body: [NO_MEETING_LINE, "> Speak", "  Coach me now", "  Scan badge"],
+      hint: HOME_HINT,
+    });
+  });
+
+  test.each([
+    ["achieved", "Got it"],
+    ["progress", "Progress"],
+    ["missed", "Missed"],
+    ["unclear", "Unclear"],
+  ] as const)("the Last line labels %s as %s", (outcome, label) => {
+    const [latest] = RECENT;
+    if (latest === undefined) throw new Error("no recent talk");
+    const radar = { ...RADAR, recent: [{ ...latest, outcome }] };
+    expect(lens(stateOn({ kind: "home", cursor: 0 }, { radar })).body?.[1]).toBe(
+      `Last: Elena - ${label}`,
+    );
+  });
+
+  test("the fit rule drops the Last line first", () => {
+    const menu = ["> A", "  B", "  C", "  D", "  E", "  F"];
+    expect(homeBody("NEXT", "Last: Elena - Progress", menu)).toEqual(["NEXT", ...menu]);
+    expect(homeBody("NEXT", "Last: Elena - Progress", menu.slice(0, 5))).toEqual([
+      "NEXT",
+      "Last: Elena - Progress",
+      ...menu.slice(0, 5),
+    ]);
+    expect(homeBody("NEXT", null, menu)).toEqual(["NEXT", ...menu]);
   });
 
   test("minutes round to the nearest minute and read now once the meeting starts", () => {
     const at = (offsetMs: number) =>
-      lens(stateOn({ kind: "radar", cursor: 0 }, { nowMs: NOW_MS + offsetMs })).body?.[0];
+      lens(stateOn({ kind: "home", cursor: 0 }, { nowMs: NOW_MS + offsetMs })).body?.[0];
     expect(at(-20_000)).toBe("NEXT (8m): ALEX CHEN - SEQUOIA");
     expect(at(5 * 60_000)).toBe("NEXT (3m): ALEX CHEN - SEQUOIA");
     expect(at(8 * 60_000)).toBe("NEXT (now): ALEX CHEN - SEQUOIA");
@@ -65,14 +127,38 @@ describe("radar", () => {
   });
 
   test("a notice replaces the hint", () => {
-    expect(lens(stateOn({ kind: "radar", cursor: 0 }, { notice: "Relay down" })).hint).toBe(
+    expect(lens(stateOn({ kind: "home", cursor: 0 }, { notice: "Relay down" })).hint).toBe(
       "Relay down",
     );
   });
 });
 
+describe("recent talks", () => {
+  test("lists each talk with its outcome and relative day, cursor on the second", () => {
+    expect(lens(stateOn({ kind: "recent", cursor: 1 }, { radar: WITH_RECENT }))).toEqual({
+      title: "RECENT TALKS (3)",
+      body: ["  Elena - Progress  today", "> Tim - Got it  yesterday", "  Satya - Missed  Nov 20"],
+      hint: "Scroll talks  2xTap back",
+    });
+  });
+
+  test("an empty list says so", () => {
+    expect(lens(stateOn({ kind: "recent", cursor: 0 })).body).toEqual(["No talks yet"]);
+  });
+
+  test.each([
+    ["2026-11-25T00:00:00.000Z", "today"],
+    ["2026-11-24T23:59:59.999Z", "yesterday"],
+    ["2026-11-24T00:00:00.000Z", "yesterday"],
+    ["2026-11-23T23:59:59.999Z", "Nov 23"],
+    ["2025-12-31T12:00:00.000Z", "Dec 31"],
+  ])("a talk at %s reads %s", (atIso, day) => {
+    expect(relativeDay(atIso, NOW_MS)).toBe(day);
+  });
+});
+
 describe("scanning", () => {
-  const scanning: Screen = { kind: "scanning", returnTo: { kind: "radar", cursor: 1 } };
+  const scanning: Screen = { kind: "scanning", returnTo: { kind: "home", cursor: 1 } };
 
   test("asks the wearer to point the phone at the code", () => {
     expect(lens(stateOn(scanning))).toEqual({
@@ -82,24 +168,24 @@ describe("scanning", () => {
     });
   });
 
-  test("uses the radar page's boxes, so opening it is a text upgrade", () => {
-    const radar = render(stateOn({ kind: "radar", cursor: 1 }));
+  test("uses the home page's boxes, so opening it is a text upgrade", () => {
+    const home = render(stateOn({ kind: "home", cursor: 1 }));
     const page = render(stateOn(scanning));
-    expect(page.captureId).toBe(radar.captureId);
+    expect(page.captureId).toBe(home.captureId);
     expect(page.texts.map(({ content: _, ...box }) => box)).toEqual([
       { id: 1, name: "title", x: 0, y: 0, width: 576, height: 36 },
       { id: 2, name: "body", x: 0, y: 40, width: 576, height: 192 },
       { id: 3, name: "hint", x: 0, y: 252, width: 576, height: 36 },
     ]);
-    expect(radar.texts.map(({ content: _, ...box }) => box)).toEqual(
+    expect(home.texts.map(({ content: _, ...box }) => box)).toEqual(
       page.texts.map(({ content: _, ...box }) => box),
     );
-    expect(diffPage(radar, page).kind).toBe("upgrade");
+    expect(diffPage(home, page).kind).toBe("upgrade");
   });
 });
 
 describe("listening", () => {
-  const from = { kind: "radar", cursor: 0 } as const;
+  const from = { kind: "home", cursor: 0 } as const;
 
   test("recording with no transcript asks for speech", () => {
     expect(
@@ -130,7 +216,7 @@ describe("listening", () => {
 const researchingOf = (steps: ResearchEntry[]): ResearchingScreen => ({
   kind: "researching",
   steps,
-  returnTo: { kind: "radar", cursor: 0 },
+  returnTo: { kind: "home", cursor: 0 },
 });
 
 const started = (step: ResearchStep): ResearchEntry => ({ step, status: "started", detail: "" });
@@ -208,7 +294,7 @@ const briefOf = (brief: Brief, page: number): BriefScreen => ({
   kind: "brief",
   brief,
   page,
-  returnTo: { kind: "radar", cursor: 0 },
+  returnTo: { kind: "home", cursor: 0 },
 });
 
 const BRIEF_HINT = "Tap live  Scroll pages  Hold speak  2xTap back";
@@ -400,14 +486,14 @@ describe("brief", () => {
     ]);
   });
 
-  test("the researching and brief screens use the radar page's boxes", () => {
+  test("the researching and brief screens use the home page's boxes", () => {
     const layout = (screen: Screen) => {
       const page = render(stateOn(screen));
       return { captureId: page.captureId, boxes: page.texts.map(({ content: _, ...box }) => box) };
     };
-    const radar = layout({ kind: "radar", cursor: 0 });
-    expect(layout(researchingOf(SOURCES_STARTED))).toEqual(radar);
-    expect(layout(briefOf(FIXTURE_BRIEF, 2))).toEqual(radar);
+    const home = layout({ kind: "home", cursor: 0 });
+    expect(layout(researchingOf(SOURCES_STARTED))).toEqual(home);
+    expect(layout(briefOf(FIXTURE_BRIEF, 2))).toEqual(home);
   });
 });
 
@@ -714,14 +800,14 @@ const previewOf = (plan: ActionPlan, cursor = 0): PreviewScreen => ({
   plan,
   cursor,
   holdStartedAtMs: null,
-  returnTo: { kind: "radar", cursor: 0 },
+  returnTo: { kind: "home", cursor: 0 },
 });
 
 const countdownOf = (plan: ActionPlan, remainingMs: number): CountdownScreen => ({
   kind: "countdown",
   plan,
   endsAtMs: NOW_MS + remainingMs,
-  returnTo: { kind: "radar", cursor: 0 },
+  returnTo: { kind: "home", cursor: 0 },
 });
 
 const FOLLOW_UP: ActionPlan = {
@@ -916,19 +1002,20 @@ describe("countdown", () => {
 });
 
 const EVERY_SCREEN: Screen[] = [
-  { kind: "radar", cursor: 0 },
-  { kind: "listening", phase: "recording", transcript: "", returnTo: { kind: "radar", cursor: 0 } },
+  { kind: "home", cursor: 0 },
+  { kind: "recent", cursor: 1 },
+  { kind: "listening", phase: "recording", transcript: "", returnTo: { kind: "home", cursor: 0 } },
   {
     kind: "listening",
     phase: "thinking",
     transcript: "Elena from TonX",
-    returnTo: { kind: "radar", cursor: 0 },
+    returnTo: { kind: "home", cursor: 0 },
   },
   previewOf(FOLLOW_UP_PLAN),
   previewOf(FOLLOW_UP, 4),
   countdownOf(FOLLOW_UP_PLAN, 5000),
   countdownOf(FOLLOW_UP_PLAN, 0),
-  { kind: "scanning", returnTo: { kind: "radar", cursor: 1 } },
+  { kind: "scanning", returnTo: { kind: "home", cursor: 1 } },
   researchingOf(SOURCES_STARTED),
   briefOf(FIXTURE_BRIEF, 0),
   briefOf(FIXTURE_BRIEF, 3),
@@ -960,6 +1047,7 @@ test("very long names, plans, and transcripts never exceed the line budget", () 
   if (nextUp === null) throw new Error("the fixture radar has a next meeting");
   const radar = {
     ...RADAR,
+    recent: RECENT.map((talk) => ({ ...talk, personName: long("Bartholomew") })),
     nextUp: {
       startsAtIso: nextUp.startsAtIso,
       dossier: {
@@ -982,12 +1070,14 @@ test("very long names, plans, and transcripts never exceed the line budget", () 
     previewOf(longPlan, 8),
     previewOf({ ...longPlan, items: longPlan.items.slice(0, 2) }),
     countdownOf(longPlan, 3000),
-    { kind: "radar", cursor: 1 },
+    { kind: "home", cursor: 1 },
+    { kind: "home", cursor: 4 },
+    { kind: "recent", cursor: 2 },
     {
       kind: "listening",
       phase: "thinking",
       transcript: long("transcript"),
-      returnTo: { kind: "radar", cursor: 0 },
+      returnTo: { kind: "home", cursor: 0 },
     },
   ];
   for (const screen of screens) {
@@ -1003,10 +1093,10 @@ test("very long names, plans, and transcripts never exceed the line budget", () 
 });
 
 describe("link status", () => {
-  const radarScreen = { kind: "radar", cursor: 0 } as const;
+  const homeScreen = { kind: "home", cursor: 0 } as const;
 
   test("unpaired shows the pairing prompt with an empty hint", () => {
-    expect(lens(stateOn(radarScreen, { link: "unpaired" }))).toEqual({
+    expect(lens(stateOn(homeScreen, { link: "unpaired" }))).toEqual({
       title: "BACKCHANNEL",
       body: ["Not paired.", "Open Backchannel on your phone", "and enter your pairing code."],
       hint: "",
@@ -1014,7 +1104,7 @@ describe("link status", () => {
   });
 
   test("unpaired hides any screen and any notice", () => {
-    const brief: Screen = { kind: "brief", brief: FIXTURE_BRIEF, page: 1, returnTo: radarScreen };
+    const brief: Screen = { kind: "brief", brief: FIXTURE_BRIEF, page: 1, returnTo: homeScreen };
     expect(lens(stateOn(brief, { link: "unpaired", notice: "Cancelled" }))).toEqual({
       title: "BACKCHANNEL",
       body: ["Not paired.", "Open Backchannel on your phone", "and enter your pairing code."],
@@ -1023,14 +1113,15 @@ describe("link status", () => {
   });
 
   test.each(["offline", "connecting"] as const)(
-    "%s keeps the last radar and says it is reconnecting",
+    "%s keeps the last home page and says it is reconnecting",
     (link) => {
-      expect(lens(stateOn(radarScreen, { link }))).toEqual({
-        title: "BACKCHANNEL - RADAR",
+      expect(lens(stateOn(homeScreen, { link }))).toEqual({
+        title: "BACKCHANNEL",
         body: [
           "NEXT (8m): ALEX CHEN - SEQUOIA",
-          'Last TG Oct 12: "send traction"',
-          "> Speak",
+          "> Brief Alex",
+          "  Speak",
+          "  Coach me now",
           "  Scan badge",
         ],
         hint: "Offline. Reconnecting...",
@@ -1039,19 +1130,19 @@ describe("link status", () => {
   );
 
   test("offline on a brief replaces its hint too", () => {
-    const brief: Screen = { kind: "brief", brief: FIXTURE_BRIEF, page: 1, returnTo: radarScreen };
+    const brief: Screen = { kind: "brief", brief: FIXTURE_BRIEF, page: 1, returnTo: homeScreen };
     expect(lens(stateOn(brief, { link: "offline" })).hint).toBe("Offline. Reconnecting...");
   });
 
   test("a notice wins over the offline hint", () => {
-    expect(lens(stateOn(radarScreen, { link: "offline", notice: "Offline" })).hint).toBe("Offline");
+    expect(lens(stateOn(homeScreen, { link: "offline", notice: "Offline" })).hint).toBe("Offline");
   });
 
   test.each(["online", "fixture"] as const)("%s shows the usual hint", (link) => {
-    expect(lens(stateOn(radarScreen, { link })).hint).toBe("Tap open  Hold speak  2xTap exit");
+    expect(lens(stateOn(homeScreen, { link })).hint).toBe(HOME_HINT);
   });
 
-  test("the unpaired and offline pages use the radar page's boxes", () => {
+  test("the unpaired and offline pages use the home page's boxes", () => {
     const layout = (state: AppState) => {
       const page = render(state);
       return {
@@ -1059,10 +1150,10 @@ describe("link status", () => {
         boxes: page.texts.map(({ content: _, ...box }) => box),
       };
     };
-    const radar = stateOn(radarScreen);
-    expect(layout(stateOn(radarScreen, { link: "unpaired" }))).toEqual(layout(radar));
-    expect(layout(stateOn(radarScreen, { link: "offline" }))).toEqual(layout(radar));
-    expect(diffPage(render(radar), render(stateOn(radarScreen, { link: "unpaired" }))).kind).toBe(
+    const home = stateOn(homeScreen);
+    expect(layout(stateOn(homeScreen, { link: "unpaired" }))).toEqual(layout(home));
+    expect(layout(stateOn(homeScreen, { link: "offline" }))).toEqual(layout(home));
+    expect(diffPage(render(home), render(stateOn(homeScreen, { link: "unpaired" }))).kind).toBe(
       "upgrade",
     );
   });
