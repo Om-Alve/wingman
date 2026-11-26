@@ -4,18 +4,25 @@ import {
   ContactResponseSchema,
   type ContactsResponse,
   ContactsResponseSchema,
-  type IntrosResponse,
-  IntrosResponseSchema,
+  type ConversationResponse,
+  ConversationResponseSchema,
+  type ConversationsResponse,
+  ConversationsResponseSchema,
   type MeResponse,
   MeResponseSchema,
   MINIAPP_AUTH_SCHEMES,
   MINIAPP_PATHS,
   miniappContactPath,
+  miniappConversationPath,
   type NewContactInput,
   type OkResponse,
   OkResponseSchema,
   type PairingCodeResponse,
   PairingCodeResponseSchema,
+  type PlaybookResponse,
+  PlaybookResponseSchema,
+  type ProfileResponse,
+  ProfileResponseSchema,
 } from "@backchannel/shared";
 import type { z } from "zod";
 
@@ -30,7 +37,10 @@ export type Api = {
   addContact(input: NewContactInput): Promise<ApiResult<ContactResponse>>;
   deleteContact(id: string): Promise<ApiResult<OkResponse>>;
   loadDemoContacts(): Promise<ApiResult<ContactsResponse>>;
-  listIntros(): Promise<ApiResult<IntrosResponse>>;
+  listConversations(): Promise<ApiResult<ConversationsResponse>>;
+  getConversation(id: string): Promise<ApiResult<ConversationResponse>>;
+  getPlaybook(): Promise<ApiResult<PlaybookResponse>>;
+  getProfile(): Promise<ApiResult<ProfileResponse>>;
 };
 
 export type ApiOptions = {
@@ -99,6 +109,9 @@ export function createApi({ baseUrl, authHeader, fetchImpl }: ApiOptions): Api {
     addContact: (input) => call("POST", MINIAPP_PATHS.contacts, ContactResponseSchema, input),
     deleteContact: (id) => call("DELETE", miniappContactPath(id), OkResponseSchema),
     loadDemoContacts: () => call("POST", MINIAPP_PATHS.demoContacts, ContactsResponseSchema),
-    listIntros: () => call("GET", MINIAPP_PATHS.intros, IntrosResponseSchema),
+    listConversations: () => call("GET", MINIAPP_PATHS.conversations, ConversationsResponseSchema),
+    getConversation: (id) => call("GET", miniappConversationPath(id), ConversationResponseSchema),
+    getPlaybook: () => call("GET", MINIAPP_PATHS.playbook, PlaybookResponseSchema),
+    getProfile: () => call("GET", MINIAPP_PATHS.profile, ProfileResponseSchema),
   };
 }

@@ -2,6 +2,7 @@ export type TelegramPort = {
   readonly initData: string;
   readonly userName: string | null;
   readonly canScanQr: boolean;
+  readonly openLink: ((url: string) => void) | null;
   ready(): void;
   expand(): void;
   scanQr(): Promise<string | null>;
@@ -14,6 +15,7 @@ type WebApp = {
   initDataUnsafe: { user?: WebAppUser };
   platform: string;
   isVersionAtLeast(version: string): boolean;
+  openLink(url: string): void;
   ready(): void;
   expand(): void;
   showScanQrPopup(params: { text?: string }, callback?: (text: string) => void): void;
@@ -36,10 +38,12 @@ function displayName(user: WebAppUser | undefined): string | null {
 }
 
 function webAppPort(webApp: WebApp): TelegramPort {
+  const inTelegram = webApp.platform !== "unknown";
   return {
     initData: webApp.initData,
     userName: displayName(webApp.initDataUnsafe.user),
-    canScanQr: webApp.platform !== "unknown" && webApp.isVersionAtLeast(SCAN_QR_MIN_VERSION),
+    canScanQr: inTelegram && webApp.isVersionAtLeast(SCAN_QR_MIN_VERSION),
+    openLink: inTelegram ? (url) => webApp.openLink(url) : null,
     ready: () => webApp.ready(),
     expand: () => webApp.expand(),
     scanQr: () =>
@@ -62,6 +66,7 @@ export type BrowserPortOptions = {
   initData?: string;
   userName?: string | null;
   scanResult?: string | null;
+  openLink?: (url: string) => void;
 };
 
 export function browserPort(options: BrowserPortOptions = {}): TelegramPort {
@@ -70,6 +75,7 @@ export function browserPort(options: BrowserPortOptions = {}): TelegramPort {
     initData: options.initData ?? "",
     userName: options.userName ?? null,
     canScanQr: scanResult !== undefined,
+    openLink: options.openLink ?? null,
     ready: () => {},
     expand: () => {},
     scanQr: () => Promise.resolve(scanResult ?? null),

@@ -1,12 +1,17 @@
 import {
   type ContactDossier,
+  type ConversationDetail,
+  type ConversationResponse,
+  type ConversationSummary,
+  type ConversationsResponse,
   FIXTURE_CONTACTS,
-  type IntroSummary,
   type MeResponse,
+  type PlaybookResponse,
+  type ProfileResponse,
 } from "@backchannel/shared";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import { afterEach, expect, test, vi } from "vitest";
-import type { Api } from "./api";
+import { type Api, type ApiFailure, type ApiResult, createApi } from "./api";
 import { App, Root } from "./app";
 import { browserPort, type TelegramPort } from "./telegram";
 
@@ -26,11 +31,96 @@ const ME: MeResponse = {
   botUsername: "backchannel_demo_bot",
 };
 
-function fakeApi(options: { contacts?: ContactDossier[]; intros?: IntroSummary[] } = {}) {
+const summary = (
+  conversationId: string,
+  personName: string,
+  company: string,
+  outcome: ConversationSummary["outcome"],
+  minutesAgo: number,
+): ConversationSummary => ({
+  conversationId,
+  personName,
+  company,
+  goal: `Goal with ${personName}`,
+  outcome,
+  atIso: inMinutes(-minutesAgo),
+});
+
+const TIM = summary("conv-tim", "Tim Cook", "Apple", "progress", 90);
+const LISA = summary("conv-lisa", "Lisa Su", "AMD", "achieved", 30);
+const MAYA = summary("conv-maya", "Maya Patel", "", "missed", 26 * 60);
+const SAM = summary("conv-sam", "Sam Lee", "Even", "unclear", 3 * 24 * 60);
+
+const TIM_DETAIL: ConversationDetail = {
+  summary: TIM,
+  minutes: 12,
+  debrief: {
+    conversationId: "conv-tim",
+    outcome: "progress",
+    recap: "He asked for the demo link and named his recruiter.",
+    wentWell: ["Led with the glasses project", "Asked about the summer team"],
+    improve: ["Make the ask before he looks away"],
+    commitments: [
+      { owner: "them", text: "Connect me with his recruiter" },
+      { owner: "me", text: "Send the demo link tonight" },
+    ],
+    nextStep: "Email the recruiter on Monday",
+    lessons: ["Lead with the project, not the resume"],
+  },
+  notionUrl: "https://www.notion.so/conv-tim",
+};
+
+const LISA_DETAIL: ConversationDetail = {
+  summary: LISA,
+  minutes: 0,
+  debrief: {
+    conversationId: "conv-lisa",
+    outcome: "achieved",
+    recap: "She agreed to a pilot.",
+    wentWell: [],
+    improve: [],
+    commitments: [],
+    nextStep: "",
+    lessons: [],
+  },
+  notionUrl: null,
+};
+
+const PLAYBOOK: PlaybookResponse = {
+  ok: true,
+  lessons: [
+    { text: "Lead with the project, not the resume", atIso: "2026-11-24T12:00:00.000Z" },
+    { text: "Ask for the next step before leaving", atIso: null },
+  ],
+  notionUrl: "https://www.notion.so/playbook",
+};
+
+const PROFILE: ProfileResponse = {
+  ok: true,
+  profile: {
+    name: "Ada Wearer",
+    preview: "Builds apps for Even G2.\nShipped a Telegram bot.",
+    notionUrl: null,
+  },
+};
+
+const NOT_FOUND: ApiFailure = { ok: false, error: "not_found", status: 404 };
+
+type FakeOptions = {
+  contacts?: ContactDossier[];
+  adapters?: MeResponse["adapters"];
+  conversations?: ApiResult<ConversationsResponse>;
+  details?: ConversationDetail[];
+  playbook?: ApiResult<PlaybookResponse>;
+  profile?: ApiResult<ProfileResponse>;
+};
+
+function fakeApi(options: FakeOptions = {}) {
   const codes = ["123456", "654321"];
   let issued = 0;
+  const details = options.details ?? [];
   return {
-    me: vi.fn(async () => ME),
+    me: vi.fn(async () => ({ ...ME, adapters: options.adapters ?? ME.adapters })),
     createPairingCode: vi.fn(async () => ({
       ok: true as const,
       code: codes[issued++ % codes.length] ?? "000000",
@@ -43,7 +133,22 @@ function fakeApi(options: { contacts?: ContactDossier[]; intros?: IntroSummary[]
     })),
     deleteContact: vi.fn(async () => ({ ok: true as const })),
     loadDemoContacts: vi.fn(async () => ({ ok: true as const, contacts: [ELENA, ALEX] })),
-    listIntros: vi.fn(async () => ({ ok: true as const, intros: options.intros ?? [] })),
+    listConversations: vi.fn(
+      async (): Promise<ApiResult<ConversationsResponse>> =>
+        options.conversations ?? { ok: true, conversations: [] },
+    ),
+    getConversation: vi.fn(async (id: string): Promise<ApiResult<ConversationResponse>> => {
+      const conversation = details.find((detail) => detail.summary.conversationId === id);
+      return conversation === undefined ? NOT_FOUND : { ok: true, conversation };
+    }),
+    getPlaybook: vi.fn(
+      async (): Promise<ApiResult<PlaybookResponse>> =>
+        options.playbook ?? { ok: true, lessons: [], notionUrl: null },
+    ),
+    getProfile: vi.fn(
+      async (): Promise<ApiResult<ProfileResponse>> =>
+        options.profile ?? { ok: true, profile: null },
+    ),
   } satisfies Api;
 }
 
@@ -77,19 +182,6 @@ test("New code requests another code", async () => {
   fireEvent.click(screen.getByRole("button", { name: "New code" }));
   expect(await screen.findByText("654 321")).toBeTruthy();
   expect(api.createPairingCode).toHaveBeenCalledTimes(2);
-});
-
-test("status list shows glasses, then Connected and Demo mode rows from the adapters", async () => {
-  renderApp(fakeApi());
-  const list = await screen.findByRole("list", { name: "Connected services" });
-  const rows = within(list)
-    .getAllByRole("listitem")
-    .map((row) => Array.from(row.children).map((cell) => cell.textContent));
-  expect(rows).toEqual([
-    ["Glasses", "1 paired, last seen 5 min ago"],
-    ["Telegram bot", "Connected"],
-    ["Notion", "Demo mode"],
-  ]);
 });
 
 test("People tab submits the literal NewContactInput with the handle stripped of @", async () => {
@@ -183,43 +275,6 @@ test("Scan QR says so when the code has no handle, and hides without scanner sup
   expect(screen.queryByRole("button", { name: "Scan QR" })).toBe(null);
 });
 
-test("Intros tab shows the literal status labels and refreshes", async () => {
-  const intro = (id: string, status: IntroSummary["status"]): IntroSummary => ({
-    id,
-    personAName: "Elena Volkova",
-    personBName: "Alex Chen",
-    context: `context ${id}`,
-    status,
-    updatedAt: inMinutes(-90),
-  });
-  const api = fakeApi({
-    intros: [
-      intro("a", "PENDING_OPT_IN"),
-      intro("b", "CONNECTED"),
-      intro("c", "DECLINED"),
-      intro("d", "DRAFT"),
-    ],
-  });
-  renderApp(api);
-  openTab("Intros");
-  const list = await screen.findByRole("list", { name: "Intros" });
-  const statuses = Array.from(list.querySelectorAll(".status")).map((el) => el.textContent);
-  expect(statuses).toEqual(["Waiting for reply", "Connected", "Declined", "Draft"]);
-  expect(within(list).getAllByText("Elena Volkova <-> Alex Chen")).toHaveLength(4);
-  expect(within(list).getByText("context a")).toBeTruthy();
-  expect(within(list).getAllByText("1 h ago")).toHaveLength(4);
-  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
-  await waitFor(() => expect(api.listIntros).toHaveBeenCalledTimes(2));
-});
-
-test("Intros tab empty state", async () => {
-  renderApp(fakeApi());
-  openTab("Intros");
-  expect(
-    await screen.findByText('No intros yet. Say "Intro Elena to Alex" on your glasses.'),
-  ).toBeTruthy();
-});
-
 test("without initData a production build only asks to open the bot", () => {
   const connect = vi.fn(() => fakeApi());
   render(
@@ -248,4 +303,239 @@ test("Root connects with the tma scheme in Telegram and the dev scheme in dev bu
   );
   await screen.findByText("123 456");
   expect(connect.mock.calls).toEqual([["tma user=%7B%7D&hash=ff"], ["dev Ada"]]);
+});
+
+const TALKS_EMPTY =
+  "No conversations yet. On your glasses, say who you are about to talk to and what you want.";
+const LESSONS_EMPTY = "No lessons yet. They appear after your first debrief.";
+const PROFILE_EMPTY = "No profile found. Add one in Notion.";
+const NOT_SERVED = "Not available on this relay yet";
+const PROFILE_HINT = "Add your profile in Notion so briefs are about you.";
+
+test("tabs are Pair, Talks, Playbook, People in that order", () => {
+  renderApp(fakeApi());
+  expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+    "Pair",
+    "Talks",
+    "Playbook",
+    "People",
+  ]);
+});
+
+test("status list orders glasses, the coach sources, the rest, then unknown keys", async () => {
+  renderApp(
+    fakeApi({
+      adapters: {
+        telegram: "live",
+        ocr: "live",
+        calendar: "fake",
+        crm: "fake",
+        stt: "live",
+        llm: "live",
+        social: "fake",
+        research: "live",
+        profile: "fake",
+      },
+    }),
+  );
+  const list = await screen.findByRole("list", { name: "Connected services" });
+  const rows = within(list)
+    .getAllByRole("listitem")
+    .map((row) => Array.from(row.children).map((cell) => cell.textContent));
+  expect(rows).toEqual([
+    ["Glasses", "1 paired, last seen 5 min ago"],
+    ["Your profile, Notion", "Demo mode"],
+    ["Web research, Exa", "Connected"],
+    ["X posts", "Demo mode"],
+    ["AI", "Connected"],
+    ["Voice", "Connected"],
+    ["Notion writes", "Demo mode"],
+    ["Google Calendar", "Demo mode"],
+    ["Telegram bot", "Connected"],
+    ["ocr", "Connected"],
+  ]);
+  expect(screen.getByText(PROFILE_HINT)).toBeTruthy();
+});
+
+test("the profile hint shows only when the profile source is in demo mode", async () => {
+  renderApp(fakeApi({ adapters: { profile: "live", crm: "fake" } }));
+  await screen.findByText("Your profile, Notion");
+  expect(screen.queryByText(PROFILE_HINT)).toBe(null);
+
+  cleanup();
+  renderApp(fakeApi({ adapters: { crm: "fake" } }));
+  await screen.findByText("Notion writes");
+  expect(screen.queryByText(PROFILE_HINT)).toBe(null);
+});
+
+test("Talks lists person and company, goal, the literal outcome label, and the time", async () => {
+  renderApp(fakeApi({ conversations: { ok: true, conversations: [LISA, TIM, MAYA, SAM] } }));
+  openTab("Talks");
+  const list = await screen.findByRole("list", { name: "Conversations" });
+  const rows = within(list)
+    .getAllByRole("button")
+    .map((row) => Array.from(row.querySelectorAll("span span")).map((cell) => cell.textContent));
+  expect(rows).toEqual([
+    ["Lisa Su, AMD", "Goal with Lisa Su", "Got it", "30 min ago"],
+    ["Tim Cook, Apple", "Goal with Tim Cook", "Progress", "1 h ago"],
+    ["Maya Patel", "Goal with Maya Patel", "Missed", "yesterday"],
+    ["Sam Lee, Even", "Goal with Sam Lee", "Unclear", "3 days ago"],
+  ]);
+});
+
+test("opening a talk shows every debrief section, and Back returns to the list", async () => {
+  const openLink = vi.fn();
+  const api = fakeApi({
+    conversations: { ok: true, conversations: [LISA, TIM] },
+    details: [TIM_DETAIL, LISA_DETAIL],
+  });
+  renderApp(api, browserPort({ openLink }));
+  openTab("Talks");
+  fireEvent.click(await screen.findByText("Tim Cook, Apple"));
+  await screen.findByText("He asked for the demo link and named his recruiter.");
+  expect(api.getConversation).toHaveBeenCalledWith("conv-tim");
+  expect(screen.queryByRole("list", { name: "Conversations" })).toBe(null);
+
+  const panel = screen.getByRole("tabpanel");
+  const sections = Array.from(panel.querySelectorAll(".detail-section")).map((section) => [
+    section.querySelector("h3")?.textContent,
+    ...Array.from(section.querySelectorAll("p, li")).map((item) => item.textContent),
+  ]);
+  expect(sections).toEqual([
+    ["Recap", "He asked for the demo link and named his recruiter."],
+    ["Went well", "Led with the glasses project", "Asked about the summer team"],
+    ["Do differently", "Make the ask before he looks away"],
+    ["Promised", "Me: Send the demo link tonight", "Them: Connect me with his recruiter"],
+    ["Next step", "Email the recruiter on Monday"],
+    ["Added to playbook", "Lead with the project, not the resume"],
+  ]);
+  expect(screen.getByRole("heading", { name: "Tim Cook, Apple" })).toBeTruthy();
+  expect(
+    Array.from(panel.querySelectorAll(".detail-meta span")).map((cell) => cell.textContent),
+  ).toEqual(["Progress", "12 min", "1 h ago"]);
+
+  const link = screen.getByRole("link", { name: "Open in Notion" });
+  expect(link.getAttribute("href")).toBe("https://www.notion.so/conv-tim");
+  fireEvent.click(link);
+  expect(openLink).toHaveBeenCalledWith("https://www.notion.so/conv-tim");
+
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  const list = await screen.findByRole("list", { name: "Conversations" });
+  expect(within(list).getByText("Lisa Su, AMD")).toBeTruthy();
+  expect(api.listConversations).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(within(list).getByText("Lisa Su, AMD"));
+  await screen.findByText("She agreed to a pilot.");
+  expect(
+    Array.from(screen.getByRole("tabpanel").querySelectorAll(".detail-section h3")).map(
+      (title) => title.textContent,
+    ),
+  ).toEqual(["Recap"]);
+  expect(screen.getByText("Under a minute")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Open in Notion" })).toBe(null);
+});
+
+test("outside Telegram the Notion link is a normal new-tab link", async () => {
+  renderApp(fakeApi({ conversations: { ok: true, conversations: [TIM] }, details: [TIM_DETAIL] }));
+  openTab("Talks");
+  fireEvent.click(await screen.findByText("Tim Cook, Apple"));
+  const link = await screen.findByRole("link", { name: "Open in Notion" });
+  expect([link.getAttribute("href"), link.getAttribute("target")]).toEqual([
+    "https://www.notion.so/conv-tim",
+    "_blank",
+  ]);
+});
+
+test("Talks empty state", async () => {
+  renderApp(fakeApi());
+  openTab("Talks");
+  expect(await screen.findByText(TALKS_EMPTY)).toBeTruthy();
+  expect(screen.queryByText(NOT_SERVED)).toBe(null);
+});
+
+test("Playbook shows the lead sentence, dated lessons, the Notion link, and the profile", async () => {
+  renderApp(fakeApi({ playbook: PLAYBOOK, profile: PROFILE }));
+  openTab("Playbook");
+  expect(
+    screen.getByText("Lessons from your conversations. The coach reads these before every brief."),
+  ).toBeTruthy();
+  const list = await screen.findByRole("list", { name: "Lessons" });
+  const rows = within(list)
+    .getAllByRole("listitem")
+    .map((row) => Array.from(row.children).map((cell) => cell.textContent));
+  expect(rows).toEqual([
+    ["Lead with the project, not the resume", "Nov 24, 2026"],
+    ["Ask for the next step before leaving"],
+  ]);
+  expect(screen.getByRole("link", { name: "Open in Notion" }).getAttribute("href")).toBe(
+    "https://www.notion.so/playbook",
+  );
+  await screen.findByText("Ada Wearer");
+  expect(screen.getByText(/Builds apps for Even G2\./).textContent).toBe(
+    "Builds apps for Even G2.\nShipped a Telegram bot.",
+  );
+  expect(screen.queryByText(PROFILE_EMPTY)).toBe(null);
+});
+
+test("Playbook empty states for lessons and profile", async () => {
+  renderApp(fakeApi());
+  openTab("Playbook");
+  expect(await screen.findByText(LESSONS_EMPTY)).toBeTruthy();
+  expect(await screen.findByText(PROFILE_EMPTY)).toBeTruthy();
+  expect(screen.queryByRole("link")).toBe(null);
+  expect(screen.queryByText(NOT_SERVED)).toBe(null);
+});
+
+test("a 404 from an endpoint the relay does not serve renders the empty state and a note", async () => {
+  renderApp(fakeApi({ conversations: NOT_FOUND, playbook: NOT_FOUND, profile: NOT_FOUND }));
+  openTab("Talks");
+  expect(await screen.findByText(TALKS_EMPTY)).toBeTruthy();
+  expect(screen.getAllByText(NOT_SERVED)).toHaveLength(1);
+  expect(document.querySelector(".error")).toBe(null);
+
+  openTab("Playbook");
+  expect(await screen.findByText(LESSONS_EMPTY)).toBeTruthy();
+  expect(await screen.findByText(PROFILE_EMPTY)).toBeTruthy();
+  expect(screen.getAllByText(NOT_SERVED)).toHaveLength(3);
+  expect(document.querySelector(".error")).toBe(null);
+});
+
+test("other failures on the coach endpoints render the error banner", async () => {
+  const failure: ApiFailure = { ok: false, error: "http_500", status: 500 };
+  renderApp(fakeApi({ conversations: failure, playbook: failure, profile: failure }));
+  openTab("Talks");
+  expect(await screen.findByText("Something went wrong (http_500). Try again.")).toBeTruthy();
+  expect(screen.queryByText(TALKS_EMPTY)).toBe(null);
+  openTab("Playbook");
+  await waitFor(() =>
+    expect(screen.getAllByText("Something went wrong (http_500). Try again.")).toHaveLength(3),
+  );
+  expect(screen.queryByText(NOT_SERVED)).toBe(null);
+});
+
+test("against today's relay every tab requests only its own endpoints", async () => {
+  const served: Readonly<Record<string, unknown>> = {
+    "GET /miniapp/api/me": ME,
+    "POST /miniapp/api/pairing-code": { ok: true, code: "123456", expiresAtIso: inMinutes(10) },
+    "GET /miniapp/api/contacts": { ok: true, contacts: [] },
+  };
+  const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const body = served[`${init?.method ?? "GET"} ${String(input)}`];
+    return body === undefined
+      ? new Response(JSON.stringify({ ok: false, error: "not_found" }), { status: 404 })
+      : new Response(JSON.stringify(body), { status: 200 });
+  });
+  renderApp(createApi({ baseUrl: "", authHeader: "dev Ada", fetchImpl }));
+  for (const name of ["Talks", "Playbook", "People"]) openTab(name);
+  await screen.findByText("No people yet.");
+  await waitFor(() => expect(screen.getAllByText(NOT_SERVED)).toHaveLength(3));
+  const requested = fetchImpl.mock.calls.map(([input, init]) => `${init?.method} ${input}`);
+  expect(requested.sort()).toEqual([
+    "GET /miniapp/api/contacts",
+    "GET /miniapp/api/conversations",
+    "GET /miniapp/api/me",
+    "GET /miniapp/api/playbook",
+    "GET /miniapp/api/profile",
+    "POST /miniapp/api/pairing-code",
+  ]);
 });

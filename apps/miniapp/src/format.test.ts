@@ -1,6 +1,13 @@
 import { expect, test } from "vitest";
-import { countdownText, groupCode, relativeTime, secondsUntil } from "./format";
-import { INTRO_STATUS_LABELS, statusRows } from "./labels";
+import {
+  countdownText,
+  groupCode,
+  minutesText,
+  relativeTime,
+  secondsUntil,
+  shortDate,
+} from "./format";
+import { OUTCOME_LABELS, statusRows } from "./labels";
 
 const NOW = Date.parse("2026-11-25T12:00:00.000Z");
 const ago = (seconds: number) => new Date(NOW - seconds * 1000).toISOString();
@@ -37,20 +44,31 @@ test("groupCode splits six digits 3 and 3", () => {
   expect(groupCode("007001")).toBe("007 001");
 });
 
-test("statusRows puts glasses first and known adapters in table order", () => {
+test("statusRows puts glasses first, then the coach sources, then unknown keys", () => {
   const me = {
     ok: true as const,
     user: { uid: "tg:1", name: "Ada" },
-    adapters: { stt: "fake", ocr: "live", telegram: "live", crm: "fake" } as const,
+    adapters: {
+      stt: "fake",
+      ocr: "live",
+      telegram: "live",
+      crm: "fake",
+      mail: "fake",
+      social: "fake",
+      profile: "live",
+    } as const,
     devices: { count: 2, lastSeenAtIso: ago(300) },
     botUsername: null,
   };
   expect(statusRows(me, NOW)).toEqual([
     { label: "Glasses", value: "2 paired, last seen 5 min ago" },
-    { label: "Telegram bot", value: "Connected" },
-    { label: "Notion", value: "Demo mode" },
+    { label: "Your profile, Notion", value: "Connected" },
+    { label: "X posts", value: "Demo mode" },
     { label: "Voice", value: "Demo mode" },
+    { label: "Notion writes", value: "Demo mode" },
+    { label: "Telegram bot", value: "Connected" },
     { label: "ocr", value: "Connected" },
+    { label: "Gmail", value: "Demo mode" },
   ]);
   expect(
     statusRows({ ...me, adapters: {}, devices: { count: 0, lastSeenAtIso: null } }, NOW),
@@ -60,11 +78,22 @@ test("statusRows puts glasses first and known adapters in table order", () => {
   ).toEqual([{ label: "Glasses", value: "1 paired" }]);
 });
 
-test("intro status labels", () => {
-  expect(INTRO_STATUS_LABELS).toEqual({
-    DRAFT: "Draft",
-    PENDING_OPT_IN: "Waiting for reply",
-    CONNECTED: "Connected",
-    DECLINED: "Declined",
+test("outcome labels", () => {
+  expect(OUTCOME_LABELS).toEqual({
+    achieved: "Got it",
+    progress: "Progress",
+    missed: "Missed",
+    unclear: "Unclear",
   });
+});
+
+test("shortDate shows month, day, and year", () => {
+  expect(shortDate("2026-11-25T12:00:00.000Z")).toBe("Nov 25, 2026");
+  expect(shortDate("2026-01-03T12:00:00.000Z")).toBe("Jan 3, 2026");
+});
+
+test("minutesText says under a minute for zero", () => {
+  expect(minutesText(0)).toBe("Under a minute");
+  expect(minutesText(1)).toBe("1 min");
+  expect(minutesText(42)).toBe("42 min");
 });

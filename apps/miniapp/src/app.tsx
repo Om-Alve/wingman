@@ -1,17 +1,19 @@
 import { useMemo, useState } from "preact/hooks";
 import { type Api, authHeaderFor } from "./api";
 import type { Clock } from "./clock";
-import { IntrosTab } from "./intros-tab";
 import { PairTab } from "./pair-tab";
 import { PeopleTab } from "./people-tab";
+import { PlaybookTab } from "./playbook-tab";
+import { TalksTab } from "./talks-tab";
 import type { TelegramPort } from "./telegram";
 
-type Tab = "pair" | "people" | "intros";
+type Tab = "pair" | "talks" | "playbook" | "people";
 
 const TABS: ReadonlyArray<{ id: Tab; label: string }> = [
   { id: "pair", label: "Pair" },
+  { id: "talks", label: "Talks" },
+  { id: "playbook", label: "Playbook" },
   { id: "people", label: "People" },
-  { id: "intros", label: "Intros" },
 ];
 
 type AppProps = { api: Api; telegram: TelegramPort; clock: Clock };
@@ -36,8 +38,9 @@ export function App({ api, telegram, clock }: AppProps) {
         hidden={tab !== id}
       >
         {id === "pair" && <PairTab api={api} clock={clock} />}
+        {id === "talks" && <TalksTab api={api} telegram={telegram} clock={clock} />}
+        {id === "playbook" && <PlaybookTab api={api} telegram={telegram} />}
         {id === "people" && <PeopleTab api={api} telegram={telegram} />}
-        {id === "intros" && <IntrosTab api={api} clock={clock} />}
       </div>
     );
   };

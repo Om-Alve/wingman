@@ -227,7 +227,7 @@ body {
 }
 
 .contact-text,
-.intro-text {
+.row-text {
   display: flex;
   flex: 1 1 160px;
   flex-direction: column;
@@ -246,28 +246,118 @@ body {
   gap: 4px 8px;
 }
 
-.intro-meta {
+.row-meta {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
 }
 
-.status {
+.row-button {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row-item + .row-item > .row-button {
+  border-top: 1px solid var(--separator);
+}
+
+.outcome {
   font-size: 13px;
   font-weight: 500;
 }
 
-.status-connected {
+.outcome-achieved {
   color: var(--accent);
 }
 
-.status-declined {
+.outcome-missed {
   color: var(--destructive);
 }
 
-.status-draft,
-.status-pending_opt_in {
+.outcome-unclear {
   color: var(--hint);
+}
+
+.note {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--hint);
+}
+
+.lead {
+  margin: 0 0 8px;
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  color: var(--accent);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.back {
+  margin-left: -8px;
+}
+
+.detail-title {
+  margin: 4px 0 0;
+  font-size: 17px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.detail-goal {
+  margin: 2px 0 0;
+}
+
+.detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 8px 0 0;
+}
+
+.detail-section {
+  margin-top: 12px;
+}
+
+.detail-text {
+  margin: 0;
+}
+
+.bullets {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.bullets li + li {
+  margin-top: 4px;
+}
+
+.lesson {
+  align-items: baseline;
+}
+
+.profile-name {
+  margin: 0 0 8px;
+}
+
+.quiet {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--hint);
+  font-size: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .form {

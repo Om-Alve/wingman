@@ -27,14 +27,19 @@ function StatusList({ state, clock }: { state: Loadable<MeResponse>; clock: Cloc
   if (state.kind === "loading") return <p class="hint">Loading</p>;
   if (state.kind === "error") return <p class="error">{state.message}</p>;
   return (
-    <ul class="rows" aria-label="Connected services">
-      {statusRows(state.data, clock()).map((row) => (
-        <li class="row" key={row.label}>
-          <span>{row.label}</span>
-          <span class="hint">{row.value}</span>
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul class="rows" aria-label="Connected services">
+        {statusRows(state.data, clock()).map((row) => (
+          <li class="row" key={row.label}>
+            <span>{row.label}</span>
+            <span class="hint">{row.value}</span>
+          </li>
+        ))}
+      </ul>
+      {state.data.adapters.profile === "fake" && (
+        <p class="note">Add your profile in Notion so briefs are about you.</p>
+      )}
+    </>
   );
 }
 

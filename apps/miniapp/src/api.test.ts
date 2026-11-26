@@ -57,7 +57,10 @@ test("each endpoint uses its literal method and path", async () => {
   await api.addContact({ name: "Maya Patel", company: "Even", telegramHandle: "maya_p" });
   await api.deleteContact("elena-volkova");
   await api.loadDemoContacts();
-  await api.listIntros();
+  await api.listConversations();
+  await api.getConversation("conv 1/a");
+  await api.getPlaybook();
+  await api.getProfile();
   expect(calls.map(({ method, url, body }) => [method, url, body])).toEqual([
     ["GET", "https://relay.test/miniapp/api/me", undefined],
     ["POST", "https://relay.test/miniapp/api/pairing-code", undefined],
@@ -69,7 +72,10 @@ test("each endpoint uses its literal method and path", async () => {
     ],
     ["DELETE", "https://relay.test/miniapp/api/contacts/elena-volkova", undefined],
     ["POST", "https://relay.test/miniapp/api/demo-contacts", undefined],
-    ["GET", "https://relay.test/miniapp/api/intros", undefined],
+    ["GET", "https://relay.test/miniapp/api/conversations", undefined],
+    ["GET", "https://relay.test/miniapp/api/conversations/conv%201%2Fa", undefined],
+    ["GET", "https://relay.test/miniapp/api/playbook", undefined],
+    ["GET", "https://relay.test/miniapp/api/profile", undefined],
   ]);
   expect(calls[3]?.headers).toEqual({
     authorization: "dev Ada",
@@ -120,8 +126,43 @@ test("an error body's code wins, and an unknown status without one is named by n
 
   const bare = recordingFetch(() => new Response("", { status: 502 }));
   expect(
-    await createApi({ baseUrl: "", authHeader: "dev A", fetchImpl: bare.fetchImpl }).listIntros(),
+    await createApi({ baseUrl: "", authHeader: "dev A", fetchImpl: bare.fetchImpl }).getPlaybook(),
   ).toEqual({ ok: false, error: "http_502", status: 502 });
+});
+
+test("each coach endpoint turns a body that breaks its schema into an error result", async () => {
+  const bodies = [
+    { ok: true, conversations: [{ conversationId: "c1", personName: "Tim Cook" }] },
+    { ok: true, conversation: { minutes: 3 } },
+    { ok: true, lessons: [{ text: "Lead with the project" }], notionUrl: null },
+    { ok: true, profile: { name: "Om", preview: "x", notionUrl: "ftp://notion.so/x" } },
+  ];
+  let next = 0;
+  const { fetchImpl } = recordingFetch(() => jsonResponse(200, bodies[next++]));
+  const api = createApi({ baseUrl: "", authHeader: "dev Ada", fetchImpl });
+  const results = [
+    await api.listConversations(),
+    await api.getConversation("c1"),
+    await api.getPlaybook(),
+    await api.getProfile(),
+  ];
+  expect(results).toEqual(bodies.map(() => ({ ok: false, error: "bad_response", status: 200 })));
+});
+
+test("a 404 on a coach endpoint maps to not_found, with or without an error body", async () => {
+  const bare = recordingFetch(() => new Response("404 Not Found", { status: 404 }));
+  const bareApi = createApi({ baseUrl: "", authHeader: "dev A", fetchImpl: bare.fetchImpl });
+  const coded = recordingFetch(() => jsonResponse(404, { ok: false, error: "not_found" }));
+  const codedApi = createApi({ baseUrl: "", authHeader: "dev A", fetchImpl: coded.fetchImpl });
+  const notFound = { ok: false, error: "not_found", status: 404 };
+  for (const api of [bareApi, codedApi]) {
+    expect([
+      await api.listConversations(),
+      await api.getConversation("c1"),
+      await api.getPlaybook(),
+      await api.getProfile(),
+    ]).toEqual([notFound, notFound, notFound, notFound]);
+  }
 });
 
 test("a thrown fetch maps to network", async () => {

@@ -1,23 +1,35 @@
-import type { AdapterMode, IntroStatus, MeResponse } from "@backchannel/shared";
+import type { AdapterMode, MeResponse, Outcome } from "@backchannel/shared";
 import { relativeTime } from "./format";
 
-export const INTRO_STATUS_LABELS: Readonly<Record<IntroStatus, string>> = {
-  DRAFT: "Draft",
-  PENDING_OPT_IN: "Waiting for reply",
-  CONNECTED: "Connected",
-  DECLINED: "Declined",
+export const OUTCOME_LABELS: Readonly<Record<Outcome, string>> = {
+  achieved: "Got it",
+  progress: "Progress",
+  missed: "Missed",
+  unclear: "Unclear",
 };
 
 const ADAPTER_LABELS: Readonly<Record<string, string>> = {
-  telegram: "Telegram bot",
-  crm: "Notion",
-  calendar: "Google Calendar",
-  mail: "Gmail",
+  profile: "Your profile, Notion",
+  research: "Web research, Exa",
+  social: "X posts",
   llm: "AI",
   stt: "Voice",
+  crm: "Notion writes",
+  calendar: "Google Calendar",
+  telegram: "Telegram bot",
+  mail: "Gmail",
 };
 
-const ADAPTER_ORDER = Object.keys(ADAPTER_LABELS);
+const ADAPTER_ORDER: readonly string[] = [
+  "profile",
+  "research",
+  "social",
+  "llm",
+  "stt",
+  "crm",
+  "calendar",
+  "telegram",
+];
 
 const MODE_LABELS: Readonly<Record<AdapterMode, string>> = {
   live: "Connected",

@@ -26,3 +26,17 @@ export function relativeTime(iso: string, nowMs: number): string {
 export function groupCode(code: string): string {
   return `${code.slice(0, 3)} ${code.slice(3)}`;
 }
+
+const SHORT_DATE = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+
+export function shortDate(iso: string): string {
+  return SHORT_DATE.format(new Date(iso));
+}
+
+export function minutesText(minutes: number): string {
+  return minutes < 1 ? "Under a minute" : `${minutes} min`;
+}

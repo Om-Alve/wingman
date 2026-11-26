@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ConversationSummarySchema, DebriefSchema } from "./coach";
 import { ContactDossierSchema, normalizeHandle } from "./contact";
 import { IntroSummarySchema } from "./intro";
 import { IsoDateTimeSchema } from "./time";
@@ -12,10 +13,18 @@ export const MINIAPP_PATHS = {
   contact: "/miniapp/api/contacts/:id",
   demoContacts: "/miniapp/api/demo-contacts",
   intros: "/miniapp/api/intros",
+  conversations: "/miniapp/api/conversations",
+  conversation: "/miniapp/api/conversations/:id",
+  playbook: "/miniapp/api/playbook",
+  profile: "/miniapp/api/profile",
 } as const;
 
 export function miniappContactPath(id: string): string {
   return MINIAPP_PATHS.contact.replace(":id", encodeURIComponent(id));
+}
+
+export function miniappConversationPath(id: string): string {
+  return MINIAPP_PATHS.conversation.replace(":id", encodeURIComponent(id));
 }
 
 export const MINIAPP_AUTH_SCHEMES = { telegram: "tma", dev: "dev" } as const;
@@ -83,6 +92,54 @@ export const IntrosResponseSchema = z.object({
   intros: z.array(IntroSummarySchema),
 });
 export type IntrosResponse = z.infer<typeof IntrosResponseSchema>;
+
+const NotionUrlSchema = z.url({ protocol: /^https?$/ }).nullable();
+
+export const ConversationsResponseSchema = z.object({
+  ok: z.literal(true),
+  conversations: z.array(ConversationSummarySchema),
+});
+export type ConversationsResponse = z.infer<typeof ConversationsResponseSchema>;
+
+export const ConversationDetailSchema = z.object({
+  summary: ConversationSummarySchema,
+  minutes: z.number().int().nonnegative(),
+  debrief: DebriefSchema,
+  notionUrl: NotionUrlSchema,
+});
+export type ConversationDetail = z.infer<typeof ConversationDetailSchema>;
+
+export const ConversationResponseSchema = z.object({
+  ok: z.literal(true),
+  conversation: ConversationDetailSchema,
+});
+export type ConversationResponse = z.infer<typeof ConversationResponseSchema>;
+
+export const PlaybookLessonSchema = z.object({
+  text: z.string().trim().min(1),
+  atIso: IsoDateTimeSchema.nullable(),
+});
+export type PlaybookLesson = z.infer<typeof PlaybookLessonSchema>;
+
+export const PlaybookResponseSchema = z.object({
+  ok: z.literal(true),
+  lessons: z.array(PlaybookLessonSchema),
+  notionUrl: NotionUrlSchema,
+});
+export type PlaybookResponse = z.infer<typeof PlaybookResponseSchema>;
+
+export const MiniappProfileSchema = z.object({
+  name: z.string().trim().min(1),
+  preview: z.string(),
+  notionUrl: NotionUrlSchema,
+});
+export type MiniappProfile = z.infer<typeof MiniappProfileSchema>;
+
+export const ProfileResponseSchema = z.object({
+  ok: z.literal(true),
+  profile: MiniappProfileSchema.nullable(),
+});
+export type ProfileResponse = z.infer<typeof ProfileResponseSchema>;
 
 export const ApiErrorSchema = z.object({
   ok: z.literal(false),

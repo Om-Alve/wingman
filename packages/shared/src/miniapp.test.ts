@@ -3,14 +3,19 @@ import {
   ApiErrorSchema,
   ContactResponseSchema,
   ContactsResponseSchema,
+  ConversationResponseSchema,
+  ConversationsResponseSchema,
   FIXTURE_CONTACTS,
   IntrosResponseSchema,
   MeResponseSchema,
   MINIAPP_PATHS,
   miniappContactPath,
+  miniappConversationPath,
   NewContactInputSchema,
   OkResponseSchema,
   PairingCodeResponseSchema,
+  PlaybookResponseSchema,
+  ProfileResponseSchema,
   parseTelegramHandle,
 } from "./index";
 
@@ -62,8 +67,13 @@ test("paths are the literal relay routes", () => {
     contact: "/miniapp/api/contacts/:id",
     demoContacts: "/miniapp/api/demo-contacts",
     intros: "/miniapp/api/intros",
+    conversations: "/miniapp/api/conversations",
+    conversation: "/miniapp/api/conversations/:id",
+    playbook: "/miniapp/api/playbook",
+    profile: "/miniapp/api/profile",
   });
   expect(miniappContactPath("elena volkova/1")).toBe("/miniapp/api/contacts/elena%20volkova%2F1");
+  expect(miniappConversationPath("conv 1/a")).toBe("/miniapp/api/conversations/conv%201%2Fa");
 });
 
 const ELENA = FIXTURE_CONTACTS[0];
@@ -124,6 +134,95 @@ test("IntrosResponseSchema checks the intro status", () => {
   expect(IntrosResponseSchema.safeParse({ ok: true, intros: [INTRO] }).success).toBe(true);
   expect(
     IntrosResponseSchema.safeParse({ ok: true, intros: [{ ...INTRO, status: "SENT" }] }).success,
+  ).toBe(false);
+});
+
+const SUMMARY = {
+  conversationId: "conv-1",
+  personName: "Tim Cook",
+  company: "Apple",
+  goal: "Get an internship",
+  outcome: "progress",
+  atIso: "2026-11-25T10:00:00.000Z",
+};
+
+const DEBRIEF = {
+  conversationId: "conv-1",
+  outcome: "progress",
+  recap: "He asked for the demo link.",
+  wentWell: ["Led with the project"],
+  improve: ["Ask sooner"],
+  commitments: [{ owner: "me", text: "Send the demo link" }],
+  nextStep: "Email his recruiter",
+  lessons: ["Lead with the project, not the resume"],
+};
+
+test("ConversationsResponseSchema checks every summary's outcome", () => {
+  expect(
+    ConversationsResponseSchema.safeParse({ ok: true, conversations: [SUMMARY] }).success,
+  ).toBe(true);
+  expect(
+    ConversationsResponseSchema.safeParse({
+      ok: true,
+      conversations: [{ ...SUMMARY, outcome: "won" }],
+    }).success,
+  ).toBe(false);
+});
+
+test("ConversationResponseSchema needs whole minutes, a debrief, and an http Notion url or null", () => {
+  const conversation = {
+    summary: SUMMARY,
+    minutes: 12,
+    debrief: DEBRIEF,
+    notionUrl: "https://www.notion.so/conv-1",
+  };
+  expect(ConversationResponseSchema.safeParse({ ok: true, conversation }).success).toBe(true);
+  expect(
+    ConversationResponseSchema.safeParse({
+      ok: true,
+      conversation: { ...conversation, notionUrl: null },
+    }).success,
+  ).toBe(true);
+  const failures = [
+    { ...conversation, minutes: -1 },
+    { ...conversation, minutes: 1.5 },
+    { ...conversation, notionUrl: "javascript:alert(1)" },
+    { ...conversation, debrief: { ...DEBRIEF, recap: "" } },
+  ];
+  expect(
+    failures.map(
+      (failure) =>
+        ConversationResponseSchema.safeParse({ ok: true, conversation: failure }).success,
+    ),
+  ).toEqual([false, false, false, false]);
+});
+
+test("PlaybookResponseSchema takes dated or undated lessons and rejects an empty one", () => {
+  const valid = {
+    ok: true,
+    lessons: [
+      { text: "Lead with the project", atIso: "2026-11-25T10:00:00.000Z" },
+      { text: "Ask for the next step", atIso: null },
+    ],
+    notionUrl: null,
+  };
+  expect(PlaybookResponseSchema.safeParse(valid).success).toBe(true);
+  expect(
+    PlaybookResponseSchema.safeParse({ ...valid, lessons: [{ text: " ", atIso: null }] }).success,
+  ).toBe(false);
+  expect(
+    PlaybookResponseSchema.safeParse({ ...valid, lessons: [{ text: "x", atIso: "yesterday" }] })
+      .success,
+  ).toBe(false);
+});
+
+test("ProfileResponseSchema takes a profile or null, never a missing one", () => {
+  const profile = { name: "Om", preview: "Builds for Even G2.", notionUrl: null };
+  expect(ProfileResponseSchema.safeParse({ ok: true, profile }).success).toBe(true);
+  expect(ProfileResponseSchema.safeParse({ ok: true, profile: null }).success).toBe(true);
+  expect(ProfileResponseSchema.safeParse({ ok: true }).success).toBe(false);
+  expect(
+    ProfileResponseSchema.safeParse({ ok: true, profile: { ...profile, name: "" } }).success,
   ).toBe(false);
 });
 

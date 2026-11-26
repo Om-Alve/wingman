@@ -25,6 +25,19 @@ export function fromResult<R extends { ok: true }, T>(
     : { kind: "error", message: errorMessage(result.error) };
 }
 
+export type Served<T> = { kind: "served"; data: T } | { kind: "not_served" };
+
+const NOT_SERVED_STATUS = 404;
+
+export function fromServedResult<R extends { ok: true }, T>(
+  result: ApiResult<R>,
+  pick: (body: R) => T,
+): Loadable<Served<T>> {
+  if (result.ok) return { kind: "ready", data: { kind: "served", data: pick(result) } };
+  if (result.status === NOT_SERVED_STATUS) return { kind: "ready", data: { kind: "not_served" } };
+  return { kind: "error", message: errorMessage(result.error) };
+}
+
 export type LoadableHandle<T> = {
   state: Loadable<T>;
   reload(): void;
