@@ -7,10 +7,12 @@ import {
   ContactDossierSchema,
   FIXTURE_BRIEF,
   FIXTURE_CONTACTS,
+  FIXTURE_CUES,
   fixtureRadar,
   PROTOCOL_VERSION,
   RadarSnapshotSchema,
   type ServerMessage,
+  ServerMessageSchema,
 } from "@backchannel/shared";
 import { describe, expect, test, vi } from "vitest";
 import { createFixtureLink, type SourceStep } from "./fixture-link";
@@ -25,16 +27,23 @@ const settle = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
 type SessionOptions = {
   acceptDelayMs?: number;
   researchStepMs?: number;
+  liveStepMs?: number;
   failSteps?: SourceStep[];
   audioScriptStart?: number;
 };
 
-function session({ acceptDelayMs = 0, researchStepMs = 0, ...rest }: SessionOptions = {}) {
+function session({
+  acceptDelayMs = 0,
+  researchStepMs = 0,
+  liveStepMs = 0,
+  ...rest
+}: SessionOptions = {}) {
   const link = createFixtureLink({
     now: () => NOW,
     delayMs: 0,
     acceptDelayMs,
     researchStepMs,
+    liveStepMs,
     ...rest,
   });
   let received: ServerMessage[] = [];
@@ -128,10 +137,102 @@ describe("demo dataset", () => {
 const SILENT: ClientMessage[] = [
   { type: "audio_start" },
   { type: "discard", planId: "plan-1" },
-  { type: "live_start", briefId: null },
   { type: "live_stop" },
   { type: "cue_request" },
 ];
+
+const LISTENING_1: ServerMessage = {
+  type: "live_state",
+  state: "listening",
+  conversationId: "conv-1",
+};
+const CONVERSATION: ServerMessage[] = [
+  { type: "heard", speaker: "them", text: "So what are you", final: false },
+  { type: "heard", speaker: "them", text: "So what are you building on the glasses?", final: true },
+  { type: "cue", cue: FIXTURE_CUES[0] },
+  {
+    type: "heard",
+    speaker: "them",
+    text: "We only take teams that already have users.",
+    final: true,
+  },
+  { type: "cue", cue: FIXTURE_CUES[1] },
+  { type: "heard", speaker: "them", text: "Hardware teams pitch in December.", final: true },
+];
+const LIVE_START: ClientMessage = { type: "live_start", briefId: "brief-tim-cook" };
+
+describe("fixture live conversation", () => {
+  test("live_start answers listening, then the scripted conversation", async () => {
+    expect(await session().exchange(LIVE_START)).toEqual([LISTENING_1, ...CONVERSATION]);
+    expect(CONVERSATION.map((message) => ServerMessageSchema.parse(message))).toEqual(CONVERSATION);
+  });
+
+  test("a second live_start resumes the conversation without replaying it", async () => {
+    const link = session();
+    await link.exchange(LIVE_START);
+    expect(await link.exchange(LIVE_START)).toEqual([LISTENING_1]);
+  });
+
+  test("cue_request answers the next cue at once, after the ones the script plays", async () => {
+    const link = session();
+    await link.exchange(LIVE_START);
+    expect(await link.exchange({ type: "cue_request" })).toEqual([
+      { type: "cue", cue: FIXTURE_CUES[2] },
+    ]);
+    expect(await link.exchange({ type: "cue_request" })).toEqual([
+      { type: "cue", cue: FIXTURE_CUES[0] },
+    ]);
+  });
+
+  test("live_stop ends the conversation, and a later live_start starts a new one", async () => {
+    const link = session();
+    await link.exchange(LIVE_START);
+    expect(await link.exchange({ type: "live_stop" })).toEqual([
+      { type: "live_state", state: "ended", conversationId: "conv-1" },
+    ]);
+    expect(await link.exchange({ type: "cue_request" })).toEqual([]);
+    expect(await link.exchange({ type: "live_stop" })).toEqual([]);
+    expect(await link.exchange({ type: "live_start", briefId: null })).toEqual([
+      { ...LISTENING_1, conversationId: "conv-2" },
+      ...CONVERSATION,
+    ]);
+  });
+
+  test("steps arrive liveStepMs apart, and live_stop cuts the rest of the script", () => {
+    vi.useFakeTimers();
+    try {
+      const link = createFixtureLink({ now: () => NOW, delayMs: 0, liveStepMs: 1500 });
+      const received: ServerMessage[] = [];
+      link.onMessage((reply) => received.push(reply));
+      link.send(LIVE_START);
+      const countAt = (ms: number) => {
+        vi.advanceTimersByTime(ms);
+        return received.length;
+      };
+      expect([countAt(0), countAt(1499), countAt(1), countAt(1500), countAt(1500)]).toEqual([
+        1, 1, 2, 3, 4,
+      ]);
+      link.send({ type: "live_stop" });
+      vi.advanceTimersByTime(60_000);
+      expect(received).toEqual([
+        LISTENING_1,
+        ...CONVERSATION.slice(0, 3),
+        { type: "live_state", state: "ended", conversationId: "conv-1" },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("sendAudio keeps counting frames during a conversation", async () => {
+    const link = createFixtureLink({ now: () => NOW, delayMs: 0, liveStepMs: 0 });
+    link.send(LIVE_START);
+    link.sendAudio(new Uint8Array(3200));
+    link.sendAudio(new Uint8Array(3200));
+    await settle();
+    expect(link.audioReceived()).toEqual({ frames: 2, bytes: 6400 });
+  });
+});
 
 describe("fixture link", () => {
   test("hello answers with the radar snapshot, asynchronously", async () => {

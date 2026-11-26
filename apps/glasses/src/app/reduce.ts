@@ -1,6 +1,7 @@
 import {
   type Brief,
   type ClientMessage,
+  type ErrorCode,
   enabledItemIds,
   type IntroSummary,
   type RadarSnapshot,
@@ -17,15 +18,20 @@ import {
   baseOf,
   COUNTDOWN_MS,
   type CountdownScreen,
+  CUE_REQUEST_TIMEOUT_MS,
+  CUE_STALE_MS,
   canSend,
   clampCursor,
   type DossierScreen,
   dossierPageCount,
+  END_CONFIRM_MS,
   firstName,
   HOLD_TO_SEND_MS,
   type IntrosScreen,
   type LinkStatus,
   type ListeningScreen,
+  type LiveScreen,
+  micOpen,
   type PreviewScreen,
   previewRows,
   type RadarScreen,
@@ -218,6 +224,83 @@ const cancelCountdown: Gesture<CountdownScreen> = (state, screen) =>
 
 const PAUSED_NOTICE = "Cancelled (app was paused)";
 
+// Same rule as Send: a conversation the relay never hears about would get no cues.
+const startLive: Gesture<BriefScreen> = (state, screen) =>
+  canSend(state.link)
+    ? goTo(
+        state,
+        {
+          kind: "live",
+          briefId: screen.brief.id,
+          brief: screen.brief,
+          phase: "starting",
+          view: { kind: "cue" },
+          cue: null,
+          cueAtMs: null,
+          cueRequestedAtMs: null,
+          heard: null,
+          startedAtMs: state.nowMs,
+          endArmedAtMs: null,
+          returnTo: screen,
+        },
+        [
+          { type: "mic", open: true },
+          { type: "send", message: { type: "live_start", briefId: screen.brief.id } },
+        ],
+      )
+    : stay(withNotice(state, "Offline"));
+
+const requestCue: Gesture<LiveScreen> = (state, screen) => {
+  if (screen.cueRequestedAtMs !== null) return stay(state);
+  if (!canSend(state.link)) return stay(withNotice(state, "Offline"));
+  return goTo(state, { ...screen, cueRequestedAtMs: state.nowMs }, [
+    { type: "send", message: { type: "cue_request" } },
+  ]);
+};
+
+// The cue view sits just above brief page 0, so one scroll range covers both.
+const scrollLive =
+  (delta: number): Gesture<LiveScreen> =>
+  (state, screen) => {
+    if (screen.brief === null) return stay(state);
+    const at = screen.view.kind === "cue" ? -1 : screen.view.page;
+    const next = Math.max(-1, Math.min(at + delta, BRIEF_PAGES - 1));
+    return goTo(state, {
+      ...screen,
+      view: next < 0 ? { kind: "cue" } : { kind: "brief", page: next },
+    });
+  };
+
+const END_ARMED_NOTICE = "2xTap again to end";
+
+const armedWithin = (armedAtMs: number | null, nowMs: number): boolean =>
+  armedAtMs !== null && nowMs - armedAtMs <= END_CONFIRM_MS;
+
+const endLive: Gesture<LiveScreen> = (state, screen) =>
+  armedWithin(screen.endArmedAtMs, state.nowMs)
+    ? goTo(state, { ...screen, phase: "ending", endArmedAtMs: null }, [
+        { type: "mic", open: false },
+        { type: "send", message: { type: "live_stop" } },
+      ])
+    : goTo(withNotice(state, END_ARMED_NOTICE), { ...screen, endArmedAtMs: state.nowMs });
+
+// Every way out of a conversation closes the mic. Closing twice is harmless, and the end can
+// come from the relay at any phase.
+const leaveLive = (state: AppState, next: Screen): Step =>
+  goTo(state, next, [{ type: "mic", open: false }]);
+
+// The WebView drops the mic while suspended, so coming back must reopen it.
+const reopenMic = (state: AppState): Step => stay(state, [{ type: "mic", open: true }]);
+const closeMic = (state: AppState): Step => stay(state, [{ type: "mic", open: false }]);
+
+const LIVE_COMMON: Gestures<LiveScreen> = {
+  scroll_up: scrollLive(-1),
+  scroll_down: scrollLive(1),
+  double_tap: endLive,
+  foreground_enter: reopenMic,
+  exit: closeMic,
+};
+
 const PREVIEW: Gestures<PreviewScreen> = {
   scroll_up: movePreviewCursor(-1),
   scroll_down: movePreviewCursor(1),
@@ -238,6 +321,9 @@ const GESTURES: {
   holding: Gestures<PreviewScreen>;
   countdown: Gestures<CountdownScreen>;
   scanning: Gestures<ScanningScreen>;
+  live_cue: Gestures<LiveScreen>;
+  live_brief: Gestures<LiveScreen>;
+  ending: Gestures<LiveScreen>;
 } = {
   radar: {
     scroll_up: moveRadarCursor(-1),
@@ -265,7 +351,7 @@ const GESTURES: {
   brief: {
     scroll_up: turnBriefPage(-1),
     scroll_down: turnBriefPage(1),
-    tap: startListening,
+    tap: startLive,
     hold_start: startListening,
     double_tap: leaveBrief,
   },
@@ -273,9 +359,8 @@ const GESTURES: {
     tap: stopRecording,
     hold_end: stopRecording,
     double_tap: cancelListening,
-    // The WebView drops the mic while suspended, so coming back must reopen it.
-    foreground_enter: (state) => stay(state, [{ type: "mic", open: true }]),
-    exit: (state) => stay(state, [{ type: "mic", open: false }]),
+    foreground_enter: reopenMic,
+    exit: closeMic,
   },
   thinking: {
     double_tap: (state, screen) => goTo(state, screen.returnTo),
@@ -298,7 +383,26 @@ const GESTURES: {
   scanning: {
     double_tap: (state, screen) => goTo(state, screen.returnTo),
   },
+  live_cue: { ...LIVE_COMMON, tap: requestCue },
+  live_brief: LIVE_COMMON,
+  // A relay that never confirms the end must not trap the wearer.
+  ending: {
+    double_tap: (state, screen) => leaveLive(state, screen.returnTo),
+  },
 };
+
+function liveGestures(screen: LiveScreen): Gestures<LiveScreen> {
+  if (screen.phase === "ending") return GESTURES.ending;
+  return screen.view.kind === "cue" ? GESTURES.live_cue : GESTURES.live_brief;
+}
+
+// Any input but a double tap disarms the end, even one the screen otherwise ignores.
+function onLiveGesture(state: AppState, screen: LiveScreen, input: InputType): Step {
+  const gesture = liveGestures(screen)[input];
+  if (input === "double_tap" || screen.endArmedAtMs === null) return run(gesture, state, screen);
+  const disarmed = { ...screen, endArmedAtMs: null };
+  return run(gesture, { ...state, notice: null, screen: disarmed }, disarmed);
+}
 
 // Without a pairing only the exit gesture works. Lifecycle events still reach the screen.
 const UNPAIRED: Gestures<Screen> = { double_tap: exitPlugin };
@@ -337,6 +441,8 @@ function onGesture(state: AppState, input: InputType): Step {
       return run(GESTURES.countdown[input], state, screen);
     case "scanning":
       return run(GESTURES.scanning[input], state, screen);
+    case "live":
+      return onLiveGesture(state, screen, input);
   }
 }
 
@@ -357,18 +463,60 @@ function onInput(state: AppState, input: InputType, atMs: number): Step {
 }
 
 // The only place an execute message is built: a countdown that ran out without input.
-function onTick(state: AppState, nowMs: number): Step {
-  const ticked = { ...state, nowMs };
-  const { screen } = ticked;
-  if (screen.kind !== "countdown") return stay(ticked);
-  if (paused(state, nowMs)) return backToPreview(ticked, screen, PAUSED_NOTICE);
-  if (nowMs < screen.endsAtMs) return stay(ticked);
+function tickCountdown(state: AppState, ticked: AppState, screen: CountdownScreen): Step {
+  if (paused(state, ticked.nowMs)) return backToPreview(ticked, screen, PAUSED_NOTICE);
+  if (ticked.nowMs < screen.endsAtMs) return stay(ticked);
   return goTo(withNotice(ticked, "Sending..."), screen.returnTo, [
     {
       type: "send",
       message: { type: "execute", planId: screen.plan.id, itemIds: enabledItemIds(screen.plan) },
     },
   ]);
+}
+
+const olderThan = (atMs: number | null, nowMs: number, limitMs: number): boolean =>
+  atMs !== null && nowMs - atMs > limitMs;
+
+function tickLive(state: AppState, screen: LiveScreen): Step {
+  const { nowMs } = state;
+  const stale = olderThan(screen.cueAtMs, nowMs, CUE_STALE_MS);
+  const unanswered = olderThan(screen.cueRequestedAtMs, nowMs, CUE_REQUEST_TIMEOUT_MS);
+  const expired = olderThan(screen.endArmedAtMs, nowMs, END_CONFIRM_MS);
+  if (!stale && !unanswered && !expired) return stay(state);
+  const notice = unanswered
+    ? "No cue"
+    : expired && state.notice === END_ARMED_NOTICE
+      ? null
+      : state.notice;
+  return goTo(
+    { ...state, notice },
+    {
+      ...screen,
+      ...(stale ? { cue: null, cueAtMs: null } : {}),
+      ...(unanswered ? { cueRequestedAtMs: null } : {}),
+      ...(expired ? { endArmedAtMs: null } : {}),
+    },
+  );
+}
+
+function onTick(state: AppState, nowMs: number): Step {
+  const ticked = { ...state, nowMs };
+  const { screen } = ticked;
+  switch (screen.kind) {
+    case "countdown":
+      return tickCountdown(state, ticked, screen);
+    case "live":
+      return tickLive(ticked, screen);
+    case "radar":
+    case "intros":
+    case "dossier":
+    case "brief":
+    case "listening":
+    case "researching":
+    case "preview":
+    case "scanning":
+      return stay(ticked);
+  }
 }
 
 const clampRadar = (screen: RadarScreen, radar: RadarSnapshot): RadarScreen => ({
@@ -400,6 +548,7 @@ function clampScreen(screen: Screen, radar: RadarSnapshot): Screen {
     case "researching":
     case "preview":
     case "countdown":
+    case "live":
       return { ...screen, returnTo: clampBase(screen.returnTo, radar) };
     case "scanning":
       return { ...screen, returnTo: clampRadar(screen.returnTo, radar) };
@@ -453,11 +602,9 @@ function resultNotice(results: ExecuteResult[]): string {
     : `Failed: ${failed.detail ?? failed.itemId}`;
 }
 
-// Leaving the listening screen while the mic is open must close it.
+// Leaving a screen whose mic is open must close it.
 function leaveTo(state: AppState, next: Screen): Step {
-  const { screen } = state;
-  const recording = screen.kind === "listening" && screen.phase === "recording";
-  return goTo(state, next, recording ? [{ type: "mic", open: false }] : []);
+  return goTo(state, next, micOpen(state.screen) ? [{ type: "mic", open: false }] : []);
 }
 
 function withStep(steps: readonly ResearchEntry[], entry: ResearchEntry): ResearchEntry[] {
@@ -481,6 +628,7 @@ function onResearchProgress(state: AppState, entry: ResearchEntry): Step {
     case "preview":
     case "countdown":
     case "scanning":
+    case "live":
       return stay(state);
   }
 }
@@ -497,9 +645,65 @@ function onBrief(state: AppState, brief: Brief): Step {
     : stay(state);
 }
 
+type LiveMessage = Extract<ServerMessage, { type: "live_state" | "heard" | "cue" }>;
+
+// A session the relay refuses or has lost cannot continue, so it ends without a live_stop.
+const ENDS_LIVE: ReadonlySet<ErrorCode> = new Set(["unauthorized", "not_found"]);
+
+function onLiveMessage(state: AppState, message: LiveMessage): Step {
+  const { screen } = state;
+  if (screen.kind !== "live") return stay(state);
+  switch (message.type) {
+    case "live_state":
+      if (message.state === "ended") {
+        return leaveLive(withNotice(state, "Conversation ended"), screen.returnTo);
+      }
+      return screen.phase === "starting"
+        ? goTo(state, { ...screen, phase: "listening" })
+        : stay(state);
+    // Only what the other person finished saying is worth a glance.
+    case "heard":
+      return message.final && message.speaker !== "me"
+        ? goTo(state, { ...screen, heard: { speaker: message.speaker, text: message.text } })
+        : stay(state);
+    case "cue": {
+      const cued: LiveScreen = {
+        ...screen,
+        cue: message.cue,
+        cueAtMs: state.nowMs,
+        cueRequestedAtMs: null,
+      };
+      return screen.view.kind === "brief"
+        ? goTo(withNotice(state, "New cue - scroll up"), cued)
+        : goTo(state, cued);
+    }
+  }
+}
+
+function onError(state: AppState, code: ErrorCode, notice: string): Step {
+  const noticed = { ...withNotice(state, notice), dismissedResearch: false };
+  const { screen } = state;
+  switch (screen.kind) {
+    case "listening":
+    case "researching":
+      return leaveTo(noticed, screen.returnTo);
+    case "live":
+      return ENDS_LIVE.has(code) ? leaveLive(noticed, screen.returnTo) : stay(noticed);
+    case "radar":
+    case "intros":
+    case "dossier":
+    case "brief":
+    case "preview":
+    case "countdown":
+    case "scanning":
+      return stay(noticed);
+  }
+}
+
 function onServer(state: AppState, message: ServerMessage): Step {
-  // A running countdown is only ended by the wearer or by running out.
-  const counting = state.screen.kind === "countdown";
+  // A running countdown is only ended by the wearer or by running out, and a live
+  // conversation only by its own messages.
+  const holding = state.screen.kind === "countdown" || state.screen.kind === "live";
   switch (message.type) {
     case "snapshot":
       return stay(withRadar(state, message.radar));
@@ -508,11 +712,11 @@ function onServer(state: AppState, message: ServerMessage): Step {
         ? goTo(state, { ...state.screen, transcript: message.text })
         : stay(state);
     case "dossier":
-      return counting
+      return holding
         ? stay(state)
         : leaveTo(state, { kind: "dossier", dossier: message.dossier, page: 0 });
     case "plan":
-      return counting
+      return holding
         ? stay(state)
         : leaveTo(state, {
             kind: "preview",
@@ -521,13 +725,8 @@ function onServer(state: AppState, message: ServerMessage): Step {
             holdStartedAtMs: null,
             returnTo: baseOf(state.screen),
           });
-    case "error": {
-      const noticed = { ...withNotice(state, message.message), dismissedResearch: false };
-      const { screen } = state;
-      return screen.kind === "listening" || screen.kind === "researching"
-        ? leaveTo(noticed, screen.returnTo)
-        : stay(noticed);
-    }
+    case "error":
+      return onError(state, message.code, message.message);
     case "intro_update":
       return onIntroUpdate(state, message.intro);
     case "executed":
@@ -543,27 +742,42 @@ function onServer(state: AppState, message: ServerMessage): Step {
     case "live_state":
     case "heard":
     case "cue":
+      return onLiveMessage(state, message);
     case "debrief":
       return stay(state);
   }
 }
 
+// A conversation outlives a dropped link. Starting it again with the same brief lets the
+// relay resume it.
+function resumeLive(state: AppState, link: LinkStatus): Effect[] {
+  const { screen } = state;
+  return link === "online" && state.link !== "online" && screen.kind === "live" && micOpen(screen)
+    ? [{ type: "send", message: { type: "live_start", briefId: screen.briefId } }]
+    : [];
+}
+
 // Nothing may be sent once the link is gone, so a running countdown ends here, and a
 // listening screen that can never get an answer closes.
 function onLink(state: AppState, link: LinkStatus): Step {
-  if (link !== "offline" && link !== "unpaired") return stay({ ...state, link });
+  if (link !== "offline" && link !== "unpaired") {
+    return stay({ ...state, link }, resumeLive(state, link));
+  }
   // A run on a dropped connection never sends the rest of its messages.
   const linked = { ...state, link, dismissedResearch: false };
   const { screen } = linked;
   if (screen.kind === "countdown") return backToPreview(linked, screen, "Cancelled");
   if (link === "unpaired" && screen.kind === "listening") return leaveTo(linked, screen.returnTo);
+  if (link === "unpaired" && screen.kind === "live") return leaveLive(linked, screen.returnTo);
   return stay(linked);
 }
 
 // The mic never opened, so there is nothing to close. A failure that lands after the wearer
-// already stopped is left to the relay's answer to audio_stop.
+// already stopped is left to the relay's answer to audio_stop. A conversation keeps its screen,
+// so the wearer can still read the brief and end it.
 function onMicFailed(state: AppState): Step {
   const { screen } = state;
+  if (screen.kind === "live" && micOpen(screen)) return stay(withNotice(state, "Mic unavailable"));
   return screen.kind === "listening" && screen.phase === "recording"
     ? goTo(withNotice(state, "Mic unavailable"), screen.returnTo)
     : stay(state);

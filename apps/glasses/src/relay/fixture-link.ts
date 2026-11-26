@@ -5,6 +5,7 @@ import {
   type ContactDossier,
   FIXTURE_BRIEF,
   FIXTURE_CONTACTS,
+  FIXTURE_CUES,
   fixtureRadar,
   type IntroSummary,
   type ResearchStatus,
@@ -49,7 +50,29 @@ const DONE_DETAILS: Record<SourceStep, string> = {
 
 type DraftIntro = { optInItemId: string; intro: IntroSummary };
 
-type Reply = { message: ServerMessage; afterMs: number };
+// `live` replies belong to the scripted conversation, which live_stop cuts short.
+type Reply = { message: ServerMessage; afterMs: number; live?: true };
+
+const [FIRST_CUE, SECOND_CUE] = FIXTURE_CUES;
+
+// Six steps, one liveStepMs apart, alternating what the other person says with cues. The first
+// line arrives as an interim result before its final one.
+const FIXTURE_CONVERSATION: readonly ServerMessage[] = [
+  { type: "heard", speaker: "them", text: "So what are you", final: false },
+  { type: "heard", speaker: "them", text: "So what are you building on the glasses?", final: true },
+  { type: "cue", cue: FIRST_CUE },
+  {
+    type: "heard",
+    speaker: "them",
+    text: "We only take teams that already have users.",
+    final: true,
+  },
+  { type: "cue", cue: SECOND_CUE },
+  { type: "heard", speaker: "them", text: "Hardware teams pitch in December.", final: true },
+];
+
+// Cues the script does not play come first when the wearer asks for one.
+const SCRIPTED_CUES = 2;
 
 const immediate = (message: ServerMessage): Reply => ({ message, afterMs: 0 });
 
@@ -129,16 +152,63 @@ export function createFixtureLink(options: {
   failSteps?: readonly SourceStep[];
   // Which FIXTURE_AUDIO_SCRIPT line the first audio_stop plays.
   audioScriptStart?: number;
+  liveStepMs?: number;
 }): FixtureLink {
   const acceptDelayMs = options.acceptDelayMs ?? 4000;
   const stepMs = options.researchStepMs ?? 250;
+  const liveStepMs = options.liveStepMs ?? 1500;
   const failSteps = options.failSteps ?? [];
   const handlers: Array<(message: ServerMessage) => void> = [];
   const drafts = new Map<string, DraftIntro>();
+  const liveTimers = new Set<ReturnType<typeof setTimeout>>();
   let audioStops = options.audioScriptStart ?? 0;
   let plansMade = 0;
   let lastBrief: Brief | null = null;
+  let conversationsStarted = 0;
+  let conversation: { id: string; cuesRequested: number } | null = null;
   const audio: AudioTally = { frames: 0, bytes: 0 };
+
+  // A second live_start, as after a reconnect, resumes the conversation without replaying it.
+  function liveStart(): Reply[] {
+    const resumed = conversation !== null;
+    if (conversation === null) {
+      conversationsStarted += 1;
+      conversation = { id: `conv-${conversationsStarted}`, cuesRequested: 0 };
+    }
+    const listening = immediate({
+      type: "live_state",
+      state: "listening",
+      conversationId: conversation.id,
+    });
+    if (resumed) return [listening];
+    return [
+      listening,
+      ...FIXTURE_CONVERSATION.map(
+        (message, index): Reply => ({ message, afterMs: (index + 1) * liveStepMs, live: true }),
+      ),
+    ];
+  }
+
+  function cueRequest(): Reply[] {
+    if (conversation === null) return [];
+    const index = (SCRIPTED_CUES + conversation.cuesRequested) % FIXTURE_CUES.length;
+    conversation.cuesRequested += 1;
+    const cue = FIXTURE_CUES[index];
+    return cue === undefined ? [] : [immediate({ type: "cue", cue })];
+  }
+
+  function liveStop(): Reply[] {
+    if (conversation === null) return [];
+    for (const timer of liveTimers) clearTimeout(timer);
+    liveTimers.clear();
+    const ended = immediate({
+      type: "live_state",
+      state: "ended",
+      conversationId: conversation.id,
+    });
+    conversation = null;
+    return [ended];
+  }
 
   // Every source starts at once and reports back one step apart, then the brief is written.
   function research(text: string, request: BriefRequest): Reply[] {
@@ -275,10 +345,13 @@ export function createFixtureLink(options: {
       case "discard":
         drafts.delete(message.planId);
         return [];
-      case "audio_start":
       case "live_start":
-      case "live_stop":
+        return liveStart();
       case "cue_request":
+        return cueRequest();
+      case "live_stop":
+        return liveStop();
+      case "audio_start":
         return [];
     }
   }
@@ -286,12 +359,14 @@ export function createFixtureLink(options: {
   return {
     send(message) {
       answer(message, options.now()).forEach((reply, index) => {
-        setTimeout(
+        const timer = setTimeout(
           () => {
+            liveTimers.delete(timer);
             for (const handler of handlers) handler(reply.message);
           },
           options.delayMs * (index + 1) + reply.afterMs,
         );
+        if (reply.live) liveTimers.add(timer);
       });
     },
     sendAudio(pcm) {

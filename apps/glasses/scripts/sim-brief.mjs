@@ -24,7 +24,7 @@ const HOLD_MS = 1000;
 const RESEARCH_MS = 15_000;
 const SETTLE_MS = 800;
 const RADAR_TITLE = "BACKCHANNEL - RADAR";
-const BRIEF_HINT = "Scroll pages  Hold speak  2xTap back";
+const BRIEF_HINT = "Tap live  Scroll pages  Hold speak  2xTap back";
 const ELENA_TITLE = "ELENA VOLKOVA - TONX (Head of Ecosystem) [TG CRM]";
 const STEP_LABELS = [
   "Your profile",

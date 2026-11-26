@@ -6,6 +6,24 @@ export const BODY_LINES = 7;
 
 const ELLIPSIS = "...";
 
+// The firmware font drops glyphs it lacks, and model output contains them. Accented letters
+// lose their accent instead of vanishing, so a name stays readable.
+const LENS_ASCII: ReadonlyArray<readonly [RegExp, string]> = [
+  [/[\u2018\u2019\u201a\u201b\u2032]/g, "'"],
+  [/[\u201c\u201d\u201e\u201f\u2033]/g, '"'],
+  [/[\u2010-\u2015\u2212]/g, "-"],
+  [/\u2026/g, ELLIPSIS],
+  [/\s/g, " "],
+  [/[^\x20-\x7e]/g, ""],
+];
+
+export function lensAscii(text: string): string {
+  return LENS_ASCII.reduce(
+    (out, [pattern, replacement]) => out.replace(pattern, replacement),
+    text.normalize("NFD"),
+  );
+}
+
 function withEllipsis(text: string, max: number): string {
   return `${text.slice(0, max - ELLIPSIS.length).trimEnd()}${ELLIPSIS}`;
 }
@@ -22,10 +40,13 @@ function chunks(word: string, width: number): string[] {
   return parts;
 }
 
+// Wrapping measures the text the lens will draw, so it reduces it to ASCII first.
 export function wrap(text: string, width = LINE_CHARS): string[] {
   const lines: string[] = [];
   let line = "";
-  for (const word of text.split(/\s+/).filter((part) => part.length > 0)) {
+  for (const word of lensAscii(text)
+    .split(/\s+/)
+    .filter((part) => part.length > 0)) {
     const joined = line.length === 0 ? word : `${line} ${word}`;
     if (joined.length <= width) {
       line = joined;

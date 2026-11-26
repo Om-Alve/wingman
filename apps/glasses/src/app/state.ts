@@ -2,10 +2,12 @@ import type {
   ActionPlan,
   Brief,
   ContactDossier,
+  Cue,
   PlanItem,
   RadarSnapshot,
   ResearchStatus,
   ResearchStep,
+  Speaker,
 } from "@backchannel/shared";
 import { BODY_LINES } from "./text";
 
@@ -14,6 +16,9 @@ export const BRIEF_PAGES = 4;
 export const HOLD_TO_SEND_MS = 2000;
 // Ticks run every 250 ms, so a bigger gap means the WebView was suspended.
 export const STALE_TICK_MS = 1500;
+export const CUE_STALE_MS = 25_000;
+export const CUE_REQUEST_TIMEOUT_MS = 8000;
+export const END_CONFIRM_MS = 3000;
 
 export type LinkStatus = "fixture" | "unpaired" | "connecting" | "online" | "offline";
 
@@ -50,13 +55,29 @@ export type CountdownScreen = {
 };
 // The phone camera is open. Only this screen accepts a scan result.
 export type ScanningScreen = { kind: "scanning"; returnTo: RadarScreen };
+export type LiveView = { kind: "cue" } | { kind: "brief"; page: number };
+export type LiveScreen = {
+  kind: "live";
+  briefId: string | null;
+  brief: Brief | null;
+  phase: "starting" | "listening" | "ending";
+  view: LiveView;
+  cue: Cue | null;
+  cueAtMs: number | null;
+  cueRequestedAtMs: number | null;
+  heard: { speaker: Speaker; text: string } | null;
+  startedAtMs: number;
+  endArmedAtMs: number | null;
+  returnTo: BaseScreen;
+};
 export type Screen =
   | BaseScreen
   | ListeningScreen
   | ResearchingScreen
   | PreviewScreen
   | CountdownScreen
-  | ScanningScreen;
+  | ScanningScreen
+  | LiveScreen;
 
 export type AppState = {
   nowMs: number;
@@ -106,10 +127,28 @@ export function canSend(link: LinkStatus): boolean {
   return link === "online" || link === "fixture";
 }
 
-// Frames that arrive after the wearer stopped would land after audio_stop, so only a
-// recording screen forwards them.
+export function micOpen(screen: Screen): boolean {
+  switch (screen.kind) {
+    case "listening":
+      return screen.phase === "recording";
+    case "live":
+      return screen.phase !== "ending";
+    case "radar":
+    case "intros":
+    case "dossier":
+    case "brief":
+    case "researching":
+    case "preview":
+    case "countdown":
+    case "scanning":
+      return false;
+  }
+}
+
+// Frames that arrive after the wearer stopped would land after audio_stop or live_stop, so
+// only a screen whose mic is open forwards them.
 export function shouldForwardAudio(state: AppState): boolean {
-  return state.screen.kind === "listening" && state.screen.phase === "recording";
+  return micOpen(state.screen);
 }
 
 export function baseOf(screen: Screen): BaseScreen {
@@ -124,6 +163,7 @@ export function baseOf(screen: Screen): BaseScreen {
     case "preview":
     case "countdown":
     case "scanning":
+    case "live":
       return screen.returnTo;
   }
 }

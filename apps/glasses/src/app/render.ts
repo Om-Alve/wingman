@@ -3,6 +3,7 @@ import {
   type Brief,
   type ContactDossier,
   type ContactSource,
+  type Cue,
   DISPLAY,
   type PlannedAction,
   type RadarSnapshot,
@@ -21,6 +22,7 @@ import {
   firstName,
   type IntrosScreen,
   type ListeningScreen,
+  type LiveScreen,
   type PreviewRow,
   type PreviewScreen,
   previewRows,
@@ -30,7 +32,7 @@ import {
   radarItemLabel,
   radarMenu,
 } from "./state";
-import { BODY_LINES, fitBody, fitLine, fitLines, LINE_CHARS, wrap } from "./text";
+import { BODY_LINES, fitBody, fitLine, fitLines, LINE_CHARS, lensAscii, wrap } from "./text";
 
 type Layout = Omit<TextBox, "content">;
 
@@ -281,13 +283,67 @@ function briefTitle(brief: Brief, page: number): string {
   return `${fitLine(head, LINE_CHARS - marker.length)}${marker}`;
 }
 
+const briefPage = (brief: Brief, page: number): string[] =>
+  fitLines(BRIEF_PAGE_BODIES[page]?.(brief) ?? [], BODY_LINES);
+
 function briefContent(screen: BriefScreen): Content {
   const { brief, page } = screen;
-  const body = BRIEF_PAGE_BODIES[page]?.(brief) ?? [];
   return {
     title: briefTitle(brief, page),
-    body: fitLines(body, BODY_LINES),
-    hint: "Scroll pages  Hold speak  2xTap back",
+    body: briefPage(brief, page),
+    hint: "Tap live  Scroll pages  Hold speak  2xTap back",
+  };
+}
+
+const CUE_LABELS: Record<Cue["kind"], string> = {
+  say: "SAY",
+  ask: "ASK",
+  fact: "FACT",
+  steer: "STEER",
+};
+const CUE_LINES = 4;
+const HEARD_LINES = 2;
+
+// Whole minutes only, so the title does not redraw every second.
+function liveTitle(nowMs: number, screen: LiveScreen): string {
+  const minutes = Math.floor((nowMs - screen.startedAtMs) / MINUTE_MS);
+  const marker = minutes >= 1 ? ` ${minutes}m` : "";
+  const head = screen.brief === null ? "LIVE" : `LIVE - ${screen.brief.person.name.toUpperCase()}`;
+  return `${fitLine(head, LINE_CHARS - marker.length)}${marker}`;
+}
+
+// A pending request replaces the cue it asks to replace, so the tap shows at once.
+function liveTop(screen: LiveScreen): string[] {
+  if (screen.phase === "ending") return ["Ending..."];
+  if (screen.cueRequestedAtMs !== null) return ["Thinking..."];
+  if (screen.cue !== null) {
+    return [CUE_LABELS[screen.cue.kind], ...fitLines(wrap(screen.cue.text), CUE_LINES)];
+  }
+  return [screen.phase === "starting" ? "Starting..." : "Listening..."];
+}
+
+function liveCueBody(screen: LiveScreen): string[] {
+  const top = liveTop(screen);
+  if (screen.heard === null) return top;
+  const heard = fitLines(wrap(`Them: ${screen.heard.text}`), HEARD_LINES);
+  const blank = top.length + heard.length < BODY_LINES ? [""] : [];
+  return [...top, ...blank, ...heard];
+}
+
+function liveHint(screen: LiveScreen): string {
+  if (screen.phase === "ending") return "2xTap leave";
+  return screen.view.kind === "cue"
+    ? "Tap cue  Scroll brief  2xTap end"
+    : "Scroll up for cue  2xTap end";
+}
+
+function liveContent(nowMs: number, screen: LiveScreen): Content {
+  const { brief, view } = screen;
+  return {
+    title: liveTitle(nowMs, screen),
+    body:
+      view.kind === "brief" && brief !== null ? briefPage(brief, view.page) : liveCueBody(screen),
+    hint: liveHint(screen),
   };
 }
 
@@ -407,6 +463,8 @@ function screenContent(state: AppState): Content {
       return countdownContent(state.nowMs, screen);
     case "scanning":
       return SCANNING;
+    case "live":
+      return liveContent(state.nowMs, screen);
   }
 }
 
@@ -417,14 +475,16 @@ function contentFor(state: AppState): Content {
   return { ...content, hint: state.notice ?? hint };
 }
 
+// Every string reaches the lens here, relay text included, so this is where it becomes ASCII.
+// wrap() does the same first, so lines are measured as they will be drawn.
 export function render(state: AppState): PageSpec {
   const content = contentFor(state);
   return {
     captureId: BODY_BOX.id,
     texts: [
-      { ...TITLE_BOX, content: fitLine(content.title) },
-      { ...BODY_BOX, content: fitBody(content.body) },
-      { ...HINT_BOX, content: fitLine(content.hint) },
+      { ...TITLE_BOX, content: fitLine(lensAscii(content.title)) },
+      { ...BODY_BOX, content: fitBody(content.body.map(lensAscii)) },
+      { ...HINT_BOX, content: fitLine(lensAscii(content.hint)) },
     ],
   };
 }

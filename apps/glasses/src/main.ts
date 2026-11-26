@@ -163,10 +163,11 @@ async function main(): Promise<void> {
   };
 
   const dispatch = (event: AppEvent) => {
-    const wasRecording = shouldForwardAudio(state);
+    // A recording and a live conversation both end when the gate closes.
+    const wasForwarding = shouldForwardAudio(state);
     const step = reduce(state, event);
     state = step.state;
-    if (wasRecording && !shouldForwardAudio(state)) {
+    if (wasForwarding && !shouldForwardAudio(state)) {
       console.log(`[backchannel] audio sent ${audioSent.frames} frames ${audioSent.bytes} bytes`);
       audioSent = { frames: 0, bytes: 0 };
     }

@@ -3,7 +3,9 @@ import {
   BRIEF_LIMITS,
   type Brief,
   type ContactDossier,
+  CUE_MAX_CHARS,
   FIXTURE_BRIEF,
+  FIXTURE_CUES,
   type ResearchStep,
   togglePlanItem,
 } from "@backchannel/shared";
@@ -15,6 +17,7 @@ import type {
   BaseScreen,
   BriefScreen,
   CountdownScreen,
+  LiveScreen,
   PreviewScreen,
   ResearchEntry,
   ResearchingScreen,
@@ -267,7 +270,7 @@ const briefOf = (brief: Brief, page: number): BriefScreen => ({
   returnTo: { kind: "radar", cursor: 0 },
 });
 
-const BRIEF_HINT = "Scroll pages  Hold speak  2xTap back";
+const BRIEF_HINT = "Tap live  Scroll pages  Hold speak  2xTap back";
 
 describe("brief", () => {
   test.each([
@@ -426,6 +429,165 @@ describe("brief", () => {
     const radar = layout({ kind: "radar", cursor: 0 });
     expect(layout(researchingOf(SOURCES_STARTED))).toEqual(radar);
     expect(layout(briefOf(FIXTURE_BRIEF, 2))).toEqual(radar);
+  });
+});
+
+const TIM_BRIEF: Brief = {
+  ...FIXTURE_BRIEF,
+  id: "brief-tim-cook",
+  person: { ...FIXTURE_BRIEF.person, name: "Tim Cook", company: "Apple" },
+};
+const [SAY_CUE, ASK_CUE] = FIXTURE_CUES;
+const liveOf = (overrides: Partial<LiveScreen> = {}): LiveScreen => ({
+  kind: "live",
+  briefId: TIM_BRIEF.id,
+  brief: TIM_BRIEF,
+  phase: "listening",
+  view: { kind: "cue" },
+  cue: null,
+  cueAtMs: null,
+  cueRequestedAtMs: null,
+  heard: null,
+  startedAtMs: NOW_MS,
+  endArmedAtMs: null,
+  returnTo: briefOf(TIM_BRIEF, 0),
+  ...overrides,
+});
+const THEM = { speaker: "them", text: "So what are you building on the glasses?" } as const;
+const LIVE_HINT = "Tap cue  Scroll brief  2xTap end";
+
+describe("live", () => {
+  test.each<[string, LiveScreen, string[]]>([
+    ["starting", liveOf({ phase: "starting" }), ["Starting..."]],
+    ["listening with nothing yet", liveOf(), ["Listening..."]],
+    ["a cue only", liveOf({ cue: SAY_CUE }), ["SAY", "Mention the 1,200 weekly Mini App users."]],
+    [
+      "a cue and the last line heard",
+      liveOf({ cue: ASK_CUE, heard: THEM }),
+      [
+        "ASK",
+        "Ask what she looks for in a Demo Day hardware team.",
+        "",
+        "Them: So what are you building on the glasses?",
+      ],
+    ],
+    [
+      "a line heard and no cue",
+      liveOf({ heard: THEM }),
+      ["Listening...", "", `Them: ${THEM.text}`],
+    ],
+    [
+      "a request pending, which replaces the cue",
+      liveOf({ cue: SAY_CUE, cueRequestedAtMs: NOW_MS, heard: THEM }),
+      ["Thinking...", "", `Them: ${THEM.text}`],
+    ],
+    [
+      "a request pending while starting",
+      liveOf({ phase: "starting", cueRequestedAtMs: NOW_MS }),
+      ["Thinking..."],
+    ],
+  ])("%s", (_, screen, body) => {
+    expect(lens(stateOn(screen))).toEqual({ title: "LIVE - TIM COOK", body, hint: LIVE_HINT });
+  });
+
+  test("a brief page shows the same body the brief screen shows", () => {
+    const screen = liveOf({ cue: SAY_CUE, view: { kind: "brief", page: 1 } });
+    expect(lens(stateOn(screen))).toEqual({
+      title: "LIVE - TIM COOK",
+      body: [
+        "YOUR ANGLE",
+        "- You shipped a Telegram Mini App with 1,200 weekly",
+        "  users, the kind of traction she asks for",
+        "- Your G2 plugin is a wearable on Telegram, the surface",
+        "  she called next",
+      ],
+      hint: "Scroll up for cue  2xTap end",
+    });
+    for (const page of [0, 1, 2, 3]) {
+      expect(lens(stateOn(liveOf({ view: { kind: "brief", page } }))).body).toEqual(
+        lens(stateOn(briefOf(TIM_BRIEF, page))).body,
+      );
+    }
+  });
+
+  test("ending says so and offers a way out", () => {
+    expect(lens(stateOn(liveOf({ phase: "ending", cue: SAY_CUE, heard: THEM })))).toEqual({
+      title: "LIVE - TIM COOK",
+      body: ["Ending...", "", `Them: ${THEM.text}`],
+      hint: "2xTap leave",
+    });
+  });
+
+  test.each([
+    [59_999, "LIVE - TIM COOK"],
+    [60_000, "LIVE - TIM COOK 1m"],
+    [119_999, "LIVE - TIM COOK 1m"],
+    [600_000, "LIVE - TIM COOK 10m"],
+  ])("after %i ms the title reads %s", (elapsedMs, title) => {
+    expect(lens(stateOn(liveOf(), { nowMs: NOW_MS + elapsedMs })).title).toBe(title);
+  });
+
+  test("without a brief the title is LIVE", () => {
+    expect(
+      lens(stateOn(liveOf({ brief: null, briefId: null }), { nowMs: NOW_MS + 61_000 })).title,
+    ).toBe("LIVE 1m");
+  });
+
+  test("a notice replaces the hint", () => {
+    expect(lens(stateOn(liveOf(), { notice: "2xTap again to end" })).hint).toBe(
+      "2xTap again to end",
+    );
+  });
+
+  test("maximum-length cue and heard text stay inside the body and the line", () => {
+    // Short words between full-width ones force the most lines 140 characters can take.
+    const text = `a ${"b".repeat(56)} c ${"d".repeat(56)} ${"e".repeat(22)}`;
+    const longest = { id: "cue-9", kind: "steer", text } as const;
+    expect(text.length).toBe(CUE_MAX_CHARS);
+    const heard = { speaker: "them", text: "word ".repeat(80).trim() } as const;
+    const spec = render(
+      stateOn(liveOf({ cue: longest, heard }), {
+        nowMs: NOW_MS + 99 * 60_000,
+        notice: "notice ".repeat(20),
+      }),
+    );
+    const [title, body, hint] = spec.texts.map((box) => box.content.split("\n"));
+    expect(body).toEqual([
+      "STEER",
+      "a",
+      "b".repeat(56),
+      "c",
+      `${"d".repeat(53)}...`,
+      "Them: word word word word word word word word word word",
+      "word word word word word word word word word word wor...",
+    ]);
+    expect(title).toEqual(["LIVE - TIM COOK 99m"]);
+    expect(hint?.length).toBe(1);
+    for (const line of [...(title ?? []), ...(body ?? []), ...(hint ?? [])]) {
+      expect(line.length).toBeLessThanOrEqual(LINE_CHARS);
+    }
+    expect(body?.length).toBeLessThanOrEqual(BODY_LINES);
+  });
+
+  test("a long name is cut so the minutes stay", () => {
+    const brief = { ...TIM_BRIEF, person: { ...TIM_BRIEF.person, name: "Maximiliana ".repeat(6) } };
+    expect(lens(stateOn(liveOf({ brief }), { nowMs: NOW_MS + 12 * 60_000 })).title).toBe(
+      "LIVE - MAXIMILIANA MAXIMILIANA MAXIMILIANA MAXIMI... 12m",
+    );
+  });
+
+  test("relay text with curly quotes, dashes, and emoji reaches the lens as ASCII", () => {
+    const cue = {
+      id: "cue-9",
+      kind: "say",
+      text: "Say \u201cwe\u2019re live\u201d \u2014 then pause\u2026 \u{1F680}",
+    } as const;
+    const heard = { speaker: "them", text: "Caf\u00e9\u00a0demo?" } as const;
+    expect(lens(stateOn(liveOf({ cue, heard }), { notice: "Saved \u2013 done" }))).toEqual({
+      title: "LIVE - TIM COOK",
+      body: ["SAY", 'Say "we\'re live" - then pause...', "", "Them: Cafe demo?"],
+      hint: "Saved - done",
+    });
   });
 });
 
@@ -653,6 +815,10 @@ const EVERY_SCREEN: Screen[] = [
   researchingOf(SOURCES_STARTED),
   briefOf(FIXTURE_BRIEF, 0),
   briefOf(FIXTURE_BRIEF, 3),
+  liveOf({ phase: "starting" }),
+  liveOf({ cue: ASK_CUE, heard: THEM }),
+  liveOf({ view: { kind: "brief", page: 2 } }),
+  liveOf({ phase: "ending" }),
 ];
 
 test("every screen uses the same boxes, so any change between screens is a text upgrade", () => {

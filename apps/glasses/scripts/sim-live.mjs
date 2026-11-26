@@ -1,0 +1,295 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import {
+  createChecks,
+  describeLens,
+  gesture,
+  groupAlive,
+  lensLines,
+  SIM_DIR,
+  shoot,
+  simArgs,
+  sleep,
+  startSim,
+  waitForLens,
+} from "./sim.mjs";
+
+/** @typedef {import("./sim.mjs").Sim} Sim */
+/** @typedef {import("./sim.mjs").Lens} Lens */
+/** @typedef {import("./sim.mjs").ConsoleEntry} ConsoleEntry */
+
+// Line 2 of the fixture's audio script is the Tim Cook request, so the first hold plays it.
+const PAGE_PATH = "/?relay=fixture&script=2";
+const HOLD_MS = 1000;
+const RESEARCH_MS = 15_000;
+// The fixture plays its six conversation steps 1.5 s apart.
+const SCRIPT_MS = 15_000;
+const ANSWER_MS = 5000;
+const DISARM_WAIT_MS = 4000;
+// 100 ms of 16 kHz signed 16-bit mono PCM.
+const FRAME_BYTES = 3200;
+const MIN_FRAMES = 20;
+const LIVE_TITLE = "LIVE - TIM COOK";
+const LIVE_HINT = "Tap cue  Scroll brief  2xTap end";
+const BRIEF_VIEW_HINT = "Scroll up for cue  2xTap end";
+const ARMED = "2xTap again to end";
+const CUE_LABELS = ["SAY", "ASK", "FACT", "STEER"];
+const LAST_HEARD = "Hardware teams pitch in December.";
+const AUDIO_LINE = /^\[backchannel\] audio sent (\d+) frames (\d+) bytes$/;
+const EVENT_LINE = /^\[backchannel\] event (\{.*\})$/;
+/** @type {Record<number, string>} */
+const EVENT_INPUTS = {
+  1: "up",
+  2: "down",
+  3: "double_click",
+  9: "long_press",
+  10: "long_press_release",
+};
+
+const { check, failures } = createChecks();
+
+/**
+ * Names a logged bridge event the way the automation port names the input that causes it.
+ * @param {{ textEvent?: { eventType?: number }; listEvent?: { eventType?: number }; sysEvent?: { eventType?: number } }} event
+ */
+function inputName(event) {
+  const type = (event.textEvent ?? event.listEvent ?? event.sysEvent)?.eventType;
+  return type === undefined ? "click" : (EVENT_INPUTS[type] ?? `event ${type}`);
+}
+
+/** @param {ConsoleEntry[]} entries */
+const bridgeOps = (entries) =>
+  entries.flatMap((entry) => entry.message.match(/^\[backchannel\] bridge (\w+)/)?.[1] ?? []);
+
+/** @param {Lens} lens */
+const showsCue = (lens) =>
+  lens.kind === "live" && CUE_LABELS.includes(lens.body[0] ?? "") && (lens.body[1] ?? "") !== "";
+
+/** @param {Lens} lens */
+const heardLine = (lens) => lens.body.find((line) => line.startsWith("Them: "));
+
+const { vitePort, automationPort } = simArgs();
+
+/** @type {Sim | null} */
+let sim = null;
+
+try {
+  sim = await startSim({ vitePort, automationPort, path: PAGE_PATH, label: "-live" });
+  const live = sim;
+
+  /**
+   * Console entries after `sinceId` whose message is exactly `line`.
+   * @param {number} sinceId
+   * @param {string} line
+   */
+  const logged = async (sinceId, line) =>
+    (await live.consolePage(sinceId < 0 ? undefined : sinceId)).entries.filter(
+      (entry) => entry.message === line,
+    );
+
+  /** The last screen line logged so far. */
+  const lastLens = async () => {
+    const last = lensLines(await live.consoleEntries()).at(-1);
+    if (last === undefined) throw new Error("no screen line yet");
+    return last;
+  };
+
+  // 01
+  let lens = await waitForLens(live, -1, (line) => line.kind === "radar");
+  const heldAt = Date.now();
+  const listening = await gesture(live, lens.id, ["long_press"]);
+  await sleep(Math.max(0, heldAt + HOLD_MS - Date.now()));
+  await live.input("long_press_release");
+  lens = await waitForLens(live, listening.id, (line) => line.kind === "brief", RESEARCH_MS);
+  await shoot(live, "live-01-brief.png");
+  check(
+    "01 a hold opens the Tim Cook brief",
+    lens.title === "TIM COOK - APPLE 1/4",
+    describeLens(lens),
+  );
+  const briefPage1 = lens.body;
+  const beforeStart = lens.id;
+  lens = await gesture(live, beforeStart, ["click"]);
+  await shoot(live, "live-01-live.png");
+  check(
+    "01 click on the brief starts the conversation",
+    lens.kind === "live" &&
+      lens.title === LIVE_TITLE &&
+      ["Starting...", "Listening..."].includes(lens.body[0] ?? "") &&
+      lens.hint === LIVE_HINT,
+    describeLens(lens),
+  );
+  const startedId = lens.id;
+
+  // 02
+  const firstCue = await waitForLens(
+    live,
+    startedId,
+    (line) => showsCue(line) && heardLine(line) !== undefined,
+    SCRIPT_MS,
+  );
+  const laterCue = await waitForLens(
+    live,
+    firstCue.id,
+    (line) => showsCue(line) && line.body[1] !== firstCue.body[1],
+    SCRIPT_MS,
+  );
+  lens = laterCue;
+  await shoot(live, "live-02-cue.png");
+  const toCue = lensLines((await live.consolePage(startedId)).entries).filter(
+    (line) => line.id <= firstCue.id,
+  );
+  check(
+    "02 without input the lens went Listening..., then a Them: line, then a labelled cue",
+    toCue.some((line) => line.body[0] === "Listening...") &&
+      toCue.some((line) => line.body[0] === "Listening..." && heardLine(line) !== undefined),
+    toCue.map((line) => line.body.join(" / ")).join(" -> "),
+  );
+  check(
+    "02 a later cue replaces the first",
+    showsCue(laterCue) && laterCue.title === LIVE_TITLE,
+    `${describeLens(firstCue)} => ${describeLens(laterCue)}`,
+  );
+
+  // 03
+  const thinking = await gesture(live, lens.id, ["click"]);
+  const answered = await waitForLens(live, thinking.id, showsCue, ANSWER_MS);
+  lens = answered;
+  await shoot(live, "live-03-cue.png");
+  const requests = await logged(laterCue.id, "[backchannel] send cue_request");
+  check(
+    "03 click shows Thinking... and then a cue",
+    thinking.kind === "live" && thinking.body[0] === "Thinking..." && showsCue(answered),
+    `${describeLens(thinking)} => ${describeLens(answered)}`,
+  );
+  check("03 one cue_request was sent", requests.length === 1, `${requests.length} sent`);
+  // The script's last line lands about 9 s in. Later steps wait for it so it cannot race them.
+  await waitForLens(
+    live,
+    startedId,
+    (line) => heardLine(line) === `Them: ${LAST_HEARD}`,
+    SCRIPT_MS,
+  );
+  lens = await lastLens();
+
+  // 04
+  const briefView = await gesture(live, lens.id, ["down"]);
+  await shoot(live, "live-04-brief.png");
+  check(
+    "04 down shows brief page 1 with the scroll-up hint",
+    briefView.kind === "live" &&
+      briefView.title === LIVE_TITLE &&
+      briefView.body.join("\n") === briefPage1.join("\n") &&
+      briefView.hint === BRIEF_VIEW_HINT,
+    describeLens(briefView),
+  );
+  lens = await gesture(live, briefView.id, ["up"]);
+  await shoot(live, "live-04-cue.png");
+  check("04 up returns to the cue", showsCue(lens) && lens.hint === LIVE_HINT, describeLens(lens));
+
+  // 05
+  await live.input("double_click");
+  lens = await waitForLens(live, lens.id, (line) => line.hint === ARMED, ANSWER_MS);
+  await shoot(live, "live-05-armed.png");
+  check(
+    "05 one double_click arms the end and stays live",
+    lens.kind === "live" && lens.hint === ARMED,
+    describeLens(lens),
+  );
+  await sleep(DISARM_WAIT_MS);
+  const disarmed = await lastLens();
+  await shoot(live, "live-05-disarmed.png");
+  const earlyStops = await logged(-1, "[backchannel] send live_stop");
+  check(
+    "05 four seconds later it is still live and the notice is gone",
+    disarmed.kind === "live" && disarmed.hint === LIVE_HINT && earlyStops.length === 0,
+    `${describeLens(disarmed)}; ${earlyStops.length} live_stop sent`,
+  );
+
+  // 06
+  const beforeEnd = disarmed.id;
+  const ending = await gesture(live, beforeEnd, ["double_click", "double_click"]);
+  lens = await waitForLens(live, ending.id, (line) => line.kind !== "live", ANSWER_MS);
+  await shoot(live, "live-06-ended.png");
+  const endTrail = lensLines((await live.consolePage(beforeEnd)).entries);
+  check(
+    "06 two double_clicks end the conversation",
+    endTrail.some((line) => line.hint === ARMED) &&
+      endTrail.some((line) => line.kind === "live" && line.body[0] === "Ending...") &&
+      lens.kind === "brief" &&
+      lens.hint === "Conversation ended",
+    endTrail.map(describeLens).join(" -> "),
+  );
+  const stops = await logged(-1, "[backchannel] send live_stop");
+  const starts = await logged(-1, "[backchannel] send live_start");
+  check(
+    "06 one live_start and one live_stop were sent",
+    starts.length === 1 && stops.length === 1,
+    `${starts.length} live_start, ${stops.length} live_stop`,
+  );
+  const audio = (await live.consolePage(startedId)).entries
+    .map((entry) => entry.message.match(AUDIO_LINE))
+    .find((match) => match !== null);
+  const frames = Number(audio?.[1] ?? 0);
+  const bytes = Number(audio?.[2] ?? 0);
+  check(
+    `06 the conversation sent at least ${MIN_FRAMES} frames of ${FRAME_BYTES} bytes`,
+    audio !== undefined && frames >= MIN_FRAMES && bytes === frames * FRAME_BYTES,
+    audio === undefined ? "no audio sent line" : `${frames} frames, ${bytes} bytes`,
+  );
+
+  // final
+  const all = await live.consoleEntries();
+  writeFileSync(path.join(SIM_DIR, "live-console.json"), `${JSON.stringify(all, null, 2)}\n`);
+  const ops = bridgeOps(all);
+  const count = (/** @type {string} */ op) => ops.filter((seen) => seen === op).length;
+  check(
+    "final: the bridge saw one page create and zero rebuilds",
+    count("create") === 1 && count("rebuild") === 0,
+    `${count("create")} create, ${count("upgrade")} upgrade, ${count("rebuild")} rebuild`,
+  );
+  const received = all.flatMap((entry) => {
+    const event = entry.message.match(EVENT_LINE)?.[1];
+    return event === undefined ? [] : [inputName(JSON.parse(event))];
+  });
+  const sent = live.inputsSent();
+  check(
+    "final: the plugin received exactly the inputs the walk sent, in order",
+    received.join(",") === sent.join(","),
+    `sent ${sent.join(",")}; received ${received.join(",")}`,
+  );
+  const errors = all.filter((entry) => entry.level === "error" || /uncaught/i.test(entry.message));
+  check(
+    "final: the console has no error entries",
+    errors.length === 0,
+    errors.map((entry) => entry.message).join(" | ") || `${all.length} entries, none errors`,
+  );
+
+  const pids = live.pids;
+  await live.stop();
+  sim = null;
+  const alive = pids.filter((pid) => groupAlive(pid));
+  check(
+    "final: every process group the walk started is stopped",
+    alive.length === 0,
+    `stopped ${pids.join(", ")}; still running ${alive.join(", ") || "none"}`,
+  );
+  const hostLog = readFileSync(path.join(SIM_DIR, "simulator-live.log"), "utf8");
+  const rebuilds = hostLog.match(/\bRebuildPageContainer\b/g)?.length ?? 0;
+  check(
+    "final: the simulator log shows no RebuildPageContainer",
+    rebuilds === 0,
+    `${rebuilds} rebuilds`,
+  );
+} catch (error) {
+  check("live walk completed", false, error instanceof Error ? error.message : String(error));
+  const entries = await sim?.consoleEntries().catch(() => null);
+  if (entries) {
+    writeFileSync(path.join(SIM_DIR, "live-console.json"), `${JSON.stringify(entries, null, 2)}\n`);
+  }
+} finally {
+  await sim?.stop();
+}
+
+console.log(failures() === 0 ? "live walk: all checks passed" : `live walk: ${failures()} failed`);
+process.exit(failures() === 0 ? 0 : 1);
