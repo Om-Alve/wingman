@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   createNotionReader,
+  cutMidWord,
+  datedLessons,
   expectedTranscript,
   playbookBullets,
   showsWrittenLesson,
@@ -98,5 +100,44 @@ describe("createNotionReader", () => {
       'POST /data_sources/conv-ds/query {"filter":{"property":"Name","title":{"starts_with":"[test] "}},"page_size":100}',
       "GET /blocks/p1/children?page_size=100 ",
     ]);
+  });
+});
+
+describe("cutMidWord", () => {
+  const SOURCES = [
+    "Lead with failure data from outside teams.",
+    "Satya questioned the three-team sample.",
+  ];
+
+  it("finds the line whose ellipsis cut a word, such as failur...", () => {
+    expect(
+      cutMidWord(
+        [
+          "- Lead with failure data...",
+          "- Lead with failur...",
+          "Satya questioned the three-team...",
+          "No ellipsis here",
+        ],
+        SOURCES,
+      ),
+    ).toEqual(["- Lead with failur..."]);
+  });
+
+  it("counts words that are in no source as cut", () => {
+    expect(cutMidWord(["Something else entirely..."], SOURCES)).toEqual([
+      "Something else entirely...",
+    ]);
+  });
+});
+
+describe("datedLessons", () => {
+  it("keeps only bullets that still carry a date and a name", () => {
+    expect(
+      datedLessons([
+        "Nov 26 ([test] Satya Nadella): Lead with data",
+        "Lead with data",
+        "Nov is late",
+      ]),
+    ).toEqual(["Nov 26 ([test] Satya Nadella): Lead with data"]);
   });
 });

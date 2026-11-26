@@ -213,25 +213,20 @@ async function cueChecks(relay, socket) {
     show(requested),
   );
 
-  await scriptLive(relay, [segment(1, 1, "And what else?")]);
-  sendFrames(socket, 1);
-  const insideGap = await drain(socket, DEBOUNCE_MS + 600);
-  check(
-    "a turn end from them inside the gap yields no cue",
-    show(types(insideGap)) === show(["heard"]),
-    show(insideGap),
-  );
-
-  await sleep(MIN_GAP_MS);
-  await scriptLive(relay, [segment(1, 1, "Who taught you Swift?"), segment(2, 1, "School?")]);
+  await scriptLive(relay, [segment(1, 1, "And what else?"), segment(2, 1, "Any numbers?")]);
   sendFrames(socket, 1);
   await sleep(300);
   sendFrames(socket, 1);
-  const twoTurns = await drain(socket, DEBOUNCE_MS + 800);
+  const insideGap = await drain(socket, DEBOUNCE_MS + 600);
+  const deferred = await socket.next("the cue deferred to the end of the gap");
+  const afterGap = await drain(socket, DEBOUNCE_MS + 600);
   check(
-    "two turn ends from them 300 ms apart yield one cue, not two",
-    show(types(twoTurns)) === show(["heard", "cue", "heard"]),
-    show(twoTurns),
+    "two turn ends from them inside the gap get no cue at once, then one cue when the gap ends",
+    show(types(insideGap)) === show(["heard", "heard"]) &&
+      deferred.type === "cue" &&
+      deferred.cue.text === brief.ask &&
+      afterGap.length === 0,
+    show(insideGap, deferred, afterGap),
   );
 
   await sleep(MIN_GAP_MS);
@@ -294,7 +289,7 @@ async function debriefChecks(relay, socket) {
   const { started, afterStop } = await converse(relay, socket);
   const debrief = afterStop.at(-1);
   check(
-    "after live_stop a debrief arrives behind live_state ended, and its plan saves the conversation first",
+    "after live_stop a debrief arrives behind live_state ended, and with the fake bot reaching nobody its plan offers no Telegram recap",
     started.type === "live_state" &&
       show(types(afterStop)) === show(["live_state", "debrief"]) &&
       afterStop[0].state === "ended" &&
@@ -303,7 +298,7 @@ async function debriefChecks(relay, socket) {
       debrief.plan.kind === "DEBRIEF" &&
       debrief.plan.items[0].id === "save_conversation" &&
       show(debrief.plan.items.map((item) => item.id)) ===
-        show(["save_conversation", "update_person", "tg_recap"]) &&
+        show(["save_conversation", "update_person"]) &&
       parseServerMessage(JSON.stringify(debrief)).ok,
     show(afterStop),
   );
@@ -342,6 +337,12 @@ const LESSON = "Ask who decides before you make the ask.";
 
 async function writeChecks(relay, socket, deviceToken, sockets) {
   const scripted = await postJson(`${relay.base}/dev/debrief/lessons`, { lessons: [LESSON] });
+  const reached = await postJson(`${relay.base}/dev/telegram/reach-wearer`, { uid: "demo" });
+  check(
+    "the dev route makes the demo wearer reachable on the fake bot",
+    reached.json.ok === true,
+    show(reached.json),
+  );
   const { started, afterStop } = await converse(relay, socket);
   const debrief = afterStop.at(-1);
   const itemIds = debrief.plan.items.map((item) => item.id);

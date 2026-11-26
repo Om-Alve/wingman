@@ -78,12 +78,14 @@ beforeEach(() => {
       deckUrl: null,
       researchTimeoutMs: 8_000,
       live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
+      demoMeeting: true,
     },
   );
   services.pairing.ensureUser("demo", "Demo Wearer");
   const { code } = services.pairing.issueCode("demo");
   services.pairing.redeem(code);
   seedDemo(services, "demo");
+  services.fakes.telegram?.reachWearer("demo");
   services.fakes.debrief?.lessons.push(LESSON);
   ({ hub } = wireRelay(services));
 });
@@ -203,7 +205,7 @@ describe("playbook loop", () => {
     await vi.advanceTimersByTimeAsync(0);
     const brief = next.find((message) => message.type === "brief");
     expect(brief?.type === "brief" && brief.brief.lessons).toEqual([
-      `Nov 26 (Tim Cook): ${LESSON}`,
+      LESSON,
       "Lead with something you built, not your resume.",
     ]);
   });

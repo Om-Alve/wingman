@@ -174,3 +174,45 @@ export function showsWrittenLesson(bullet, written) {
     return full.startsWith(shown) || lesson.startsWith(shown) || shown.startsWith(lesson);
   });
 }
+
+/** @param {string} text */
+const loose = (text) =>
+  comparable(text)
+    .replace(/[^a-z0-9 ]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/**
+ * The lens lines whose ellipsis cut a word in half, judged against the source texts they were
+ * drawn from: a cut is whole when the words before the ellipsis are followed in a source by
+ * the end of a word. A line whose words are not found in any source counts as cut.
+ * @param {readonly string[]} lines
+ * @param {readonly string[]} sources
+ */
+export function cutMidWord(lines, sources) {
+  const texts = sources.map(loose);
+  return lines.filter((line) => {
+    if (!line.endsWith("...")) return false;
+    const words = loose(line.slice(0, -3).replace(/^\s*[-+] /, ""))
+      .split(" ")
+      .slice(-4);
+    const kept = words.join(" ");
+    if (kept === "") return true;
+    return !texts.some((text) => {
+      for (let at = text.indexOf(kept); at >= 0; at = text.indexOf(kept, at + 1)) {
+        const next = text.charAt(at + kept.length);
+        const before = at === 0 ? " " : text.charAt(at - 1);
+        if (before === " " && (next === "" || next === " ")) return true;
+      }
+      return false;
+    });
+  });
+}
+
+const DATED_LESSON = /^[A-Z][a-z]{2} \d{1,2} \(/;
+
+/**
+ * Bullets that still carry the "Nov 26 (Name): " prefix a written playbook line starts with.
+ * @param {readonly string[]} bullets
+ */
+export const datedLessons = (bullets) => bullets.filter((bullet) => DATED_LESSON.test(bullet));

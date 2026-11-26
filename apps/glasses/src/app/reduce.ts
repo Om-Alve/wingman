@@ -173,8 +173,12 @@ const activateHomeItem: Gesture<HomeScreen> = (state, screen) => {
 const stopRecording: Gesture<ListeningScreen> = (state, screen) =>
   goTo(state, { ...screen, phase: "thinking" }, [...CLOSE_MIC]);
 
+// A cancelled recording must not be transcribed, so the relay is told to drop it.
 const cancelListening: Gesture<ListeningScreen> = (state, screen) =>
-  goTo(state, screen.returnTo, [...CLOSE_MIC]);
+  goTo(state, screen.returnTo, [
+    { type: "mic", open: false },
+    { type: "send", message: { type: "audio_cancel" } },
+  ]);
 
 const movePreviewCursor =
   (delta: number): Gesture<PreviewScreen> =>
@@ -258,7 +262,6 @@ function startLive(state: AppState, brief: Brief | null, from: BaseScreen): Step
       phase: "starting",
       view: { kind: "cue" },
       cue: null,
-      cueAtMs: null,
       cueRequestedAtMs: null,
       heard: null,
       startedAtMs: state.nowMs,
@@ -267,7 +270,7 @@ function startLive(state: AppState, brief: Brief | null, from: BaseScreen): Step
     },
     [
       { type: "mic", open: true },
-      { type: "send", message: { type: "live_start", briefId } },
+      { type: "send", message: { type: "live_start", briefId, roleTagged: true } },
     ],
   );
 }
@@ -546,7 +549,7 @@ const olderThan = (atMs: number | null, nowMs: number, limitMs: number): boolean
 
 function tickLive(state: AppState, screen: LiveScreen): Step {
   const { nowMs } = state;
-  const stale = olderThan(screen.cueAtMs, nowMs, CUE_STALE_MS);
+  const stale = olderThan(screen.cue?.atMs ?? null, nowMs, CUE_STALE_MS);
   const unanswered = olderThan(screen.cueRequestedAtMs, nowMs, CUE_REQUEST_TIMEOUT_MS);
   const expired = olderThan(screen.endArmedAtMs, nowMs, END_CONFIRM_MS);
   if (!stale && !unanswered && !expired) return stay(state);
@@ -559,7 +562,7 @@ function tickLive(state: AppState, screen: LiveScreen): Step {
     { ...state, notice },
     {
       ...screen,
-      ...(stale ? { cue: null, cueAtMs: null } : {}),
+      ...(stale ? { cue: null } : {}),
       ...(unanswered ? { cueRequestedAtMs: null } : {}),
       ...(expired ? { endArmedAtMs: null } : {}),
     },
@@ -714,16 +717,20 @@ function onLiveMessage(state: AppState, message: LiveMessage): Step {
       return screen.phase === "starting"
         ? goTo(state, { ...screen, phase: "listening" })
         : stay(state);
-    // Only what the other person finished saying is worth a glance.
+    // Only what the other person finished saying is worth a glance, and a cue shown before it
+    // answers something older.
     case "heard":
       return message.final && message.speaker !== "me"
-        ? goTo(state, { ...screen, heard: { speaker: message.speaker, text: message.text } })
+        ? goTo(state, {
+            ...screen,
+            heard: { speaker: message.speaker, text: message.text },
+            cue: screen.cue === null ? null : { ...screen.cue, earlier: true },
+          })
         : stay(state);
     case "cue": {
       const cued: LiveScreen = {
         ...screen,
-        cue: message.cue,
-        cueAtMs: state.nowMs,
+        cue: { cue: message.cue, atMs: state.nowMs, earlier: false },
         cueRequestedAtMs: null,
       };
       return screen.view.kind === "brief"
@@ -827,7 +834,7 @@ function onServer(state: AppState, message: ServerMessage): Step {
 function resumeLive(state: AppState, link: LinkStatus): Effect[] {
   const { screen } = state;
   return link === "online" && state.link !== "online" && screen.kind === "live" && micOpen(screen)
-    ? [{ type: "send", message: { type: "live_start", briefId: screen.briefId } }]
+    ? [{ type: "send", message: { type: "live_start", briefId: screen.briefId, roleTagged: true } }]
     : [];
 }
 

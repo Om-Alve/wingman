@@ -70,7 +70,15 @@ export type Adapters = {
 
 export type AdapterConfig = Pick<
   Config,
-  "telegram" | "deepgram" | "anthropic" | "openAiCompat" | "exa" | "notion" | "x" | "publicUrl"
+  | "telegram"
+  | "deepgram"
+  | "anthropic"
+  | "openAiCompat"
+  | "exa"
+  | "notion"
+  | "x"
+  | "publicUrl"
+  | "demoMeeting"
 >;
 
 export type AdapterStores = { telegramChats: TelegramChatStore };
@@ -260,7 +268,7 @@ export function createAdapters(
   const llm = selectLlm(config, debriefScript);
   const cue = selectCue(config, llm.port);
   const crm = selectCrm(config);
-  const calendar = createFakeCalendar({ now });
+  const calendar = createFakeCalendar({ now, demoMeeting: config.demoMeeting });
   const researchScript = createResearchScript();
   const research = selectResearch(config, researchScript, now);
   const profile = selectProfile(config, researchScript, crm, now);

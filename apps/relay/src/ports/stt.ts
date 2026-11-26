@@ -4,12 +4,17 @@ export interface SttStream {
   abort(): void;
 }
 
+// Seconds of audio from the start of the stream.
+export type SegmentSpan = { startSec: number; endSec: number };
+
 // One run of speech from one speaker. A final segment with empty text only marks a turn end.
+// span is present when the recogniser reports when the words were spoken.
 export type LiveSegment = {
   speaker: number | null;
   text: string;
   final: boolean;
   turnEnd: boolean;
+  span?: SegmentSpan;
 };
 
 export type LiveOptions = {

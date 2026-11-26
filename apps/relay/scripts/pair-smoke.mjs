@@ -14,7 +14,7 @@ import {
 const MINUTE_MS = 60_000;
 
 async function devRelayChecks() {
-  const relay = await startRelay(true);
+  const relay = await startRelay(true, { DEMO_MEETING: "1" });
   let socket;
   try {
     const { code, deviceToken } = await pairDemo(relay);

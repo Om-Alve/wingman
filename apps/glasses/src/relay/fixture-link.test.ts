@@ -115,6 +115,7 @@ describe("demo dataset", () => {
 
 const SILENT: ClientMessage[] = [
   { type: "audio_start" },
+  { type: "audio_cancel" },
   { type: "discard", planId: "plan-1" },
   { type: "live_stop" },
   { type: "cue_request" },
@@ -407,6 +408,16 @@ describe("fixture link", () => {
       { type: "transcript", text: "Tim Cook from Apple, I want an internship", final: true },
       ...TIM_RESEARCH,
     ]);
+    expect((await link.exchange({ type: "audio_stop" }))[0]).toEqual({
+      type: "transcript",
+      text: "Elena from TonX",
+      final: true,
+    });
+  });
+
+  test("audio_cancel answers nothing and plays no script step", async () => {
+    const link = session();
+    expect(await link.exchange({ type: "audio_cancel" })).toEqual([]);
     expect((await link.exchange({ type: "audio_stop" }))[0]).toEqual({
       type: "transcript",
       text: "Elena from TonX",

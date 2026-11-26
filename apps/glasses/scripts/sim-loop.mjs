@@ -5,6 +5,8 @@ import { parseEnv } from "node:util";
 import { BODY_LINES, LINE_CHARS } from "../src/app/text.ts";
 import {
   createNotionReader,
+  cutMidWord,
+  datedLessons,
   expectedTranscript,
   playbookBullets,
   propertyText,
@@ -42,6 +44,9 @@ const RELAY_PORTS = { first: 8850, last: 8899 };
 const RELAY_LOG = "loop-relay";
 const ROOT_ENV = path.resolve(GLASSES_DIR, "../../.env");
 const HOME_HINT = "Tap choose  Hold speak  2xTap exit";
+const NO_MEETING_LINE = "Say who you are about to meet and what you want.";
+const OBJECTION =
+  "That is a small sample. Why wouldn't a company like ours just build this into Copilot?";
 const LIVE_HINT = "Tap cue  Scroll brief  2xTap end";
 const ARMED = "2xTap again to end";
 const HOLD_MS = 1000;
@@ -51,7 +56,9 @@ const ANSWER_MS = 8000;
 const DEBRIEF_MS = 45_000;
 const SAVE_MS = 30_000;
 const MIN_FRAMES = 150;
-const CUE_LABELS = ["SAY", "ASK", "FACT", "STEER"];
+const CUE_LABEL = /^(SAY|ASK|FACT|STEER)( \(earlier\))?$/;
+const ROLES_LINE = /^\[backchannel\] speaker roles (\{.*\})$/;
+const RELAY_ROLES = /audio roles (self \d+, other \d+, unknown \d+)$/;
 /** @type {Record<string, string>} */
 const OUTCOME_LABELS = {
   ACHIEVED: "Got it",
@@ -133,10 +140,11 @@ const CONVERSATION = [
     text: "Good. Keep it short and lead with the data.",
   },
 ];
-const THEM_LINES = CONVERSATION.filter((segment) => segment.speaker === 1).map(
-  (segment) => segment.text,
-);
-const LAST_THEM = THEM_LINES.at(-1) ?? "";
+// The relay sends the whole turn so far, so a turn split across segments shows as one line.
+const THEM_TURNS = expectedTranscript(CONVERSATION)
+  .filter((line) => line.startsWith("Them: "))
+  .map((line) => line.slice("Them: ".length));
+const LAST_THEM = THEM_TURNS.at(-1) ?? "";
 
 const { check, failures } = createChecks();
 
@@ -154,7 +162,13 @@ const bridgeOps = (entries) =>
 
 /** @param {Lens} lens */
 const showsCue = (lens) =>
-  lens.kind === "live" && CUE_LABELS.includes(lens.body[0] ?? "") && (lens.body[1] ?? "") !== "";
+  lens.kind === "live" && CUE_LABEL.test(lens.body[0] ?? "") && (lens.body[1] ?? "") !== "";
+
+/**
+ * A cue the lens shows as current, not one marked (earlier).
+ * @param {Lens} lens
+ */
+const showsCurrentCue = (lens) => showsCue(lens) && !(lens.body[0] ?? "").endsWith("(earlier)");
 
 /**
  * The cue text as the lens shows it: the lines under its label, up to the blank line.
@@ -182,7 +196,7 @@ const heardText = (lens) => {
 /** @param {string} shown */
 const isScriptedThem = (shown) => {
   const said = shown.slice("Them: ".length).trim();
-  return said.length > 0 && THEM_LINES.some((line) => line.startsWith(said));
+  return said.length > 0 && THEM_TURNS.some((line) => line.startsWith(said));
 };
 
 /** @param {Lens} lens */
@@ -392,7 +406,7 @@ try {
     databasePath: path.join(dataDir, "relay.db"),
     logName: RELAY_LOG,
     adapters: "env",
-    env: { DEEPGRAM_API_KEY: "", NOTION_TEST_PREFIX: PREFIX },
+    env: { DEEPGRAM_API_KEY: "", NOTION_TEST_PREFIX: PREFIX, DEMO_MEETING: "" },
   });
   for (const line of relay.startup) console.log(line);
   const health = /** @type {{ adapters?: Record<string, string> }} */ (
@@ -441,6 +455,11 @@ try {
         online.length > 0,
       `${describeLens(lens)}; ${online.length} link online lines`,
     );
+    check(
+      "01 home shows no invented meeting, only the line that asks who you are about to meet",
+      lens.body[0] === NO_MEETING_LINE && !lens.body.some((line) => line.startsWith("NEXT (")),
+      lens.body.join(" / "),
+    );
 
     // 02
     const firstPages = await askForBrief(live, base, lens.id, {
@@ -452,8 +471,8 @@ try {
     const firstPage4 = firstPages[3]?.body ?? [];
     const stale = playbookBullets(firstPage4).filter((line) => line.includes(PREFIX.trim()));
     check(
-      "02 page 4 carries no test lesson from the playbook",
-      stale.length === 0,
+      "02 page 4 carries no test lesson from the playbook, and no lesson with a date prefix",
+      stale.length === 0 && datedLessons(playbookBullets(firstPage4)).length === 0,
       firstPage4.includes("FROM YOUR PLAYBOOK")
         ? `the wearer's own lessons: ${playbookBullets(firstPage4).join(" | ")}`
         : "no FROM YOUR PLAYBOOK block",
@@ -495,7 +514,7 @@ try {
     const firstCue = await waitForLens(
       live,
       heard.id - 1,
-      (line) => showsCue(line) && heardText(line) !== null,
+      (line) => showsCurrentCue(line) && heardText(line) !== null,
       CUE_MS,
     );
     await shoot(live, "loop-03-cue.png");
@@ -513,7 +532,7 @@ try {
       (line) => line.kind === "live" && line.body[0] === "Thinking...",
       ANSWER_MS,
     );
-    const answered = await waitForLens(live, thinking.id, showsCue, ANSWER_MS);
+    const answered = await waitForLens(live, thinking.id, showsCurrentCue, ANSWER_MS);
     await shoot(live, "loop-04-cue.png");
     const requests = await logged(live, firstCue.id, "[backchannel] send cue_request");
     const requested = requests[0];
@@ -556,6 +575,25 @@ try {
     );
 
     // 06
+    const objectionShown = await waitForLens(
+      live,
+      started.id,
+      (line) => line.kind === "live" && heardText(line) === `Them: ${OBJECTION}`,
+      CUE_MS,
+    );
+    const cueAtObjection = showsCue(objectionShown) ? cueText(objectionShown) : "";
+    await waitForLens(
+      live,
+      objectionShown.id - 1,
+      (line) =>
+        showsCurrentCue(line) &&
+        heardText(line) === `Them: ${OBJECTION}` &&
+        cueText(line) !== cueAtObjection,
+      CUE_MS,
+    ).then(
+      () => shoot(live, "loop-06-objection-cue.png"),
+      () => undefined,
+    );
     await waitForLens(
       live,
       started.id,
@@ -597,12 +635,48 @@ try {
     for (const line of liveLines) {
       const shown = heardText(line);
       if (shown !== null && shown !== lastHeard.text) lastHeard = { text: shown, ts: line.ts };
-      if (!showsCue(line) || cueText(line) === lastCue) continue;
+      if (!showsCurrentCue(line) || cueText(line) === lastCue) continue;
       lastCue = cueText(line);
       cueCount++;
       if (line.id === answered.id) continue;
       timed(`heard to cue #${cueCount} (${line.body[0]})`, line.ts - lastHeard.ts);
     }
+
+    // The objection lands inside the gap after the cue the wearer asked for, so its cue waits
+    // for the gap to end instead of being dropped.
+    const objectionAt = liveLines.findIndex((line) => heardText(line) === `Them: ${OBJECTION}`);
+    const objection = liveLines[objectionAt];
+    const cueBefore = objection !== undefined && showsCue(objection) ? cueText(objection) : "";
+    const afterObjection = liveLines.slice(objectionAt + 1);
+    const nextThem = afterObjection.findIndex(
+      (line) => heardText(line) !== null && heardText(line) !== `Them: ${OBJECTION}`,
+    );
+    const objectionCue = (nextThem < 0 ? afterObjection : afterObjection.slice(0, nextThem)).find(
+      (line) => showsCurrentCue(line) && cueText(line) !== cueBefore,
+    );
+    const objectionDelay =
+      objection !== undefined && objectionCue !== undefined
+        ? timed("objection to its cue", objectionCue.ts - objection.ts)
+        : -1;
+    console.log(
+      `\nThe objection and the cue that followed it:\n  ${objection === undefined ? "objection never shown" : `Them: ${OBJECTION}`}\n  ${objectionCue === undefined ? "no cue" : `${objectionCue.body[0]}: ${cueText(objectionCue)}`} (${objectionDelay} ms later)\n`,
+    );
+    check(
+      "06 the scripted objection gets its own cue before the other person speaks again",
+      objection !== undefined && objectionCue !== undefined,
+      objection === undefined
+        ? "the objection never reached the lens"
+        : `${objectionCue === undefined ? "no cue" : `${objectionDelay} ms: ${describeLens(objectionCue)}`}; cue shown with the objection: ${cueBefore || "none"}`,
+    );
+    const roles = (await live.consolePage(started.id)).entries
+      .map((entry) => entry.message.match(ROLES_LINE)?.[1])
+      .find((match) => match !== undefined);
+    const relayRoles = relayLog()
+      .map((line) => line.match(RELAY_ROLES)?.[1])
+      .find((match) => match !== undefined);
+    console.log(
+      `speakerRole values the simulator sent: ${roles ?? "not logged"}; the relay counted ${relayRoles ?? "nothing"}\n`,
+    );
     const modelCues = relayLog().filter((line) => MODEL_CUE.test(line));
     const cueFailures = relayLog().filter((line) => CUE_FAILED.test(line));
     check(
@@ -640,6 +714,12 @@ try {
       debriefFits.ok,
       `${debriefPages.map((page) => page.body.length).join(", ")} body lines${debriefFits.long.length > 0 ? `; too long: ${debriefFits.long.join(" | ")}` : ""}`,
     );
+    const firstDebriefPage = debriefPages[0]?.body ?? [];
+    check(
+      "06 debrief page 1 shows the recap and the next step whole, with no ellipsis",
+      firstDebriefPage.length > 0 && !firstDebriefPage.some((line) => line.includes("...")),
+      firstDebriefPage.join(" / "),
+    );
     console.log("\nThe debrief as the lens showed it:\n");
     console.log(debriefPages.map(printPage).join("\n\n"));
     console.log("");
@@ -652,12 +732,10 @@ try {
       items.find((item) => item.startsWith("[x] Playbook: "))?.match(/\d+/)?.[0] ?? 0,
     );
     const known = items.every((item) =>
-      /^\[x\] (Notion: save conversation|Notion: update .+|Playbook: \d lessons?|TG: recap to me)$/.test(
-        item,
-      ),
+      /^\[x\] (Notion: save conversation|Notion: update .+|Playbook: \d lessons?)$/.test(item),
     );
     check(
-      "07 click opens DEBRIEF - SAVE? with the conversation, the person, and the lessons, all checked",
+      "07 click opens DEBRIEF - SAVE? with the conversation, the person, and the lessons, all checked, and no Telegram item",
       lens.kind === "preview" &&
         lens.title === "DEBRIEF - SAVE?" &&
         lens.body[0] === "> Send (5s undo)" &&
@@ -748,6 +826,14 @@ try {
         ? `no Transcript heading in ${body.length} blocks`
         : `${transcript.length} lines; first differing: ${transcript.find((line, index) => line !== expected[index]) ?? "none"}`,
     );
+    const debriefTexts = body.slice(0, Math.max(0, transcriptAt)).map((line) => line.text);
+    const debriefLines = debriefPages.flatMap((page) => page.body);
+    const midWord = cutMidWord(debriefLines, debriefTexts);
+    check(
+      "09 no debrief page on the lens cut a word with ..., judged against the debrief saved in Notion",
+      debriefTexts.length > 0 && midWord.length === 0,
+      `${debriefLines.filter((line) => line.endsWith("...")).length} lines end in ...; cut mid-word: ${midWord.join(" | ") || "none"}`,
+    );
     const person = people[0];
     check(
       "09 one prefixed person page",
@@ -784,6 +870,12 @@ try {
       "10 page 4 shows FROM YOUR PLAYBOOK with a lesson written in step 07",
       secondPage4.includes("FROM YOUR PLAYBOOK") && quoted.length > 0,
       quoted.length > 0 ? quoted.join(" | ") : secondPage4.join(" / "),
+    );
+    const dated = datedLessons(playbookBullets(secondPage4));
+    check(
+      "10 every lesson on page 4 is the lesson alone, with no date and name in front",
+      playbookBullets(secondPage4).length > 0 && dated.length === 0,
+      `${playbookBullets(secondPage4).join(" | ")}${dated.length > 0 ? `; dated: ${dated.join(" | ")}` : ""}`,
     );
     await shoot(live, "loop-10-page4.png");
 

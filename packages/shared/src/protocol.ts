@@ -23,9 +23,16 @@ export const ClientMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("utterance"), text: z.string() }),
   z.object({ type: z.literal("audio_start") }),
   z.object({ type: z.literal("audio_stop") }),
+  // The wearer cancelled the recording, so the relay drops it without transcribing it.
+  z.object({ type: z.literal("audio_cancel") }),
   z.object({ type: z.literal("execute"), planId: z.string(), itemIds: z.array(z.string()) }),
   z.object({ type: z.literal("discard"), planId: z.string() }),
-  z.object({ type: z.literal("live_start"), briefId: Text.nullable() }),
+  // roleTagged: every live audio frame starts with one speaker role byte. Absent means raw PCM.
+  z.object({
+    type: z.literal("live_start"),
+    briefId: Text.nullable(),
+    roleTagged: z.boolean().optional(),
+  }),
   z.object({ type: z.literal("live_stop") }),
   z.object({ type: z.literal("cue_request") }),
   z.object({ type: z.literal("open_brief"), briefId: Text }),
@@ -69,6 +76,31 @@ export const ServerMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("debrief"), debrief: DebriefSchema, plan: ActionPlanSchema }),
 ]);
 export type ServerMessage = z.infer<typeof ServerMessageSchema>;
+
+// The Even app's guess at who is speaking in each audio frame. It is not an identity check.
+export type SpeakerRole = "unknown" | "self" | "other";
+
+// A role-tagged live frame is this byte, the index of its role, followed by the PCM.
+export const SPEAKER_ROLE_BYTES: readonly SpeakerRole[] = ["unknown", "self", "other"];
+
+export function speakerRoleOf(value: unknown): SpeakerRole {
+  return value === "self" || value === "other" ? value : "unknown";
+}
+
+export function tagFrame(role: SpeakerRole, pcm: Uint8Array): Uint8Array {
+  const frame = new Uint8Array(pcm.byteLength + 1);
+  frame[0] = SPEAKER_ROLE_BYTES.indexOf(role);
+  frame.set(pcm, 1);
+  return frame;
+}
+
+// An unknown role byte reads as unknown, so a newer sender cannot break an older relay.
+export function untagFrame(frame: Uint8Array): { role: SpeakerRole; pcm: Uint8Array } {
+  return {
+    role: SPEAKER_ROLE_BYTES[frame[0] ?? 0] ?? "unknown",
+    pcm: frame.subarray(1),
+  };
+}
 
 export type ParseResult<T> = { ok: true; message: T } | { ok: false; error: string };
 

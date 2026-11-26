@@ -41,7 +41,8 @@ const COUNTDOWN_MS = 5000;
 // The countdown redraws every second, so its screenshot waits at most this long to settle.
 const COUNTDOWN_SHOT_MS = 1000;
 const SETTLE_MS = 800;
-const CUE_LABELS = ["SAY", "ASK", "FACT", "STEER"];
+// A cue shown before the newest line from the other person carries (earlier) on its label.
+const CUE_LABEL = /^(SAY|ASK|FACT|STEER)( \(earlier\))?$/;
 const LAST_HEARD = "Hardware teams pitch in December.";
 const AUDIO_LINE = /^\[backchannel\] audio sent (\d+) frames (\d+) bytes$/;
 const EVENT_LINE = /^\[backchannel\] event (\{.*\})$/;
@@ -71,7 +72,7 @@ const bridgeOps = (entries) =>
 
 /** @param {Lens} lens */
 const showsCue = (lens) =>
-  lens.kind === "live" && CUE_LABELS.includes(lens.body[0] ?? "") && (lens.body[1] ?? "") !== "";
+  lens.kind === "live" && CUE_LABEL.test(lens.body[0] ?? "") && (lens.body[1] ?? "") !== "";
 
 /** @param {Lens} lens */
 const heardLine = (lens) => lens.body.find((line) => line.startsWith("Them: "));
@@ -305,19 +306,30 @@ try {
     `${describeLens(wrapping)} => ${describeLens(lens)}`,
   );
   check(
-    "07 debrief page 1 has the outcome in the title and the recap",
-    lens.title === "DEBRIEF - PROGRESS 1/3" &&
+    "07 debrief page 1 has the outcome in the title, the recap, and the next step, none cut",
+    lens.title === "DEBRIEF - PROGRESS 1/4" &&
       lens.body[0]?.startsWith("Elena liked the G2 demo") === true &&
+      lens.body.at(-1)?.startsWith("Next: ") === true &&
+      !lens.body.some((line) => line.endsWith("...")) &&
       lens.hint === DEBRIEF_HINT,
     describeLens(lens),
   );
 
   // 08
   lens = await gesture(live, lens.id, ["down"]);
+  await shoot(live, "live-08-notes.png");
+  check(
+    "08 down shows what went well and what to do differently",
+    lens.title === "DEBRIEF - PROGRESS 2/4" &&
+      lens.body[0] === "WENT WELL" &&
+      lens.body.includes("DO DIFFERENTLY"),
+    describeLens(lens),
+  );
+  lens = await gesture(live, lens.id, ["down"]);
   await shoot(live, "live-08-promised.png");
   check(
-    "08 down shows the commitments",
-    lens.title === "DEBRIEF - PROGRESS 2/3" &&
+    "08 down again shows the commitments",
+    lens.title === "DEBRIEF - PROGRESS 3/4" &&
       lens.body[0] === "PROMISED" &&
       lens.body.slice(1).every((line) => /^(Me|Them): /.test(line)),
     describeLens(lens),
@@ -325,8 +337,8 @@ try {
   lens = await gesture(live, lens.id, ["down"]);
   await shoot(live, "live-08-playbook.png");
   check(
-    "08 down again shows the playbook page",
-    lens.title === "DEBRIEF - PROGRESS 3/3" &&
+    "08 down once more shows the playbook page",
+    lens.title === "DEBRIEF - PROGRESS 4/4" &&
       lens.body[0] === "FOR YOUR PLAYBOOK" &&
       lens.body[1]?.startsWith("- ") === true,
     describeLens(lens),

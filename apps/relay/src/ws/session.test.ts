@@ -4,6 +4,8 @@ import {
   FIXTURE_DEBRIEF,
   parseClientMessage,
   type ServerMessage,
+  type SpeakerRole,
+  tagFrame,
 } from "@backchannel/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { openDatabase } from "../db/database";
@@ -75,6 +77,7 @@ beforeEach(() => {
       deckUrl: null,
       researchTimeoutMs: 8_000,
       live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
+      demoMeeting: true,
     },
   );
   pairDevice("demo");
@@ -614,6 +617,24 @@ describe("session audio", () => {
     logged.mockRestore();
   });
 
+  test("audio_cancel aborts the recording and replies nothing, so no brief starts", async () => {
+    const streams = stubStt(async () => "Tim Cook from Apple, I want an internship");
+    const client = await readySession();
+    await client.receive({ type: "audio_start" });
+    await client.session.receiveAudio(FRAME);
+    await client.receive({ type: "audio_cancel" });
+    await client.session.receiveAudio(FRAME);
+    await client.receive({ type: "audio_cancel" });
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    expect(streams.map(({ written, aborted }) => ({ written, aborted }))).toEqual([
+      { written: [3200], aborted: true },
+    ]);
+    expect(client.sent).toEqual([]);
+    await client.receive({ type: "audio_stop" });
+    expect(client.sent).toEqual([{ type: "error", code: "bad_message", message: "Not recording" }]);
+  });
+
   test("disposing the session aborts an open stream", async () => {
     const streams = stubStt();
     const client = await readySession();
@@ -662,6 +683,51 @@ describe("session live conversation", () => {
       TOO_SHORT,
       { type: "error", code: "bad_message", message: "No conversation" },
     ]);
+  });
+
+  function recordLiveWrites(): Array<[number, SpeakerRole]> {
+    const writes: Array<[number, SpeakerRole]> = [];
+    const { live } = sessionDeps(services, execution);
+    useDeps({
+      live: {
+        ...live,
+        write: (uid, pcm, role) => {
+          writes.push([pcm.byteLength, role]);
+          live.write(uid, pcm, role);
+        },
+      },
+    });
+    return writes;
+  }
+
+  test("a role-tagged live_start strips each frame's role byte and passes the role on", async () => {
+    scriptLive({ afterFrames: 2, speaker: 0, text: "Why Copilot?", final: true, turnEnd: true });
+    const writes = recordLiveWrites();
+    const client = await readySession();
+    await client.receive({ type: "live_start", briefId: null, roleTagged: true });
+    await client.session.receiveAudio(tagFrame("other", FRAME));
+    await client.session.receiveAudio(tagFrame("other", FRAME));
+    await vi.advanceTimersByTimeAsync(1_500);
+
+    expect(writes).toEqual([
+      [3200, "other"],
+      [3200, "other"],
+    ]);
+    expect(client.sent.at(-1)).toEqual({
+      type: "heard",
+      speaker: "them",
+      text: "Why Copilot?",
+      final: true,
+    });
+  });
+
+  test("a live_start without roleTagged passes every byte on as audio of unknown role", async () => {
+    const writes = recordLiveWrites();
+    const client = await readySession();
+    await client.receive({ type: "live_start", briefId: null });
+    await client.session.receiveAudio(tagFrame("self", FRAME));
+
+    expect(writes).toEqual([[3201, "unknown"]]);
   });
 
   test("a conversation takes audio past the 60-second cap of a command", async () => {
@@ -796,6 +862,8 @@ describe("session live conversation", () => {
 });
 
 describe("session debrief", () => {
+  beforeEach(() => services.fakes.telegram?.reachWearer("demo"));
+
   const CONVERSATION: ScriptedSegment[] = [
     {
       afterFrames: 1,

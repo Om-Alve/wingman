@@ -87,6 +87,24 @@ describe("fitLines", () => {
     expect(fitLines(["abcdefghij", "klm"], 1, 10)).toEqual(["abcdefg..."]);
   });
 
+  test("cuts a full last line on a word boundary, never inside a word like failur...", () => {
+    const recap = wrap(
+      "Satya doubted a sample, and urged leading with failure data from outside teams.",
+    );
+    expect(recap).toEqual([
+      "Satya doubted a sample, and urged leading with failure",
+      "data from outside teams.",
+    ]);
+    expect(fitLines(recap, 1)).toEqual(["Satya doubted a sample, and urged leading with..."]);
+    expect(fitLines(["Keep it short, leading with failure data", "now"], 1, 30)).toEqual([
+      "Keep it short, leading with...",
+    ]);
+  });
+
+  test("cuts a single word longer than the line inside it, because nothing else fits", () => {
+    expect(fitLines(["abcdefghijklmnop", "more"], 1, 10)).toEqual(["abcdefg..."]);
+  });
+
   test("a zero budget keeps nothing", () => {
     expect(fitLines(["one"], 0)).toEqual([]);
   });

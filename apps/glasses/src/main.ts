@@ -1,9 +1,15 @@
-import { type ClientMessage, PROTOCOL_VERSION } from "@backchannel/shared";
+import { type ClientMessage, PROTOCOL_VERSION, speakerRoleOf } from "@backchannel/shared";
 import { waitForEvenAppBridge } from "@evenrealities/even_hub_sdk";
 import { devSay, sayOnLink } from "./app/dev-say";
 import { type AppEvent, type Effect, reduce } from "./app/reduce";
 import { render } from "./app/render";
-import { type AppState, initialState, type LinkStatus, shouldForwardAudio } from "./app/state";
+import {
+  type AppState,
+  initialState,
+  type LinkStatus,
+  outgoingFrame,
+  shouldForwardAudio,
+} from "./app/state";
 import { diffPage, type PageSpec } from "./display/page-spec";
 import { createSdkDisplay } from "./display/sdk-display";
 import { toInput } from "./input/input";
@@ -119,6 +125,8 @@ async function main(): Promise<void> {
   let shown = render(state);
   let connection = NO_CONNECTION;
   let audioSent = { frames: 0, bytes: 0 };
+  // Frames per speakerRole value as the SDK delivered it, logged when a conversation ends.
+  let rolesSeen: Record<string, number> = {};
   let say = devSay(params, import.meta.env.DEV);
   // Set only while the dev image picker dispatches scan_start, so its scan reads the file.
   let devImage: Promise<ImageAsset | null> | null = null;
@@ -168,11 +176,14 @@ async function main(): Promise<void> {
   const dispatch = (event: AppEvent) => {
     // A recording and a live conversation both end when the gate closes.
     const wasForwarding = shouldForwardAudio(state);
+    const wasLive = state.screen.kind === "live";
     const step = reduce(state, event);
     state = step.state;
     if (wasForwarding && !shouldForwardAudio(state)) {
       console.log(`[backchannel] audio sent ${audioSent.frames} frames ${audioSent.bytes} bytes`);
+      if (wasLive) console.log(`[backchannel] speaker roles ${JSON.stringify(rolesSeen)}`);
       audioSent = { frames: 0, bytes: 0 };
+      rolesSeen = {};
     }
     const spec = render(state);
     if (diffPage(shown, spec).kind !== "none") {
@@ -310,10 +321,13 @@ async function main(): Promise<void> {
 
   bridge.onEvenHubEvent((event) => {
     if (event.audioEvent) {
-      if (!shouldForwardAudio(state)) return;
-      const pcm = event.audioEvent.audioPcm;
-      connection.sendAudio(pcm);
+      const { audioPcm: pcm, speakerRole } = event.audioEvent;
+      const frame = outgoingFrame(state, pcm, speakerRoleOf(speakerRole));
+      if (frame === null) return;
+      connection.sendAudio(frame);
       audioSent = { frames: audioSent.frames + 1, bytes: audioSent.bytes + pcm.byteLength };
+      const seen = String(speakerRole);
+      rolesSeen = { ...rolesSeen, [seen]: (rolesSeen[seen] ?? 0) + 1 };
       return;
     }
     const input = toInput(event);

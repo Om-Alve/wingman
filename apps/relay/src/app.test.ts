@@ -43,6 +43,7 @@ beforeEach(() => {
     deckUrl: null,
     researchTimeoutMs: 8_000,
     live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
+    demoMeeting: true,
   });
 });
 
@@ -84,6 +85,7 @@ describe("relay app", () => {
       deckUrl: null,
       researchTimeoutMs: 8_000,
       live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
+      demoMeeting: true,
     });
     const app = appWith(true);
     const health = await app.request("/health");
@@ -117,6 +119,7 @@ describe("relay app", () => {
       deckUrl: null,
       researchTimeoutMs: 8_000,
       live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
+      demoMeeting: true,
     });
     const app = appWith(true);
     const health = await app.request("/health");
@@ -143,6 +146,7 @@ describe("relay app", () => {
       deckUrl: null,
       researchTimeoutMs: 8_000,
       live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
+      demoMeeting: true,
     });
     const health = await appWith(false).request("/health");
     expect(await health.json()).toMatchObject({
@@ -175,6 +179,7 @@ describe("relay app", () => {
       deckUrl: null,
       researchTimeoutMs: 8_000,
       live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
+      demoMeeting: true,
     });
     const health = await appWith(false).request("/health");
     expect(await health.json()).toMatchObject({
@@ -196,6 +201,7 @@ describe("relay app", () => {
       deckUrl: null,
       researchTimeoutMs: 8_000,
       live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
+      demoMeeting: true,
     });
     const health = await appWith(false).request("/health");
     expect(await health.json()).toMatchObject({
@@ -222,6 +228,7 @@ describe("relay app", () => {
       deckUrl: null,
       researchTimeoutMs: 8_000,
       live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
+      demoMeeting: true,
     });
     const health = await appWith(false).request("/health");
     expect(await health.json()).toMatchObject({
@@ -248,6 +255,7 @@ describe("relay app", () => {
       deckUrl: null,
       researchTimeoutMs: 8_000,
       live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
+      demoMeeting: true,
     };
     services = createServices(openDatabase(":memory:"), deps, config);
     expect(await (await appWith(false).request("/health")).json()).toMatchObject({

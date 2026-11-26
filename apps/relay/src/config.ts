@@ -65,6 +65,8 @@ export type Config = {
   deckUrl: string | null;
   researchTimeoutMs: number;
   live: LiveConfig;
+  // The fake calendar invents a meeting with Alex Chen. Meaningless with a real calendar.
+  demoMeeting: boolean;
 };
 
 export function miniappUrl(publicUrl: string): string {
@@ -252,6 +254,10 @@ const EnvSchema = z
       .int({ error: "must be an integer" })
       .min(0, { error: "must be zero or a positive number of milliseconds" })
       .default(4_000),
+    DEMO_MEETING: z
+      .enum(["1", "0", "true", "false"], { error: "must be 1, 0, true, or false" })
+      .default("false")
+      .transform((flag) => flag === "1" || flag === "true"),
   })
   .superRefine((env, ctx) => {
     const token = env.TELEGRAM_BOT_TOKEN !== undefined;
@@ -348,6 +354,7 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     LIVE_MAX_MINUTES: unlessBlank(env.LIVE_MAX_MINUTES),
     CUE_DEBOUNCE_MS: unlessBlank(env.CUE_DEBOUNCE_MS),
     CUE_MIN_GAP_MS: unlessBlank(env.CUE_MIN_GAP_MS),
+    DEMO_MEETING: unlessBlank(env.DEMO_MEETING),
   });
   if (!parsed.success) {
     return {
@@ -426,6 +433,7 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
         cueDebounceMs: parsed.data.CUE_DEBOUNCE_MS,
         cueMinGapMs: parsed.data.CUE_MIN_GAP_MS,
       },
+      demoMeeting: parsed.data.DEMO_MEETING,
     },
   };
 }

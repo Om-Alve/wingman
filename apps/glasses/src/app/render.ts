@@ -173,6 +173,21 @@ function bullet(text: string, mark = BULLET, maxLines = ITEM_LINES): string[] {
   );
 }
 
+// Each item whole while it fits. The first that does not is cut to the lines left, on a word
+// boundary, and the items after it are left out.
+function stackBullets(texts: readonly string[], budget: number, mark = BULLET): string[] {
+  const lines: string[] = [];
+  for (const text of texts) {
+    const left = budget - lines.length;
+    if (left <= 0) break;
+    lines.push(...bullet(text, mark, left));
+  }
+  return lines;
+}
+
+const bulletLines = (texts: readonly string[], mark = BULLET): number =>
+  texts.reduce((total, text) => total + wrap(text, LINE_CHARS - mark.length).length, 0);
+
 // Hands out lines one at a time to each block that still wants one, so blocks share fairly.
 function allot(sizes: readonly number[], budget: number): number[] {
   const given = sizes.map(() => 0);
@@ -220,14 +235,9 @@ function whoPage(brief: Brief): string[] {
   return [...head, ...fitLines([...hooks, ...history], BODY_LINES - head.length)];
 }
 
-// The angle is the page's only block, so its lines share the whole body instead of two each.
+// The angle is the page's only block, so each line gets the lines it needs, in order.
 function anglePage(brief: Brief): string[] {
-  const sizes = brief.angle.map((line) => wrap(line, LINE_CHARS - BULLET.length).length);
-  const shares = allot(sizes, BODY_LINES - 1);
-  return [
-    "YOUR ANGLE",
-    ...brief.angle.flatMap((line, index) => bullet(line, BULLET, shares[index] ?? 0)),
-  ];
+  return ["YOUR ANGLE", ...stackBullets(brief.angle, BODY_LINES - 1)];
 }
 
 function sayPage(brief: Brief): string[] {
@@ -308,7 +318,9 @@ function liveTop(screen: LiveScreen): string[] {
   if (screen.phase === "ending") return ["Ending..."];
   if (screen.cueRequestedAtMs !== null) return ["Thinking..."];
   if (screen.cue !== null) {
-    return [CUE_LABELS[screen.cue.kind], ...fitLines(wrap(screen.cue.text), CUE_LINES)];
+    const { cue, earlier } = screen.cue;
+    const label = `${CUE_LABELS[cue.kind]}${earlier ? " (earlier)" : ""}`;
+    return [label, ...fitLines(wrap(cue.text), CUE_LINES)];
   }
   return [screen.phase === "starting" ? "Starting..." : "Listening..."];
 }
@@ -344,23 +356,32 @@ const WRAPPING: Content = {
   hint: "2xTap skip",
 };
 
-const RECAP_LINES = 2;
+// The recap and the next step are what the wearer reads first, so they get a page of their own.
+const RECAP_LINES = 4;
+const NEXT_LINES = 3;
 const WENT_WELL = "+ ";
 
 function summaryPage(debrief: Debrief): string[] {
-  const [wentWell] = debrief.wentWell;
-  const [improve] = debrief.improve;
   const recap = fitLines(wrap(debrief.recap), RECAP_LINES);
-  const blocks = [
-    wentWell === undefined ? [] : bullet(wentWell, WENT_WELL),
-    improve === undefined ? [] : bullet(improve),
-    debrief.nextStep === "" ? [] : fitLines(wrap(`Next: ${debrief.nextStep}`), ITEM_LINES),
-  ];
+  const next =
+    debrief.nextStep === "" ? [] : fitLines(wrap(`Next: ${debrief.nextStep}`), NEXT_LINES);
+  const blank = next.length > 0 && recap.length + next.length < BODY_LINES ? [""] : [];
+  return [...recap, ...blank, ...next];
+}
+
+function notesPage(debrief: Debrief): string[] {
+  const sections = [
+    { title: "WENT WELL", texts: debrief.wentWell, mark: WENT_WELL },
+    { title: "DO DIFFERENTLY", texts: debrief.improve, mark: BULLET },
+  ].filter((section) => section.texts.length > 0);
   const shares = allot(
-    blocks.map((block) => block.length),
-    BODY_LINES - recap.length,
+    sections.map(({ texts, mark }) => 1 + bulletLines(texts, mark)),
+    BODY_LINES,
   );
-  return [...recap, ...blocks.flatMap((block, index) => fitLines(block, shares[index] ?? 0))];
+  return sections.flatMap(({ title, texts, mark }, index) => [
+    title,
+    ...stackBullets(texts, (shares[index] ?? 1) - 1, mark),
+  ]);
 }
 
 function promisedPage(debrief: Debrief): string[] {
@@ -374,16 +395,12 @@ function promisedPage(debrief: Debrief): string[] {
 }
 
 function playbookPage(debrief: Debrief): string[] {
-  return [
-    "FOR YOUR PLAYBOOK",
-    ...debrief.lessons.flatMap((lesson) => bullet(lesson)),
-    ...debrief.wentWell.slice(1).flatMap((line) => bullet(line, WENT_WELL)),
-    ...debrief.improve.slice(1).flatMap((line) => bullet(line)),
-  ];
+  return ["FOR YOUR PLAYBOOK", ...stackBullets(debrief.lessons, BODY_LINES - 1)];
 }
 
 const DEBRIEF_PAGE_BODIES: Record<DebriefPage, (debrief: Debrief) => string[]> = {
   summary: summaryPage,
+  notes: notesPage,
   promised: promisedPage,
   playbook: playbookPage,
 };

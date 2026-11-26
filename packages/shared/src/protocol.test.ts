@@ -8,6 +8,9 @@ import {
   PROTOCOL_VERSION,
   parseClientMessage,
   parseServerMessage,
+  speakerRoleOf,
+  tagFrame,
+  untagFrame,
 } from "./index";
 
 type ByType<U extends { type: string }> = { [K in U["type"]]: Extract<U, { type: K }> };
@@ -33,6 +36,7 @@ const clientMessages: ByType<ClientMessage> = {
   utterance: { type: "utterance", text: "Elena from TonX, I want a Demo Day slot" },
   audio_start: { type: "audio_start" },
   audio_stop: { type: "audio_stop" },
+  audio_cancel: { type: "audio_cancel" },
   execute: { type: "execute", planId: "plan_1", itemIds: ["tg", "log"] },
   discard: { type: "discard", planId: "plan_1" },
   live_start: { type: "live_start", briefId: "brief-elena-volkova" },
@@ -117,12 +121,52 @@ describe("round trip", () => {
     expect(parseClientMessage(encodeMessage(message))).toEqual({ ok: true, message });
   });
 
+  test("live_start carries roleTagged when the frames carry a speaker role byte", () => {
+    const message: ClientMessage = { type: "live_start", briefId: null, roleTagged: true };
+    expect(parseClientMessage(encodeMessage(message))).toEqual({ ok: true, message });
+    expect(parseClientMessage('{"type":"live_start","briefId":null}')).toEqual({
+      ok: true,
+      message: { type: "live_start", briefId: null },
+    });
+  });
+
   test.each(Object.values(clientMessages))("client $type", (message) => {
     expect(parseClientMessage(encodeMessage(message))).toEqual({ ok: true, message });
   });
 
   test.each(Object.values(serverMessages))("server $type", (message) => {
     expect(parseServerMessage(encodeMessage(message))).toEqual({ ok: true, message });
+  });
+});
+
+describe("role-tagged live frames", () => {
+  const PCM = new Uint8Array([10, 20, 30, 40]);
+
+  test.each([
+    ["unknown", [0, 10, 20, 30, 40]],
+    ["self", [1, 10, 20, 30, 40]],
+    ["other", [2, 10, 20, 30, 40]],
+  ] as const)("a %s frame is its role byte followed by the PCM", (role, bytes) => {
+    expect([...tagFrame(role, PCM)]).toEqual(bytes);
+    expect(untagFrame(tagFrame(role, PCM))).toEqual({ role, pcm: PCM });
+  });
+
+  test("an unknown role byte reads as unknown and keeps the PCM", () => {
+    expect(untagFrame(new Uint8Array([7, 10, 20]))).toEqual({
+      role: "unknown",
+      pcm: new Uint8Array([10, 20]),
+    });
+  });
+
+  test.each([
+    ["self", "self"],
+    ["other", "other"],
+    ["unknown", "unknown"],
+    ["Self", "unknown"],
+    [undefined, "unknown"],
+    [2, "unknown"],
+  ] as const)("the SDK role %j reads as %s", (value, role) => {
+    expect(speakerRoleOf(value)).toBe(role);
   });
 });
 

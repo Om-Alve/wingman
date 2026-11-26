@@ -341,6 +341,12 @@ function liveResults(
   });
 }
 
+// The span liveResults gives the words from index first to index last.
+const spoken = (first: number, last: number) => ({
+  startSec: first * 0.4,
+  endSec: last * 0.4 + 0.3,
+});
+
 const utteranceEnd = (lastWordEnd: number) =>
   JSON.stringify({ type: "UtteranceEnd", channel: [0, 1], last_word_end: lastWordEnd });
 
@@ -427,10 +433,10 @@ describe("Deepgram live stream", () => {
     await until(() => segments.length === 4);
 
     expect(segments).toEqual([
-      { speaker: 1, text: "So", final: false, turnEnd: false },
-      { speaker: 1, text: "So what", final: false, turnEnd: false },
-      { speaker: 1, text: "So what brings", final: true, turnEnd: false },
-      { speaker: 1, text: "you here?", final: true, turnEnd: true },
+      { speaker: 1, text: "So", final: false, turnEnd: false, span: spoken(0, 0) },
+      { speaker: 1, text: "So what", final: false, turnEnd: false, span: spoken(0, 1) },
+      { speaker: 1, text: "So what brings", final: true, turnEnd: false, span: spoken(0, 2) },
+      { speaker: 1, text: "you here?", final: true, turnEnd: true, span: spoken(0, 1) },
     ]);
     expect(errors).toEqual([]);
     await stream.close();
@@ -454,8 +460,8 @@ describe("Deepgram live stream", () => {
     await until(() => segments.length === 2);
 
     expect(segments).toEqual([
-      { speaker: 0, text: "Thanks.", final: true, turnEnd: false },
-      { speaker: 1, text: "Sure, anytime.", final: true, turnEnd: true },
+      { speaker: 0, text: "Thanks.", final: true, turnEnd: false, span: spoken(0, 0) },
+      { speaker: 1, text: "Sure, anytime.", final: true, turnEnd: true, span: spoken(1, 2) },
     ]);
     await stream.close();
   });
@@ -488,9 +494,9 @@ describe("Deepgram live stream", () => {
     await new Promise((resolve) => setTimeout(resolve, 30));
 
     expect(segments).toEqual([
-      { speaker: 1, text: "Right.", final: true, turnEnd: false },
+      { speaker: 1, text: "Right.", final: true, turnEnd: false, span: spoken(0, 0) },
       { speaker: 1, text: "", final: true, turnEnd: true },
-      { speaker: 0, text: "Okay.", final: true, turnEnd: true },
+      { speaker: 0, text: "Okay.", final: true, turnEnd: true, span: spoken(0, 0) },
     ]);
     await stream.close();
   });
@@ -507,7 +513,7 @@ describe("Deepgram live stream", () => {
     await until(() => segments.length === 2);
 
     expect(segments).toEqual([
-      { speaker: 1, text: "Right.", final: true, turnEnd: false },
+      { speaker: 1, text: "Right.", final: true, turnEnd: false, span: spoken(0, 0) },
       { speaker: 1, text: "", final: true, turnEnd: true },
     ]);
     await stream.close();

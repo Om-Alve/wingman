@@ -4,17 +4,23 @@ import type { CueDraft, CueTrigger } from "../ports/cue";
 // something after it started.
 type Run = { trigger: CueTrigger; themVersion: number };
 
+// A turn that ends too soon after the last cue waits for the gap to end instead of being
+// dropped, and then runs once with the newest transcript.
 export type CueState =
   | { kind: "idle" }
+  | { kind: "waiting"; untilMs: number }
   | { kind: "generating"; run: Run }
   | { kind: "generating_dirty"; run: Run; next: CueTrigger };
 
 export type CueEvent =
   | { type: "trigger"; trigger: CueTrigger }
+  | { type: "gap_ended" }
   | { type: "finished"; draft: CueDraft | null };
 
 export type CueEffect =
   | { type: "generate"; trigger: CueTrigger }
+  | { type: "wait"; untilMs: number }
+  | { type: "cancel_wait" }
   | { type: "send"; draft: CueDraft };
 
 export type CueContext = {
@@ -46,12 +52,14 @@ function merge(a: CueTrigger, b: CueTrigger): CueTrigger {
   return a === "requested" || b === "requested" ? "requested" : "them_spoke";
 }
 
-function tooSoon(trigger: CueTrigger, context: CueContext): boolean {
-  return (
-    trigger === "them_spoke" &&
-    context.lastCueAtMs !== null &&
-    context.nowMs - context.lastCueAtMs < context.minGapMs
-  );
+// A request runs at once. The other person's turn runs at once unless the last cue is too recent.
+function startOrWait(trigger: CueTrigger, context: CueContext): CueStep {
+  const { lastCueAtMs, nowMs, minGapMs } = context;
+  if (trigger === "requested" || lastCueAtMs === null || nowMs - lastCueAtMs >= minGapMs) {
+    return generate(trigger, context.themVersion);
+  }
+  const untilMs = lastCueAtMs + minGapMs;
+  return { state: { kind: "waiting", untilMs }, effects: [{ type: "wait", untilMs }] };
 }
 
 const SIMILAR_SHARE = 0.7;
@@ -141,11 +149,16 @@ function isRepeat(draft: CueDraft, earlier: readonly string[], requested: boolea
   return !requested && repeatsEarlier(draft.text, earlier);
 }
 
+// A request during the wait sees the same transcript the deferred run would, so it replaces it.
 function onTrigger(state: CueState, trigger: CueTrigger, context: CueContext): CueStep {
-  if (tooSoon(trigger, context)) return stay(state);
   switch (state.kind) {
     case "idle":
-      return generate(trigger, context.themVersion);
+      return startOrWait(trigger, context);
+    case "waiting": {
+      if (trigger === "them_spoke") return stay(state);
+      const step = generate(trigger, context.themVersion);
+      return { state: step.state, effects: [{ type: "cancel_wait" }, ...step.effects] };
+    }
     case "generating":
       return stay({ kind: "generating_dirty", run: state.run, next: trigger });
     case "generating_dirty":
@@ -153,15 +166,19 @@ function onTrigger(state: CueState, trigger: CueTrigger, context: CueContext): C
   }
 }
 
+function onGapEnded(state: CueState, context: CueContext): CueStep {
+  return state.kind === "waiting" ? generate("them_spoke", context.themVersion) : stay(state);
+}
+
 // A result is stale once the other person said more after its run started. A request is never
 // left without an answer: a stale run is redone, and an empty one becomes NOTHING_NEW.
 function onFinished(state: CueState, draft: CueDraft | null, context: CueContext): CueStep {
-  if (state.kind === "idle") return stay(state);
+  if (state.kind === "idle" || state.kind === "waiting") return stay(state);
   const dirty = state.kind === "generating_dirty";
   const requested = state.run.trigger === "requested" || (dirty && state.next === "requested");
   if (context.themVersion !== state.run.themVersion) {
     if (!dirty && !requested) return stay(IDLE);
-    return generate(requested ? "requested" : "them_spoke", context.themVersion);
+    return startOrWait(requested ? "requested" : "them_spoke", context);
   }
   const usable = draft !== null && !isRepeat(draft, context.earlier, requested) ? draft : null;
   const answer = usable ?? (requested ? NOTHING_NEW : null);
@@ -169,7 +186,12 @@ function onFinished(state: CueState, draft: CueDraft | null, context: CueContext
 }
 
 export function stepCue(state: CueState, event: CueEvent, context: CueContext): CueStep {
-  return event.type === "trigger"
-    ? onTrigger(state, event.trigger, context)
-    : onFinished(state, event.draft, context);
+  switch (event.type) {
+    case "trigger":
+      return onTrigger(state, event.trigger, context);
+    case "gap_ended":
+      return onGapEnded(state, context);
+    case "finished":
+      return onFinished(state, event.draft, context);
+  }
 }

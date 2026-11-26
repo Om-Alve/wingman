@@ -41,7 +41,10 @@ const DIRTY_REQUEST: CueState = {
   next: "requested",
 };
 
+const WAITING: CueState = { kind: "waiting", untilMs: 11_000 };
+
 const THEM_SPOKE: CueEvent = { type: "trigger", trigger: "them_spoke" };
+const GAP_ENDED: CueEvent = { type: "gap_ended" };
 const REQUESTED: CueEvent = { type: "trigger", trigger: "requested" };
 const finished = (draft: CueDraft | null): CueEvent => ({ type: "finished", draft });
 
@@ -66,11 +69,53 @@ describe("stepCue", () => {
       { state: GENERATING_THEM, effects: [{ type: "generate", trigger: "them_spoke" }] },
     ],
     [
-      "idle, them spoke inside the gap: skipped",
+      "idle, them spoke inside the gap: deferred to the end of the gap, not dropped",
       IDLE,
       THEM_SPOKE,
       RECENT_CUE,
-      { state: IDLE, effects: [] },
+      { state: WAITING, effects: [{ type: "wait", untilMs: 11_000 }] },
+    ],
+    [
+      "waiting, them spoke again: still one deferred run",
+      WAITING,
+      THEM_SPOKE,
+      RECENT_CUE,
+      { state: WAITING, effects: [] },
+    ],
+    [
+      "waiting, the gap ends: generate with the newest transcript",
+      WAITING,
+      GAP_ENDED,
+      { ...RECENT_CUE, nowMs: 11_000, themVersion: 5 },
+      {
+        state: { kind: "generating", run: { trigger: "them_spoke", themVersion: 5 } },
+        effects: [{ type: "generate", trigger: "them_spoke" }],
+      },
+    ],
+    [
+      "waiting, requested: the request runs at once and replaces the deferred run",
+      WAITING,
+      REQUESTED,
+      RECENT_CUE,
+      {
+        state: GENERATING_REQUEST,
+        effects: [{ type: "cancel_wait" }, { type: "generate", trigger: "requested" }],
+      },
+    ],
+    [
+      "waiting, a late result: ignored",
+      WAITING,
+      finished(ASK),
+      {},
+      { state: WAITING, effects: [] },
+    ],
+    ["idle, a stale gap end: ignored", IDLE, GAP_ENDED, {}, { state: IDLE, effects: [] }],
+    [
+      "generating, a stale gap end: ignored",
+      GENERATING_THEM,
+      GAP_ENDED,
+      {},
+      { state: GENERATING_THEM, effects: [] },
     ],
     [
       "idle, requested inside the gap: generate",
@@ -94,11 +139,11 @@ describe("stepCue", () => {
       { state: DIRTY_REQUEST, effects: [] },
     ],
     [
-      "generating, them spoke inside the gap: unchanged",
+      "generating, them spoke inside the gap: dirty, so the turn is not dropped",
       GENERATING_THEM,
       THEM_SPOKE,
       RECENT_CUE,
-      { state: GENERATING_THEM, effects: [] },
+      { state: DIRTY_THEM, effects: [] },
     ],
     [
       "dirty, them spoke after a request: the request stays",
@@ -196,6 +241,23 @@ describe("stepCue", () => {
       {
         state: { kind: "generating", run: { trigger: "them_spoke", themVersion: 4 } },
         effects: [{ type: "generate", trigger: "them_spoke" }],
+      },
+    ],
+    [
+      "dirty, stale result inside the gap: wait for the gap to end",
+      DIRTY_THEM,
+      finished(ASK),
+      { ...THEM_SAID_MORE, ...RECENT_CUE },
+      { state: WAITING, effects: [{ type: "wait", untilMs: 11_000 }] },
+    ],
+    [
+      "dirty with a request, stale result inside the gap: generate for the request at once",
+      DIRTY_REQUEST,
+      finished(ASK),
+      { ...THEM_SAID_MORE, ...RECENT_CUE },
+      {
+        state: { kind: "generating", run: { trigger: "requested", themVersion: 4 } },
+        effects: [{ type: "generate", trigger: "requested" }],
       },
     ],
     [

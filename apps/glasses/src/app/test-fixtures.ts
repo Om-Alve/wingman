@@ -2,15 +2,22 @@ import {
   type ActionPlan,
   type ContactDossier,
   type ConversationSummary,
+  type Cue,
   FIXTURE_CONTACTS,
   fixtureRadar,
   type RadarSnapshot,
 } from "@backchannel/shared";
-import type { AppState, Screen } from "./state";
+import type { AppState, Screen, ShownCue } from "./state";
 
 export const NOW_MS = Date.parse("2026-11-25T10:00:00.000Z");
 export const RADAR = fixtureRadar(new Date(NOW_MS));
 export const NO_MEETING: RadarSnapshot = { ...RADAR, nextUp: null };
+
+export const shown = (cue: Cue, atMs = NOW_MS, earlier = false): ShownCue => ({
+  cue,
+  atMs,
+  earlier,
+});
 
 // Newest first, as the relay sends them: today, yesterday, and five days ago.
 export const RECENT: ConversationSummary[] = [

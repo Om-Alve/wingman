@@ -1,4 +1,4 @@
-import type { Brief, ContactDossier, Cue, Speaker } from "@backchannel/shared";
+import type { Brief, ContactDossier, Cue, Speaker, SpeakerRole } from "@backchannel/shared";
 import type { WearerProfile } from "../ports/research";
 
 export type SpeakerMap = { wearer: number | null };
@@ -37,7 +37,35 @@ export function mapSpeaker(
   return { speaker: id === map.wearer ? "me" : "them", map };
 }
 
+// The Even app's role for the audio outranks the diarization label when it knows. A wearer
+// it recognises also names the wearer's label, so later segments it cannot place map right.
+export function resolveSpeaker(
+  map: SpeakerMap,
+  id: number | null,
+  role: SpeakerRole,
+): { speaker: Speaker; map: SpeakerMap } {
+  switch (role) {
+    case "self":
+      return { speaker: "me", map: map.wearer === null && id !== null ? { wearer: id } : map };
+    case "other":
+      return { speaker: "them", map };
+    case "unknown":
+      return mapSpeaker(map, id);
+  }
+}
+
 export type FinalSegment = { speaker: Speaker; text: string; turnEnd: boolean };
+
+// The speaker's current turn with one more segment, as addFinal would join it.
+export function turnSoFar(
+  turns: readonly Turn[],
+  turnOpen: boolean,
+  speaker: Speaker,
+  text: string,
+): string {
+  const last = turns.at(-1);
+  return turnOpen && last !== undefined && last.speaker === speaker ? `${last.text} ${text}` : text;
+}
 
 export function addFinal(
   turns: readonly Turn[],

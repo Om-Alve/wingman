@@ -24,17 +24,32 @@ const rangeOf = (startIso: string, endIso: string): Range => ({
   end: Date.parse(endIso),
 });
 
-export function createFakeCalendar({ now }: { now: () => Date }): FakeCalendar {
+// demoMeeting invents a meeting with Alex Chen eight minutes from now, for every wearer, so a
+// demo has someone to brief. Without it the fake calendar holds only the holds it was given.
+export function createFakeCalendar({
+  now,
+  demoMeeting,
+}: {
+  now: () => Date;
+  demoMeeting: boolean;
+}): FakeCalendar {
   const events: HeldEvent[] = [];
 
   function meetingStart(at: Date): number {
     return at.getTime() + FAKE_MEETING_LEAD_MS;
   }
 
+  function meetings(): Range[] {
+    if (!demoMeeting) return [];
+    const start = meetingStart(now());
+    return [{ start, end: start + FAKE_MEETING_LENGTH_MS }];
+  }
+
   return {
     events,
 
     async nextMeeting(_uid, at) {
+      if (!demoMeeting) return null;
       return {
         startsAtIso: new Date(meetingStart(at)).toISOString(),
         attendeeName: "Alex Chen",
@@ -43,9 +58,8 @@ export function createFakeCalendar({ now }: { now: () => Date }): FakeCalendar {
 
     async isFree(uid, startIso, endIso) {
       const wanted = rangeOf(startIso, endIso);
-      const start = meetingStart(now());
       const busy = [
-        { start, end: start + FAKE_MEETING_LENGTH_MS },
+        ...meetings(),
         ...events
           .filter((event) => event.uid === uid)
           .map((event) => rangeOf(event.startIso, event.endIso)),

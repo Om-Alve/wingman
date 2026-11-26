@@ -7,6 +7,7 @@ import {
   type ResearchStep,
   type ServerMessage,
 } from "@backchannel/shared";
+import { lessonText } from "../playbook";
 import type { LlmPort } from "../ports/llm";
 import type {
   Finding,
@@ -65,6 +66,12 @@ export function sourcesOf(person: PersonFinding | null, findings: readonly Findi
     sources.push({ title, url });
   }
   return sources.slice(0, BRIEF_LIMITS.sources);
+}
+
+// Every writer may copy a playbook line with or without the date and name the debrief put in
+// front, so the brief keeps the lesson alone.
+export function briefLessons(lessons: readonly string[]): string[] {
+  return [...new Set(lessons.map(lessonText).filter((lesson) => lesson !== ""))];
 }
 
 type Gathered = {
@@ -219,7 +226,7 @@ export function createBriefService(deps: BriefServiceDeps): BriefService {
         opener: draft.opener,
         ask: draft.ask,
         avoid: draft.avoid,
-        lessons: draft.lessons,
+        lessons: briefLessons(draft.lessons),
         sources: sourcesOf(people, [...posts, ...x, ...web]),
         coverage: coverageOf({
           person: people !== null,

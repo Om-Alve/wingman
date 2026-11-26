@@ -27,6 +27,8 @@ const PairBodySchema = z.object({ code: z.string() });
 
 const SttScriptBodySchema = z.object({ transcripts: z.array(z.string()) });
 
+const ReachWearerBodySchema = z.object({ uid: z.string().min(1) });
+
 const DebriefLessonsBodySchema = z.object({ lessons: z.array(z.string().trim().min(1)).max(2) });
 
 const LiveScriptBodySchema = z.object({
@@ -85,6 +87,13 @@ export function createApp({
   const fakeTelegram = services.adapterModes.telegram === "fake" ? services.fakes.telegram : null;
   if (devRoutes && fakeTelegram !== null) {
     app.get("/dev/telegram/outbox", (c) => c.json({ ok: true, outbox: fakeTelegram.outbox }));
+
+    app.post("/dev/telegram/reach-wearer", async (c) => {
+      const body = ReachWearerBodySchema.safeParse(await c.req.json().catch(() => null));
+      if (!body.success) return c.json({ ok: false, error: "bad_request" }, 400);
+      fakeTelegram.reachWearer(body.data.uid);
+      return c.json({ ok: true });
+    });
   }
 
   const fakeStt = services.adapterModes.stt === "fake" ? services.fakes.stt : null;

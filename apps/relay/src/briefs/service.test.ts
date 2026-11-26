@@ -8,6 +8,7 @@ import {
   createFakeSocial,
   createResearchScript,
   type Finding,
+  type ProfilePort,
   type ResearchScriptControl,
 } from "../ports/research";
 import { type BriefStore, createBriefStore } from "../stores/briefs";
@@ -82,9 +83,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function service(llm: LlmPort = createRuleBasedLlm()) {
+function service(llm: LlmPort = createRuleBasedLlm(), profile = createFakeProfile(script)) {
   return createBriefService({
-    profile: createFakeProfile(script),
+    profile,
     research: createFakeResearch(script),
     social: createFakeSocial(script),
     llm,
@@ -96,10 +97,10 @@ function service(llm: LlmPort = createRuleBasedLlm()) {
   });
 }
 
-function start(intent: BriefIntent = TIM, llm?: LlmPort) {
+function start(intent: BriefIntent = TIM, llm?: LlmPort, profile?: ProfilePort) {
   const sent: ServerMessage[] = [];
   const controller = new AbortController();
-  const briefs = service(llm);
+  const briefs = service(llm, profile);
   const done = briefs.run(UID, intent, (message) => sent.push(message), controller.signal);
   return { sent, done, controller, briefs };
 }
@@ -324,6 +325,42 @@ describe("brief service run", () => {
     expect(sent).toEqual([...STARTED, ...TIM_DONE, WRITING[0]]);
     expect(briefs.get(UID, "brief_1")).toBeNull();
   });
+
+  test.each([
+    ["the rule-based writer", createRuleBasedLlm()],
+    [
+      "a model that copies some lines with their date and name",
+      {
+        ...createRuleBasedLlm(),
+        writeBrief: async (input) => ({
+          ...(await createRuleBasedLlm().writeBrief(input)),
+          lessons: [
+            "Nov 26 (Satya Nadella): Lead with the data.",
+            "Lead with the data.",
+            "Ask one specific question first.",
+          ],
+        }),
+      } satisfies LlmPort,
+    ],
+  ])(
+    "the brief keeps playbook lessons without their date and name, from %s",
+    async (_label, llm) => {
+      const profile: ProfilePort = {
+        ...createFakeProfile(script),
+        playbook: async () => [
+          "Nov 26 (Satya Nadella): Lead with the data.",
+          "Ask one specific question first.",
+        ],
+      };
+      const { sent, done } = start(TIM, llm, profile);
+      await vi.advanceTimersByTimeAsync(0);
+      await done;
+      expect(briefOf(sent)?.lessons).toEqual([
+        "Lead with the data.",
+        "Ask one specific question first.",
+      ]);
+    },
+  );
 
   test("an already aborted signal starts nothing", async () => {
     const sent: ServerMessage[] = [];

@@ -4,10 +4,18 @@ import { createFakeCalendar } from "./calendar";
 const NOW = new Date("2026-11-25T10:00:00.000Z");
 
 function calendar() {
-  return createFakeCalendar({ now: () => NOW });
+  return createFakeCalendar({ now: () => NOW, demoMeeting: true });
 }
 
 describe("fake calendar", () => {
+  test("without DEMO_MEETING there is no meeting and every range is free", async () => {
+    const empty = createFakeCalendar({ now: () => NOW, demoMeeting: false });
+    expect(await empty.nextMeeting("u_wearer", NOW)).toBeNull();
+    expect(
+      await empty.isFree("u_wearer", "2026-11-25T10:00:00.000Z", "2026-11-25T10:09:00.000Z"),
+    ).toBe(true);
+  });
+
   test("nextMeeting is Alex Chen 8 minutes after the given time", async () => {
     expect(await calendar().nextMeeting("u_wearer", NOW)).toEqual({
       startsAtIso: "2026-11-25T10:08:00.000Z",

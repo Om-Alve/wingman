@@ -28,6 +28,7 @@ const OFFLINE_ENV = {
   NOTION_PROFILE_PAGE_ID: "",
   X_BEARER_TOKEN: "",
   PUBLIC_URL: "",
+  DEMO_MEETING: "",
 };
 
 const results = [];

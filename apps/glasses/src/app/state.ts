@@ -1,16 +1,18 @@
-import type {
-  ActionPlan,
-  Brief,
-  ContactDossier,
-  ConversationSummary,
-  Cue,
-  Debrief,
-  Outcome,
-  PlanItem,
-  RadarSnapshot,
-  ResearchStatus,
-  ResearchStep,
-  Speaker,
+import {
+  type ActionPlan,
+  type Brief,
+  type ContactDossier,
+  type ConversationSummary,
+  type Cue,
+  type Debrief,
+  type Outcome,
+  type PlanItem,
+  type RadarSnapshot,
+  type ResearchStatus,
+  type ResearchStep,
+  type Speaker,
+  type SpeakerRole,
+  tagFrame,
 } from "@backchannel/shared";
 export const COUNTDOWN_MS = 5000;
 export const BRIEF_PAGES = 4;
@@ -66,14 +68,15 @@ export type CountdownScreen = {
 // The phone camera is open. Only this screen accepts a scan result.
 export type ScanningScreen = { kind: "scanning"; returnTo: HomeScreen };
 export type LiveView = { kind: "cue" } | { kind: "brief"; page: number };
+// earlier: the other person has said more since this cue arrived, so it answers an older line.
+export type ShownCue = { cue: Cue; atMs: number; earlier: boolean };
 export type LiveScreen = {
   kind: "live";
   briefId: string | null;
   brief: Brief | null;
   phase: "starting" | "listening" | "ending";
   view: LiveView;
-  cue: Cue | null;
-  cueAtMs: number | null;
+  cue: ShownCue | null;
   cueRequestedAtMs: number | null;
   heard: { speaker: Speaker; text: string } | null;
   startedAtMs: number;
@@ -92,7 +95,7 @@ export type Screen =
   | LiveScreen
   | WrappingScreen;
 
-export type DebriefPage = "summary" | "promised" | "playbook";
+export type DebriefPage = "summary" | "notes" | "promised" | "playbook";
 
 export type AppState = {
   nowMs: number;
@@ -160,6 +163,18 @@ export function shouldForwardAudio(state: AppState): boolean {
   return micOpen(state.screen);
 }
 
+// What goes on the wire for one mic frame: nothing once the mic is closed, the Even app's
+// speaker role in front of the PCM during a conversation, which live_start announces with
+// roleTagged, and the bare PCM for a spoken command.
+export function outgoingFrame(
+  state: AppState,
+  pcm: Uint8Array,
+  role: SpeakerRole,
+): Uint8Array | null {
+  if (!shouldForwardAudio(state)) return null;
+  return state.screen.kind === "live" ? tagFrame(role, pcm) : pcm;
+}
+
 export function baseOf(screen: Screen): BaseScreen {
   switch (screen.kind) {
     case "home":
@@ -180,11 +195,12 @@ export function baseOf(screen: Screen): BaseScreen {
 
 // Pages with nothing to show are left out. The summary always has the recap.
 export function debriefPages(debrief: Debrief): DebriefPage[] {
-  const extras = debrief.wentWell.length > 1 || debrief.improve.length > 1;
+  const notes = debrief.wentWell.length > 0 || debrief.improve.length > 0;
   return [
     "summary",
+    ...(notes ? (["notes"] as const) : []),
     ...(debrief.commitments.length > 0 ? (["promised"] as const) : []),
-    ...(debrief.lessons.length > 0 || extras ? (["playbook"] as const) : []),
+    ...(debrief.lessons.length > 0 ? (["playbook"] as const) : []),
   ];
 }
 

@@ -1,10 +1,11 @@
-import type {
-  ClientMessage,
-  ContactDossier,
-  ErrorCode,
-  ParseResult,
-  RadarSnapshot,
-  ServerMessage,
+import {
+  type ClientMessage,
+  type ContactDossier,
+  type ErrorCode,
+  type ParseResult,
+  type RadarSnapshot,
+  type ServerMessage,
+  untagFrame,
 } from "@backchannel/shared";
 import type { BriefIntent, BriefService } from "../briefs/service";
 import type { DebriefService } from "../debrief/service";
@@ -37,7 +38,7 @@ const HINT_LIMIT = 50;
 type AudioState =
   | { kind: "idle" }
   | { kind: "streaming"; stream: SttStream; bytes: number }
-  | { kind: "live"; sink: LiveSink };
+  | { kind: "live"; sink: LiveSink; roleTagged: boolean };
 
 type ReadyState = {
   kind: "ready";
@@ -117,13 +118,21 @@ async function stopAudio(ctx: ReadyContext): Promise<Reply> {
   return intents.handleUtterance(uid, text, ctx);
 }
 
+// A cancelled recording is never transcribed, so no brief starts from it.
+function cancelAudio({ ready }: ReadyContext): Reply {
+  if (ready.audio.kind !== "streaming") return null;
+  ready.audio.stream.abort();
+  ready.audio = { kind: "idle" };
+  return null;
+}
+
 // A live_start after a reconnect resumes the conversation, so it answers the same way.
-function startLive(ctx: ReadyContext, briefId: string | null): Reply {
+function startLive(ctx: ReadyContext, briefId: string | null, roleTagged: boolean): Reply {
   const { uid, ready, live } = ctx;
   if (ready.audio.kind === "streaming") ready.audio.stream.abort();
   const sink = ready.audio.kind === "live" ? ready.audio.sink : ctx.liveSink();
   const { conversationId } = live.start(uid, briefId, sink);
-  ready.audio = { kind: "live", sink };
+  ready.audio = { kind: "live", sink, roleTagged };
   return { type: "live_state", state: "listening", conversationId };
 }
 
@@ -141,13 +150,14 @@ const READY_HANDLERS: ReadyHandlers = {
   utterance: (ctx, { text }) => ctx.intents.handleUtterance(ctx.uid, text, ctx),
   audio_start: startAudio,
   audio_stop: stopAudio,
+  audio_cancel: cancelAudio,
   execute: ({ uid, execution }, { planId, itemIds }) => execution.execute(uid, planId, itemIds),
   discard: ({ uid, intents, debriefs }, { planId }) => {
     intents.discard(uid, planId);
     debriefs.drop(uid, planId);
     return null;
   },
-  live_start: (ctx, { briefId }) => startLive(ctx, briefId),
+  live_start: (ctx, { briefId, roleTagged }) => startLive(ctx, briefId, roleTagged === true),
   live_stop: stopLive,
   cue_request: ({ uid, live }) =>
     live.requestCue(uid) ? null : error("bad_message", "No conversation"),
@@ -342,7 +352,8 @@ export class Session {
     if (this.state.kind !== "ready") return;
     const { audio, uid } = this.state;
     if (audio.kind === "live") {
-      this.deps.live.write(uid, pcm);
+      const frame = audio.roleTagged ? untagFrame(pcm) : { role: "unknown" as const, pcm };
+      this.deps.live.write(uid, frame.pcm, frame.role);
       return;
     }
     if (audio.kind !== "streaming") return;

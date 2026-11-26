@@ -13,30 +13,36 @@ export type OutboxEntry =
   | { kind: "message"; toHandle: string; text: string; messageId: number }
   | { kind: "wearer"; uid: string; text: string; messageId: number };
 
-export type FakeTelegram = TelegramPort & { readonly outbox: readonly OutboxEntry[] };
+// No wearer has a chat with the fake bot until a test or a dev route says so, so a debrief
+// never offers a recap that would go nowhere.
+export type FakeTelegram = TelegramPort & {
+  readonly outbox: readonly OutboxEntry[];
+  reachWearer(uid: string): void;
+};
 
 export type FakeTelegramOptions = {
   reachable: readonly string[];
-  wearers?: "every" | readonly string[];
+  wearers?: readonly string[];
 };
 
-export function createFakeTelegram({
-  reachable,
-  wearers = "every",
-}: FakeTelegramOptions): FakeTelegram {
+export function createFakeTelegram({ reachable, wearers = [] }: FakeTelegramOptions): FakeTelegram {
   const reachableHandles = new Set(reachable.map(normalizeHandle));
-  const reachesWearer = (uid: string) => wearers === "every" || wearers.includes(uid);
+  const reachableWearers = new Set(wearers);
   const outbox: OutboxEntry[] = [];
 
   return {
     outbox,
+
+    reachWearer(uid) {
+      reachableWearers.add(uid);
+    },
 
     async canReach(handle) {
       return reachableHandles.has(normalizeHandle(handle));
     },
 
     async canReachWearer(uid) {
-      return reachesWearer(uid);
+      return reachableWearers.has(uid);
     },
 
     async sendMessage({ toHandle, text }) {
@@ -46,7 +52,7 @@ export function createFakeTelegram({
     },
 
     async sendToWearer(uid, text) {
-      if (!reachesWearer(uid)) return false;
+      if (!reachableWearers.has(uid)) return false;
       outbox.push({ kind: "wearer", uid, text, messageId: outbox.length + 1 });
       return true;
     },

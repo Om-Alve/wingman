@@ -21,7 +21,7 @@ beforeEach(() => {
   const db = openDatabase(":memory:");
   const deps = fakeDeps("2026-11-25T09:00:00.000Z");
   radarDeps = {
-    calendar: createFakeCalendar({ now: deps.now }),
+    calendar: createFakeCalendar({ now: deps.now, demoMeeting: true }),
     contacts: createContactStore(db, deps),
     conversations: createConversationStore(db),
   };

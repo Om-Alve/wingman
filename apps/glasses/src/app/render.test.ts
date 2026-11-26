@@ -33,6 +33,7 @@ import {
   RADAR,
   RECENT,
   RECENT_ONLY,
+  shown,
   stateOn,
   WITH_RECENT,
 } from "./test-fixtures";
@@ -389,10 +390,10 @@ describe("brief", () => {
       "OPEN WITH",
       "word word word word word word word word word word word",
       "word word word word word word word word word word word",
-      "word word word word word word word word word word wor...",
+      "word word word word word word word word word word...",
       "ASK",
       "ask ask ask ask ask ask ask ask ask ask ask ask ask ask",
-      "ask ask ask ask ask ask ask ask ask ask ask ask ask a...",
+      "ask ask ask ask ask ask ask ask ask ask ask ask ask...",
     ]);
     expect(lens(stateOn(briefOf(brief, 3))).body?.at(-1)).toBe("Research: rich, 1 source");
   });
@@ -435,13 +436,45 @@ describe("brief", () => {
     ]);
   });
 
+  test("two 95-character angle lines are both shown whole", () => {
+    const angle = [
+      "You build agent replay at TurboML, and he says agents need observability to be trusted at work.",
+      "Three TurboML teams run your replay tool in CI, the developer adoption his Build keynote asked.",
+    ];
+    expect(angle.map((line) => line.length)).toEqual([95, 95]);
+    expect(lens(stateOn(briefOf({ ...FIXTURE_BRIEF, angle }, 1))).body).toEqual([
+      "YOUR ANGLE",
+      "- You build agent replay at TurboML, and he says agents",
+      "  need observability to be trusted at work.",
+      "- Three TurboML teams run your replay tool in CI, the",
+      "  developer adoption his Build keynote asked.",
+    ]);
+  });
+
+  test("angle lines that need more than the page keep the earlier ones whole and cut only the last", () => {
+    const angle = [
+      "You build computer use, search, and evaluation systems at TurboML, and he is building a stack for the agentic era.",
+      "You build agent replay at TurboML, and he says agents need observability to be trusted at work.",
+      "You shipped smolGPT, a small open model, and he said small models run most agent work.",
+    ];
+    expect(lens(stateOn(briefOf({ ...FIXTURE_BRIEF, angle }, 1))).body).toEqual([
+      "YOUR ANGLE",
+      "- You build computer use, search, and evaluation systems",
+      "  at TurboML, and he is building a stack for the agentic",
+      "  era.",
+      "- You build agent replay at TurboML, and he says agents",
+      "  need observability to be trusted at work.",
+      "- You shipped smolGPT, a small open model, and he...",
+    ]);
+  });
+
   test("a long name is cut so the page marker stays", () => {
     const brief: Brief = {
       ...FIXTURE_BRIEF,
       person: { ...FIXTURE_BRIEF.person, name: "Maximiliana ".repeat(6).trim() },
     };
     expect(lens(stateOn(briefOf(brief, 1))).title).toBe(
-      "MAXIMILIANA MAXIMILIANA MAXIMILIANA MAXIMILIANA M... 2/4",
+      "MAXIMILIANA MAXIMILIANA MAXIMILIANA MAXIMILIANA... 2/4",
     );
   });
 
@@ -482,7 +515,7 @@ describe("brief", () => {
       "headline headline headline headline headline headline",
       "headline headline headline headline headline headline...",
       "Goal: goal goal goal goal goal goal goal goal goal goal",
-      "goal goal goal goal goal goal goal goal goal goal goa...",
+      "goal goal goal goal goal goal goal goal goal goal...",
     ]);
   });
 
@@ -510,7 +543,6 @@ const liveOf = (overrides: Partial<LiveScreen> = {}): LiveScreen => ({
   phase: "listening",
   view: { kind: "cue" },
   cue: null,
-  cueAtMs: null,
   cueRequestedAtMs: null,
   heard: null,
   startedAtMs: NOW_MS,
@@ -525,10 +557,29 @@ describe("live", () => {
   test.each<[string, LiveScreen, string[]]>([
     ["starting", liveOf({ phase: "starting" }), ["Starting..."]],
     ["listening with nothing yet", liveOf(), ["Listening..."]],
-    ["a cue only", liveOf({ cue: SAY_CUE }), ["SAY", "Mention the 1,200 weekly Mini App users."]],
+    [
+      "a cue only",
+      liveOf({ cue: shown(SAY_CUE) }),
+      ["SAY", "Mention the 1,200 weekly Mini App users."],
+    ],
+    [
+      "a cue shown before the newest line from them",
+      liveOf({ cue: shown(SAY_CUE, NOW_MS, true), heard: THEM }),
+      [
+        "SAY (earlier)",
+        "Mention the 1,200 weekly Mini App users.",
+        "",
+        "Them: So what are you building on the glasses?",
+      ],
+    ],
+    [
+      "an earlier ask",
+      liveOf({ cue: shown(ASK_CUE, NOW_MS, true) }),
+      ["ASK (earlier)", ASK_CUE.text],
+    ],
     [
       "a cue and the last line heard",
-      liveOf({ cue: ASK_CUE, heard: THEM }),
+      liveOf({ cue: shown(ASK_CUE), heard: THEM }),
       [
         "ASK",
         "Ask what she looks for in a Demo Day hardware team.",
@@ -543,7 +594,7 @@ describe("live", () => {
     ],
     [
       "a request pending, which replaces the cue",
-      liveOf({ cue: SAY_CUE, cueRequestedAtMs: NOW_MS, heard: THEM }),
+      liveOf({ cue: shown(SAY_CUE), cueRequestedAtMs: NOW_MS, heard: THEM }),
       ["Thinking...", "", `Them: ${THEM.text}`],
     ],
     [
@@ -556,7 +607,7 @@ describe("live", () => {
   });
 
   test("a brief page shows the same body the brief screen shows", () => {
-    const screen = liveOf({ cue: SAY_CUE, view: { kind: "brief", page: 1 } });
+    const screen = liveOf({ cue: shown(SAY_CUE), view: { kind: "brief", page: 1 } });
     expect(lens(stateOn(screen))).toEqual({
       title: "LIVE - TIM COOK",
       body: [
@@ -576,7 +627,7 @@ describe("live", () => {
   });
 
   test("ending says so and offers a way out", () => {
-    expect(lens(stateOn(liveOf({ phase: "ending", cue: SAY_CUE, heard: THEM })))).toEqual({
+    expect(lens(stateOn(liveOf({ phase: "ending", cue: shown(SAY_CUE), heard: THEM })))).toEqual({
       title: "LIVE - TIM COOK",
       body: ["Ending...", "", `Them: ${THEM.text}`],
       hint: "2xTap leave",
@@ -611,7 +662,7 @@ describe("live", () => {
     expect(text.length).toBe(CUE_MAX_CHARS);
     const heard = { speaker: "them", text: "word ".repeat(80).trim() } as const;
     const spec = render(
-      stateOn(liveOf({ cue: longest, heard }), {
+      stateOn(liveOf({ cue: shown(longest), heard }), {
         nowMs: NOW_MS + 99 * 60_000,
         notice: "notice ".repeat(20),
       }),
@@ -624,7 +675,7 @@ describe("live", () => {
       "c",
       `${"d".repeat(53)}...`,
       "Them: word word word word word word word word word word",
-      "word word word word word word word word word word wor...",
+      "word word word word word word word word word word...",
     ]);
     expect(title).toEqual(["LIVE - TIM COOK 99m"]);
     expect(hint?.length).toBe(1);
@@ -637,7 +688,7 @@ describe("live", () => {
   test("a long name is cut so the minutes stay", () => {
     const brief = { ...TIM_BRIEF, person: { ...TIM_BRIEF.person, name: "Maximiliana ".repeat(6) } };
     expect(lens(stateOn(liveOf({ brief }), { nowMs: NOW_MS + 12 * 60_000 })).title).toBe(
-      "LIVE - MAXIMILIANA MAXIMILIANA MAXIMILIANA MAXIMI... 12m",
+      "LIVE - MAXIMILIANA MAXIMILIANA MAXIMILIANA... 12m",
     );
   });
 
@@ -648,7 +699,9 @@ describe("live", () => {
       text: "Say \u201cwe\u2019re live\u201d \u2014 then pause\u2026 \u{1F680}",
     } as const;
     const heard = { speaker: "them", text: "Caf\u00e9\u00a0demo?" } as const;
-    expect(lens(stateOn(liveOf({ cue, heard }), { notice: "Saved \u2013 done" }))).toEqual({
+    expect(
+      lens(stateOn(liveOf({ cue: shown(cue), heard }), { notice: "Saved \u2013 done" })),
+    ).toEqual({
       title: "LIVE - TIM COOK",
       body: ["SAY", 'Say "we\'re live" - then pause...', "", "Them: Cafe demo?"],
       hint: "Saved - done",
@@ -687,18 +740,29 @@ describe("debrief", () => {
   test.each([
     [
       0,
-      "DEBRIEF - PROGRESS 1/3",
+      "DEBRIEF - PROGRESS 1/4",
       [
         "Elena liked the G2 demo and wants traction numbers",
         "before offering a Demo Day slot.",
-        "+ Opened with her own quote about wearables",
-        "- Had no weekly retention number ready",
+        "",
         "Next: Email Elena the traction numbers by Friday.",
       ],
     ],
     [
       1,
-      "DEBRIEF - PROGRESS 2/3",
+      "DEBRIEF - PROGRESS 2/4",
+      [
+        "WENT WELL",
+        "+ Opened with her own quote about wearables",
+        "+ Showed the demo on the glasses",
+        "DO DIFFERENTLY",
+        "- Had no weekly retention number ready",
+        "- Made the ask before she asked about users",
+      ],
+    ],
+    [
+      2,
+      "DEBRIEF - PROGRESS 3/4",
       [
         "PROMISED",
         "Me: Send weekly users and retention by Friday",
@@ -706,16 +770,14 @@ describe("debrief", () => {
       ],
     ],
     [
-      2,
-      "DEBRIEF - PROGRESS 3/3",
+      3,
+      "DEBRIEF - PROGRESS 4/4",
       [
         "FOR YOUR PLAYBOOK",
         "- Bring retention numbers, not only user counts, to",
         "  accelerator leads.",
         "- Wait for the first question about users before making",
         "  the ask.",
-        "+ Showed the demo on the glasses",
-        "- Made the ask before she asked about users",
       ],
     ],
   ])("page %i of the fixture debrief", (page, title, body) => {
@@ -724,6 +786,27 @@ describe("debrief", () => {
       body,
       hint: DEBRIEF_HINT,
     });
+  });
+
+  test("page 1 shows the longest recap and next step whole, with no cut", () => {
+    const debrief: Debrief = {
+      ...FIXTURE_DEBRIEF,
+      recap:
+        "Om pitched an agent replay tool; Satya questioned the three-team sample and suggested leading with failure data from outside teams, then offered an intro to Priya Raman on Copilot extensibility.",
+      nextStep:
+        "Send Satya a one-page summary with the replay demo and failure data from outside teams by Friday, then follow up with Priya Raman next week.",
+    };
+    expect(debrief.recap.length).toBe(194);
+    expect(debrief.nextStep.length).toBe(140);
+    expect(lens(stateOn(debriefOf(debrief, 0))).body).toEqual([
+      "Om pitched an agent replay tool; Satya questioned the",
+      "three-team sample and suggested leading with failure",
+      "data from outside teams, then offered an intro to Priya",
+      "Raman on Copilot extensibility.",
+      "Next: Send Satya a one-page summary with the replay demo",
+      "and failure data from outside teams by Friday, then",
+      "follow up with Priya Raman next week.",
+    ]);
   });
 
   test("a debrief with only a recap has one page and no page marker", () => {
@@ -744,17 +827,27 @@ describe("debrief", () => {
     });
   });
 
-  test("an empty commitments page is left out, so the playbook is page 2 of 2", () => {
-    const debrief: Debrief = { ...FIXTURE_DEBRIEF, outcome: "achieved", commitments: [] };
+  test("empty pages are left out, so the playbook can be page 2 of 2", () => {
+    const debrief: Debrief = {
+      ...FIXTURE_DEBRIEF,
+      outcome: "achieved",
+      wentWell: [],
+      improve: [],
+      commitments: [],
+    };
     expect(lens(stateOn(debriefOf(debrief, 1))).title).toBe("DEBRIEF - ACHIEVED 2/2");
     expect(lens(stateOn(debriefOf(debrief, 1))).body?.[0]).toBe("FOR YOUR PLAYBOOK");
   });
 
-  test("a second went-well line alone is enough for the playbook page", () => {
+  test("one went-well line alone is enough for the second page, with no empty heading", () => {
     const debrief: Debrief = { ...FIXTURE_DEBRIEF, commitments: [], lessons: [], improve: [] };
     expect(lens(stateOn(debriefOf(debrief, 1)))).toEqual({
       title: "DEBRIEF - PROGRESS 2/2",
-      body: ["FOR YOUR PLAYBOOK", "+ Showed the demo on the glasses"],
+      body: [
+        "WENT WELL",
+        "+ Opened with her own quote about wearables",
+        "+ Showed the demo on the glasses",
+      ],
       hint: DEBRIEF_HINT,
     });
   });
@@ -773,10 +866,10 @@ describe("debrief", () => {
       nextStep: long("next"),
       lessons: Array.from({ length: DEBRIEF_LIMITS.lessons }, () => long("lesson")),
     };
-    for (const page of [0, 1, 2]) {
+    for (const page of [0, 1, 2, 3]) {
       const spec = render(stateOn(debriefOf(huge, page), { notice: long("notice") }));
       const [title, body, hint] = spec.texts.map((box) => box.content.split("\n"));
-      expect(title).toEqual([`DEBRIEF - PROGRESS ${page + 1}/3`]);
+      expect(title).toEqual([`DEBRIEF - PROGRESS ${page + 1}/4`]);
       expect(hint?.length).toBe(1);
       expect(body?.length).toBe(BODY_LINES);
       for (const line of [...(title ?? []), ...(body ?? []), ...(hint ?? [])]) {
@@ -785,12 +878,21 @@ describe("debrief", () => {
     }
     expect(lens(stateOn(debriefOf(huge, 0))).body).toEqual([
       "recap recap recap recap recap recap recap recap recap",
+      "recap recap recap recap recap recap recap recap recap",
+      "recap recap recap recap recap recap recap recap recap",
       "recap recap recap recap recap recap recap recap recap...",
+      "Next: next next next next next next next next next next",
+      "next next next next next next next next next next next",
+      "next next next next next next next next next next...",
+    ]);
+    expect(lens(stateOn(debriefOf(huge, 1))).body).toEqual([
+      "WENT WELL",
       "+ well well well well well well well well well well well",
-      "  well well well well well well well well well well w...",
+      "  well well well well well well well well well well well",
+      "  well well well well well well well well well well...",
+      "DO DIFFERENTLY",
       "- better better better better better better better",
       "  better better better better better better better...",
-      "Next: next next next next next next next next next ne...",
     ]);
   });
 });
@@ -1020,7 +1122,7 @@ const EVERY_SCREEN: Screen[] = [
   briefOf(FIXTURE_BRIEF, 0),
   briefOf(FIXTURE_BRIEF, 3),
   liveOf({ phase: "starting" }),
-  liveOf({ cue: ASK_CUE, heard: THEM }),
+  liveOf({ cue: shown(ASK_CUE), heard: THEM }),
   liveOf({ view: { kind: "brief", page: 2 } }),
   liveOf({ phase: "ending" }),
   wrapping,

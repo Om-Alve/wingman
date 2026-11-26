@@ -13,6 +13,7 @@ const OFFLINE: AdapterConfig = {
   notion: null,
   x: null,
   publicUrl: null,
+  demoMeeting: false,
 };
 
 function socialFor(config: AdapterConfig) {
@@ -93,5 +94,22 @@ describe("createAdapters crm", () => {
       minutes: 1,
     });
     expect(debrief.lessons).toEqual(["Scripted lesson."]);
+  });
+});
+
+describe("createAdapters demo defaults", () => {
+  test("the fake calendar invents the demo meeting only when DEMO_MEETING asks for it", async () => {
+    const at = new Date("2026-11-26T09:00:00.000Z");
+    expect(await adaptersFor(OFFLINE).ports.calendar.nextMeeting("demo", at)).toBeNull();
+    expect(
+      await adaptersFor({ ...OFFLINE, demoMeeting: true }).ports.calendar.nextMeeting("demo", at),
+    ).toEqual({ startsAtIso: "2026-11-26T09:08:00.000Z", attendeeName: "Alex Chen" });
+  });
+
+  test("the fake bot reaches no wearer until reachWearer", async () => {
+    const { ports, fakes } = adaptersFor(OFFLINE);
+    expect(await ports.telegram.canReachWearer("demo")).toBe(false);
+    fakes.telegram?.reachWearer("demo");
+    expect(await ports.telegram.canReachWearer("demo")).toBe(true);
   });
 });

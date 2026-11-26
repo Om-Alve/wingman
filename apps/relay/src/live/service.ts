@@ -1,4 +1,4 @@
-import type { Brief, ContactDossier, ServerMessage } from "@backchannel/shared";
+import type { Brief, ContactDossier, ServerMessage, SpeakerRole } from "@backchannel/shared";
 import type { LiveConfig } from "../config";
 import type { CueDraft, CueTrigger } from "../ports/cue";
 import type { LlmPort } from "../ports/llm";
@@ -9,9 +9,20 @@ import {
   type Conversation,
   EMPTY_SPEAKER_MAP,
   liveHints,
-  mapSpeaker,
+  resolveSpeaker,
+  turnSoFar,
 } from "./conversation";
 import { type CueEvent, type CueState, IDLE, stepCue } from "./cues";
+import {
+  afterFinal,
+  countRoles,
+  EMPTY_ROLE_LOG,
+  logFrame,
+  NO_ROLES,
+  type RoleCounts,
+  type RoleLog,
+  segmentRole,
+} from "./roles";
 
 export type LiveSink = { send(message: ServerMessage): void };
 
@@ -33,7 +44,8 @@ export type LiveService = {
     briefId: string | null,
     sink: LiveSink,
   ): { conversationId: string; resumed: boolean };
-  write(uid: string, pcm: Uint8Array): void;
+  // role is the Even app's guess at who is speaking in this frame.
+  write(uid: string, pcm: Uint8Array, role: SpeakerRole): void;
   stop(uid: string): string | null;
   detach(uid: string, sink: LiveSink): void;
   // False when the wearer has no conversation to ask about.
@@ -49,12 +61,14 @@ const OPENING_BUFFER_BYTES = 128 * 1024;
 
 type Timer = ReturnType<typeof setTimeout>;
 
+type Frame = { pcm: Uint8Array; role: SpeakerRole };
+
 // failures counts errors since the stream last produced a segment, so a stream that recovered
 // may be reopened again later. While the wearer's profile loads, audio waits in memory, so the
-// stream opens with the profile's names as hints.
+// stream opens with the profile's names as hints. roles follows the stream's own clock.
 type SttState =
-  | { kind: "opening"; buffered: Uint8Array[]; bytes: number; timer: Timer }
-  | { kind: "open"; stream: LiveStream; failures: number }
+  | { kind: "opening"; buffered: Frame[]; bytes: number; timer: Timer }
+  | { kind: "open"; stream: LiveStream; failures: number; roles: RoleLog }
   | { kind: "stopped" };
 
 type Entry = {
@@ -67,6 +81,9 @@ type Entry = {
   cue: CueState;
   themVersion: number;
   debounceTimer: Timer | null;
+  gapTimer: Timer | null;
+  // Frames per role over the whole conversation, logged when it ends.
+  roleCounts: RoleCounts;
 };
 
 type EndReason = "stopped" | "max length" | "detached" | "replaced";
@@ -82,7 +99,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
 
   const isActive = (entry: Entry) => active.get(entry.conversation.uid) === entry;
 
-  function openStream(entry: Entry, failures: number): LiveStream {
+  function openStream(entry: Entry, failures: number): void {
     const isCurrent = () =>
       isActive(entry) && entry.stt.kind === "open" && entry.stt.stream === stream;
     const stream = deps.stt.openLive({
@@ -94,8 +111,13 @@ export function createLiveService(deps: LiveDeps): LiveService {
         if (isCurrent()) sttFailed(entry, error);
       },
     });
-    entry.stt = { kind: "open", stream, failures };
-    return stream;
+    entry.stt = { kind: "open", stream, failures, roles: EMPTY_ROLE_LOG };
+  }
+
+  function send(entry: Entry, { pcm, role }: Frame): void {
+    if (entry.stt.kind !== "open") return;
+    entry.stt.stream.write(pcm);
+    entry.stt.roles = logFrame(entry.stt.roles, role, pcm.byteLength);
   }
 
   function sttFailed(entry: Entry, error: Error): void {
@@ -117,12 +139,25 @@ export function createLiveService(deps: LiveDeps): LiveService {
   function receive(entry: Entry, segment: LiveSegment): void {
     const { conversation } = entry;
     const atMs = deps.nowMs();
-    if (entry.stt.kind === "open") entry.stt.failures = 0;
-    conversation.lastActivityMs = atMs;
-    const { speaker, map } = mapSpeaker(conversation.speakerMap, segment.speaker);
-    conversation.speakerMap = map;
+    const span = segment.span ?? null;
     const text = segment.text.trim();
-    if (text !== "") entry.sink?.send({ type: "heard", speaker, text, final: segment.final });
+    let role: SpeakerRole = "unknown";
+    if (entry.stt.kind === "open") {
+      entry.stt.failures = 0;
+      role = segmentRole(entry.stt.roles, span);
+      if (segment.final && text !== "") entry.stt.roles = afterFinal(entry.stt.roles, span);
+    }
+    conversation.lastActivityMs = atMs;
+    const { speaker, map } = resolveSpeaker(conversation.speakerMap, segment.speaker, role);
+    conversation.speakerMap = map;
+    if (text !== "") {
+      entry.sink?.send({
+        type: "heard",
+        speaker,
+        text: turnSoFar(conversation.turns, conversation.turnOpen, speaker, text),
+        final: segment.final,
+      });
+    }
     if (!segment.final) return;
     const next = addFinal(
       conversation.turns,
@@ -158,9 +193,37 @@ export function createLiveService(deps: LiveDeps): LiveService {
     });
     entry.cue = step.state;
     for (const effect of step.effects) {
-      if (effect.type === "generate") generateCue(entry, effect.trigger);
-      else sendCue(entry, effect.draft);
+      switch (effect.type) {
+        case "generate":
+          generateCue(entry, effect.trigger);
+          break;
+        case "wait":
+          waitForGap(entry, effect.untilMs);
+          break;
+        case "cancel_wait":
+          cancelWait(entry);
+          break;
+        case "send":
+          sendCue(entry, effect.draft);
+          break;
+      }
     }
+  }
+
+  function waitForGap(entry: Entry, untilMs: number): void {
+    cancelWait(entry);
+    entry.gapTimer = setTimeout(
+      () => {
+        entry.gapTimer = null;
+        dispatch(entry, { type: "gap_ended" });
+      },
+      Math.max(0, untilMs - deps.nowMs()),
+    );
+  }
+
+  function cancelWait(entry: Entry): void {
+    if (entry.gapTimer !== null) clearTimeout(entry.gapTimer);
+    entry.gapTimer = null;
   }
 
   function generateCue(entry: Entry, trigger: CueTrigger): void {
@@ -202,6 +265,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
     clearTimeout(entry.maxTimer);
     if (entry.graceTimer !== null) clearTimeout(entry.graceTimer);
     if (entry.debounceTimer !== null) clearTimeout(entry.debounceTimer);
+    cancelWait(entry);
     if (entry.stt.kind === "open") void entry.stt.stream.close();
     if (entry.stt.kind === "opening") clearTimeout(entry.stt.timer);
     entry.stt = { kind: "stopped" };
@@ -213,8 +277,9 @@ export function createLiveService(deps: LiveDeps): LiveService {
       entry.sink?.send({ type: "live_state", state: "ended", conversationId: conversation.id });
     }
     const seconds = Math.round((deps.nowMs() - conversation.startedAtMs) / 1000);
+    const { self, other, unknown } = entry.roleCounts;
     console.log(
-      `[relay] live conversation ended (${reason}) after ${seconds} s: ${conversation.turns.length} turns, ${conversation.cues.length} cues`,
+      `[relay] live conversation ended (${reason}) after ${seconds} s: ${conversation.turns.length} turns, ${conversation.cues.length} cues; audio roles self ${self}, other ${other}, unknown ${unknown}`,
     );
   }
 
@@ -235,8 +300,8 @@ export function createLiveService(deps: LiveDeps): LiveService {
       deps.wearerName(conversation.uid),
       deps.contacts.listAll(conversation.uid),
     );
-    const stream = openStream(entry, 0);
-    for (const pcm of buffered) stream.write(pcm);
+    openStream(entry, 0);
+    for (const frame of buffered) send(entry, frame);
     console.log(`[relay] live speech recognition opened with ${entry.hints.length} hints`);
   }
 
@@ -271,6 +336,8 @@ export function createLiveService(deps: LiveDeps): LiveService {
       cue: IDLE,
       themVersion: 0,
       debounceTimer: null,
+      gapTimer: null,
+      roleCounts: NO_ROLES,
     };
     active.set(uid, entry);
     deps.profile.wearerProfile(uid).then(
@@ -306,16 +373,17 @@ export function createLiveService(deps: LiveDeps): LiveService {
       return { conversationId: create(uid, briefId, sink, nowMs).conversation.id, resumed: false };
     },
 
-    write(uid, pcm) {
+    write(uid, pcm, role) {
       const entry = active.get(uid);
       if (entry === undefined || entry.stt.kind === "stopped") return;
       entry.conversation.lastActivityMs = deps.nowMs();
+      entry.roleCounts = countRoles(entry.roleCounts, [role]);
       if (entry.stt.kind === "open") {
-        entry.stt.stream.write(pcm);
+        send(entry, { pcm, role });
         return;
       }
       if (entry.stt.bytes + pcm.byteLength > OPENING_BUFFER_BYTES) return;
-      entry.stt.buffered.push(pcm);
+      entry.stt.buffered.push({ pcm, role });
       entry.stt.bytes += pcm.byteLength;
     },
 

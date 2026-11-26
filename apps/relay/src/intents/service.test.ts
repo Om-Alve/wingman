@@ -54,7 +54,7 @@ beforeEach(() => {
   const deps = fakeDeps(NOW);
   contacts = createContactStore(db, deps);
   plans = createPlanStore(db, deps);
-  calendar = createFakeCalendar({ now: deps.now });
+  calendar = createFakeCalendar({ now: deps.now, demoMeeting: true });
   for (const contact of [...FIXTURE_CONTACTS, MAYA]) contacts.upsert(UID, contact);
 });
 

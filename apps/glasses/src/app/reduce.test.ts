@@ -6,6 +6,7 @@ import {
   FIXTURE_CUES,
   FIXTURE_DEBRIEF,
   type ServerMessage,
+  type SpeakerRole,
   togglePlanItem,
 } from "@backchannel/shared";
 import { describe, expect, test } from "vitest";
@@ -25,6 +26,7 @@ import {
   type LinkStatus,
   type ListeningScreen,
   type LiveScreen,
+  outgoingFrame,
   type PreviewScreen,
   prepareUtterance,
   type ResearchEntry,
@@ -43,6 +45,7 @@ import {
   RADAR,
   RECENT,
   RECENT_ONLY,
+  shown,
   stateOn,
   WITH_RECENT,
 } from "./test-fixtures";
@@ -173,7 +176,7 @@ describe("home gestures", () => {
         ),
         effects: [
           { type: "mic", open: true },
-          { type: "send", message: { type: "live_start", briefId: null } },
+          { type: "send", message: { type: "live_start", briefId: null, roleTagged: true } },
         ],
       });
     },
@@ -281,10 +284,13 @@ describe("listening gestures", () => {
     });
   });
 
-  test("double_tap while recording cancels back to where listening started", () => {
+  test("double_tap while recording closes the mic, then sends audio_cancel, not audio_stop", () => {
     expect(press(stateOn(recording(homeAt(1))), "double_tap")).toEqual({
       state: stateOn(homeAt(1)),
-      effects: CLOSE_MIC,
+      effects: [
+        { type: "mic", open: false },
+        { type: "send", message: { type: "audio_cancel" } },
+      ],
     });
   });
 
@@ -732,7 +738,6 @@ const liveOn = (overrides: Partial<LiveScreen> = {}): LiveScreen => ({
   phase: "listening",
   view: { kind: "cue" },
   cue: null,
-  cueAtMs: null,
   cueRequestedAtMs: null,
   heard: null,
   startedAtMs: NOW_MS,
@@ -745,7 +750,7 @@ const MIC_ON: Effect = { type: "mic", open: true };
 const MIC_OFF: Effect = { type: "mic", open: false };
 const LIVE_START: Effect = {
   type: "send",
-  message: { type: "live_start", briefId: "brief-tim-cook" },
+  message: { type: "live_start", briefId: "brief-tim-cook", roleTagged: true },
 };
 const LIVE_STOP: Effect = { type: "send", message: { type: "live_stop" } };
 const CUE_REQUEST: Effect = { type: "send", message: { type: "cue_request" } };
@@ -841,7 +846,7 @@ describe("starting a live conversation", () => {
     (phase) => {
       expect(
         receive(
-          stateOn(liveOn({ phase, cue: SAY_CUE, cueAtMs: NOW_MS }), { nowMs: NOW_MS + 9000 }),
+          stateOn(liveOn({ phase, cue: shown(SAY_CUE, NOW_MS) }), { nowMs: NOW_MS + 9000 }),
           liveState("ended"),
         ),
       ).toEqual({
@@ -887,14 +892,14 @@ describe("heard and cue", () => {
   test("a cue is stored with its arrival time and answers a pending request", () => {
     const state = stateOn(liveOn({ cueRequestedAtMs: NOW_MS - 2000 }), { nowMs: NOW_MS + 500 });
     expect(receive(state, { type: "cue", cue: ASK_CUE })).toEqual(
-      unchanged(stateOn(liveOn({ cue: ASK_CUE, cueAtMs: NOW_MS + 500 }), { nowMs: NOW_MS + 500 })),
+      unchanged(stateOn(liveOn({ cue: shown(ASK_CUE, NOW_MS + 500) }), { nowMs: NOW_MS + 500 })),
     );
   });
 
   test("a cue replaces the cue on the lens", () => {
-    const state = stateOn(liveOn({ cue: SAY_CUE, cueAtMs: NOW_MS - 9000 }));
+    const state = stateOn(liveOn({ cue: shown(SAY_CUE, NOW_MS - 9000) }));
     expect(receive(state, { type: "cue", cue: ASK_CUE })).toEqual(
-      unchanged(stateOn(liveOn({ cue: ASK_CUE, cueAtMs: NOW_MS }))),
+      unchanged(stateOn(liveOn({ cue: shown(ASK_CUE, NOW_MS) }))),
     );
   });
 
@@ -902,19 +907,57 @@ describe("heard and cue", () => {
     const state = stateOn(liveOn({ view: { kind: "brief", page: 2 } }));
     expect(receive(state, { type: "cue", cue: SAY_CUE })).toEqual(
       unchanged(
-        stateOn(liveOn({ view: { kind: "brief", page: 2 }, cue: SAY_CUE, cueAtMs: NOW_MS }), {
+        stateOn(liveOn({ view: { kind: "brief", page: 2 }, cue: shown(SAY_CUE, NOW_MS) }), {
           notice: "New cue - scroll up",
         }),
       ),
     );
   });
 
+  test("a new final line from them marks the cue shown before it as earlier", () => {
+    const state = stateOn(liveOn({ cue: shown(SAY_CUE, NOW_MS - 3000) }));
+    expect(receive(state, heardOf("Why not build this into Copilot?"))).toEqual(
+      unchanged(
+        stateOn(
+          liveOn({
+            cue: shown(SAY_CUE, NOW_MS - 3000, true),
+            heard: { speaker: "them", text: "Why not build this into Copilot?" },
+          }),
+        ),
+      ),
+    );
+  });
+
   test.each([
-    ["24999 ms", 24_999, liveOn({ cue: SAY_CUE, cueAtMs: NOW_MS })],
-    ["25000 ms", 25_000, liveOn({ cue: SAY_CUE, cueAtMs: NOW_MS })],
+    ["an interim line from them", heardOf("Why not", "them", false)],
+    ["the wearer's own final line", heardOf("Speed, mostly.", "me")],
+  ] as const)("%s leaves the cue current", (_, message) => {
+    const state = stateOn(liveOn({ cue: shown(SAY_CUE, NOW_MS - 3000) }));
+    expect(receive(state, message)).toEqual(unchanged(state));
+  });
+
+  test("a new cue after the line replaces the earlier one as current", () => {
+    const earlier = stateOn(liveOn({ cue: shown(SAY_CUE, NOW_MS - 3000, true) }));
+    expect(receive(earlier, { type: "cue", cue: ASK_CUE })).toEqual(
+      unchanged(stateOn(liveOn({ cue: shown(ASK_CUE, NOW_MS) }))),
+    );
+  });
+
+  test("an earlier cue still expires 25 seconds after it arrived", () => {
+    const state = stateOn(liveOn({ cue: shown(SAY_CUE, NOW_MS, true) }), {
+      nowMs: NOW_MS + 24_900,
+    });
+    expect(tick(state, NOW_MS + 25_001)).toEqual(
+      unchanged(stateOn(liveOn(), { nowMs: NOW_MS + 25_001 })),
+    );
+  });
+
+  test.each([
+    ["24999 ms", 24_999, liveOn({ cue: shown(SAY_CUE, NOW_MS) })],
+    ["25000 ms", 25_000, liveOn({ cue: shown(SAY_CUE, NOW_MS) })],
     ["25001 ms", 25_001, liveOn()],
   ])("a cue %s old after a tick", (_, ageMs, screen) => {
-    const state = stateOn(liveOn({ cue: SAY_CUE, cueAtMs: NOW_MS }), {
+    const state = stateOn(liveOn({ cue: shown(SAY_CUE, NOW_MS) }), {
       nowMs: NOW_MS + ageMs - 250,
     });
     expect(tick(state, NOW_MS + ageMs)).toEqual(
@@ -925,8 +968,8 @@ describe("heard and cue", () => {
 
 describe("asking for a cue", () => {
   test("tap in the cue view sends cue_request and records when", () => {
-    expect(press(stateOn(liveOn({ cue: SAY_CUE, cueAtMs: NOW_MS })), "tap", NOW_MS + 300)).toEqual({
-      state: stateOn(liveOn({ cue: SAY_CUE, cueAtMs: NOW_MS, cueRequestedAtMs: NOW_MS + 300 }), {
+    expect(press(stateOn(liveOn({ cue: shown(SAY_CUE, NOW_MS) })), "tap", NOW_MS + 300)).toEqual({
+      state: stateOn(liveOn({ cue: shown(SAY_CUE, NOW_MS), cueRequestedAtMs: NOW_MS + 300 }), {
         nowMs: NOW_MS + 300,
       }),
       effects: [CUE_REQUEST],
@@ -979,7 +1022,7 @@ describe("asking for a cue", () => {
 });
 
 describe("scrolling while live", () => {
-  const cueView = liveOn({ cue: SAY_CUE, cueAtMs: NOW_MS });
+  const cueView = liveOn({ cue: shown(SAY_CUE, NOW_MS) });
   const onPage = (page: number) => ({ ...cueView, view: { kind: "brief", page } as const });
 
   test.each([
@@ -1094,7 +1137,7 @@ describe("ending a live conversation", () => {
   test.each(["tap", "scroll_up", "scroll_down", "hold_start", "exit"] as const)(
     "%s while ending does nothing",
     (input) => {
-      const state = stateOn(liveOn({ phase: "ending", cue: SAY_CUE, cueAtMs: NOW_MS }));
+      const state = stateOn(liveOn({ phase: "ending", cue: shown(SAY_CUE, NOW_MS) }));
       expect(press(state, input)).toEqual(unchanged(state));
     },
   );
@@ -1132,7 +1175,7 @@ describe("other messages while live", () => {
   ])("%s is ignored", (_, message) => {
     for (const screen of [
       liveOn({ phase: "starting" }),
-      liveOn({ cue: SAY_CUE, cueAtMs: NOW_MS }),
+      liveOn({ cue: shown(SAY_CUE, NOW_MS) }),
       liveOn({ view: { kind: "brief", page: 1 } }),
       liveOn({ phase: "ending" }),
     ]) {
@@ -1143,9 +1186,9 @@ describe("other messages while live", () => {
   test.each(["upstream_failed", "bad_message"] as const)(
     "error %s sets the notice and stays live",
     (code) => {
-      const state = stateOn(liveOn({ cue: SAY_CUE, cueAtMs: NOW_MS }));
+      const state = stateOn(liveOn({ cue: shown(SAY_CUE, NOW_MS) }));
       expect(receive(state, { type: "error", code, message: "Cue model down" })).toEqual(
-        unchanged(stateOn(liveOn({ cue: SAY_CUE, cueAtMs: NOW_MS }), { notice: "Cue model down" })),
+        unchanged(stateOn(liveOn({ cue: shown(SAY_CUE, NOW_MS) }), { notice: "Cue model down" })),
       );
     },
   );
@@ -1173,7 +1216,7 @@ describe("other messages while live", () => {
 });
 
 describe("link status while live", () => {
-  const cued = liveOn({ cue: SAY_CUE, cueAtMs: NOW_MS });
+  const cued = liveOn({ cue: shown(SAY_CUE, NOW_MS) });
 
   test.each<LinkStatus>(["offline", "connecting"])("%s keeps the screen and its cue", (status) => {
     expect(link(stateOn(cued), status)).toEqual(unchanged(stateOn(cued, { link: status })));
@@ -1192,7 +1235,7 @@ describe("link status while live", () => {
   test("online after offline resumes a conversation without a brief", () => {
     const bare = liveOn({ brief: null, briefId: null });
     expect(link(stateOn(bare, { link: "offline" }), "online").effects).toEqual([
-      { type: "send", message: { type: "live_start", briefId: null } },
+      { type: "send", message: { type: "live_start", briefId: null, roleTagged: true } },
     ]);
   });
 
@@ -1315,7 +1358,8 @@ describe("debrief gestures", () => {
   test.each([
     ["scroll_down turns to page 2", debriefOn(), "scroll_down", debriefOn({ page: 1 })],
     ["scroll_down turns to page 3", debriefOn({ page: 1 }), "scroll_down", debriefOn({ page: 2 })],
-    ["scroll_down clamps at page 3", debriefOn({ page: 2 }), "scroll_down", debriefOn({ page: 2 })],
+    ["scroll_down turns to page 4", debriefOn({ page: 2 }), "scroll_down", debriefOn({ page: 3 })],
+    ["scroll_down clamps at page 4", debriefOn({ page: 3 }), "scroll_down", debriefOn({ page: 3 })],
     ["scroll_up turns back", debriefOn({ page: 2 }), "scroll_up", debriefOn({ page: 1 })],
     ["scroll_up clamps at page 1", debriefOn(), "scroll_up", debriefOn()],
   ] as const)("%s", (_, from, input, to) => {
@@ -2043,6 +2087,25 @@ describe("audio gate", () => {
     ["live while ending", false, liveOn({ phase: "ending" })],
   ])("%s forwards audio: %s", (_, forwards, screen) => {
     expect(shouldForwardAudio(stateOn(screen))).toBe(forwards);
+  });
+
+  const PCM = new Uint8Array([10, 20, 30]);
+
+  test.each<[string, Screen, SpeakerRole, number[] | null]>([
+    ["a live frame the app says is the wearer's", liveOn(), "self", [1, 10, 20, 30]],
+    ["a live frame from the other person", liveOn({ phase: "starting" }), "other", [2, 10, 20, 30]],
+    [
+      "a live frame of unknown role",
+      liveOn({ view: { kind: "brief", page: 1 } }),
+      "unknown",
+      [0, 10, 20, 30],
+    ],
+    ["a spoken command's frame, which stays bare PCM", recording(homeAt(1)), "self", [10, 20, 30]],
+    ["a frame after the conversation ended", liveOn({ phase: "ending" }), "other", null],
+    ["a frame at home", homeAt(1), "self", null],
+  ])("%s goes out as %j", (_, screen, role, bytes) => {
+    const frame = outgoingFrame(stateOn(screen), PCM, role);
+    expect(frame === null ? null : [...frame]).toEqual(bytes);
   });
 });
 

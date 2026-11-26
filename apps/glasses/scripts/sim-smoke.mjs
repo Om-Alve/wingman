@@ -20,6 +20,7 @@ const HOLD_MS = 1500;
 // The fixture spaces its replies 400 ms apart, so a whole research run lands within this.
 const RESEARCH_TAIL_MS = 15_000;
 const SETTLE_MS = 800;
+const CANCEL_WATCH_MS = 3000;
 // 100 ms of 16 kHz signed 16-bit mono PCM.
 const FRAME_BYTES = 3200;
 const AUDIO_LINE = /^\[backchannel\] audio sent (\d+) frames (\d+) bytes$/;
@@ -271,6 +272,46 @@ try {
       "08 the rest of the cancelled run arrives and the lens stays home",
       briefs.length === 1 && late.length === 0,
       `${briefs.length} late brief; ${late.map(describe).join(" || ") || "no new screen line"}`,
+    );
+  }
+
+  {
+    const beforeRecording = lastId;
+    const { lens } = await step(
+      "08b-recording.png",
+      ["click"],
+      (line) => line.kind === "listening",
+    );
+    check(
+      "08 click on Speak starts recording again",
+      lens.kind === "listening" && lens.title === "LISTENING",
+      describe(lens),
+    );
+    const cancelled = await step(
+      "08c-recording-cancelled.png",
+      ["double_click"],
+      (line) => line.kind === "home",
+    );
+    const cancelledAt = lastId;
+    await sleep(CANCEL_WATCH_MS);
+    const sent = (await sim.consolePage(beforeRecording)).entries
+      .map((entry) => entry.message)
+      .filter((message) => message.startsWith("[backchannel] send "));
+    check(
+      "08 double_click while recording goes home and the console shows send audio_cancel, not audio_stop",
+      cancelled.lens.kind === "home" &&
+        sent.includes("[backchannel] send audio_cancel") &&
+        !sent.includes("[backchannel] send audio_stop"),
+      `${describe(cancelled.lens)}; sent ${sent.join(", ") || "nothing"}`,
+    );
+    const after = (await sim.consolePage(cancelledAt)).entries;
+    const screens = lensLines(after);
+    const briefs = after.filter((entry) => entry.message === "[backchannel] receive brief");
+    check(
+      `08 no research screen and no brief appear within ${CANCEL_WATCH_MS / 1000} seconds of the cancel`,
+      !screens.some((line) => line.kind === "researching" || line.kind === "brief") &&
+        briefs.length === 0,
+      `${briefs.length} briefs; ${screens.map(describe).join(" || ") || "no new screen line"}`,
     );
   }
 

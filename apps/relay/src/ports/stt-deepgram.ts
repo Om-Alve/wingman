@@ -1,6 +1,6 @@
 import { type RawData, WebSocket } from "ws";
 import { z } from "zod";
-import type { LiveOptions, LiveSegment, LiveStream, SttPort, SttStream } from "./stt";
+import type { LiveOptions, LiveSegment, LiveStream, SegmentSpan, SttPort, SttStream } from "./stt";
 
 export const DEEPGRAM_LISTEN_URL = "wss://api.deepgram.com/v1/listen";
 
@@ -81,6 +81,8 @@ const WordSchema = z.object({
   word: z.string(),
   punctuated_word: z.string().optional(),
   speaker: z.number().int().optional(),
+  start: z.number().optional(),
+  end: z.number().optional(),
 });
 type Word = z.infer<typeof WordSchema>;
 
@@ -220,7 +222,13 @@ function openDeepgramStream(
   };
 }
 
-type Run = { speaker: number | null; text: string };
+type Run = { speaker: number | null; text: string; span?: SegmentSpan };
+
+function spanOf(words: readonly Word[]): SegmentSpan | null {
+  const startSec = words[0]?.start;
+  const endSec = words.at(-1)?.end;
+  return startSec === undefined || endSec === undefined ? null : { startSec, endSec };
+}
 
 // Consecutive words from one speaker form one run, in the punctuated form when diarized
 // results carry it.
@@ -229,15 +237,18 @@ function runsOf(transcript: string, words: readonly Word[]): Run[] {
     const text = transcript.trim();
     return text === "" ? [] : [{ speaker: null, text }];
   }
-  const runs: Run[] = [];
+  const runs: Array<{ speaker: number | null; words: Word[] }> = [];
   for (const word of words) {
     const speaker = word.speaker ?? null;
-    const text = word.punctuated_word ?? word.word;
     const last = runs.at(-1);
-    if (last !== undefined && last.speaker === speaker) last.text = `${last.text} ${text}`;
-    else runs.push({ speaker, text });
+    if (last !== undefined && last.speaker === speaker) last.words.push(word);
+    else runs.push({ speaker, words: [word] });
   }
-  return runs;
+  return runs.map(({ speaker, words: spoken }) => {
+    const text = spoken.map((word) => word.punctuated_word ?? word.word).join(" ");
+    const span = spanOf(spoken);
+    return span === null ? { speaker, text } : { speaker, text, span };
+  });
 }
 
 type LivePhase =

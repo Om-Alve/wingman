@@ -24,8 +24,14 @@ export function lensAscii(text: string): string {
   );
 }
 
+// Cuts after the last whole word that fits beside the ellipsis, so a word is never cut in half.
+// Only a single word longer than the line is cut inside it.
 function withEllipsis(text: string, max: number): string {
-  return `${text.slice(0, max - ELLIPSIS.length).trimEnd()}${ELLIPSIS}`;
+  const room = max - ELLIPSIS.length;
+  const flat = text.trimEnd();
+  const space = flat.length <= room ? flat.length : flat.lastIndexOf(" ", room);
+  const kept = space > 0 ? flat.slice(0, space).replace(/[\s,;:-]+$/, "") : "";
+  return `${kept === "" ? flat.slice(0, room) : kept}${ELLIPSIS}`;
 }
 
 export function fitLine(text: string, max = LINE_CHARS): string {

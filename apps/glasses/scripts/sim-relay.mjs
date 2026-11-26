@@ -46,7 +46,13 @@ const ports = { vitePort: args.vitePort, automationPort: args.automationPort };
 const dataDir = mkdtempSync(path.join(tmpdir(), "backchannel-sim-relay-"));
 const databasePath = path.join(dataDir, "relay.db");
 resetRelayLog(RELAY_LOG);
-const relayOptions = { port: relayPort, databasePath, logName: RELAY_LOG };
+// Home asserts on the demo meeting, which the fake calendar invents only when asked.
+const relayOptions = {
+  port: relayPort,
+  databasePath,
+  logName: RELAY_LOG,
+  env: { DEMO_MEETING: "1" },
+};
 
 /** @type {Awaited<ReturnType<typeof startRelay>> | null} */
 let relay = null;

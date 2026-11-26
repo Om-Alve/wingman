@@ -66,9 +66,9 @@ beforeEach(() => {
   const deps = fakeDeps(AT);
   contacts = createContactStore(db, deps);
   plans = createPlanStore(db, deps);
-  telegram = createFakeTelegram({ reachable: ["elena_tonx"] });
+  telegram = createFakeTelegram({ reachable: ["elena_tonx"], wearers: [UID] });
   crm = createFakeCrm();
-  calendar = createFakeCalendar({ now: deps.now });
+  calendar = createFakeCalendar({ now: deps.now, demoMeeting: true });
   refreshed = [];
   contacts.upsert(UID, ELENA);
   plans.save({ uid: UID, contactId: ELENA.id, plan: PLAN });

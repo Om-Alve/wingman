@@ -362,7 +362,9 @@ export function createFixtureLink(options: {
         return cueRequest();
       case "live_stop":
         return liveStop();
+      // A cancelled recording plays no script step, like the relay that never transcribes it.
       case "audio_start":
+      case "audio_cancel":
         return [];
     }
   }

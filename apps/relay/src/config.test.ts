@@ -27,6 +27,7 @@ describe("parseConfig", () => {
         deckUrl: null,
         researchTimeoutMs: 8000,
         live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
+        demoMeeting: false,
       },
     });
   });
@@ -52,6 +53,7 @@ describe("parseConfig", () => {
         deckUrl: null,
         researchTimeoutMs: 8000,
         live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
+        demoMeeting: false,
       },
     });
   });
@@ -76,6 +78,7 @@ describe("parseConfig", () => {
         deckUrl: null,
         researchTimeoutMs: 8000,
         live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
+        demoMeeting: false,
       },
     });
   });
@@ -100,6 +103,7 @@ describe("parseConfig", () => {
         deckUrl: null,
         researchTimeoutMs: 8000,
         live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
+        demoMeeting: false,
       },
     });
   });
@@ -129,6 +133,7 @@ describe("parseConfig", () => {
         deckUrl: null,
         researchTimeoutMs: 8000,
         live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
+        demoMeeting: false,
       },
     });
   });
@@ -539,6 +544,26 @@ describe("parseConfig live conversation limits", () => {
     [{ CUE_MIN_GAP_MS: "soon" }, "CUE_MIN_GAP_MS must be an integer"],
   ])("rejects %j", (env, problem) => {
     expect(parseConfig(env)).toEqual({ ok: false, problems: [problem] });
+  });
+});
+
+describe("parseConfig DEMO_MEETING", () => {
+  test.each([
+    [{}, false],
+    [{ DEMO_MEETING: "" }, false],
+    [{ DEMO_MEETING: "0" }, false],
+    [{ DEMO_MEETING: "1" }, true],
+    [{ DEMO_MEETING: "true" }, true],
+  ])("%j gives the fake calendar a demo meeting: %s", (env, demoMeeting) => {
+    const parsed = parseConfig(env);
+    expect(parsed.ok && parsed.config.demoMeeting).toBe(demoMeeting);
+  });
+
+  test("rejects a value that is not a flag", () => {
+    expect(parseConfig({ DEMO_MEETING: "yes" })).toEqual({
+      ok: false,
+      problems: ["DEMO_MEETING must be 1, 0, true, or false"],
+    });
   });
 });
 

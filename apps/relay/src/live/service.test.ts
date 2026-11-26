@@ -141,12 +141,12 @@ describe("live conversation", () => {
         }),
     });
     live.start("u1", null, recordingSink().sink);
-    live.write("u1", FRAME);
-    live.write("u1", FRAME);
+    live.write("u1", FRAME, "unknown");
+    live.write("u1", FRAME, "unknown");
     expect(streams).toEqual([]);
     loaded({ name: "Om Alve", summary: "Engineer at TurboML. Built smolGPT." });
     await vi.advanceTimersByTimeAsync(0);
-    live.write("u1", FRAME);
+    live.write("u1", FRAME, "unknown");
     expect(streams.map((s) => [s.hints, s.frames])).toEqual([
       [["Om Alve", "TurboML", "smolGPT", "Elena Volkova"], 3],
     ]);
@@ -170,7 +170,7 @@ describe("live conversation", () => {
   test("a profile that never loads opens the stream after 1.5 seconds with the account name", async () => {
     live = serviceWith({ wearerProfile: () => new Promise(() => undefined) }, "Om");
     live.start("u1", null, recordingSink().sink);
-    live.write("u1", FRAME);
+    live.write("u1", FRAME, "unknown");
     await vi.advanceTimersByTimeAsync(HINT_WAIT_MS - 1);
     expect(streams).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
@@ -179,7 +179,7 @@ describe("live conversation", () => {
 
   test("a conversation stopped before its stream opens never opens one", async () => {
     live.start("u1", null, recordingSink().sink);
-    live.write("u1", FRAME);
+    live.write("u1", FRAME, "unknown");
     expect(live.stop("u1")).toBe("conv-1");
     await vi.advanceTimersByTimeAsync(HINT_WAIT_MS);
     expect(streams).toEqual([]);
@@ -201,7 +201,7 @@ describe("live conversation", () => {
     expect(sent).toEqual([
       { type: "heard", speaker: "me", text: "Hi Tim", final: false },
       { type: "heard", speaker: "me", text: "Hi Tim, I'm Om.", final: true },
-      { type: "heard", speaker: "me", text: "I build apps.", final: true },
+      { type: "heard", speaker: "me", text: "Hi Tim, I'm Om. I build apps.", final: true },
       { type: "heard", speaker: "them", text: "Nice to meet you.", final: true },
       { type: "heard", speaker: "unknown", text: "Hello?", final: true },
     ]);
@@ -223,6 +223,79 @@ describe("live conversation", () => {
     });
   });
 
+  test("heard carries the whole turn so far when a turn is split across segments", async () => {
+    const { sink, sent } = recordingSink();
+    live.start("u1", TIM_BRIEF.id, sink);
+    await vi.advanceTimersByTimeAsync(0);
+    const s = stream(0);
+    s.segment(final(0, "Hi Satya."));
+    s.segment(final(1, "Speed is not a moat.", false));
+    s.segment({ speaker: 1, text: "Collect failure", final: false, turnEnd: false });
+    s.segment(final(1, "Collect failure data first.", false));
+    s.segment(final(1, "Then talk to Priya."));
+    s.segment(final(1, "Anything else?"));
+
+    expect(
+      sent.filter((message) => message.type === "heard" && message.speaker === "them"),
+    ).toEqual([
+      { type: "heard", speaker: "them", text: "Speed is not a moat.", final: true },
+      {
+        type: "heard",
+        speaker: "them",
+        text: "Speed is not a moat. Collect failure",
+        final: false,
+      },
+      {
+        type: "heard",
+        speaker: "them",
+        text: "Speed is not a moat. Collect failure data first.",
+        final: true,
+      },
+      {
+        type: "heard",
+        speaker: "them",
+        text: "Speed is not a moat. Collect failure data first. Then talk to Priya.",
+        final: true,
+      },
+      { type: "heard", speaker: "them", text: "Anything else?", final: true },
+    ]);
+  });
+
+  test("the Even app's speaker role overrides the diarization label, and unknown falls back to it", async () => {
+    const logged = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const { sink, sent } = recordingSink();
+    live.start("u1", TIM_BRIEF.id, sink);
+    await vi.advanceTimersByTimeAsync(0);
+    for (const role of ["self", "self", "self", "other", "other", "other"] as const) {
+      live.write("u1", FRAME, role);
+    }
+    live.write("u1", FRAME, "unknown");
+    live.write("u1", FRAME, "unknown");
+    const s = stream(0);
+    s.segment({ ...final(1, "Hi Satya, I'm Om."), span: { startSec: 0, endSec: 0.28 } });
+    s.segment({ ...final(1, "Nice to meet you."), span: { startSec: 0.31, endSec: 0.58 } });
+    s.segment({ ...final(0, "What brings you here?"), span: { startSec: 0.61, endSec: 0.79 } });
+    live.write("u1", FRAME, "self");
+    live.write("u1", FRAME, "self");
+    s.segment(final(0, "Agents."));
+    live.stop("u1");
+
+    expect(
+      sent.flatMap((message) =>
+        message.type === "heard" ? [[message.speaker, message.text]] : [],
+      ),
+    ).toEqual([
+      ["me", "Hi Satya, I'm Om."],
+      ["them", "Nice to meet you."],
+      ["them", "What brings you here?"],
+      ["me", "Agents."],
+    ]);
+    expect(live.takeEnded("u1", "conv-1")?.speakerMap).toEqual({ wearer: 1 });
+    expect(logged.mock.calls.flat().at(-1)).toBe(
+      "[relay] live conversation ended (stopped) after 0 s: 4 turns, 0 cues; audio roles self 5, other 3, unknown 2",
+    );
+  });
+
   test("an unknown brief id proceeds without a brief", async () => {
     live.start("u1", "brief-missing", recordingSink().sink);
     await vi.advanceTimersByTimeAsync(0);
@@ -234,12 +307,12 @@ describe("live conversation", () => {
   test("write feeds the open stream, and stop closes it and answers null after", async () => {
     live.start("u1", null, recordingSink().sink);
     await vi.advanceTimersByTimeAsync(0);
-    live.write("u1", FRAME);
-    live.write("u1", FRAME);
-    live.write("u2", FRAME);
+    live.write("u1", FRAME, "unknown");
+    live.write("u1", FRAME, "unknown");
+    live.write("u2", FRAME, "unknown");
 
     expect(live.stop("u1")).toBe("conv-1");
-    live.write("u1", FRAME);
+    live.write("u1", FRAME, "unknown");
     expect(live.stop("u1")).toBeNull();
     expect(stream(0)).toMatchObject({ frames: 2, closed: true });
   });
@@ -273,7 +346,7 @@ describe("live conversation", () => {
     expect(live.start("u1", null, second.sink).conversationId).toBe("conv-1");
     live.detach("u1", first.sink);
     vi.advanceTimersByTime(GRACE_MS * 2);
-    live.write("u1", FRAME);
+    live.write("u1", FRAME, "unknown");
 
     expect(stream(0)).toMatchObject({ frames: 1, closed: false });
   });
@@ -293,7 +366,7 @@ describe("live conversation", () => {
     const { sink, sent } = recordingSink();
     live.start("u1", null, sink);
     vi.advanceTimersByTime(30_000);
-    live.write("u1", FRAME);
+    live.write("u1", FRAME, "unknown");
     live.detach("u1", sink);
     stream(0).segment(final(0, "Still talking."));
     vi.advanceTimersByTime(GRACE_MS - 1);
@@ -338,7 +411,7 @@ describe("live conversation", () => {
     stream(1).segment(final(0, "Hello again."));
     stream(1).fail("Deepgram: connection closed (1006)");
     stream(2).segment(final(1, "Hi."));
-    live.write("u1", FRAME);
+    live.write("u1", FRAME, "unknown");
 
     expect(streams.map((s) => s.hints)).toEqual([
       ["Om Alve", "StudyLoop", "Swift", "Elena Volkova"],
@@ -360,7 +433,7 @@ describe("live conversation", () => {
     stream(0).segment(final(0, "Hi."));
     stream(0).fail("Deepgram: Busy");
     stream(1).fail("Deepgram: Busy");
-    live.write("u1", FRAME);
+    live.write("u1", FRAME, "unknown");
 
     expect(streams).toHaveLength(2);
     expect(sent).toEqual([
@@ -476,20 +549,77 @@ describe("live cues", () => {
     expect(pendingCues).toHaveLength(0);
   });
 
-  test("a turn end inside the gap after a cue gets no cue, and one after the gap does", async () => {
-    const { sent } = await talking();
+  // The first cue lands 250 ms in, so the gap after it ends at 4250 ms.
+  async function cuedThenThemInsideTheGap() {
+    const recording = await talking();
     stream(0).segment(them("Nice to meet you."));
     await vi.advanceTimersByTimeAsync(250);
     await pendingCues[0]?.answer({ kind: "ask", text: "Ask about his interns." });
-    await vi.advanceTimersByTimeAsync(3_000);
-    stream(0).segment(them("We hire a few each year."));
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(1_000);
+    stream(0).segment(them("Why not build this into Copilot?"));
+    await vi.advanceTimersByTimeAsync(250);
+    return recording;
+  }
+
+  test("a turn inside the gap after a cue is deferred to the end of the gap, not dropped", async () => {
+    const { sent } = await cuedThenThemInsideTheGap();
+    await vi.advanceTimersByTimeAsync(4_250 - 1_500 - 1);
     expect(pendingCues).toHaveLength(1);
 
-    await vi.advanceTimersByTimeAsync(500);
-    stream(0).segment(them("Mostly engineers."));
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(1);
     expect(pendingCues).toHaveLength(2);
+    expect(pendingCues[1]?.input).toMatchObject({
+      trigger: "them_spoke",
+      turns: [
+        { speaker: "me", text: "Hi Tim, I'm Om." },
+        { speaker: "them", text: "Nice to meet you." },
+        { speaker: "them", text: "Why not build this into Copilot?" },
+      ],
+    });
+    await pendingCues[1]?.answer({ kind: "say", text: "Copilot covers code, not agent runs." });
+    expect(cues(sent).map((cue) => cue.text)).toEqual([
+      "Ask about his interns.",
+      "Copilot covers code, not agent runs.",
+    ]);
+  });
+
+  test("two turns inside the gap give one cue after it, with the newest transcript", async () => {
+    const { sent } = await cuedThenThemInsideTheGap();
+    stream(0).segment(final(0, "Speed, mostly."));
+    stream(0).segment(them("Speed is not a moat."));
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(pendingCues).toHaveLength(2);
+    expect(pendingCues[1]?.input.turns.at(-1)).toEqual({
+      speaker: "them",
+      text: "Speed is not a moat.",
+    });
+    await pendingCues[1]?.answer({ kind: "say", text: "Three teams already run it in CI." });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(pendingCues).toHaveLength(2);
+    expect(cues(sent)).toHaveLength(2);
+  });
+
+  test("a tap during the wait gives one cue at once, not two", async () => {
+    const { sent } = await cuedThenThemInsideTheGap();
+    live.requestCue("u1");
+    expect(pendingCues.map(({ input }) => input.trigger)).toEqual(["them_spoke", "requested"]);
+    await pendingCues[1]?.answer({ kind: "say", text: "Copilot covers code, not agent runs." });
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(pendingCues).toHaveLength(2);
+    expect(cues(sent).map((cue) => cue.text)).toEqual([
+      "Ask about his interns.",
+      "Copilot covers code, not agent runs.",
+    ]);
+  });
+
+  test("stopping during the wait gives no cue", async () => {
+    const { sent } = await cuedThenThemInsideTheGap();
+    live.stop("u1");
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(pendingCues).toHaveLength(1);
     expect(cues(sent).map((cue) => cue.text)).toEqual(["Ask about his interns."]);
   });
 
