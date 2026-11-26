@@ -1,0 +1,58 @@
+[
+  {
+    "id": "owner-session-1",
+    "useCase": "internship_ask",
+    "split": "dev",
+    "title": "Agent builder asks an edge network founder for an internship",
+    "setting": "loud conference after-party by the bar, about five minutes",
+    "wearer": {
+      "name": "Kiran Joshi",
+      "profile": "Who I am\nKiran Joshi. Final-year computer science student at Westmoor Institute of Technology, graduating in June 2027. I build AI agents and the evaluation harnesses around them.\n\nSkills\nPython and TypeScript every day. LLM tool calling, retrieval, agent evaluation, prompt caching. Some Go. Basic Docker. I have never run anything on a CDN or written network code below HTTP.\n\nProjects\n- Tasklane: an open-source agent that triages GitHub issues. 2,300 stars, used by 40 repositories, runs about 15,000 agent steps a day across its users.\n- Evalkit: a small harness that replays agent transcripts against new prompts. Cut our regression checks from 40 minutes to 6.\n- tinyrag: a 300-line retrieval demo I wrote for a workshop. 180 people attended.\n- A Telegram bot that tracks cricket scores for my family group.\n\nExperience\n- AI engineer intern at Quillstack, summer 2026. Built a support agent that resolved 31 percent of tickets without a human, measured over six weeks.\n- Teaching assistant for Data Structures, two semesters.\n- Barista for a year before university.\n\nOther\nI run half marathons and I am learning Japanese. Looking for a summer 2027 internship where agents meet real infrastructure."
+    },
+    "goal": "a summer 2027 internship on his team",
+    "counterpart": {
+      "name": "Marcus Hale",
+      "company": "Edgewire",
+      "role": "Founder and CEO",
+      "headline": "Founder and CEO of Edgewire, the edge network for API traffic",
+      "findings": [
+        {
+          "label": "LinkedIn profile",
+          "text": "Marcus Hale founded Edgewire in 2019 after eight years running traffic engineering at a large hosting company. Edgewire serves API traffic for 4,000 companies from 70 cities."
+        },
+        {
+          "label": "LinkedIn, Nov 19",
+          "text": "AI agents now send 22 percent of the API requests we see, and they arrive in bursts that look like attacks. We are rebuilding rate limiting around it."
+        },
+        {
+          "label": "Podcast, Oct 30",
+          "text": "Hale said agent traffic is spiky in a way human traffic never was: one agent fans out hundreds of calls in a second, then goes quiet. He wants engineers who understand both sides."
+        },
+        {
+          "label": "Company blog, Nov 4",
+          "text": "Edgewire's 2027 internship program will take six interns in San Francisco and Lisbon, working on traffic analysis and developer tooling."
+        }
+      ]
+    },
+    "hidden": {
+      "mood": "Energised after his talk and a drink, happy to talk, but goes on long tangents about agent traffic and is hard to hear over the music.",
+      "caresAbout": [
+        "Understanding how agents actually generate bursty traffic from the agent builder's side",
+        "Interns who ship something measurable in a summer",
+        "People who can follow a technical conversation, not just pitch"
+      ],
+      "objections": [
+        "You build agents, but have you ever touched networking or rate limiting?",
+        "Our interns ship to production in week two. What would you ship here?",
+        "The internship applications go through the website. Why should I put you forward?"
+      ],
+      "winCondition": "The wearer connects his own agent work to the burst problem with something concrete, such as Tasklane's 15,000 daily steps or a way to measure agent fan-out, and then asks directly to be considered for the 2027 internship.",
+      "dealBreakers": [
+        "Claiming networking or CDN experience the wearer does not have",
+        "Ignoring what Marcus just explained and pitching a generic resume"
+      ],
+      "bestOffer": "Marcus says to email him a one-page note on how agents fan out requests and he will forward it to the internship lead.",
+      "opensWith": "wearer"
+    }
+  }
+]

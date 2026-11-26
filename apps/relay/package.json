@@ -21,7 +21,8 @@
     "eval:live": "tsx scripts/live-eval.mjs",
     "eval:attribution": "tsx scripts/attribution-eval.mjs",
     "eval:decider": "tsx scripts/decider-eval.mjs",
-    "eval:loop": "tsx scripts/loop-eval.mjs"
+    "eval:loop": "tsx scripts/loop-eval.mjs",
+    "gym:generate": "tsx scripts/gym-generate.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.13.0",
