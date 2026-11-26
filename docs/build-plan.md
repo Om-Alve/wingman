@@ -126,3 +126,27 @@ Measured on Nov 26 on `main` with the product's own code and real adapters.
 | Speaker labels | same run | One of six utterances had a segment with the wrong label: the first word after a change of speaker went to the previous speaker. With two similar male voices in an earlier run, three of six were wrong. |
 | Names in speech | same run | "I'm Om" was heard as "I'm", "TurboML" as "Turbom", "smolGPT" as "small GPT". |
 | Cue fidelity over ten cues per model | `eval:cue`, worker's judgment against the real profile | Unsupported claims about the wearer: Luna 2 (both small talk), DeepSeek 3 (one a professional claim), Opus 0. Median latency: Luna 1.2 to 1.8 s, DeepSeek 1.3 s, Opus 2.7 to 3.8 s. |
+
+Measured on Nov 26 on `main` with `sim:loop`: the simulator, the real relay, real Exa, the real Notion profile and workspace, Opus for briefs and debriefs, Luna for cues, and scripted speech driven by real microphone frames. One run by the coordinator, three by the worker.
+
+| Step | Coordinator's run | Worker's three runs |
+| --- | --- | --- |
+| Utterance to first brief on the lens | 13.3 s | 8.1 to 10.3 s |
+| Their line on the lens to the cue on the lens | 2.3 s and 3.1 s | 2.2 to 2.9 s |
+| Tap to cue | 1.5 s | 1.3 to 1.8 s |
+| End of conversation to debrief on the lens | 5.7 s | 5.7 to 6.2 s |
+| Confirm to `Saved` (three Notion writes) | 2.9 s | 2.0 to 2.7 s |
+| Utterance to second brief | 7.9 s | 7.4 to 7.8 s |
+
+In every run the second brief, for a different person and goal, quoted a lesson that the first conversation's debrief had written to the Notion playbook. The lens saw one page create and no rebuild across the whole walk.
+
+## Status on Nov 26
+
+| Unit | State |
+| --- | --- |
+| C0, C1r, C1g, C2r, C3r, C3g, C4r, C5, C6m, C7, C8g | On `main`. |
+| C6 relay side | The Mini App's coach endpoints are on `main`. The bot's recap message is built and has never run against Telegram. |
+| C8 | The plugin packs. The relay is not deployed. `docs/demo-script.md` holds the demo. |
+| Never run against the real service | The Telegram bot and Mini App, the X API. |
+| Never run on hardware | Everything. Badge scanning, real tap events, glyph coverage, and the speaker tag need a phone and glasses. |
+| Not built | The Gmail follow-up draft and the calendar hold in the debrief. |

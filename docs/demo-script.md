@@ -1,0 +1,52 @@
+# Demo script
+
+A three-minute run that shows the whole loop: a brief, live coaching, a debrief, the Notion writes, and a second brief that has learned from the first conversation.
+
+## Before you start
+
+1. Fill `.env` at the repository root. The demo needs `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL`, `OPENAI_COMPAT_BASE_URL`, `OPENAI_COMPAT_API_KEY`, `DEEPGRAM_API_KEY`, `EXA_API_KEY`, `NOTION_TOKEN`, `NOTION_PROFILE_PAGE_ID`, and the ids that `pnpm --filter @backchannel/relay notion:bootstrap` prints.
+2. Open three Notion pages side by side with the simulator: the Playbook page, the Conversations database, and your profile page.
+3. Check that the Playbook has no lessons that would spoil the reveal, or note which ones are already there.
+4. Run `pnpm demo`. Wait for the line that lists the live adapters. It must name `llm`, `cue`, `stt`, `profile`, `research`, and `crm`.
+5. Have a second person ready to play the other side, or a recording of one. Two voices that sound different work best. See "Known limits" below.
+
+## The run
+
+| Time | What you do | What the audience sees |
+| --- | --- | --- |
+| 0:00 | Say what the product is in one sentence. Point at the profile page in Notion. | The wearer's real profile, which the coach reads. |
+| 0:15 | Press Long Press in the simulator. Say "Satya Nadella from Microsoft, I want to pitch a developer tool for agents." Press Long Press Release. | The lens lists each source as it reports: your profile, your playbook, LinkedIn, recent posts, the web. |
+| 0:25 | Wait. Scroll Down through the four pages. | A brief with his recent posts and their dates, an angle built from your profile, an opener, and an ask. Page four has no playbook lessons yet. Say so. |
+| 0:50 | Click. Start the conversation with your partner. Open with the line on the lens. | `LIVE - SATYA NADELLA`. After each thing your partner says, their line appears, then a cue about two to three seconds later. |
+| 1:20 | Have your partner ask a hard question, such as why a large company would not build this itself. Answer it badly on purpose. | A cue that suggests a better answer. |
+| 1:40 | Click once to ask for a cue. | `Thinking...`, then a cue. |
+| 1:50 | Have your partner offer a next step. Promise something by a date. Double click twice to end. | `WRAPPING UP`, then the debrief: the outcome, what went well, what to do differently, what each side promised, and one or two lessons. |
+| 2:15 | Click to open the save preview. Point out that each write can be switched off. Click Send and let the countdown run. | The 5-second undo, then `Saved`. |
+| 2:25 | Switch to Notion. | A new conversation page with the debrief and the full transcript. A person page. Two new dated lines in the Playbook. |
+| 2:40 | Back in the simulator, Long Press and say "Tim Cook from Apple, I want an internship." Release. Scroll to page four. | `FROM YOUR PLAYBOOK`, quoting a lesson from the conversation that just ended. |
+| 2:55 | Close. | The coach changed its advice because of what happened two minutes ago. |
+
+## What to say about safety
+
+- No audio is stored. The transcript lives in memory during the conversation.
+- The transcript is written to exactly one place, the Notion conversation page, and only when the wearer leaves that item switched on.
+- Nothing is written or sent without the preview and the 5-second undo.
+- Every claim a cue makes about the wearer comes from the Notion profile.
+
+## Known limits
+
+- Speech recognition tells two speakers apart by voice. Two similar voices can be merged into one speaker, and then cues fire on the wearer's own lines. On glasses, the Even app tags each audio frame as the wearer or someone else. Using that tag is the intended fix. It has not been tested on hardware.
+- A brief takes 8 to 13 seconds. Research finishes in under 2 seconds. The rest is the model writing.
+- A cue arrives 2 to 3 seconds after the other person stops. Measured with synthetic voices and clean pauses. A real room is slower.
+- The simulator cannot use the phone camera, so badge scanning cannot be shown there.
+- X posts are not included. The adapter exists and has never run against the X API.
+
+## If something goes wrong
+
+| Symptom | Likely cause | What to do |
+| --- | --- | --- |
+| The lens says `Offline. Reconnecting...` | The relay stopped. | Check the terminal that runs `pnpm demo`. Restart it. The plugin pairs again by itself. |
+| A source shows `Unavailable` or `Timed out` | That service failed. | Carry on. The brief is written from the sources that answered. |
+| No cue after your partner speaks | Their line was labelled as yours, or it came within four seconds of the last cue. | Click once to ask for a cue. |
+| `Too short to debrief` | The conversation had fewer than two turns. | Talk longer before ending. |
+| The second brief shows no playbook lesson | The debrief produced no lessons, or the save was cancelled. | Check the Playbook page in Notion. |
