@@ -139,11 +139,11 @@ describe("rule-based LLM routeIntent BRIEF", () => {
     ["Elena from TonX. I need a Demo Day slot", brief("Elena", "TonX", "a Demo Day slot")],
     [
       "Elena from TonX, I'm trying to get a Demo Day slot",
-      brief("Elena", "TonX", "I'm trying to get a Demo Day slot"),
+      brief("Elena", "TonX", "get a Demo Day slot"),
     ],
     [
       "Elena from TonX, I am trying to get a Demo Day slot",
-      brief("Elena", "TonX", "I am trying to get a Demo Day slot"),
+      brief("Elena", "TonX", "get a Demo Day slot"),
     ],
     [
       "Alex Chen, my goal is to raise our seed round",
@@ -155,12 +155,17 @@ describe("rule-based LLM routeIntent BRIEF", () => {
     ],
     [
       "Satya Nadella from Microsoft help me ask about Copilot jobs",
-      brief("Satya Nadella", "Microsoft", "help me ask about Copilot jobs"),
+      brief("Satya Nadella", "Microsoft", "ask about Copilot jobs"),
     ],
     [
-      "Tim Cook, prepare me for a chat about hiring",
-      brief("Tim Cook", "", "prepare me for a chat about hiring"),
+      "Satya Nadella from Microsoft, help me to pitch a developer tool",
+      brief("Satya Nadella", "Microsoft", "pitch a developer tool"),
     ],
+    [
+      "Tim Cook, prepare me to ask for an internship",
+      brief("Tim Cook", "", "ask for an internship"),
+    ],
+    ["Tim Cook, prepare me for a chat about hiring", brief("Tim Cook", "", "a chat about hiring")],
     ["Tim Cook, I want", { kind: "LOOKUP", query: "Tim Cook, I want" }],
     ["Tim Cook from Apple", { kind: "LOOKUP", query: "Tim Cook from Apple" }],
     ["Tim Cook I want an internship", { kind: "LOOKUP", query: "Tim Cook I want an internship" }],

@@ -1,33 +1,15 @@
+import { dubaiDayAhead } from "./follow-up-day.mjs";
 import { check, getJson, helloSocket, pairDemo, request, runSmoke, startRelay } from "./lib.mjs";
 
 const TIME_ZONE = "Asia/Dubai";
-const DUBAI_OFFSET_HOURS = 4;
 const DECK_URL = "https://example.com/deck";
-const UTTERANCE = "Great chat with Elena, send her our deck and suggest coffee Thursday at 11";
 const ALL_ITEMS = ["tg_message", "notion_save", "gcal_hold"];
-const THURSDAY = 4;
 const HALF_HOUR_MS = 30 * 60_000;
+const { weekday: HOLD_DAY, startIso: HOLD_START } = dubaiDayAhead(new Date());
+const UTTERANCE = `Great chat with Elena, send her our deck and suggest coffee ${HOLD_DAY} at 11`;
 
 function show(...values) {
   return values.map((value) => JSON.stringify(value)).join(" ");
-}
-
-const pad = (value) => String(value).padStart(2, "0");
-
-// Dubai keeps UTC+4 all year, so 11:00 there is always 07:00 UTC.
-function nextDubaiThursdayAt11(now) {
-  const dubai = new Date(now.getTime() + DUBAI_OFFSET_HOURS * 3_600_000);
-  for (let offset = 0; offset <= 7; offset++) {
-    const day = new Date(
-      Date.UTC(dubai.getUTCFullYear(), dubai.getUTCMonth(), dubai.getUTCDate() + offset),
-    );
-    const start = new Date(day.getTime() + (11 - DUBAI_OFFSET_HOURS) * 3_600_000);
-    if (day.getUTCDay() === THURSDAY && start > now) {
-      const date = `${day.getUTCFullYear()}-${pad(day.getUTCMonth() + 1)}-${pad(day.getUTCDate())}`;
-      return `${date}T11:00:00+04:00`;
-    }
-  }
-  throw new Error("no Thursday within a week");
 }
 
 function itemOf(plan, id) {
@@ -65,13 +47,13 @@ async function flowC() {
     socket = (await helloSocket(relay, deviceToken)).socket;
     const before = await lookupElena(socket);
 
-    const expectedStart = nextDubaiThursdayAt11(new Date());
+    const expectedStart = HOLD_START;
     const first = await plan(socket, UTTERANCE, "follow-up plan");
     const message = itemOf(first.plan, "tg_message")?.action;
     const note = itemOf(first.plan, "notion_save")?.action.note;
     const hold = itemOf(first.plan, "gcal_hold");
     check(
-      `utterance "${UTTERANCE}" returns a FOLLOW_UP plan with the message, the CRM save, and a free hold on Thursday 11:00 Dubai for 30 minutes`,
+      `utterance "${UTTERANCE}" returns a FOLLOW_UP plan with the message, the CRM save, and a free hold on ${HOLD_DAY} 11:00 Dubai for 30 minutes`,
       first.type === "plan" &&
         first.plan.kind === "FOLLOW_UP" &&
         first.plan.title === "Follow up with Elena" &&

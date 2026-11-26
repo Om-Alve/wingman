@@ -15,7 +15,7 @@ export type ExaSearchBody = {
   excludeDomains?: string[];
   startPublishedDate?: string;
   numResults: number;
-  contents: { text: { maxCharacters: number } };
+  contents?: { text: { maxCharacters: number } };
 };
 
 export const EXA_LIMITS = {
@@ -39,8 +39,16 @@ const WEB_EXCLUDED_DOMAINS = ["linkedin.com", "exa.ai"] as const;
 
 const NO_GOAL_TOPIC = "interview profile background";
 
-const LINKEDIN_PROFILE_URL = /^https?:\/\/(?:[a-z]{2,3}\.|www\.)?linkedin\.com\/in\//i;
-const LINKEDIN_POST_URL = /^https?:\/\/(?:[a-z]{2,3}\.|www\.)?linkedin\.com\/posts\//i;
+const LINKEDIN_PROFILE_URL = /^https?:\/\/(?:[a-z]{2,3}\.|www\.)?linkedin\.com\/in\/([^/?#]+)/i;
+const LINKEDIN_POST_URL = /^https?:\/\/(?:[a-z]{2,3}\.|www\.)?linkedin\.com\/posts\/([^/?#_]+)_/i;
+const PROFILE_MEMO_MS = 5 * 60_000;
+
+function slugOf(pattern: RegExp, url: string): string | null {
+  return pattern.exec(url)?.[1]?.toLowerCase() ?? null;
+}
+
+const profileSlugOf = (url: string) => slugOf(LINKEDIN_PROFILE_URL, url);
+const postSlug = (url: string) => slugOf(LINKEDIN_POST_URL, url);
 
 const ExaResultSchema = z.object({
   title: z
@@ -107,6 +115,7 @@ function words(text: string): string[] {
     .normalize("NFKD")
     .replace(/\p{M}+/gu, "")
     .toLowerCase()
+    .replace(/['\u2019]s\b/g, "")
     .replace(/['\u2019.]/g, "")
     .split(/[^\p{L}\p{N}]+/u)
     .filter((word) => word !== "");
@@ -300,56 +309,120 @@ function isoDay(publishedDate: string | undefined): { publishedAt?: string } {
 const byNewest = (a: ExaResult, b: ExaResult) =>
   (b.publishedDate ?? "").localeCompare(a.publishedDate ?? "");
 
-export function createExaResearch({ apiKey, fetchImpl, now }: ExaResearchOptions): ResearchPort {
-  async function search(body: ExaSearchBody): Promise<ExaResult[]> {
-    const response = await fetchImpl(EXA_SEARCH_URL, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-api-key": apiKey },
-      body: JSON.stringify(body),
-    });
-    if (!response.ok) {
-      const error = ExaErrorSchema.safeParse(await response.json().catch(() => null));
-      throw new Error(`Exa: ${response.status}${error.success ? ` ${error.data.tag}` : ""}`);
-    }
-    const parsed = ExaResponseSchema.safeParse(await response.json().catch(() => null));
-    if (!parsed.success) throw new Error("Exa: 200 with an unexpected body");
-    return parsed.data.results.flatMap((result) => {
-      const valid = ExaResultSchema.safeParse(result);
-      return valid.success ? [valid.data] : [];
-    });
+type ExaClient = { apiKey: string; fetchImpl: Fetch };
+
+async function exaSearch(
+  { apiKey, fetchImpl }: ExaClient,
+  body: ExaSearchBody,
+): Promise<ExaResult[]> {
+  const response = await fetchImpl(EXA_SEARCH_URL, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-api-key": apiKey },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const error = ExaErrorSchema.safeParse(await response.json().catch(() => null));
+    throw new Error(`Exa: ${response.status}${error.success ? ` ${error.data.tag}` : ""}`);
   }
+  const parsed = ExaResponseSchema.safeParse(await response.json().catch(() => null));
+  if (!parsed.success) throw new Error("Exa: 200 with an unexpected body");
+  return parsed.data.results.flatMap((result) => {
+    const valid = ExaResultSchema.safeParse(result);
+    return valid.success ? [valid.data] : [];
+  });
+}
+
+const X_PROFILE_URL =
+  /^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})\/?$/i;
+const X_RESERVED_PATHS = new Set(["home", "explore", "search", "i", "intent", "share", "hashtag"]);
+const HANDLE_RESULTS = 5;
+
+// X renders a profile title as "Display Name (@handle) / X".
+function xDisplayName(title: string): string {
+  const at = title.indexOf(" (@");
+  return at < 0 ? title.replace(/\s+\/\s+(?:X|Twitter)$/, "") : title.slice(0, at);
+}
+
+export function createExaHandleFinder(client: ExaClient) {
+  return async (name: string, company: string): Promise<string | null> => {
+    const results = await exaSearch(client, {
+      query: `${name.trim()} ${company.trim()}`.trim(),
+      includeDomains: ["x.com", "twitter.com"],
+      numResults: HANDLE_RESULTS,
+    });
+    for (const result of results) {
+      const handle = X_PROFILE_URL.exec(result.url)?.[1];
+      if (handle === undefined || X_RESERVED_PATHS.has(handle.toLowerCase())) continue;
+      if (nameMatches(name, xDisplayName(result.title))) return handle;
+    }
+    return null;
+  };
+}
+
+export function createExaResearch({ apiKey, fetchImpl, now }: ExaResearchOptions): ResearchPort {
+  const search = (body: ExaSearchBody) => exaSearch({ apiKey, fetchImpl }, body);
 
   const subject = ({ name, company }: PersonQuery) => `${name.trim()} ${company.trim()}`.trim();
 
+  // person() and posts() run in parallel for the same brief. They share one people search, so
+  // posts can keep only those whose url carries the found profile's slug.
+  const profiles = new Map<string, { at: number; best: Promise<ExaResult | null> }>();
+
+  async function findProfile(query: PersonQuery): Promise<ExaResult | null> {
+    const results = await search({
+      query: subject(query),
+      category: "people",
+      numResults: PEOPLE_RESULTS,
+      contents: { text: { maxCharacters: PROFILE_TEXT_CHARS } },
+    });
+    const accepted = results.filter(
+      (result) =>
+        nameMatches(query.name, personName(result.title)) && mentions(result.text, query.company),
+    );
+    return accepted.find((result) => LINKEDIN_PROFILE_URL.test(result.url)) ?? accepted[0] ?? null;
+  }
+
+  function profileOf(query: PersonQuery): Promise<ExaResult | null> {
+    const at = now().getTime();
+    for (const [key, entry] of profiles) {
+      if (at - entry.at >= PROFILE_MEMO_MS) profiles.delete(key);
+    }
+    const key = words(subject(query)).join(" ");
+    const known = profiles.get(key);
+    if (known !== undefined) return known.best;
+    const best = findProfile(query);
+    profiles.set(key, { at, best });
+    best.catch(() => profiles.delete(key));
+    return best;
+  }
+
+  function isOwnPost(result: ExaResult, query: PersonQuery, profile: ExaResult | null): boolean {
+    const slug = postSlug(result.url);
+    if (slug === null) return false;
+    const profileSlug = profile === null ? null : profileSlugOf(profile.url);
+    if (profileSlug !== null) return slug === profileSlug;
+    return nameMatches(query.name, postAuthor(result)) && mentions(result.text, query.company);
+  }
+
   return {
     async person(query) {
-      const results = await search({
-        query: subject(query),
-        category: "people",
-        numResults: PEOPLE_RESULTS,
-        contents: { text: { maxCharacters: PROFILE_TEXT_CHARS } },
-      });
-      const accepted = results.filter(
-        (result) =>
-          nameMatches(query.name, personName(result.title)) && mentions(result.text, query.company),
-      );
-      const best = accepted.find((result) => LINKEDIN_PROFILE_URL.test(result.url)) ?? accepted[0];
-      return best === undefined ? null : profileFinding(best);
+      const best = await profileOf(query);
+      return best === null ? null : profileFinding(best);
     },
 
     async posts(query) {
-      const results = await search({
-        query: subject(query),
-        includeDomains: ["linkedin.com/posts"],
-        startPublishedDate: query.sinceIso,
-        numResults: POST_RESULTS,
-        contents: { text: { maxCharacters: PAGE_TEXT_CHARS } },
-      });
+      const [profile, results] = await Promise.all([
+        profileOf(query).catch(() => null),
+        search({
+          query: subject(query),
+          includeDomains: ["linkedin.com/posts"],
+          startPublishedDate: query.sinceIso,
+          numResults: POST_RESULTS,
+          contents: { text: { maxCharacters: PAGE_TEXT_CHARS } },
+        }),
+      ]);
       return results
-        .filter(
-          (result) =>
-            LINKEDIN_POST_URL.test(result.url) && nameMatches(query.name, postAuthor(result)),
-        )
+        .filter((result) => isOwnPost(result, query, profile))
         .sort(byNewest)
         .slice(0, EXA_LIMITS.posts)
         .map(
@@ -372,7 +445,10 @@ export function createExaResearch({ apiKey, fetchImpl, now }: ExaResearchOptions
         contents: { text: { maxCharacters: PAGE_TEXT_CHARS } },
       });
       return results
-        .filter((result) => mentions(`${result.title}\n${result.text}`, query.name))
+        .filter((result) => {
+          const page = `${result.title}\n${result.text}`;
+          return mentions(page, query.name) && mentions(page, query.company);
+        })
         .slice(0, EXA_LIMITS.pages)
         .map(
           (result): Finding => ({

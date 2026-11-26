@@ -36,6 +36,7 @@ beforeEach(() => {
     anthropic: null,
     exa: null,
     notion: null,
+    x: null,
     publicUrl: null,
     timeZone: "Asia/Dubai",
     deckUrl: null,
@@ -73,6 +74,7 @@ describe("relay app", () => {
       anthropic: null,
       exa: null,
       notion: null,
+      x: null,
       publicUrl: null,
       timeZone: "Asia/Dubai",
       deckUrl: null,
@@ -103,6 +105,7 @@ describe("relay app", () => {
       anthropic: null,
       exa: null,
       notion: null,
+      x: null,
       publicUrl: null,
       timeZone: "Asia/Dubai",
       deckUrl: null,
@@ -125,6 +128,7 @@ describe("relay app", () => {
       anthropic: null,
       exa: { apiKey: "exa-test-key" },
       notion: null,
+      x: null,
       publicUrl: null,
       timeZone: "Asia/Dubai",
       deckUrl: null,
@@ -153,6 +157,7 @@ describe("relay app", () => {
         peopleDataSourceId: null,
         wearerName: null,
       },
+      x: null,
       publicUrl: null,
       timeZone: "Asia/Dubai",
       deckUrl: null,
@@ -161,6 +166,25 @@ describe("relay app", () => {
     const health = await appWith(false).request("/health");
     expect(await health.json()).toMatchObject({
       adapters: { profile: "live", research: "fake", social: "fake" },
+    });
+  });
+
+  test("with an X token, /health reports live social", async () => {
+    services = createServices(openDatabase(":memory:"), deps, {
+      telegram: null,
+      deepgram: null,
+      anthropic: null,
+      exa: null,
+      notion: null,
+      x: { bearerToken: "x-test-token" },
+      publicUrl: null,
+      timeZone: "Asia/Dubai",
+      deckUrl: null,
+      researchTimeoutMs: 8_000,
+    });
+    const health = await appWith(false).request("/health");
+    expect(await health.json()).toMatchObject({
+      adapters: { profile: "fake", research: "fake", social: "live" },
     });
   });
 
@@ -176,6 +200,7 @@ describe("relay app", () => {
       },
       exa: null,
       notion: null,
+      x: null,
       publicUrl: null,
       timeZone: "Asia/Dubai",
       deckUrl: null,

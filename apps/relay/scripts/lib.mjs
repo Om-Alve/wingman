@@ -24,6 +24,7 @@ const OFFLINE_ENV = {
   EXA_API_KEY: "",
   NOTION_TOKEN: "",
   NOTION_PROFILE_PAGE_ID: "",
+  X_BEARER_TOKEN: "",
   PUBLIC_URL: "",
 };
 

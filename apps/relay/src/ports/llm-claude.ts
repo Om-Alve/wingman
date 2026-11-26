@@ -62,6 +62,8 @@ const FOLLOW_UP_MESSAGE_MAX_CHARS = 400;
 const FOLLOW_UP_NOTE_MAX_CHARS = 200;
 const BRIEF_MAX_TOKENS = 4_000;
 const FINDING_PROMPT_CHARS = 500;
+// A professional profile carries the person's experience after the headline and the about section.
+const PROFILE_PROMPT_CHARS = 1_200;
 
 // The deployed model rejects a forced tool_choice, so each structured call asks for its tool in
 // the system prompt and treats a reply without that tool call as a failure.
@@ -200,14 +202,14 @@ const FollowUpToolInputSchema = z.object({
 const BRIEF_SYSTEM = [
   "You write a brief for someone wearing smart glasses. They read it seconds before walking over to talk to a person, so every line must be short and usable at a glance.",
   "The message gives the wearer's profile verbatim, their goal, what public research found about the person (each finding with a label and a date), the wearer's own record of the person, and the wearer's playbook of lessons from earlier conversations.",
-  "Nothing may be invented. Use only facts stated in the message. When research is thin, write a short brief and leave lists empty rather than pad them with generic advice.",
+  "Nothing may be invented. Use only facts stated in the message. When research is thin, write a short brief and leave lists empty rather than pad them with generic advice. When no finding is about this person, the headline gives only the name and company the wearer said, and hooks are empty.",
   "Whenever a line mentions the wearer, in angle or opener, restate the profile with its own numbers and nouns. Do not add who their users are, why they built something, or any other detail the profile does not state.",
   "headline: who the person is, in one plain factual line from the findings, with no praise words. role: their job title only when a finding states it.",
-  "hooks: things the person said or did recently, newest first, each taken from one finding and phrased so the wearer can mention it. source is that finding's label, copied exactly.",
+  "hooks: things the person said, posted, or did recently, not lines restating their profile, newest first, each taken from one finding and phrased so the wearer can mention it. source is that finding's label, copied exactly. Prefer findings from the last twelve months; use an older one only when it bears on the goal, and then give its year.",
   "history: lines from the wearer's own record of the person. Empty when there is no record.",
-  "angle: each line connects one specific fact from the wearer's profile to one specific fact about the person or what they care about. Never state anything about the wearer that the profile does not say.",
+  "angle: each line is one sentence that speaks to the wearer as 'you' and ties one specific fact from the wearer's profile to one specific fact about the person from a finding, or, when no finding links well, to the goal. Never stretch a weak link to the person. Never state anything about the wearer that the profile does not say.",
   `When there is no profile, angle is the one line '${NO_PROFILE_ANGLE}'.`,
-  "opener: what the wearer says first, in the first person, addressing the person by first name and referring to something specific about them.",
+  "opener: what the wearer says first, in the first person, addressing the person by first name and referring to one specific thing about them. One or two short sentences, at most 25 words, easy to say in one breath. Do not claim the wearer read, felt, or remembered anything.",
   "ask: the concrete ask for the goal, one first-person question. Empty when there is no goal.",
   "avoid: what not to do with this person, only when a finding, the record, or a playbook line supports it.",
   "lessons: playbook lines that apply to this situation, copied exactly. Empty when none apply.",
@@ -306,13 +308,13 @@ function followUpMessage({ person, asks, now, timeZone, deckUrl }: FollowUpInput
   ].join("\n");
 }
 
-function describeFinding(finding: Finding): string {
+function describeFinding(finding: Finding, maxChars = FINDING_PROMPT_CHARS): string {
   const date = finding.publishedAt === undefined ? "" : `, dated ${finding.publishedAt}`;
-  return `- Label "${finding.label}"${date}. ${finding.title}: ${tidy(finding.text, FINDING_PROMPT_CHARS)}`;
+  return `- Label "${finding.label}"${date}. ${finding.title}: ${tidy(finding.text, maxChars)}`;
 }
 
 function findingLines(findings: readonly Finding[]): string[] {
-  return findings.length === 0 ? ["(none)"] : findings.map(describeFinding);
+  return findings.length === 0 ? ["(none)"] : findings.map((finding) => describeFinding(finding));
 }
 
 function recordLines(record: ContactDossier | null): string[] {
@@ -340,7 +342,7 @@ function briefMessage(input: BriefInput): string {
     "Professional profile:",
     personFinding === null
       ? "(none)"
-      : `${personFinding.headline}\n${describeFinding(personFinding.finding)}`,
+      : `${personFinding.headline}\n${describeFinding(personFinding.finding, PROFILE_PROMPT_CHARS)}`,
     "",
     "Recent posts:",
     ...findingLines(input.posts),

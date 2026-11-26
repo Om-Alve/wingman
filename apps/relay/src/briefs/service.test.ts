@@ -118,6 +118,37 @@ function briefOf(sent: readonly ServerMessage[]): Brief | undefined {
 }
 
 describe("brief service run", () => {
+  test("a profile found on another site than LinkedIn is reported as a profile", async () => {
+    const briefs = createBriefService({
+      profile: createFakeProfile(script),
+      research: {
+        ...createFakeResearch(script),
+        person: async () => ({
+          headline: "Executive chair of Apple",
+          finding: {
+            title: "Tim Cook",
+            url: "https://apple.com/leadership/tim-cook",
+            text: "Tim Cook is executive chair of Apple.",
+            label: "apple.com",
+          },
+        }),
+      },
+      social: createFakeSocial(script),
+      llm: createRuleBasedLlm(),
+      contacts,
+      briefs: store,
+      now: () => new Date(NOW),
+      newId: () => "brief_1",
+      timeouts: { sourceMs: TIMEOUT_MS },
+    });
+    const sent: ServerMessage[] = [];
+    await briefs.run(UID, TIM, (message) => sent.push(message), new AbortController().signal);
+    expect(progressOf(sent, "people")).toEqual([
+      "started: Finding their profile",
+      "done: Profile found",
+    ]);
+  });
+
   test("starts all six sources at once, reports each, writes, then sends and stores the brief", async () => {
     const { sent, done, briefs } = start();
     expect(sent).toEqual(STARTED);

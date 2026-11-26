@@ -17,6 +17,8 @@ export type AnthropicConfig = {
 
 export type ExaConfig = { apiKey: string };
 
+export type XConfig = { bearerToken: string };
+
 export type NotionConfig = {
   token: string;
   profilePageId: string;
@@ -38,6 +40,7 @@ export type Config = {
   anthropic: AnthropicConfig | null;
   exa: ExaConfig | null;
   notion: NotionConfig | null;
+  x: XConfig | null;
   publicUrl: string | null;
   miniappDist: string;
   timeZone: string;
@@ -162,6 +165,7 @@ const EnvSchema = z
     NOTION_CONVERSATIONS_DATA_SOURCE_ID: NotionIdSchema.optional(),
     NOTION_PEOPLE_DB_ID: NotionIdSchema.optional(),
     NOTION_PEOPLE_DATA_SOURCE_ID: NotionIdSchema.optional(),
+    X_BEARER_TOKEN: z.string().regex(/^\S+$/, { error: "must not contain whitespace" }).optional(),
     WEARER_NAME: z
       .string()
       .trim()
@@ -241,6 +245,7 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     NOTION_TOKEN: unlessBlank(env.NOTION_TOKEN),
     ...Object.fromEntries(NOTION_IDS.map((name) => [name, unlessBlank(env[name])])),
     WEARER_NAME: unlessBlank(env.WEARER_NAME),
+    X_BEARER_TOKEN: unlessBlank(env.X_BEARER_TOKEN),
     PUBLIC_URL: unlessBlank(env.PUBLIC_URL),
     MINIAPP_DIST: unlessBlank(env.MINIAPP_DIST),
     DEFAULT_TIME_ZONE: unlessBlank(env.DEFAULT_TIME_ZONE),
@@ -265,6 +270,7 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     EXA_API_KEY: exaKey,
     NOTION_TOKEN: notionToken,
     NOTION_PROFILE_PAGE_ID: profilePageId,
+    X_BEARER_TOKEN: xToken,
   } = parsed.data;
   return {
     ok: true,
@@ -299,6 +305,7 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
               peopleDataSourceId: parsed.data.NOTION_PEOPLE_DATA_SOURCE_ID ?? null,
               wearerName: parsed.data.WEARER_NAME ?? null,
             },
+      x: xToken === undefined ? null : { bearerToken: xToken },
       publicUrl: parsed.data.PUBLIC_URL ?? null,
       miniappDist: parsed.data.MINIAPP_DIST,
       timeZone: parsed.data.DEFAULT_TIME_ZONE,

@@ -62,6 +62,7 @@ beforeEach(() => {
     anthropic: null,
     exa: null,
     notion: null,
+    x: null,
     publicUrl: null,
     timeZone: "Asia/Dubai",
     deckUrl: null,

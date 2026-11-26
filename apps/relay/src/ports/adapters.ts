@@ -18,7 +18,8 @@ import {
   type ResearchScriptControl,
   type SocialPort,
 } from "./research";
-import { createExaResearch } from "./research-exa";
+import { createExaHandleFinder, createExaResearch } from "./research-exa";
+import { createXSocial } from "./social-x";
 import { createScriptedStt, type ScriptedStt, type SttPort } from "./stt";
 import { createDeepgramStt } from "./stt-deepgram";
 import { createFakeTelegram, type FakeTelegram, type TelegramPort } from "./telegram";
@@ -60,7 +61,7 @@ export type Adapters = {
 
 export type AdapterConfig = Pick<
   Config,
-  "telegram" | "deepgram" | "anthropic" | "exa" | "notion" | "publicUrl"
+  "telegram" | "deepgram" | "anthropic" | "exa" | "notion" | "x" | "publicUrl"
 >;
 
 export type AdapterStores = { telegramChats: TelegramChatStore };
@@ -148,6 +149,26 @@ function selectProfile(
   };
 }
 
+const NO_SOCIAL: SocialPort = { recentPosts: async () => [] };
+
+// The fake X posts are fixtures, so they never sit next to real research in one brief.
+function selectSocial(
+  config: AdapterConfig,
+  script: ResearchScriptControl,
+): PortAdapter<SocialPort> {
+  if (config.x === null) {
+    return { mode: "fake", port: config.exa === null ? createFakeSocial(script) : NO_SOCIAL };
+  }
+  const findHandle =
+    config.exa === null
+      ? async () => null
+      : createExaHandleFinder({ apiKey: config.exa.apiKey, fetchImpl: fetch });
+  return {
+    mode: "live",
+    port: createXSocial({ bearerToken: config.x.bearerToken, fetchImpl: fetch, findHandle }),
+  };
+}
+
 export function createAdapters(
   config: AdapterConfig,
   stores: AdapterStores,
@@ -161,6 +182,7 @@ export function createAdapters(
   const researchScript = createResearchScript();
   const research = selectResearch(config, researchScript, now);
   const profile = selectProfile(config, researchScript, now);
+  const social = selectSocial(config, researchScript);
   return {
     ports: {
       calendar,
@@ -170,7 +192,7 @@ export function createAdapters(
       stt: stt.port,
       profile: profile.port,
       research: research.port,
-      social: createFakeSocial(researchScript),
+      social: social.port,
     },
     modes: {
       calendar: "fake",
@@ -180,7 +202,7 @@ export function createAdapters(
       stt: stt.mode,
       profile: profile.mode,
       research: research.mode,
-      social: "fake",
+      social: social.mode,
     },
     fakes: {
       telegram: telegram.mode === "fake" ? telegram.port : null,

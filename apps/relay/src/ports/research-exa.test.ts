@@ -37,6 +37,23 @@ function bodyOf(call: Call | undefined): unknown {
   return JSON.parse(String(call?.init.body));
 }
 
+type Kind = "people" | "posts" | "web";
+
+function kindOf(body: unknown): Kind {
+  if (typeof body !== "object" || body === null) return "web";
+  if ("category" in body && body.category === "people") return "people";
+  return "includeDomains" in body ? "posts" : "web";
+}
+
+function exaRouted(answers: Partial<Record<Kind, unknown[]>>) {
+  const calls: Call[] = [];
+  const fetchImpl: Fetch = async (url, init) => {
+    calls.push({ url, init });
+    return results(...(answers[kindOf(bodyOf({ url, init }))] ?? []));
+  };
+  return { calls, exa: createExaResearch({ apiKey: API_KEY, fetchImpl, now: () => NOW }) };
+}
+
 const SATYA_PROFILE = {
   title: "Satya Nadella",
   url: "https://linkedin.com/in/satyanadella",
@@ -266,25 +283,39 @@ function post(slug: string, title: string, date: string | undefined, body: strin
 }
 
 describe("createExaResearch posts", () => {
-  test("sends one search over LinkedIn posts since the given date", async () => {
-    const { exa, calls } = exaWith(results());
-    await exa.posts({
-      name: "Satya Nadella",
-      company: "Microsoft",
-      sinceIso: "2026-08-28T09:00:00.000Z",
-    });
-    expect(bodyOf(calls[0])).toEqual({
-      query: "Satya Nadella Microsoft",
-      includeDomains: ["linkedin.com/posts"],
-      startPublishedDate: "2026-08-28T09:00:00.000Z",
-      numResults: 10,
-      contents: { text: { maxCharacters: 2000 } },
-    });
+  const SINCE = "2026-08-28T09:00:00.000Z";
+
+  test("sends the people search and one search over LinkedIn posts since the given date", async () => {
+    const { exa, calls } = exaRouted({});
+    await exa.posts({ name: "Satya Nadella", company: "Microsoft", sinceIso: SINCE });
+    expect(calls.map(bodyOf)).toEqual([
+      {
+        query: "Satya Nadella Microsoft",
+        category: "people",
+        numResults: 5,
+        contents: { text: { maxCharacters: 4000 } },
+      },
+      {
+        query: "Satya Nadella Microsoft",
+        includeDomains: ["linkedin.com/posts"],
+        startPublishedDate: SINCE,
+        numResults: 10,
+        contents: { text: { maxCharacters: 2000 } },
+      },
+    ]);
   });
 
-  test("keeps the person's own posts, newest first, at most four, with dated labels", async () => {
-    const { exa } = exaWith(
-      results(
+  test("person and posts for the same query share one people search", async () => {
+    const { exa, calls } = exaRouted({ people: [SATYA_PROFILE] });
+    const query = { name: "Satya Nadella", company: "Microsoft" };
+    await Promise.all([exa.person(query), exa.posts({ ...query, sinceIso: SINCE })]);
+    expect(calls.map((call) => kindOf(bodyOf(call)))).toEqual(["people", "posts"]);
+  });
+
+  test("keeps posts from the found profile's slug, newest first, at most four, with dated labels", async () => {
+    const { exa } = exaRouted({
+      people: [SATYA_PROFILE],
+      posts: [
         post(
           "satyanadella",
           "Just wrapped our earnings call. | Satya Nadella",
@@ -296,6 +327,12 @@ describe("createExaResearch posts", () => {
           "Satya Nadella revived Microsoft. | CNBC",
           "2026-11-20",
           "Satya Nadella revived Microsoft.",
+        ),
+        post(
+          "satya-nadella-4b1",
+          "My first week at Microsoft. | Satya Nadella",
+          "2026-11-22",
+          "My first week at Microsoft as an intern.",
         ),
         {
           title: "Satya Nadella",
@@ -322,18 +359,14 @@ describe("createExaResearch posts", () => {
           "Systems of record.",
         ),
         post(
-          "satyanadella",
+          "SatyaNadella",
           "Ignite is next week. | Satya Nadella",
           "2026-11-10",
           "Ignite is next week.",
         ),
-      ),
-    );
-    const found = await exa.posts({
-      name: "Satya Nadella",
-      company: "Microsoft",
-      sinceIso: "2026-08-28T09:00:00.000Z",
+      ],
     });
+    const found = await exa.posts({ name: "Satya Nadella", company: "Microsoft", sinceIso: SINCE });
     expect(found.map(({ label, text }) => ({ label, text }))).toEqual([
       { label: "LinkedIn, Nov 18", text: "Highlights from my Ignite keynote." },
       { label: "LinkedIn, Nov 10", text: "Ignite is next week." },
@@ -352,40 +385,81 @@ describe("createExaResearch posts", () => {
     });
   });
 
+  test("without a LinkedIn profile, keeps posts whose author name matches and that mention the company", async () => {
+    const { exa } = exaRouted({
+      people: [RYAN_PROFILE],
+      posts: [
+        post(
+          "dhruvarora999",
+          "New job. | Dhruv Arora",
+          "2026-10-05",
+          "Joined Freehand after Eightfold.",
+        ),
+        post(
+          "dhruvarora26",
+          "Shipping at TurboML. | Dhruv Arora",
+          "2026-11-02",
+          "Shipped evals at TurboML.",
+        ),
+        post(
+          "dhruv-malhotra",
+          "TurboML is hiring. | Dhruv Malhotra",
+          "2026-11-03",
+          "TurboML is hiring.",
+        ),
+      ],
+    });
+    const found = await exa.posts({ name: "Dhruv Arora", company: "TurboML", sinceIso: SINCE });
+    expect(found.map((finding) => finding.url)).toEqual([
+      "https://www.linkedin.com/posts/dhruvarora26_activity-1-abcd",
+    ]);
+  });
+
+  test("when the people search fails, posts still answer by author name", async () => {
+    const calls: Call[] = [];
+    const fetchImpl: Fetch = async (url, init) => {
+      calls.push({ url, init });
+      if (kindOf(bodyOf({ url, init })) === "people") return new Response("down", { status: 502 });
+      return results(post("satyanadella", "Ignite. | Satya Nadella", "2026-11-18", "Ignite."));
+    };
+    const exa = createExaResearch({ apiKey: API_KEY, fetchImpl, now: () => NOW });
+    const found = await exa.posts({ name: "Satya Nadella", company: "", sinceIso: SINCE });
+    expect(found.map((finding) => finding.text)).toEqual(["Ignite."]);
+  });
+
   test("removes the title echo, engagement counts, and a reshared post from the text", async () => {
     const title = "Tomorrow: a podcast with Satya | Gergely Orosz";
-    const { exa } = exaWith(
-      results({
-        title,
-        url: "https://www.linkedin.com/posts/gergelyorosz_tomorrow-activity-2",
-        publishedDate: "2026-11-15T00:00:00.000Z",
-        text: [
-          `# ${title} · LinkedIn · 2026-11-15T00:00:00+00:00`,
-          "**Gergely Orosz**: Writing The Pragmatic Engineer.",
-          "---",
-          "Tomorrow: a podcast with Satya",
-          "Update: it's out!",
-          `${title} image`,
-          "1,204 reactions",
-          "**Reshared from Neo:**",
-          "> Episode 1.",
-        ].join("\n"),
-      }),
-    );
-    const [found] = await exa.posts({
-      name: "Gergely Orosz",
-      company: "",
-      sinceIso: "2026-08-28T00:00:00.000Z",
+    const { exa } = exaRouted({
+      posts: [
+        {
+          title,
+          url: "https://www.linkedin.com/posts/gergelyorosz_tomorrow-activity-2",
+          publishedDate: "2026-11-15T00:00:00.000Z",
+          text: [
+            `# ${title} · LinkedIn · 2026-11-15T00:00:00+00:00`,
+            "**Gergely Orosz**: Writing The Pragmatic Engineer.",
+            "---",
+            "Tomorrow: a podcast with Satya",
+            "Update: it's out!",
+            `${title} image`,
+            "1,204 reactions",
+            "**Reshared from Neo:**",
+            "> Episode 1.",
+          ].join("\n"),
+        },
+      ],
     });
+    const [found] = await exa.posts({ name: "Gergely Orosz", company: "", sinceIso: SINCE });
     expect(found?.text).toBe("Tomorrow: a podcast with Satya. Update: it's out!");
   });
 
   test("labels a post from an earlier year with the year", async () => {
-    const { exa } = exaWith(
-      results(
+    const { exa } = exaRouted({
+      people: [SATYA_PROFILE],
+      posts: [
         post("satyanadella", "Happy new year. | Satya Nadella", "2025-12-30", "Happy new year."),
-      ),
-    );
+      ],
+    });
     const [found] = await exa.posts({
       name: "Satya Nadella",
       company: "Microsoft",
@@ -395,17 +469,14 @@ describe("createExaResearch posts", () => {
   });
 
   test("an undated post is labelled LinkedIn and comes last", async () => {
-    const { exa } = exaWith(
-      results(
+    const { exa } = exaRouted({
+      people: [SATYA_PROFILE],
+      posts: [
         post("satyanadella", "Undated. | Satya Nadella", undefined, "Undated."),
         post("satyanadella", "Dated. | Satya Nadella", "2026-11-01", "Dated."),
-      ),
-    );
-    const found = await exa.posts({
-      name: "Satya Nadella",
-      company: "",
-      sinceIso: "2026-08-28T00:00:00.000Z",
+      ],
     });
+    const found = await exa.posts({ name: "Satya Nadella", company: "", sinceIso: SINCE });
     expect(found.map((finding) => finding.label)).toEqual(["LinkedIn, Nov 1", "LinkedIn"]);
   });
 });
@@ -422,7 +493,7 @@ describe("createExaResearch web", () => {
     });
   });
 
-  test("keeps pages that mention the person, at most four, labelled by site and month", async () => {
+  test("keeps pages that mention the person and the company, at most four, labelled by site and month", async () => {
     const page = (title: string, url: string, date: string | undefined, text: string) => ({
       title,
       url,
@@ -436,6 +507,12 @@ describe("createExaResearch web", () => {
           "https://fortune.com/2025/01/17/tim-cook-first-job/",
           "2025-01-17T11:25:39.000Z",
           "Apple's Tim Cook started out with a $1.10-an-hour job | Fortune\n\n# Apple's Tim Cook started out\n\nCook said he learned the value of work early.",
+        ),
+        page(
+          "Tim Cook wins the county bake-off",
+          "https://ohio-news.example/bake-off",
+          "2026-09-01T00:00:00.000Z",
+          "Tim Cook of Dayton took first prize for his pecan pie.",
         ),
         page(
           "Apple hiring report",
@@ -459,7 +536,7 @@ describe("createExaResearch web", () => {
           "Tim Cook",
           "https://en.wikipedia.org/wiki/Tim_Cook",
           "2026-11-17T04:28:52.000Z",
-          "| Born | Timothy Donald Cook |\n| --- | --- |",
+          "| Born | Timothy Donald Cook |\n| --- | --- |\n| Title | Executive chairman of Apple |",
         ),
         page(
           "Tim Cook offers fan an internship",
@@ -495,7 +572,7 @@ describe("createExaResearch web", () => {
       {
         title: "Tim Cook",
         url: "https://en.wikipedia.org/wiki/Tim_Cook",
-        text: "Born: Timothy Donald Cook.",
+        text: "Born: Timothy Donald Cook. Title: Executive chairman of Apple.",
         publishedAt: "2026-11-17",
         label: "en.wikipedia.org, Nov 2026",
       },
@@ -529,8 +606,8 @@ describe("createExaResearch errors", () => {
 
   test("a 200 without a results list throws", async () => {
     const { exa } = exaWith(new Response(JSON.stringify({ nope: true }), { status: 200 }));
-    await expect(
-      exa.posts({ name: "Tim Cook", company: "Apple", sinceIso: "2026-08-28T00:00:00.000Z" }),
-    ).rejects.toThrow("Exa: 200 with an unexpected body");
+    await expect(exa.web({ name: "Tim Cook", company: "Apple", goal: "" })).rejects.toThrow(
+      "Exa: 200 with an unexpected body",
+    );
   });
 });

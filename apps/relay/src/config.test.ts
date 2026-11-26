@@ -19,6 +19,7 @@ describe("parseConfig", () => {
         anthropic: null,
         exa: null,
         notion: null,
+        x: null,
         publicUrl: null,
         miniappDist: DEFAULT_MINIAPP_DIST,
         timeZone: PROCESS_ZONE,
@@ -41,6 +42,7 @@ describe("parseConfig", () => {
         anthropic: null,
         exa: null,
         notion: null,
+        x: null,
         publicUrl: null,
         miniappDist: DEFAULT_MINIAPP_DIST,
         timeZone: PROCESS_ZONE,
@@ -62,6 +64,7 @@ describe("parseConfig", () => {
         anthropic: null,
         exa: null,
         notion: null,
+        x: null,
         publicUrl: null,
         miniappDist: DEFAULT_MINIAPP_DIST,
         timeZone: PROCESS_ZONE,
@@ -83,6 +86,7 @@ describe("parseConfig", () => {
         anthropic: null,
         exa: null,
         notion: null,
+        x: null,
         publicUrl: null,
         miniappDist: DEFAULT_MINIAPP_DIST,
         timeZone: PROCESS_ZONE,
@@ -109,6 +113,7 @@ describe("parseConfig", () => {
         anthropic: null,
         exa: null,
         notion: null,
+        x: null,
         publicUrl: null,
         miniappDist: DEFAULT_MINIAPP_DIST,
         timeZone: PROCESS_ZONE,
@@ -323,6 +328,22 @@ describe("parseConfig Notion", () => {
       problems: [
         "NOTION_PROFILE_PAGE_ID must be a Notion id, 32 hex digits with or without hyphens",
       ],
+    });
+  });
+});
+
+describe("parseConfig X", () => {
+  test("a bearer token selects X, and a blank one leaves it off", () => {
+    const set = parseConfig({ X_BEARER_TOKEN: "AAAAdummy%2Btoken" });
+    const blank = parseConfig({ X_BEARER_TOKEN: "" });
+    expect(set.ok && set.config.x).toEqual({ bearerToken: "AAAAdummy%2Btoken" });
+    expect(blank.ok && blank.config.x).toBe(null);
+  });
+
+  test("rejects a token with whitespace", () => {
+    expect(parseConfig({ X_BEARER_TOKEN: "AAAA dummy" })).toEqual({
+      ok: false,
+      problems: ["X_BEARER_TOKEN must not contain whitespace"],
     });
   });
 });

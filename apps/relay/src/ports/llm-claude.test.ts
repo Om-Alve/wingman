@@ -1,7 +1,7 @@
 import type { Intent } from "@backchannel/shared";
 import { afterEach, beforeEach, describe, expect, type MockInstance, test, vi } from "vitest";
 import { type BriefDraft, writeBriefByRules } from "../briefs/draft";
-import { ALEX, ELENA, TIM_BRIEF_INPUT } from "../testing";
+import { ALEX, ELENA, TIM_BRIEF_INPUT, TIM_POST, TIM_PROFILE_FINDING } from "../testing";
 import { tidy } from "../text";
 import {
   createRuleBasedLlm,
@@ -673,6 +673,26 @@ describe("Claude writeBrief", () => {
         ].join("\n"),
       },
     ]);
+  });
+
+  test("a professional profile reaches the prompt cut near 1200 characters, other findings near 500", async () => {
+    const client = answering(briefCall(VALID));
+    const long = (word: string) => `${word} `.repeat(300).trim();
+    await claude(client).writeBrief({
+      ...TIM_BRIEF_INPUT,
+      personFinding: {
+        headline: "CEO of Apple",
+        finding: { ...TIM_PROFILE_FINDING.finding, label: "LinkedIn", text: long("profile") },
+      },
+      posts: [{ ...TIM_POST, text: long("post") }],
+      social: [],
+      web: [],
+    });
+    const lines = String(client.calls[0]?.request.messages[0]?.content).split("\n");
+    const profileLine = lines.find((line) => line.startsWith('- Label "LinkedIn".')) ?? "";
+    const postLine = lines.find((line) => line.startsWith('- Label "LinkedIn, Nov 18"')) ?? "";
+    expect(profileLine.slice(profileLine.indexOf("| LinkedIn: ") + 12)).toHaveLength(1194);
+    expect(postLine.slice(postLine.indexOf("Challenge: ") + 11)).toHaveLength(497);
   });
 
   test("says so when there is no profile, research, record, or playbook", async () => {

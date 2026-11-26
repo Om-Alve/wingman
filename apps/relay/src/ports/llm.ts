@@ -63,7 +63,8 @@ const BRIEF_WITH_COMPANY = new RegExp(
   "i",
 );
 const BRIEF_WITHOUT_COMPANY = new RegExp(String.raw`^(.+?)[,.;:]\s*(${GOAL_OPENER}.*)$`, "i");
-const GOAL_LEAD = /^(?:i want|i['’]d like|i would like|i need|my goal is|goal is)(?:\s+to\b)?\s*/i;
+const GOAL_LEAD =
+  /^(?:(?:i want|i['’]d like|i would like|i need|i['’]m trying|i am trying|my goal is|goal is|help me)(?:\s+to\b)?|prepare me(?:\s+(?:to|for)\b)?)\s*/i;
 
 const MEETING_MINUTES = 30;
 const LAST_AFTERNOON_HOUR = 7;
