@@ -102,3 +102,15 @@ Measured on Nov 26 with the real Claude endpoint, Deepgram, and Notion.
 | What can the Notion integration see? | `POST /v1/search` | The page "Even G2 Hackathon", which is empty, and another project's pages. No profile content is shared with it yet. |
 
 A cue should therefore reach the lens about 2.5 to 3 seconds after the other person stops speaking, 0.6 s for the transcript and about 2 s for the model. The synthetic voices are cleaner than a real room, so real numbers will be worse.
+
+Measured on Nov 26 on the same Azure resource, to pick the model for live cues. The cue prompt carried a wearer profile, a brief, and a four-line transcript, and asked for one line of at most 110 characters.
+
+| Model (deployment) | API | Time for one cue | What came back |
+| --- | --- | --- | --- |
+| GPT-6 Luna (`luna-hermes`), `reasoning_effort: none`, streamed plain text | OpenAI-style chat completions | First token 1.7 s, complete in 1.95 s (four runs, 1.7 to 2.2 s) | Lines the wearer can say. Every claim was in the profile. It used curly quotes, which the lens font drops. |
+| DeepSeek V4.1 Flash (`DeepSeek-V4.1-Flash`) | OpenAI-style chat completions | 2.05 s (three runs near 2.0 s, one at 5.0 s). The text arrives all at once. | Shorter, and closer to notes than to a line to say. In an earlier JSON run it added claims the profile did not contain ("my glasses HUD is live", "happy to port it"). |
+| Claude Opus 5.5 (`claude-opus-5-5`) | Anthropic Messages | 3.9 s median without streaming | Good when it answered. Two of three runs returned empty text because thinking used the 300-token budget. Thinking cannot be disabled on this model. |
+
+Other facts from the same runs. Luna rejects function tools on chat completions unless `reasoning_effort` is `none`. DeepSeek accepted a required tool call in 1.8 s but routed the internship sentence to `FOLLOW_UP` with a bare tool description. The resource also has a `claude-fable-5-2` deployment.
+
+Decision. Cues use Luna with `reasoning_effort: none`, streamed, plain text out. Briefs and debriefs use Opus, where a few more seconds buy quality. The cue model is a config value, and unit C3r reruns this comparison on a scripted conversation before it is final. Cue text is reduced to ASCII before it reaches the lens.
