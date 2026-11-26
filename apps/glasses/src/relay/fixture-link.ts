@@ -1,10 +1,14 @@
 import {
   type ActionPlan,
+  type Brief,
   type ClientMessage,
   type ContactDossier,
+  FIXTURE_BRIEF,
   FIXTURE_CONTACTS,
   fixtureRadar,
   type IntroSummary,
+  type ResearchStatus,
+  type ResearchStep,
   type ServerMessage,
 } from "@backchannel/shared";
 import type { RelayLink } from "./link";
@@ -13,11 +17,35 @@ import type { RelayLink } from "./link";
 export const FIXTURE_AUDIO_SCRIPT = [
   "Elena from TonX",
   "Intro Elena to Alex about Even G2 distribution",
+  "Tim Cook from Apple, I want an internship",
 ] as const;
 
 const INTRO_UTTERANCE = /^\s*intro\s+(\w+)\b.*?\bto\s+(\w+)(?:\s+about\s+(.+?))?[\s.!?]*$/i;
+const GOAL_CLAUSE = /\b(?:i want|i['\u2019]d like|i need|my goal is|help me|prepare me)\b/i;
 
 type IntroRequest = { personA: string; personB: string; context: string | null };
+
+type BriefRequest = { name: string; company: string; goal: string };
+
+const SOURCE_STEPS = [
+  "profile",
+  "playbook",
+  "people",
+  "posts",
+  "web",
+  "x",
+] as const satisfies readonly ResearchStep[];
+
+export type SourceStep = (typeof SOURCE_STEPS)[number];
+
+const DONE_DETAILS: Record<SourceStep, string> = {
+  profile: "Skills, resume, 3 projects",
+  playbook: "1 lesson",
+  people: "Profile found",
+  posts: "4 posts this month",
+  web: "3 articles",
+  x: "12 recent posts",
+};
 
 type DraftIntro = { optInItemId: string; intro: IntroSummary };
 
@@ -45,6 +73,35 @@ function parseIntroRequest(text: string): IntroRequest | null {
   return { personA: match[1], personB: match[2], context: match[3]?.trim() || null };
 }
 
+// "<name> from <company>, I want <goal>": the words before the goal clause name the person.
+function parseBriefRequest(text: string): BriefRequest | null {
+  const clause = GOAL_CLAUSE.exec(text);
+  if (clause === null) return null;
+  const who = text.slice(0, clause.index).replace(/[\s,.;:!?]+$/, "");
+  const [name = "", company = ""] = who.split(/\s+from\s+/i).map((part) => part.trim());
+  const goal = text
+    .slice(clause.index + clause[0].length)
+    .replace(/^\s*(?:to\s+)?/i, "")
+    .replace(/[\s.!?]+$/, "");
+  return { name, company, goal };
+}
+
+const slug = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
+function briefFor(text: string, request: BriefRequest): Brief {
+  if (/\belena\b/i.test(text)) return FIXTURE_BRIEF;
+  return {
+    ...FIXTURE_BRIEF,
+    id: `brief-${slug(request.name) || "person"}`,
+    person: { ...FIXTURE_BRIEF.person, name: request.name, company: request.company },
+    goal: request.goal,
+  };
+}
+
 function dossierMatching(text: string): ServerMessage {
   const lower = text.toLowerCase();
   const contact = FIXTURE_CONTACTS.find((candidate) =>
@@ -57,17 +114,49 @@ export type AudioTally = { frames: number; bytes: number };
 
 export type FixtureLink = RelayLink & { audioReceived(): AudioTally };
 
+const progress = (
+  step: ResearchStep,
+  status: ResearchStatus,
+  detail: string,
+  afterMs: number,
+): Reply => ({ message: { type: "research_progress", step, status, detail }, afterMs });
+
 export function createFixtureLink(options: {
   now: () => Date;
   delayMs: number;
   acceptDelayMs?: number;
+  researchStepMs?: number;
+  failSteps?: readonly SourceStep[];
+  // Which FIXTURE_AUDIO_SCRIPT line the first audio_stop plays.
+  audioScriptStart?: number;
 }): FixtureLink {
   const acceptDelayMs = options.acceptDelayMs ?? 4000;
+  const stepMs = options.researchStepMs ?? 250;
+  const failSteps = options.failSteps ?? [];
   const handlers: Array<(message: ServerMessage) => void> = [];
   const drafts = new Map<string, DraftIntro>();
-  let audioStops = 0;
+  let audioStops = options.audioScriptStart ?? 0;
   let plansMade = 0;
+  let lastBrief: Brief | null = null;
   const audio: AudioTally = { frames: 0, bytes: 0 };
+
+  // Every source starts at once and reports back one step apart, then the brief is written.
+  function research(text: string, request: BriefRequest): Reply[] {
+    const brief = briefFor(text, request);
+    lastBrief = brief;
+    const writingAtMs = (SOURCE_STEPS.length + 1) * stepMs;
+    return [
+      ...SOURCE_STEPS.map((step) => progress(step, "started", "", 0)),
+      ...SOURCE_STEPS.map((step, index) =>
+        failSteps.includes(step)
+          ? progress(step, "failed", "Unavailable", (index + 1) * stepMs)
+          : progress(step, "done", DONE_DETAILS[step], (index + 1) * stepMs),
+      ),
+      progress("writing", "started", "", writingAtMs),
+      progress("writing", "done", "Ready", writingAtMs + stepMs),
+      { message: { type: "brief", brief }, afterMs: writingAtMs + stepMs },
+    ];
+  }
 
   function planIntro(request: IntroRequest, at: Date): ServerMessage {
     const a = contactNamed(request.personA);
@@ -116,9 +205,13 @@ export function createFixtureLink(options: {
     return { type: "plan", plan };
   }
 
-  function utterance(text: string, at: Date): ServerMessage {
-    const request = parseIntroRequest(text);
-    return request === null ? dossierMatching(text) : planIntro(request, at);
+  function utterance(text: string, at: Date): Reply[] {
+    const intro = parseIntroRequest(text);
+    if (intro !== null) return [immediate(planIntro(intro, at))];
+    const brief = parseBriefRequest(text);
+    if (brief === null) return [immediate(dossierMatching(text))];
+    if (brief.name === "") return [immediate(notFound(`No person named in "${text}"`))];
+    return research(text, brief);
   }
 
   function execute(planId: string, itemIds: string[], at: Date): Reply[] {
@@ -153,7 +246,7 @@ export function createFixtureLink(options: {
       case "lookup":
         return [immediate(dossierMatching(message.query))];
       case "utterance":
-        return [immediate(utterance(message.text, at))];
+        return utterance(message.text, at);
       case "open_dossier": {
         const contact = FIXTURE_CONTACTS.find((candidate) => candidate.id === message.contactId);
         return [
@@ -167,11 +260,16 @@ export function createFixtureLink(options: {
       case "audio_stop": {
         const text = FIXTURE_AUDIO_SCRIPT[audioStops % FIXTURE_AUDIO_SCRIPT.length] ?? "";
         audioStops += 1;
-        return [
-          immediate({ type: "transcript", text, final: true }),
-          immediate(utterance(text, at)),
-        ];
+        return [immediate({ type: "transcript", text, final: true }), ...utterance(text, at)];
       }
+      case "open_brief":
+        return [
+          immediate(
+            lastBrief?.id === message.briefId
+              ? { type: "brief", brief: lastBrief }
+              : notFound(`No brief "${message.briefId}"`),
+          ),
+        ];
       case "execute":
         return execute(message.planId, message.itemIds, at);
       case "discard":
@@ -181,7 +279,6 @@ export function createFixtureLink(options: {
       case "live_start":
       case "live_stop":
       case "cue_request":
-      case "open_brief":
         return [];
     }
   }

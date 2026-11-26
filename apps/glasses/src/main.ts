@@ -90,6 +90,12 @@ async function devPair(params: URLSearchParams, store: KeyValueStore): Promise<v
   console.log(`[backchannel] paired with ${result.relayUrl}`);
 }
 
+// ?relay=fixture&script=<n> starts the fixture's audio script at line n, so a walk can skip ahead.
+function fixtureScriptStart(params: URLSearchParams): number {
+  const start = Number(params.get("script") ?? "0");
+  return Number.isInteger(start) && start >= 0 ? start : 0;
+}
+
 async function main(): Promise<void> {
   const params = new URLSearchParams(window.location.search);
   const fixture = params.get("relay") === "fixture";
@@ -175,10 +181,16 @@ async function main(): Promise<void> {
   };
 
   const connectFixture = (): Connection => {
-    const link = createFixtureLink({ now: () => new Date(), delayMs: FIXTURE_DELAY_MS });
+    const link = createFixtureLink({
+      now: () => new Date(),
+      delayMs: FIXTURE_DELAY_MS,
+      audioScriptStart: fixtureScriptStart(params),
+    });
     let open = true;
     link.onMessage((message) => {
-      if (open) dispatch({ type: "server", message });
+      if (!open) return;
+      console.log(`[backchannel] receive ${message.type}`);
+      dispatch({ type: "server", message });
     });
     return {
       send: (message) => {

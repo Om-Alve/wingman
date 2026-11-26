@@ -1,14 +1,18 @@
 import {
   type ActionPlan,
+  type Brief,
   type ContactDossier,
   type ContactSource,
   DISPLAY,
   type PlannedAction,
   type RadarSnapshot,
+  type ResearchStep,
 } from "@backchannel/shared";
 import type { PageSpec, TextBox } from "../display/page-spec";
 import {
   type AppState,
+  BRIEF_PAGES,
+  type BriefScreen,
   COUNTDOWN_MS,
   type CountdownScreen,
   canSend,
@@ -21,10 +25,12 @@ import {
   type PreviewScreen,
   previewRows,
   type RadarScreen,
+  type ResearchEntry,
+  type ResearchingScreen,
   radarItemLabel,
   radarMenu,
 } from "./state";
-import { BODY_LINES, fitBody, fitLine, LINE_CHARS, wrapWords } from "./text";
+import { BODY_LINES, fitBody, fitLine, fitLines, LINE_CHARS, wrap } from "./text";
 
 type Layout = Omit<TextBox, "content">;
 
@@ -156,8 +162,132 @@ function listeningContent(screen: ListeningScreen): Content {
   const empty = recording ? "Speak now" : "One moment";
   return {
     title: recording ? "LISTENING" : "THINKING",
-    body: screen.transcript.trim() === "" ? [empty] : wrapWords(screen.transcript),
+    body: screen.transcript.trim() === "" ? [empty] : wrap(screen.transcript),
     hint: recording ? "Tap stop  2xTap cancel" : "2xTap cancel",
+  };
+}
+
+const STEP_LABELS: Record<ResearchStep, string> = {
+  profile: "Your profile",
+  playbook: "Your playbook",
+  people: "LinkedIn",
+  posts: "Recent posts",
+  web: "Web",
+  x: "X",
+  writing: "Writing brief",
+};
+
+function researchLine({ step, status, detail }: ResearchEntry): string {
+  const shown = status === "started" ? "..." : detail === "" ? status : detail;
+  return `${STEP_LABELS[step]}: ${shown}`;
+}
+
+function researchingContent(screen: ResearchingScreen): Content {
+  const writing = screen.steps.filter((entry) => entry.step === "writing");
+  const sources = screen.steps.filter((entry) => entry.step !== "writing");
+  return {
+    title: "RESEARCHING",
+    body: [...sources.slice(0, BODY_LINES - writing.length), ...writing].map(researchLine),
+    hint: "2xTap cancel",
+  };
+}
+
+// Caps keep one long field from pushing every later field off its page.
+const HEADLINE_LINES = 2;
+const GOAL_LINES = 2;
+const ITEM_LINES = 2;
+const OPENER_MIN_LINES = 3;
+const BULLET = "- ";
+
+function bullet(text: string): string[] {
+  const width = LINE_CHARS - BULLET.length;
+  return fitLines(wrap(text, width), ITEM_LINES, width).map(
+    (line, index) => `${index === 0 ? BULLET : " ".repeat(BULLET.length)}${line}`,
+  );
+}
+
+// Hands out lines one at a time to each block that still wants one, so blocks share fairly.
+function allot(sizes: readonly number[], budget: number): number[] {
+  const given = sizes.map(() => 0);
+  let left = budget;
+  let handed = true;
+  while (left > 0 && handed) {
+    handed = false;
+    for (const [index, size] of sizes.entries()) {
+      const has = given[index] ?? 0;
+      if (left > 0 && has < size) {
+        given[index] = has + 1;
+        left -= 1;
+        handed = true;
+      }
+    }
+  }
+  return given;
+}
+
+function whoPage(brief: Brief): string[] {
+  const head = [
+    ...fitLines(wrap(brief.person.headline), HEADLINE_LINES),
+    ...(brief.goal === "" ? [] : fitLines(wrap(`Goal: ${brief.goal}`), GOAL_LINES)),
+  ];
+  const hooks = brief.hooks.flatMap((hook) => bullet(`${hook.text} (${hook.source})`));
+  const history = brief.history.flatMap((line) => fitLines(wrap(`Before: ${line}`), ITEM_LINES));
+  return [...head, ...fitLines([...hooks, ...history], BODY_LINES - head.length)];
+}
+
+function anglePage(brief: Brief): string[] {
+  return ["YOUR ANGLE", ...brief.angle.flatMap(bullet)];
+}
+
+function sayPage(brief: Brief): string[] {
+  const opener = wrap(brief.opener);
+  if (brief.ask === "") return ["OPEN WITH", ...fitLines(opener, BODY_LINES - 1)];
+  const ask = wrap(brief.ask);
+  const askLines = Math.min(ask.length, BODY_LINES - 2 - Math.min(opener.length, OPENER_MIN_LINES));
+  const openerLines = Math.min(opener.length, BODY_LINES - 2 - askLines);
+  const blank = openerLines + askLines + 3 <= BODY_LINES ? [""] : [];
+  return [
+    "OPEN WITH",
+    ...fitLines(opener, openerLines),
+    ...blank,
+    "ASK",
+    ...fitLines(ask, askLines),
+  ];
+}
+
+function watchPage(brief: Brief): string[] {
+  const blocks = [
+    brief.avoid.length === 0 ? [] : ["AVOID", ...brief.avoid.flatMap(bullet)],
+    brief.lessons.length === 0 ? [] : ["FROM YOUR PLAYBOOK", ...brief.lessons.flatMap(bullet)],
+  ];
+  const shares = allot(
+    blocks.map((block) => block.length),
+    BODY_LINES - 1,
+  );
+  return [
+    ...blocks.flatMap((block, index) => fitLines(block, shares[index] ?? 0)),
+    `Research: ${brief.coverage}, ${plural(brief.sources.length, "source")}`,
+  ];
+}
+
+const BRIEF_PAGE_BODIES = [whoPage, anglePage, sayPage, watchPage] as const satisfies {
+  length: typeof BRIEF_PAGES;
+};
+
+function briefTitle(brief: Brief, page: number): string {
+  const marker = ` ${page + 1}/${BRIEF_PAGES}`;
+  const { name, company } = brief.person;
+  const head = (company === "" ? name : `${name} - ${company}`).toUpperCase();
+  return `${fitLine(head, LINE_CHARS - marker.length)}${marker}`;
+}
+
+function briefContent(screen: BriefScreen): Content {
+  const { brief, page } = screen;
+  const body = BRIEF_PAGE_BODIES[page]?.(brief) ?? [];
+  return {
+    title: briefTitle(brief, page),
+    body: fitLines(body, BODY_LINES),
+    hint: "Scroll pages  Hold speak  2xTap back",
   };
 }
 
@@ -221,7 +351,7 @@ function previewContent(screen: PreviewScreen): Content {
   );
   const start = Math.max(0, screen.cursor - BODY_LINES + 1);
   const text = firstTelegramText(screen.plan);
-  const quote = rows.length < BODY_LINES && text !== null ? wrapWords(`"${text}"`) : [];
+  const quote = rows.length < BODY_LINES && text !== null ? wrap(`"${text}"`) : [];
   return {
     title: PREVIEW_TITLES[screen.plan.kind],
     body: [...rows.slice(start, start + BODY_LINES), ...quote],
@@ -265,8 +395,12 @@ function screenContent(state: AppState): Content {
       return introsContent(state, screen);
     case "dossier":
       return dossierContent(screen);
+    case "brief":
+      return briefContent(screen);
     case "listening":
       return listeningContent(screen);
+    case "researching":
+      return researchingContent(screen);
     case "preview":
       return previewContent(screen);
     case "countdown":

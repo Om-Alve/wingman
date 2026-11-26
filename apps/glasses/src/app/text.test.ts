@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { fitBody, fitLine, wrapWords } from "./text";
+import { fitBody, fitLine, fitLines, LINE_CHARS, wrap } from "./text";
 
 describe("fitLine", () => {
   test("keeps a line that fits", () => {
@@ -11,18 +11,59 @@ describe("fitLine", () => {
   });
 });
 
-describe("wrapWords", () => {
-  test("breaks at spaces and truncates a word longer than a line", () => {
-    expect(wrapWords("Intro Elena to Alex about distributions", 12)).toEqual([
+describe("wrap", () => {
+  test("breaks at spaces", () => {
+    expect(wrap("Intro Elena to Alex about distributions", 12)).toEqual([
       "Intro Elena",
       "to Alex",
       "about",
-      "distribut...",
+      "distribution",
+      "s",
     ]);
   });
 
-  test("returns no lines for blank text", () => {
-    expect(wrapWords("   ")).toEqual([]);
+  test("hard-breaks a word longer than the width and keeps filling after it", () => {
+    expect(wrap("see abcdefghijklmnop now", 6)).toEqual(["see", "abcdef", "ghijkl", "mnop", "now"]);
+  });
+
+  test("keeps a line of exactly the width on one line", () => {
+    expect(wrap("abcde fghij", 11)).toEqual(["abcde fghij"]);
+    expect(wrap("abcde fghij", 10)).toEqual(["abcde", "fghij"]);
+    expect(wrap("abcdefghij", 10)).toEqual(["abcdefghij"]);
+  });
+
+  test("collapses runs of spaces, tabs, and newlines", () => {
+    expect(wrap("  one   two\t\tthree\n four  ", 9)).toEqual(["one two", "three", "four"]);
+  });
+
+  test("returns no lines for empty or blank text", () => {
+    expect(wrap("")).toEqual([]);
+    expect(wrap("   ")).toEqual([]);
+  });
+
+  test("defaults to the lens line budget", () => {
+    const line = "word ".repeat(20).trim();
+    expect(wrap(line).map((part) => part.length)).toEqual([54, 44]);
+    expect(Math.max(...wrap("x".repeat(130)).map((part) => part.length))).toBe(LINE_CHARS);
+  });
+});
+
+describe("fitLines", () => {
+  test("returns lines that fit unchanged", () => {
+    expect(fitLines(["one", "two"], 2)).toEqual(["one", "two"]);
+    expect(fitLines([], 3)).toEqual([]);
+  });
+
+  test("cuts to the budget and marks the last kept line", () => {
+    expect(fitLines(["one", "two", "three"], 2)).toEqual(["one", "two..."]);
+  });
+
+  test("keeps a full-width last line within the width", () => {
+    expect(fitLines(["abcdefghij", "klm"], 1, 10)).toEqual(["abcdefg..."]);
+  });
+
+  test("a zero budget keeps nothing", () => {
+    expect(fitLines(["one"], 0)).toEqual([]);
   });
 });
 

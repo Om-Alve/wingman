@@ -1,8 +1,25 @@
-import { type ActionPlan, type ContactDossier, togglePlanItem } from "@backchannel/shared";
+import {
+  type ActionPlan,
+  BRIEF_LIMITS,
+  type Brief,
+  type ContactDossier,
+  FIXTURE_BRIEF,
+  type ResearchStep,
+  togglePlanItem,
+} from "@backchannel/shared";
 import { describe, expect, test } from "vitest";
 import { diffPage } from "../display/page-spec";
 import { render } from "./render";
-import type { AppState, BaseScreen, CountdownScreen, PreviewScreen, Screen } from "./state";
+import type {
+  AppState,
+  BaseScreen,
+  BriefScreen,
+  CountdownScreen,
+  PreviewScreen,
+  ResearchEntry,
+  ResearchingScreen,
+  Screen,
+} from "./state";
 import { ALEX, ELENA, INTRO_PLAN, NO_MEETING, NOW_MS, RADAR, stateOn } from "./test-fixtures";
 import { BODY_LINES, LINE_CHARS } from "./text";
 
@@ -163,6 +180,252 @@ describe("listening", () => {
     expect(
       lens(stateOn({ kind: "listening", phase: "thinking", transcript: "", returnTo: from })).body,
     ).toEqual(["One moment"]);
+  });
+});
+
+const researchingOf = (steps: ResearchEntry[]): ResearchingScreen => ({
+  kind: "researching",
+  steps,
+  returnTo: { kind: "radar", cursor: 0 },
+});
+
+const started = (step: ResearchStep): ResearchEntry => ({ step, status: "started", detail: "" });
+
+const SOURCES_STARTED = (["profile", "playbook", "people", "posts", "web", "x"] as const).map(
+  started,
+);
+
+describe("researching", () => {
+  test("every source started shows an ellipsis for each", () => {
+    expect(lens(stateOn(researchingOf(SOURCES_STARTED)))).toEqual({
+      title: "RESEARCHING",
+      body: [
+        "Your profile: ...",
+        "Your playbook: ...",
+        "LinkedIn: ...",
+        "Recent posts: ...",
+        "Web: ...",
+        "X: ...",
+      ],
+      hint: "2xTap cancel",
+    });
+  });
+
+  test("halfway it shows details for finished and failed steps, and writing last", () => {
+    const steps: ResearchEntry[] = [
+      { step: "writing", status: "started", detail: "" },
+      { step: "profile", status: "done", detail: "Skills, resume, 3 projects" },
+      { step: "people", status: "done", detail: "Profile found" },
+      started("posts"),
+      { step: "x", status: "failed", detail: "Unavailable" },
+      { step: "web", status: "skipped", detail: "" },
+    ];
+    expect(lens(stateOn(researchingOf(steps)))).toEqual({
+      title: "RESEARCHING",
+      body: [
+        "Your profile: Skills, resume, 3 projects",
+        "LinkedIn: Profile found",
+        "Recent posts: ...",
+        "X: Unavailable",
+        "Web: skipped",
+        "Writing brief: ...",
+      ],
+      hint: "2xTap cancel",
+    });
+  });
+
+  test("when done every step has its detail", () => {
+    const steps: ResearchEntry[] = [
+      { step: "profile", status: "done", detail: "Skills, resume, 3 projects" },
+      { step: "playbook", status: "done", detail: "1 lesson" },
+      { step: "people", status: "done", detail: "Profile found" },
+      { step: "posts", status: "done", detail: "4 posts this month" },
+      { step: "web", status: "done", detail: "3 articles" },
+      { step: "x", status: "done", detail: "12 recent posts" },
+      { step: "writing", status: "done", detail: "Ready" },
+    ];
+    expect(lens(stateOn(researchingOf(steps)))).toEqual({
+      title: "RESEARCHING",
+      body: [
+        "Your profile: Skills, resume, 3 projects",
+        "Your playbook: 1 lesson",
+        "LinkedIn: Profile found",
+        "Recent posts: 4 posts this month",
+        "Web: 3 articles",
+        "X: 12 recent posts",
+        "Writing brief: Ready",
+      ],
+      hint: "2xTap cancel",
+    });
+  });
+});
+
+const briefOf = (brief: Brief, page: number): BriefScreen => ({
+  kind: "brief",
+  brief,
+  page,
+  returnTo: { kind: "radar", cursor: 0 },
+});
+
+const BRIEF_HINT = "Scroll pages  Hold speak  2xTap back";
+
+describe("brief", () => {
+  test.each([
+    [
+      0,
+      "ELENA VOLKOVA - TONX 1/4",
+      [
+        "Runs ecosystem and Demo Day selection at TonX, the TON",
+        "accelerator",
+        "Goal: get a Demo Day slot",
+        "- Posted that TonX Demo Day wants hardware teams with",
+        "  real users (LinkedIn, Nov 18)",
+        "- Said on a panel that wearables are the next Telegram",
+        "  Mini App surface (TOKEN2049 talk, Sep 19)...",
+      ],
+    ],
+    [
+      1,
+      "ELENA VOLKOVA - TONX 2/4",
+      [
+        "YOUR ANGLE",
+        "- You shipped a Telegram Mini App with 1,200 weekly",
+        "  users, the kind of traction she asks for",
+        "- Your G2 plugin is a wearable on Telegram, the surface",
+        "  she called next",
+      ],
+    ],
+    [
+      2,
+      "ELENA VOLKOVA - TONX 3/4",
+      [
+        "OPEN WITH",
+        "Elena, you said wearables are the next Mini App surface.",
+        "I built one on G2.",
+        "",
+        "ASK",
+        "Can we get a five-minute slot at TonX Demo Day in",
+        "December?",
+      ],
+    ],
+    [
+      3,
+      "ELENA VOLKOVA - TONX 4/4",
+      [
+        "AVOID",
+        "- Do not lead with the token idea; she dislikes",
+        "  token-first pitches",
+        "FROM YOUR PLAYBOOK",
+        "- Led with the demo, not the deck. The partner asked a",
+        "  follow-up.",
+        "Research: rich, 3 sources",
+      ],
+    ],
+  ])("page %i of the fixture brief", (page, title, body) => {
+    expect(lens(stateOn(briefOf(FIXTURE_BRIEF, page)))).toEqual({ title, body, hint: BRIEF_HINT });
+  });
+
+  test("a brief with every optional part empty keeps the headline, opener, and coverage", () => {
+    const bare: Brief = {
+      ...FIXTURE_BRIEF,
+      person: { name: "Elena Volkova", company: "", headline: "Runs ecosystem at TonX" },
+      goal: "",
+      hooks: [],
+      history: [],
+      angle: [],
+      opener: "Hi Elena.",
+      ask: "",
+      avoid: [],
+      lessons: [],
+      sources: [],
+      coverage: "thin",
+    };
+    expect([0, 1, 2, 3].map((page) => lens(stateOn(briefOf(bare, page))))).toEqual([
+      { title: "ELENA VOLKOVA 1/4", body: ["Runs ecosystem at TonX"], hint: BRIEF_HINT },
+      { title: "ELENA VOLKOVA 2/4", body: ["YOUR ANGLE"], hint: BRIEF_HINT },
+      { title: "ELENA VOLKOVA 3/4", body: ["OPEN WITH", "Hi Elena."], hint: BRIEF_HINT },
+      { title: "ELENA VOLKOVA 4/4", body: ["Research: thin, 0 sources"], hint: BRIEF_HINT },
+    ]);
+  });
+
+  test("one source is singular, and a long opener with an ask keeps three opener lines", () => {
+    const brief: Brief = {
+      ...FIXTURE_BRIEF,
+      opener: "word ".repeat(60).trim(),
+      ask: "ask ".repeat(60).trim(),
+      sources: FIXTURE_BRIEF.sources.slice(0, 1),
+    };
+    expect(lens(stateOn(briefOf(brief, 2))).body).toEqual([
+      "OPEN WITH",
+      "word word word word word word word word word word word",
+      "word word word word word word word word word word word",
+      "word word word word word word word word word word wor...",
+      "ASK",
+      "ask ask ask ask ask ask ask ask ask ask ask ask ask ask",
+      "ask ask ask ask ask ask ask ask ask ask ask ask ask a...",
+    ]);
+    expect(lens(stateOn(briefOf(brief, 3))).body?.at(-1)).toBe("Research: rich, 1 source");
+  });
+
+  test("a long name is cut so the page marker stays", () => {
+    const brief: Brief = {
+      ...FIXTURE_BRIEF,
+      person: { ...FIXTURE_BRIEF.person, name: "Maximiliana ".repeat(6).trim() },
+    };
+    expect(lens(stateOn(briefOf(brief, 1))).title).toBe(
+      "MAXIMILIANA MAXIMILIANA MAXIMILIANA MAXIMILIANA M... 2/4",
+    );
+  });
+
+  test("maximum-length fields never exceed the body or line budget", () => {
+    const long = (word: string) => Array.from({ length: 40 }, () => word).join(" ");
+    const huge: Brief = {
+      ...FIXTURE_BRIEF,
+      person: {
+        name: long("Maximiliana"),
+        company: long("Conglomerate"),
+        role: long("Director"),
+        headline: long("headline"),
+      },
+      goal: long("goal"),
+      hooks: Array.from({ length: BRIEF_LIMITS.hooks }, () => ({
+        text: long("hook"),
+        source: long("source"),
+      })),
+      history: Array.from({ length: BRIEF_LIMITS.history }, () => long("history")),
+      angle: Array.from({ length: BRIEF_LIMITS.angle }, () => "x".repeat(400)),
+      opener: long("opener"),
+      ask: long("ask"),
+      avoid: Array.from({ length: BRIEF_LIMITS.avoid }, () => long("avoid")),
+      lessons: Array.from({ length: BRIEF_LIMITS.lessons }, () => long("lesson")),
+    };
+    for (const page of [0, 1, 2, 3]) {
+      const spec = render(stateOn(briefOf(huge, page), { notice: long("notice") }));
+      const [title, body, hint] = spec.texts.map((box) => box.content.split("\n"));
+      expect(title).toEqual([expect.stringMatching(new RegExp(` ${page + 1}/4$`))]);
+      expect(hint?.length).toBe(1);
+      expect(body?.length).toBeLessThanOrEqual(BODY_LINES);
+      for (const line of [...(title ?? []), ...(body ?? []), ...(hint ?? [])]) {
+        expect(line.length).toBeLessThanOrEqual(LINE_CHARS);
+      }
+    }
+    const who = lens(stateOn(briefOf(huge, 0))).body ?? [];
+    expect(who.slice(0, 4)).toEqual([
+      "headline headline headline headline headline headline",
+      "headline headline headline headline headline headline...",
+      "Goal: goal goal goal goal goal goal goal goal goal goal",
+      "goal goal goal goal goal goal goal goal goal goal goa...",
+    ]);
+  });
+
+  test("the researching and brief screens use the radar page's boxes", () => {
+    const layout = (screen: Screen) => {
+      const page = render(stateOn(screen));
+      return { captureId: page.captureId, boxes: page.texts.map(({ content: _, ...box }) => box) };
+    };
+    const radar = layout({ kind: "radar", cursor: 0 });
+    expect(layout(researchingOf(SOURCES_STARTED))).toEqual(radar);
+    expect(layout(briefOf(FIXTURE_BRIEF, 2))).toEqual(radar);
   });
 });
 
@@ -387,6 +650,9 @@ const EVERY_SCREEN: Screen[] = [
   countdownOf(INTRO_PLAN, 5000),
   countdownOf(INTRO_PLAN, 0),
   { kind: "scanning", returnTo: { kind: "radar", cursor: 2 } },
+  researchingOf(SOURCES_STARTED),
+  briefOf(FIXTURE_BRIEF, 0),
+  briefOf(FIXTURE_BRIEF, 3),
 ];
 
 test("every screen uses the same boxes, so any change between screens is a text upgrade", () => {

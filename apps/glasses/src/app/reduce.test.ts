@@ -1,5 +1,6 @@
 import {
   type ActionPlan,
+  type Brief,
   enabledItemIds,
   FIXTURE_BRIEF,
   FIXTURE_CUES,
@@ -14,6 +15,7 @@ import { type AppEvent, type Effect, reduce, type Step } from "./reduce";
 import {
   type AppState,
   type BaseScreen,
+  type BriefScreen,
   COUNTDOWN_MS,
   type CountdownScreen,
   type IntrosScreen,
@@ -21,6 +23,8 @@ import {
   type ListeningScreen,
   type PreviewScreen,
   type RadarScreen,
+  type ResearchEntry,
+  type ResearchingScreen,
   radarItemLabel,
   radarMenu,
   type ScanningScreen,
@@ -71,6 +75,29 @@ const thinking = (returnTo: BaseScreen, transcript = ""): ListeningScreen => ({
 const radarAt = (cursor: number): RadarScreen => ({ kind: "radar", cursor });
 const introsAt = (cursor: number): IntrosScreen => ({ kind: "intros", cursor });
 const dossierOf = (dossier = ALEX, page = 0): BaseScreen => ({ kind: "dossier", dossier, page });
+
+const researching = (returnTo: BaseScreen, steps: ResearchEntry[]): ResearchingScreen => ({
+  kind: "researching",
+  steps,
+  returnTo,
+});
+const briefOn = (returnTo: BaseScreen, page = 0, brief: Brief = FIXTURE_BRIEF): BriefScreen => ({
+  kind: "brief",
+  brief,
+  page,
+  returnTo,
+});
+const TIM_BRIEF: Brief = {
+  ...FIXTURE_BRIEF,
+  id: "brief-tim-cook",
+  person: { ...FIXTURE_BRIEF.person, name: "Tim Cook", company: "Apple" },
+};
+const PEOPLE_STARTED: ResearchEntry = { step: "people", status: "started", detail: "" };
+const progressOf = (entry: ResearchEntry): ServerMessage => ({
+  type: "research_progress",
+  ...entry,
+});
+const BRIEF_MESSAGE: ServerMessage = { type: "brief", brief: FIXTURE_BRIEF };
 
 const unchanged = (state: AppState): Step => ({ state, effects: [] });
 const SCAN: Effect[] = [{ type: "scan" }];
@@ -493,10 +520,8 @@ function countdown(endsAtMs = NOW_MS + COUNTDOWN_MS, plan: ActionPlan = INTRO_PL
 }
 
 describe("coach messages are ignored until their screens exist", () => {
-  type CoachType = "research_progress" | "brief" | "live_state" | "heard" | "cue" | "debrief";
+  type CoachType = "live_state" | "heard" | "cue" | "debrief";
   const messages: { [K in CoachType]: Extract<ServerMessage, { type: K }> } = {
-    research_progress: { type: "research_progress", step: "people", status: "done", detail: "" },
-    brief: { type: "brief", brief: FIXTURE_BRIEF },
     live_state: { type: "live_state", state: "listening", conversationId: "conv-1" },
     heard: { type: "heard", speaker: "them", text: "What are your weekly users?", final: true },
     cue: { type: "cue", cue: FIXTURE_CUES[0] },
@@ -520,6 +545,8 @@ describe("coach messages are ignored until their screens exist", () => {
   const states: Array<[string, AppState]> = [
     ["radar", stateOn(radarAt(1))],
     ["recording", stateOn(recording(radarAt(0), "Elena from"))],
+    ["researching", stateOn(researching(radarAt(0), [PEOPLE_STARTED]))],
+    ["brief", stateOn(briefOn(radarAt(0)))],
     ["countdown", stateOn(countdown())],
   ];
 
@@ -529,6 +556,241 @@ describe("coach messages are ignored until their screens exist", () => {
     ),
   )("%s on %s", (_type, _label, message, state) => {
     expect(receive(state, message)).toEqual(unchanged(state));
+  });
+});
+
+describe("research_progress", () => {
+  test.each<[string, Screen, BaseScreen]>([
+    ["radar", radarAt(2), radarAt(2)],
+    ["intros", introsAt(1), introsAt(1)],
+    ["a dossier", dossierOf(ALEX, 1), dossierOf(ALEX, 1)],
+    ["a brief", briefOn(radarAt(0), 2), briefOn(radarAt(0), 2)],
+    ["thinking", thinking(dossierOf(ELENA, 0), "Tim Cook from Apple"), dossierOf(ELENA, 0)],
+  ])("the first one opens the researching screen from %s", (_, from, returnTo) => {
+    expect(receive(stateOn(from), progressOf(PEOPLE_STARTED))).toEqual(
+      unchanged(stateOn(researching(returnTo, [PEOPLE_STARTED]))),
+    );
+  });
+
+  test("while recording it opens the researching screen and closes the mic", () => {
+    expect(receive(stateOn(recording(radarAt(1))), progressOf(PEOPLE_STARTED))).toEqual({
+      state: stateOn(researching(radarAt(1), [PEOPLE_STARTED])),
+      effects: [{ type: "mic", open: false }],
+    });
+  });
+
+  test.each<[string, Screen]>([
+    ["the preview", previewOf()],
+    ["a countdown", countdown()],
+    ["scanning", { kind: "scanning", returnTo: radarAt(2) }],
+  ])("on %s it is ignored", (_, screen) => {
+    expect(receive(stateOn(screen), progressOf(PEOPLE_STARTED))).toEqual(
+      unchanged(stateOn(screen)),
+    );
+  });
+
+  test("a new step is appended and a known step is updated in place", () => {
+    const messages: ResearchEntry[] = [
+      { step: "profile", status: "started", detail: "" },
+      { step: "people", status: "started", detail: "" },
+      { step: "x", status: "started", detail: "" },
+      { step: "people", status: "done", detail: "Profile found" },
+      { step: "profile", status: "done", detail: "Skills, resume" },
+      { step: "x", status: "failed", detail: "Unavailable" },
+      { step: "writing", status: "started", detail: "" },
+    ];
+    const final = messages.reduce(
+      (state, entry) => receive(state, progressOf(entry)).state,
+      stateOn(thinking(radarAt(1))),
+    );
+    expect(final).toEqual(
+      stateOn(
+        researching(radarAt(1), [
+          { step: "profile", status: "done", detail: "Skills, resume" },
+          { step: "people", status: "done", detail: "Profile found" },
+          { step: "x", status: "failed", detail: "Unavailable" },
+          { step: "writing", status: "started", detail: "" },
+        ]),
+      ),
+    );
+  });
+
+  test("error while researching returns to where it started with the notice", () => {
+    expect(
+      receive(stateOn(researching(dossierOf(ALEX, 1), [PEOPLE_STARTED])), {
+        type: "error",
+        code: "upstream_failed",
+        message: "Research failed",
+      }),
+    ).toEqual(unchanged(stateOn(dossierOf(ALEX, 1), { notice: "Research failed" })));
+  });
+
+  test("double_tap cancels back to where it started and drops the rest of the run", () => {
+    expect(press(stateOn(researching(introsAt(1), [PEOPLE_STARTED])), "double_tap")).toEqual(
+      unchanged(stateOn(introsAt(1), { dismissedResearch: true })),
+    );
+  });
+
+  test("after a cancel, progress is dropped until the run's brief or an error ends it", () => {
+    const dismissed = stateOn(dossierOf(ELENA, 0), { dismissedResearch: true });
+    const done = progressOf({ ...PEOPLE_STARTED, status: "done", detail: "Profile found" });
+    expect(receive(dismissed, done)).toEqual(unchanged(dismissed));
+    expect(receive(dismissed, BRIEF_MESSAGE)).toEqual(unchanged(stateOn(dossierOf(ELENA, 0))));
+    expect(
+      receive(dismissed, { type: "error", code: "upstream_failed", message: "Research failed" }),
+    ).toEqual(unchanged(stateOn(dossierOf(ELENA, 0), { notice: "Research failed" })));
+    const ended = receive(dismissed, BRIEF_MESSAGE).state;
+    expect(receive(ended, progressOf(PEOPLE_STARTED))).toEqual(
+      unchanged(stateOn(researching(dossierOf(ELENA, 0), [PEOPLE_STARTED]))),
+    );
+  });
+
+  test.each<LinkStatus>(["offline", "unpaired"])(
+    "going %s ends a dismissed run, because its messages can no longer arrive",
+    (status) => {
+      expect(link(stateOn(radarAt(1), { dismissedResearch: true }), status)).toEqual(
+        unchanged(stateOn(radarAt(1), { link: status })),
+      );
+    },
+  );
+
+  test.each<LinkStatus>(["connecting", "online"])("going %s keeps a dismissed run", (status) => {
+    expect(link(stateOn(radarAt(1), { dismissedResearch: true }), status)).toEqual(
+      unchanged(stateOn(radarAt(1), { link: status, dismissedResearch: true })),
+    );
+  });
+
+  test.each(["tap", "scroll_up", "scroll_down", "hold_start", "hold_end", "exit"] as const)(
+    "%s does nothing",
+    (input) => {
+      const state = stateOn(researching(radarAt(1), [PEOPLE_STARTED]));
+      expect(press(state, input)).toEqual(unchanged(state));
+    },
+  );
+
+  test("a snapshot clamps the radar it returns to", () => {
+    expect(
+      receive(stateOn(researching(radarAt(3), [PEOPLE_STARTED])), {
+        type: "snapshot",
+        radar: NO_MEETING,
+      }),
+    ).toEqual(unchanged(stateOn(researching(radarAt(2), [PEOPLE_STARTED]), { radar: NO_MEETING })));
+  });
+
+  test("researching forwards no audio", () => {
+    expect(shouldForwardAudio(stateOn(researching(radarAt(1), [PEOPLE_STARTED])))).toBe(false);
+  });
+});
+
+describe("brief arrives", () => {
+  test("on the researching screen it opens page 1 and keeps where research started", () => {
+    expect(
+      receive(stateOn(researching(dossierOf(ALEX, 1), [PEOPLE_STARTED])), BRIEF_MESSAGE),
+    ).toEqual(unchanged(stateOn(briefOn(dossierOf(ALEX, 1)))));
+  });
+
+  test("while thinking it opens page 1", () => {
+    expect(receive(stateOn(thinking(radarAt(1), "Elena, I want a slot")), BRIEF_MESSAGE)).toEqual(
+      unchanged(stateOn(briefOn(radarAt(1)))),
+    );
+  });
+
+  test.each<[string, Screen]>([
+    ["radar", radarAt(1)],
+    ["intros", introsAt(1)],
+    ["a dossier", dossierOf(ALEX, 1)],
+    ["a brief", briefOn(radarAt(0), 2, TIM_BRIEF)],
+    ["recording", recording(radarAt(1), "Tim")],
+    ["the preview", previewOf()],
+    ["a countdown", countdown()],
+    ["scanning", { kind: "scanning", returnTo: radarAt(2) }],
+  ])("on %s it is ignored", (_, screen) => {
+    expect(receive(stateOn(screen), BRIEF_MESSAGE)).toEqual(unchanged(stateOn(screen)));
+  });
+
+  test("the rest of a run the wearer cancelled, brief included, does not open", () => {
+    let state = press(
+      stateOn(researching(dossierOf(ELENA, 0), [PEOPLE_STARTED])),
+      "double_tap",
+    ).state;
+    const late: ServerMessage[] = [
+      progressOf({ ...PEOPLE_STARTED, status: "done", detail: "Profile found" }),
+      progressOf({ step: "writing", status: "started", detail: "" }),
+      progressOf({ step: "writing", status: "done", detail: "Ready" }),
+      BRIEF_MESSAGE,
+    ];
+    const screens: Screen[] = [];
+    for (const message of late) {
+      const step = receive(state, message);
+      expect(step.effects).toEqual([]);
+      state = step.state;
+      screens.push(state.screen);
+    }
+    expect(screens).toEqual(late.map(() => dossierOf(ELENA, 0)));
+    expect(state).toEqual(stateOn(dossierOf(ELENA, 0)));
+  });
+
+  test("a hold, its research, and its brief, then double_tap returns to the start", () => {
+    const start = stateOn(dossierOf(ALEX, 1));
+    const held = press(start, "hold_start").state;
+    const released = press(held, "hold_end").state;
+    const progressed = receive(released, progressOf(PEOPLE_STARTED)).state;
+    const briefed = receive(progressed, BRIEF_MESSAGE).state;
+    expect(briefed).toEqual(stateOn(briefOn(dossierOf(ALEX, 1))));
+    expect(press(briefed, "double_tap")).toEqual(unchanged(start));
+  });
+});
+
+describe("brief gestures", () => {
+  test.each([
+    ["scroll_down turns to page 2", briefOn(radarAt(1), 0), "scroll_down", briefOn(radarAt(1), 1)],
+    ["scroll_down turns to page 4", briefOn(radarAt(1), 2), "scroll_down", briefOn(radarAt(1), 3)],
+    ["scroll_down clamps at page 4", briefOn(radarAt(1), 3), "scroll_down", briefOn(radarAt(1), 3)],
+    ["scroll_up turns back", briefOn(radarAt(1), 3), "scroll_up", briefOn(radarAt(1), 2)],
+    ["scroll_up clamps at page 1", briefOn(radarAt(1), 0), "scroll_up", briefOn(radarAt(1), 0)],
+    ["double_tap returns", briefOn(dossierOf(ALEX, 1), 2), "double_tap", dossierOf(ALEX, 1)],
+    [
+      "double_tap returns to an older brief for someone else",
+      briefOn(briefOn(radarAt(1), 1, TIM_BRIEF), 2),
+      "double_tap",
+      briefOn(radarAt(1), 1, TIM_BRIEF),
+    ],
+    [
+      "double_tap from a brief asked for again from itself goes to the radar",
+      briefOn(briefOn(introsAt(1), 3), 0),
+      "double_tap",
+      radarAt(0),
+    ],
+    ["hold_end does nothing", briefOn(radarAt(1), 2), "hold_end", briefOn(radarAt(1), 2)],
+    ["exit does nothing", briefOn(radarAt(1), 2), "exit", briefOn(radarAt(1), 2)],
+  ] as const)("%s", (_, from, input, to) => {
+    expect(press(stateOn(from), input)).toEqual(unchanged(stateOn(to)));
+  });
+
+  test.each(["tap", "hold_start"] as const)(
+    "%s starts listening from the current page",
+    (input) => {
+      expect(press(stateOn(briefOn(radarAt(1), 2)), input)).toEqual({
+        state: stateOn(recording(briefOn(radarAt(1), 2))),
+        effects: OPEN_MIC,
+      });
+    },
+  );
+
+  test("a new brief asked for from a brief returns to the older one", () => {
+    const listening = press(stateOn(briefOn(radarAt(1), 2)), "hold_start").state;
+    const stopped = press(listening, "hold_end").state;
+    const researched = receive(stopped, progressOf(PEOPLE_STARTED)).state;
+    expect(researched).toEqual(stateOn(researching(briefOn(radarAt(1), 2), [PEOPLE_STARTED])));
+    const briefed = receive(researched, { type: "brief", brief: TIM_BRIEF }).state;
+    expect(briefed).toEqual(stateOn(briefOn(briefOn(radarAt(1), 2), 0, TIM_BRIEF)));
+    expect(press(briefed, "double_tap")).toEqual(unchanged(stateOn(briefOn(radarAt(1), 2))));
+  });
+
+  test("a snapshot clamps the radar behind a brief", () => {
+    expect(
+      receive(stateOn(briefOn(radarAt(3), 1)), { type: "snapshot", radar: NO_MEETING }),
+    ).toEqual(unchanged(stateOn(briefOn(radarAt(2), 1), { radar: NO_MEETING })));
   });
 });
 

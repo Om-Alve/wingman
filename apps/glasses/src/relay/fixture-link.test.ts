@@ -1,16 +1,19 @@
 import {
   type ActionPlan,
   ActionPlanSchema,
+  type Brief,
+  BriefSchema,
   type ClientMessage,
   ContactDossierSchema,
+  FIXTURE_BRIEF,
   FIXTURE_CONTACTS,
   fixtureRadar,
   PROTOCOL_VERSION,
   RadarSnapshotSchema,
   type ServerMessage,
 } from "@backchannel/shared";
-import { describe, expect, test } from "vitest";
-import { createFixtureLink } from "./fixture-link";
+import { describe, expect, test, vi } from "vitest";
+import { createFixtureLink, type SourceStep } from "./fixture-link";
 
 const NOW = new Date("2026-11-25T10:00:00.000Z");
 
@@ -19,8 +22,21 @@ const ALEX = FIXTURE_CONTACTS.find((contact) => contact.id === "alex-chen");
 
 const settle = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function session(acceptDelayMs = 0) {
-  const link = createFixtureLink({ now: () => NOW, delayMs: 0, acceptDelayMs });
+type SessionOptions = {
+  acceptDelayMs?: number;
+  researchStepMs?: number;
+  failSteps?: SourceStep[];
+  audioScriptStart?: number;
+};
+
+function session({ acceptDelayMs = 0, researchStepMs = 0, ...rest }: SessionOptions = {}) {
+  const link = createFixtureLink({
+    now: () => NOW,
+    delayMs: 0,
+    acceptDelayMs,
+    researchStepMs,
+    ...rest,
+  });
   let received: ServerMessage[] = [];
   link.onMessage((reply) => received.push(reply));
   return {
@@ -55,6 +71,39 @@ function introPlan(id: string, text: string): ActionPlan {
 
 const G2_PLAN = introPlan("plan-1", "Want an intro to Elena (TonX) re: Even G2 distribution?");
 
+const TIM_BRIEF: Brief = {
+  ...FIXTURE_BRIEF,
+  id: "brief-tim-cook",
+  person: { ...FIXTURE_BRIEF.person, name: "Tim Cook", company: "Apple" },
+  goal: "an internship",
+};
+
+function researchFor(brief: Brief, failed: readonly string[] = []): ServerMessage[] {
+  const done = (step: SourceStep, detail: string): ServerMessage =>
+    failed.includes(step)
+      ? { type: "research_progress", step, status: "failed", detail: "Unavailable" }
+      : { type: "research_progress", step, status: "done", detail };
+  return [
+    { type: "research_progress", step: "profile", status: "started", detail: "" },
+    { type: "research_progress", step: "playbook", status: "started", detail: "" },
+    { type: "research_progress", step: "people", status: "started", detail: "" },
+    { type: "research_progress", step: "posts", status: "started", detail: "" },
+    { type: "research_progress", step: "web", status: "started", detail: "" },
+    { type: "research_progress", step: "x", status: "started", detail: "" },
+    done("profile", "Skills, resume, 3 projects"),
+    done("playbook", "1 lesson"),
+    done("people", "Profile found"),
+    done("posts", "4 posts this month"),
+    done("web", "3 articles"),
+    done("x", "12 recent posts"),
+    { type: "research_progress", step: "writing", status: "started", detail: "" },
+    { type: "research_progress", step: "writing", status: "done", detail: "Ready" },
+    { type: "brief", brief },
+  ];
+}
+
+const TIM_RESEARCH = researchFor(TIM_BRIEF);
+
 describe("demo dataset", () => {
   test("contacts and radar parse with the shared schemas", () => {
     expect(FIXTURE_CONTACTS.map((contact) => ContactDossierSchema.parse(contact).name)).toEqual([
@@ -82,7 +131,6 @@ const SILENT: ClientMessage[] = [
   { type: "live_start", briefId: null },
   { type: "live_stop" },
   { type: "cue_request" },
-  { type: "open_brief", briefId: "brief-elena-volkova" },
 ];
 
 describe("fixture link", () => {
@@ -146,7 +194,7 @@ describe("fixture link", () => {
     ]);
   });
 
-  test("audio_stop cycles through a lookup and an intro", async () => {
+  test("audio_stop cycles through a lookup, an intro, and a brief", async () => {
     const link = session();
     expect(await link.exchange({ type: "audio_stop" })).toEqual([
       { type: "transcript", text: "Elena from TonX", final: true },
@@ -161,12 +209,30 @@ describe("fixture link", () => {
       { type: "plan", plan: G2_PLAN },
     ]);
     expect(await link.exchange({ type: "audio_stop" })).toEqual([
+      { type: "transcript", text: "Tim Cook from Apple, I want an internship", final: true },
+      ...TIM_RESEARCH,
+    ]);
+    expect(await link.exchange({ type: "audio_stop" })).toEqual([
       { type: "transcript", text: "Elena from TonX", final: true },
       { type: "dossier", dossier: ELENA },
     ]);
     expect((await link.exchange({ type: "audio_stop" }))[1]).toEqual({
       type: "plan",
       plan: { ...G2_PLAN, id: "plan-2" },
+    });
+  });
+
+  test("audioScriptStart picks the line the first audio_stop plays", async () => {
+    const link = session({ audioScriptStart: 2 });
+    expect((await link.exchange({ type: "audio_stop" }))[0]).toEqual({
+      type: "transcript",
+      text: "Tim Cook from Apple, I want an internship",
+      final: true,
+    });
+    expect((await link.exchange({ type: "audio_stop" }))[0]).toEqual({
+      type: "transcript",
+      text: "Elena from TonX",
+      final: true,
     });
   });
 
@@ -204,7 +270,7 @@ describe("fixture link", () => {
   });
 
   test("the target accepts only after acceptDelayMs", async () => {
-    const link = session(60);
+    const link = session({ acceptDelayMs: 60 });
     await link.exchange({ type: "utterance", text: "Intro Elena to Alex" });
     const early = await link.exchange({
       type: "execute",
@@ -240,6 +306,98 @@ describe("fixture link", () => {
     expect(await link.exchange({ type: "discard", planId: "plan-1" })).toEqual([]);
     expect(await link.exchange({ type: "execute", planId: "plan-1", itemIds: ["log"] })).toEqual([
       { type: "error", code: "not_found", message: 'No plan "plan-1"' },
+    ]);
+  });
+
+  test("a goal utterance reports each source, then writing, then a brief for that person", async () => {
+    const replies = await exchange({
+      type: "utterance",
+      text: "Tim Cook from Apple, I want an internship",
+    });
+    expect(replies).toEqual(TIM_RESEARCH);
+    expect(BriefSchema.parse(TIM_BRIEF)).toEqual(TIM_BRIEF);
+  });
+
+  test.each([
+    [
+      "Satya Nadella from Microsoft. I'd like to pitch my startup!",
+      "brief-satya-nadella",
+      "Satya Nadella",
+      "Microsoft",
+      "pitch my startup",
+    ],
+    [
+      "Jane Doe, my goal is to get a reference",
+      "brief-jane-doe",
+      "Jane Doe",
+      "",
+      "get a reference",
+    ],
+    ["Bob from Acme help me close the deal", "brief-bob", "Bob", "Acme", "close the deal"],
+    ["Ada from Arm, prepare me", "brief-ada", "Ada", "Arm", ""],
+  ])("%s names the person, company, and goal", async (text, id, name, company, goal) => {
+    expect((await exchange({ type: "utterance", text })).at(-1)).toEqual({
+      type: "brief",
+      brief: { ...FIXTURE_BRIEF, id, person: { ...FIXTURE_BRIEF.person, name, company }, goal },
+    });
+  });
+
+  test("a goal utterance that names Elena answers with the fixture brief itself", async () => {
+    expect(
+      (await exchange({ type: "utterance", text: "Elena from TonX, I need a Demo Day slot" })).at(
+        -1,
+      ),
+    ).toEqual({ type: "brief", brief: FIXTURE_BRIEF });
+  });
+
+  test("a goal with nobody before it is not_found", async () => {
+    expect(await exchange({ type: "utterance", text: "I want an internship" })).toEqual([
+      { type: "error", code: "not_found", message: 'No person named in "I want an internship"' },
+    ]);
+  });
+
+  test("failSteps report failed with Unavailable and the brief still arrives", async () => {
+    const link = session({ failSteps: ["posts", "x"] });
+    expect(
+      await link.exchange({ type: "utterance", text: "Tim Cook from Apple, I want an internship" }),
+    ).toEqual(researchFor(TIM_BRIEF, ["posts", "x"]));
+  });
+
+  test("results arrive researchStepMs apart, after every source has started", () => {
+    vi.useFakeTimers();
+    try {
+      const link = createFixtureLink({ now: () => NOW, delayMs: 0, researchStepMs: 250 });
+      const received: ServerMessage[] = [];
+      link.onMessage((reply) => received.push(reply));
+      link.send({ type: "utterance", text: "Tim Cook from Apple, I want an internship" });
+      const countAt = (ms: number) => {
+        vi.advanceTimersByTime(ms);
+        return received.length;
+      };
+      const elapsed = [0, 249, 250, 500, 1749, 1750, 1999, 2000];
+      const counts = elapsed.map((ms, index) => countAt(ms - (elapsed[index - 1] ?? 0)));
+      expect(counts).toEqual([6, 6, 7, 8, 12, 13, 13, 15]);
+      expect(received).toEqual(TIM_RESEARCH);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("open_brief answers the last brief sent for its id, else not_found", async () => {
+    const link = session();
+    expect(await link.exchange({ type: "open_brief", briefId: "brief-tim-cook" })).toEqual([
+      { type: "error", code: "not_found", message: 'No brief "brief-tim-cook"' },
+    ]);
+    await link.exchange({ type: "utterance", text: "Tim Cook from Apple, I want an internship" });
+    expect(await link.exchange({ type: "open_brief", briefId: "brief-tim-cook" })).toEqual([
+      { type: "brief", brief: TIM_BRIEF },
+    ]);
+    await link.exchange({ type: "utterance", text: "Elena from TonX, help me get a slot" });
+    expect(await link.exchange({ type: "open_brief", briefId: "brief-tim-cook" })).toEqual([
+      { type: "error", code: "not_found", message: 'No brief "brief-tim-cook"' },
+    ]);
+    expect(await link.exchange({ type: "open_brief", briefId: "brief-elena-volkova" })).toEqual([
+      { type: "brief", brief: FIXTURE_BRIEF },
     ]);
   });
 

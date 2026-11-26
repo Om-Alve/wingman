@@ -1,4 +1,5 @@
 import {
+  type Brief,
   type ClientMessage,
   enabledItemIds,
   type IntroSummary,
@@ -11,6 +12,8 @@ import type { ScanResult } from "../scan/scan";
 import {
   type AppState,
   type BaseScreen,
+  BRIEF_PAGES,
+  type BriefScreen,
   baseOf,
   COUNTDOWN_MS,
   type CountdownScreen,
@@ -26,6 +29,8 @@ import {
   type PreviewScreen,
   previewRows,
   type RadarScreen,
+  type ResearchEntry,
+  type ResearchingScreen,
   radarMenu,
   type ScanningScreen,
   type Screen,
@@ -112,6 +117,19 @@ const turnPage =
       ...screen,
       page: clampCursor(screen.page + delta, dossierPageCount(screen.dossier)),
     });
+
+const turnBriefPage =
+  (delta: number): Gesture<BriefScreen> =>
+  (state, screen) =>
+    goTo(state, { ...screen, page: clampCursor(screen.page + delta, BRIEF_PAGES) });
+
+// A brief asked for again from its own pages would otherwise go back to its older copy.
+const leaveBrief: Gesture<BriefScreen> = (state, screen) => {
+  const { returnTo } = screen;
+  return returnTo.kind === "brief" && returnTo.brief.id === screen.brief.id
+    ? backToRadar(state, 0)
+    : goTo(state, returnTo);
+};
 
 const activateRadarItem: Gesture<RadarScreen> = (state, screen) => {
   const item = radarMenu(state.radar)[screen.cursor];
@@ -212,8 +230,10 @@ const GESTURES: {
   radar: Gestures<RadarScreen>;
   intros: Gestures<IntrosScreen>;
   dossier: Gestures<DossierScreen>;
+  brief: Gestures<BriefScreen>;
   recording: Gestures<ListeningScreen>;
   thinking: Gestures<ListeningScreen>;
+  researching: Gestures<ResearchingScreen>;
   preview: Gestures<PreviewScreen>;
   holding: Gestures<PreviewScreen>;
   countdown: Gestures<CountdownScreen>;
@@ -242,6 +262,13 @@ const GESTURES: {
     hold_start: startListening,
     double_tap: (state) => backToRadar(state, 0),
   },
+  brief: {
+    scroll_up: turnBriefPage(-1),
+    scroll_down: turnBriefPage(1),
+    tap: startListening,
+    hold_start: startListening,
+    double_tap: leaveBrief,
+  },
   recording: {
     tap: stopRecording,
     hold_end: stopRecording,
@@ -252,6 +279,9 @@ const GESTURES: {
   },
   thinking: {
     double_tap: (state, screen) => goTo(state, screen.returnTo),
+  },
+  researching: {
+    double_tap: (state, screen) => goTo({ ...state, dismissedResearch: true }, screen.returnTo),
   },
   preview: PREVIEW,
   holding: { ...PREVIEW, hold_end: finishHold },
@@ -291,8 +321,12 @@ function onGesture(state: AppState, input: InputType): Step {
       return run(GESTURES.intros[input], state, screen);
     case "dossier":
       return run(GESTURES.dossier[input], state, screen);
+    case "brief":
+      return run(GESTURES.brief[input], state, screen);
     case "listening":
       return run(GESTURES[screen.phase][input], state, screen);
+    case "researching":
+      return run(GESTURES.researching[input], state, screen);
     case "preview":
       return run(
         GESTURES[screen.holdStartedAtMs === null ? "preview" : "holding"][input],
@@ -350,6 +384,8 @@ function clampBase(screen: BaseScreen, radar: RadarSnapshot): BaseScreen {
       return { ...screen, cursor: clampCursor(screen.cursor, radar.pendingIntros.length) };
     case "dossier":
       return screen;
+    case "brief":
+      return { ...screen, returnTo: clampBase(screen.returnTo, radar) };
   }
 }
 
@@ -358,8 +394,10 @@ function clampScreen(screen: Screen, radar: RadarSnapshot): Screen {
     case "radar":
     case "intros":
     case "dossier":
+    case "brief":
       return clampBase(screen, radar);
     case "listening":
+    case "researching":
     case "preview":
     case "countdown":
       return { ...screen, returnTo: clampBase(screen.returnTo, radar) };
@@ -422,6 +460,43 @@ function leaveTo(state: AppState, next: Screen): Step {
   return goTo(state, next, recording ? [{ type: "mic", open: false }] : []);
 }
 
+function withStep(steps: readonly ResearchEntry[], entry: ResearchEntry): ResearchEntry[] {
+  return steps.some((seen) => seen.step === entry.step)
+    ? steps.map((seen) => (seen.step === entry.step ? entry : seen))
+    : [...steps, entry];
+}
+
+function onResearchProgress(state: AppState, entry: ResearchEntry): Step {
+  const { screen } = state;
+  if (state.dismissedResearch) return stay(state);
+  switch (screen.kind) {
+    case "researching":
+      return goTo(state, { ...screen, steps: withStep(screen.steps, entry) });
+    case "listening":
+    case "radar":
+    case "intros":
+    case "dossier":
+    case "brief":
+      return leaveTo(state, { kind: "researching", steps: [entry], returnTo: baseOf(screen) });
+    case "preview":
+    case "countdown":
+    case "scanning":
+      return stay(state);
+  }
+}
+
+// Only a wearer still waiting for an answer gets the brief, so one that lands after a cancel
+// does not take over the lens.
+function onBrief(state: AppState, brief: Brief): Step {
+  const { screen } = state;
+  if (state.dismissedResearch) return stay({ ...state, dismissedResearch: false });
+  const waiting =
+    screen.kind === "researching" || (screen.kind === "listening" && screen.phase === "thinking");
+  return waiting
+    ? goTo(state, { kind: "brief", brief, page: 0, returnTo: baseOf(screen) })
+    : stay(state);
+}
+
 function onServer(state: AppState, message: ServerMessage): Step {
   // A running countdown is only ended by the wearer or by running out.
   const counting = state.screen.kind === "countdown";
@@ -447,9 +522,10 @@ function onServer(state: AppState, message: ServerMessage): Step {
             returnTo: baseOf(state.screen),
           });
     case "error": {
-      const noticed = withNotice(state, message.message);
-      return state.screen.kind === "listening"
-        ? leaveTo(noticed, state.screen.returnTo)
+      const noticed = { ...withNotice(state, message.message), dismissedResearch: false };
+      const { screen } = state;
+      return screen.kind === "listening" || screen.kind === "researching"
+        ? leaveTo(noticed, screen.returnTo)
         : stay(noticed);
     }
     case "intro_update":
@@ -457,7 +533,13 @@ function onServer(state: AppState, message: ServerMessage): Step {
     case "executed":
       return stay(withNotice(state, resultNotice(message.results)));
     case "research_progress":
+      return onResearchProgress(state, {
+        step: message.step,
+        status: message.status,
+        detail: message.detail,
+      });
     case "brief":
+      return onBrief(state, message.brief);
     case "live_state":
     case "heard":
     case "cue":
@@ -469,9 +551,10 @@ function onServer(state: AppState, message: ServerMessage): Step {
 // Nothing may be sent once the link is gone, so a running countdown ends here, and a
 // listening screen that can never get an answer closes.
 function onLink(state: AppState, link: LinkStatus): Step {
-  const linked = { ...state, link };
+  if (link !== "offline" && link !== "unpaired") return stay({ ...state, link });
+  // A run on a dropped connection never sends the rest of its messages.
+  const linked = { ...state, link, dismissedResearch: false };
   const { screen } = linked;
-  if (link !== "offline" && link !== "unpaired") return stay(linked);
   if (screen.kind === "countdown") return backToPreview(linked, screen, "Cancelled");
   if (link === "unpaired" && screen.kind === "listening") return leaveTo(linked, screen.returnTo);
   return stay(linked);

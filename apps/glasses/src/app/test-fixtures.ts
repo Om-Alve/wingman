@@ -60,6 +60,7 @@ export function stateOn(screen: Screen, overrides: Partial<AppState> = {}): AppS
     link: "online",
     notice: null,
     resolvedIntroIds: [],
+    dismissedResearch: false,
     ...overrides,
   };
 }

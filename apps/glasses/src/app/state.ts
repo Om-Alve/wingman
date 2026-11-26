@@ -1,7 +1,16 @@
-import type { ActionPlan, ContactDossier, PlanItem, RadarSnapshot } from "@backchannel/shared";
+import type {
+  ActionPlan,
+  Brief,
+  ContactDossier,
+  PlanItem,
+  RadarSnapshot,
+  ResearchStatus,
+  ResearchStep,
+} from "@backchannel/shared";
 import { BODY_LINES } from "./text";
 
 export const COUNTDOWN_MS = 5000;
+export const BRIEF_PAGES = 4;
 export const HOLD_TO_SEND_MS = 2000;
 // Ticks run every 250 ms, so a bigger gap means the WebView was suspended.
 export const STALE_TICK_MS = 1500;
@@ -11,7 +20,15 @@ export type LinkStatus = "fixture" | "unpaired" | "connecting" | "online" | "off
 export type RadarScreen = { kind: "radar"; cursor: number };
 export type IntrosScreen = { kind: "intros"; cursor: number };
 export type DossierScreen = { kind: "dossier"; dossier: ContactDossier; page: number };
-export type BaseScreen = RadarScreen | IntrosScreen | DossierScreen;
+export type BriefScreen = { kind: "brief"; brief: Brief; page: number; returnTo: BaseScreen };
+export type BaseScreen = RadarScreen | IntrosScreen | DossierScreen | BriefScreen;
+export type ResearchEntry = { step: ResearchStep; status: ResearchStatus; detail: string };
+export type ResearchingScreen = {
+  kind: "researching";
+  // In the order each step was first reported.
+  steps: ResearchEntry[];
+  returnTo: BaseScreen;
+};
 export type ListeningScreen = {
   kind: "listening";
   phase: "recording" | "thinking";
@@ -36,6 +53,7 @@ export type ScanningScreen = { kind: "scanning"; returnTo: RadarScreen };
 export type Screen =
   | BaseScreen
   | ListeningScreen
+  | ResearchingScreen
   | PreviewScreen
   | CountdownScreen
   | ScanningScreen;
@@ -48,6 +66,9 @@ export type AppState = {
   notice: string | null;
   // Intros already seen CONNECTED or DECLINED, so a repeated update is a no-op.
   resolvedIntroIds: readonly string[];
+  // The wearer cancelled a research run. Progress carries no run id, so the rest of that run,
+  // up to its brief or an error, is dropped instead of reopening the researching screen.
+  dismissedResearch: boolean;
 };
 
 export type PreviewRow = { kind: "send" } | { kind: "item"; item: PlanItem };
@@ -73,6 +94,7 @@ export function initialState(nowMs: number, link: LinkStatus): AppState {
     link,
     notice: null,
     resolvedIntroIds: [],
+    dismissedResearch: false,
   };
 }
 
@@ -95,8 +117,10 @@ export function baseOf(screen: Screen): BaseScreen {
     case "radar":
     case "intros":
     case "dossier":
+    case "brief":
       return screen;
     case "listening":
+    case "researching":
     case "preview":
     case "countdown":
     case "scanning":

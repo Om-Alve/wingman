@@ -10,7 +10,8 @@
     "sim": "node scripts/sim-dev.mjs",
     "sim:smoke": "node scripts/sim-smoke.mjs",
     "sim:relay": "node scripts/sim-relay.mjs",
-    "sim:flow-b": "node scripts/sim-flow-b.mjs"
+    "sim:flow-b": "node scripts/sim-flow-b.mjs",
+    "sim:brief": "node scripts/sim-brief.mjs"
   },
   "dependencies": {
     "@backchannel/shared": "workspace:*",
