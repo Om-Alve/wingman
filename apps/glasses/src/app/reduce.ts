@@ -718,9 +718,10 @@ function onLiveMessage(state: AppState, message: LiveMessage): Step {
         ? goTo(state, { ...screen, phase: "listening" })
         : stay(state);
     // Only what the other person finished saying is worth a glance, and a cue shown before it
-    // answers something older.
+    // answers something older. The relay sends a line as unknown until it has decided who said
+    // it, and a line it never decides is theirs never shows.
     case "heard":
-      return message.final && message.speaker !== "me"
+      return message.final && message.speaker === "them"
         ? goTo(state, {
             ...screen,
             heard: { speaker: message.speaker, text: message.text },

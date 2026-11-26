@@ -26,7 +26,7 @@ import {
 import { lessonText } from "../playbook";
 import { comparable, tidy, tidyAll } from "../text";
 import { weekdayName, zonedIso } from "../time-zone";
-import { CUE_SYSTEM, type CueDraft, cueUserMessage, parseCueLine } from "./cue";
+import { CUE_SYSTEM, type CueAnswer, cueUserMessage, parseCueAnswer } from "./cue";
 import type { FollowUpDraft, FollowUpInput, KnownPerson, LlmPort } from "./llm";
 
 type ResponseBlock = { type: string; text?: string; name?: string; input?: unknown };
@@ -384,14 +384,13 @@ function readDebrief(response: MessagesResponse, input: DebriefInput): Outcome<D
   });
 }
 
-function readCue(response: MessagesResponse): Outcome<CueDraft | null> {
+function readCue(response: MessagesResponse): Outcome<CueAnswer> {
   if (response.stop_reason !== "end_turn") return fail(`stop reason ${response.stop_reason}`);
   const text = response.content
     .flatMap((block) => (block.type === "text" && block.text !== undefined ? [block.text] : []))
     .join("\n");
-  const parsed = parseCueLine(text);
-  if (parsed === null) return fail("unparseable answer");
-  return ok(parsed.type === "none" ? null : parsed.cue);
+  const answer = parseCueAnswer(text);
+  return answer === null ? fail("unparseable answer") : ok(answer);
 }
 
 function readFollowUp(response: MessagesResponse, now: Date): Outcome<FollowUpDraft> {

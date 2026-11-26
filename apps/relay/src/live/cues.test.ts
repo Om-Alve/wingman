@@ -1,14 +1,14 @@
 import { describe, expect, test } from "vitest";
 import type { CueDraft } from "../ports/cue";
 import {
+  COVERED,
   type CueContext,
   type CueEvent,
   type CueState,
   type CueStep,
-  contentWords,
   IDLE,
   NOTHING_NEW,
-  repeatsEarlier,
+  repeatOf,
   stepCue,
 } from "./cues";
 
@@ -24,24 +24,29 @@ const ASK: CueDraft = { kind: "ask", text: "Ask what his team looks for in inter
 
 const GENERATING_THEM: CueState = {
   kind: "generating",
-  run: { trigger: "them_spoke", themVersion: 3 },
+  run: { trigger: "them_spoke", themVersion: 3, retried: false },
 };
 const GENERATING_REQUEST: CueState = {
   kind: "generating",
-  run: { trigger: "requested", themVersion: 3 },
+  run: { trigger: "requested", themVersion: 3, retried: false },
 };
 const DIRTY_THEM: CueState = {
   kind: "generating_dirty",
-  run: { trigger: "them_spoke", themVersion: 3 },
+  run: { trigger: "them_spoke", themVersion: 3, retried: false },
   next: "them_spoke",
 };
 const DIRTY_REQUEST: CueState = {
   kind: "generating_dirty",
-  run: { trigger: "them_spoke", themVersion: 3 },
+  run: { trigger: "them_spoke", themVersion: 3, retried: false },
   next: "requested",
 };
 
-const WAITING: CueState = { kind: "waiting", untilMs: 11_000 };
+const RETRYING: CueState = {
+  kind: "generating",
+  run: { trigger: "requested", themVersion: 3, retried: true },
+};
+
+const HOLDING: CueState = { kind: "holding", draft: ASK, untilMs: 11_000 };
 
 const THEM_SPOKE: CueEvent = { type: "trigger", trigger: "them_spoke" };
 const GAP_ENDED: CueEvent = { type: "gap_ended" };
@@ -59,55 +64,73 @@ describe("stepCue", () => {
       IDLE,
       THEM_SPOKE,
       {},
-      { state: GENERATING_THEM, effects: [{ type: "generate", trigger: "them_spoke" }] },
+      { state: GENERATING_THEM, effects: [{ type: "generate", trigger: "them_spoke", avoid: [] }] },
     ],
     [
       "idle, them spoke 4 s after the last cue: generate",
       IDLE,
       THEM_SPOKE,
       OLD_CUE,
-      { state: GENERATING_THEM, effects: [{ type: "generate", trigger: "them_spoke" }] },
+      { state: GENERATING_THEM, effects: [{ type: "generate", trigger: "them_spoke", avoid: [] }] },
     ],
     [
-      "idle, them spoke inside the gap: deferred to the end of the gap, not dropped",
+      "idle, them spoke inside the gap: generate at once, since the request decides who spoke",
       IDLE,
       THEM_SPOKE,
       RECENT_CUE,
-      { state: WAITING, effects: [{ type: "wait", untilMs: 11_000 }] },
+      { state: GENERATING_THEM, effects: [{ type: "generate", trigger: "them_spoke", avoid: [] }] },
     ],
     [
-      "waiting, them spoke again: still one deferred run",
-      WAITING,
-      THEM_SPOKE,
+      "generating, a fresh result inside the gap: held until the gap ends, not dropped",
+      GENERATING_THEM,
+      finished(ASK),
       RECENT_CUE,
-      { state: WAITING, effects: [] },
+      { state: HOLDING, effects: [{ type: "wait", untilMs: 11_000 }] },
     ],
     [
-      "waiting, the gap ends: generate with the newest transcript",
-      WAITING,
+      "generating, a fresh result for a request inside the gap: sent",
+      GENERATING_REQUEST,
+      finished(ASK),
+      RECENT_CUE,
+      { state: IDLE, effects: [{ type: "send", draft: ASK }] },
+    ],
+    [
+      "holding, the gap ends: send the held cue",
+      HOLDING,
       GAP_ENDED,
-      { ...RECENT_CUE, nowMs: 11_000, themVersion: 5 },
+      { ...RECENT_CUE, nowMs: 11_000 },
+      { state: IDLE, effects: [{ type: "send", draft: ASK }] },
+    ],
+    [
+      "holding, another turn ends: send the held cue now and generate for the new turn",
+      HOLDING,
+      THEM_SPOKE,
+      { ...RECENT_CUE, themVersion: 4 },
       {
-        state: { kind: "generating", run: { trigger: "them_spoke", themVersion: 5 } },
-        effects: [{ type: "generate", trigger: "them_spoke" }],
+        state: {
+          kind: "generating",
+          run: { trigger: "them_spoke", themVersion: 4, retried: false },
+        },
+        effects: [
+          { type: "cancel_wait" },
+          { type: "send", draft: ASK },
+          { type: "generate", trigger: "them_spoke", avoid: [] },
+        ],
       },
     ],
     [
-      "waiting, requested: the request runs at once and replaces the deferred run",
-      WAITING,
+      "holding, requested: the held cue answers the tap at once",
+      HOLDING,
       REQUESTED,
       RECENT_CUE,
-      {
-        state: GENERATING_REQUEST,
-        effects: [{ type: "cancel_wait" }, { type: "generate", trigger: "requested" }],
-      },
+      { state: IDLE, effects: [{ type: "cancel_wait" }, { type: "send", draft: ASK }] },
     ],
     [
-      "waiting, a late result: ignored",
-      WAITING,
+      "holding, a late result: ignored",
+      HOLDING,
       finished(ASK),
       {},
-      { state: WAITING, effects: [] },
+      { state: HOLDING, effects: [] },
     ],
     ["idle, a stale gap end: ignored", IDLE, GAP_ENDED, {}, { state: IDLE, effects: [] }],
     [
@@ -122,7 +145,10 @@ describe("stepCue", () => {
       IDLE,
       REQUESTED,
       RECENT_CUE,
-      { state: GENERATING_REQUEST, effects: [{ type: "generate", trigger: "requested" }] },
+      {
+        state: GENERATING_REQUEST,
+        effects: [{ type: "generate", trigger: "requested", avoid: [] }],
+      },
     ],
     [
       "generating, them spoke: dirty",
@@ -188,17 +214,51 @@ describe("stepCue", () => {
       { state: IDLE, effects: [{ type: "drop", reason: "repeat" }] },
     ],
     [
-      "generating, a repeat for a request: nothing new",
+      "generating, a repeat for a request: one retry told what to avoid",
       GENERATING_REQUEST,
       finished({ kind: "say", text: "earlier cue." }),
+      RECENT_CUE,
+      {
+        state: RETRYING,
+        effects: [
+          { type: "drop", reason: "repeat" },
+          { type: "generate", trigger: "requested", avoid: ["Earlier cue.", "earlier cue."] },
+        ],
+      },
+    ],
+    [
+      "retrying, a repeat again: covered",
+      RETRYING,
+      finished({ kind: "say", text: "Earlier cue, again." }),
       RECENT_CUE,
       {
         state: IDLE,
         effects: [
           { type: "drop", reason: "repeat" },
-          { type: "send", draft: NOTHING_NEW },
+          { type: "send", draft: COVERED },
         ],
       },
+    ],
+    [
+      "retrying, a new cue: sent",
+      RETRYING,
+      finished(ASK),
+      RECENT_CUE,
+      { state: IDLE, effects: [{ type: "send", draft: ASK }] },
+    ],
+    [
+      "retrying, no cue: nothing new",
+      RETRYING,
+      finished(null),
+      RECENT_CUE,
+      { state: IDLE, effects: [{ type: "send", draft: NOTHING_NEW }] },
+    ],
+    [
+      "generating, a cue repeating what the wearer said: dropped",
+      GENERATING_THEM,
+      finished({ kind: "say", text: "I build search agents at TurboML." }),
+      { earlier: ["Earlier cue.", "Yeah, I build computer-use and search agents at TurboML."] },
+      { state: IDLE, effects: [{ type: "drop", reason: "repeat" }] },
     ],
     [
       "generating, the same ask as a recent cue in new words: dropped",
@@ -208,16 +268,21 @@ describe("stepCue", () => {
       { state: IDLE, effects: [{ type: "drop", reason: "repeat" }] },
     ],
     [
-      "generating, the same ask in new words for a request: sent",
+      "generating, the same ask in new words for a request: retried",
       GENERATING_REQUEST,
       finished({ kind: "ask", text: "Ask what qualities his team looks for in interns?" }),
       { earlier: ["Ask what his team looks for in interns."] },
       {
-        state: IDLE,
+        state: RETRYING,
         effects: [
+          { type: "drop", reason: "repeat" },
           {
-            type: "send",
-            draft: { kind: "ask", text: "Ask what qualities his team looks for in interns?" },
+            type: "generate",
+            trigger: "requested",
+            avoid: [
+              "Ask what his team looks for in interns.",
+              "Ask what qualities his team looks for in interns?",
+            ],
           },
         ],
       },
@@ -230,17 +295,11 @@ describe("stepCue", () => {
       { state: IDLE, effects: [{ type: "drop", reason: "stale" }] },
     ],
     [
-      "generating, stale result for a request: generate again",
+      "generating, stale result for a request: answered at once",
       GENERATING_REQUEST,
       finished(ASK),
       THEM_SAID_MORE,
-      {
-        state: { kind: "generating", run: { trigger: "requested", themVersion: 4 } },
-        effects: [
-          { type: "drop", reason: "stale" },
-          { type: "generate", trigger: "requested" },
-        ],
-      },
+      { state: IDLE, effects: [{ type: "send", draft: ASK }] },
     ],
     [
       "dirty, stale result: generate once more with the newest transcript",
@@ -248,23 +307,29 @@ describe("stepCue", () => {
       finished(ASK),
       THEM_SAID_MORE,
       {
-        state: { kind: "generating", run: { trigger: "them_spoke", themVersion: 4 } },
+        state: {
+          kind: "generating",
+          run: { trigger: "them_spoke", themVersion: 4, retried: false },
+        },
         effects: [
           { type: "drop", reason: "stale" },
-          { type: "generate", trigger: "them_spoke" },
+          { type: "generate", trigger: "them_spoke", avoid: [] },
         ],
       },
     ],
     [
-      "dirty, stale result inside the gap: wait for the gap to end",
+      "dirty, stale result inside the gap: generate at once",
       DIRTY_THEM,
       finished(ASK),
       { ...THEM_SAID_MORE, ...RECENT_CUE },
       {
-        state: WAITING,
+        state: {
+          kind: "generating",
+          run: { trigger: "them_spoke", themVersion: 4, retried: false },
+        },
         effects: [
           { type: "drop", reason: "stale" },
-          { type: "wait", untilMs: 11_000 },
+          { type: "generate", trigger: "them_spoke", avoid: [] },
         ],
       },
     ],
@@ -274,10 +339,13 @@ describe("stepCue", () => {
       finished(ASK),
       { ...THEM_SAID_MORE, ...RECENT_CUE },
       {
-        state: { kind: "generating", run: { trigger: "requested", themVersion: 4 } },
+        state: {
+          kind: "generating",
+          run: { trigger: "requested", themVersion: 4, retried: false },
+        },
         effects: [
           { type: "drop", reason: "stale" },
-          { type: "generate", trigger: "requested" },
+          { type: "generate", trigger: "requested", avoid: [] },
         ],
       },
     ],
@@ -287,8 +355,11 @@ describe("stepCue", () => {
       finished(null),
       THEM_SAID_MORE,
       {
-        state: { kind: "generating", run: { trigger: "requested", themVersion: 4 } },
-        effects: [{ type: "generate", trigger: "requested" }],
+        state: {
+          kind: "generating",
+          run: { trigger: "requested", themVersion: 4, retried: false },
+        },
+        effects: [{ type: "generate", trigger: "requested", avoid: [] }],
       },
     ],
     [
@@ -318,43 +389,83 @@ describe("stepCue", () => {
   });
 });
 
-describe("repeatsEarlier", () => {
-  test.each<[string, string[], boolean]>([
-    ["Ask what his team looks for in interns.", ["Ask what his team looks for in interns."], true],
-    [
-      "What does his team look for in an intern?",
-      ["Ask what his team looks for in interns."],
-      false,
-    ],
-    [
-      "Ask which qualities his team looks for in interns.",
-      ["Ask what his team looks for in interns."],
-      true,
-    ],
-    ["Ask about the Swift Student Challenge.", ["Ask what his team looks for in interns."], false],
-    ["Mention StudyLoop's 1,200 weekly users.", ["Say StudyLoop has 1,200 weekly users."], true],
-    ["Mention StudyLoop's 1,200 weekly users.", ["Say StudyLoop has users."], false],
-    [
-      "Ask what his team looks for in interns.",
-      ["Ask what his team looks for in interns.", "a", "b", "c"],
-      false,
-    ],
-    [
-      "Ask what his team looks for in interns.",
-      ["x", "Ask what his team looks for in interns.", "b", "c"],
-      true,
-    ],
-    ["Ask him.", ["Ask her."], false],
-    ["Ask what his team looks for.", [], false],
-  ])("%j against %j is %s", (text, earlier, repeats) => {
-    expect(repeatsEarlier(text, earlier)).toBe(repeats);
+// The owner's session showed variants of one ask and of one self-description again and again.
+const ASK_VARIANTS = [
+  "Who should I talk to about the intern program at Cloudflare?",
+  "Could you point me to the right person for the Cloudflare internship program?",
+  "Who runs the intern program on your team?",
+  "Is there someone on the agents team I should talk to about interning?",
+];
+
+const SELF_VARIANTS = [
+  "I build computer-use and search agents at TurboML.",
+  "At TurboML I work on computer-use agents and search agents.",
+  "I'm building search and computer-use agents at TurboML, so retries matter to me.",
+];
+
+// Each variant against every line before it, so a run of variants keeps only the first.
+function collapse(lines: readonly string[]): string[] {
+  const kept: string[] = [];
+  const seen: string[] = [];
+  for (const line of lines) {
+    if (repeatOf(line, seen) === null) kept.push(line);
+    seen.push(line);
+  }
+  return kept;
+}
+
+describe("repeatOf", () => {
+  test("the four ask variants collapse to the first", () => {
+    expect(collapse(ASK_VARIANTS)).toEqual([ASK_VARIANTS[0]]);
   });
 
-  test("content words drop filler and punctuation", () => {
-    expect([...contentWords("Ask him: what does YOUR team look for, in interns?")]).toEqual([
-      "team",
-      "look",
-      "interns",
-    ]);
+  test("the three self-descriptions collapse to the first", () => {
+    expect(collapse(SELF_VARIANTS)).toEqual([SELF_VARIANTS[0]]);
+  });
+
+  test("the session's cues collapse to one ask and one self-description, in any order", () => {
+    const session = [
+      SELF_VARIANTS[0],
+      ASK_VARIANTS[0],
+      SELF_VARIANTS[1],
+      ASK_VARIANTS[1],
+      ASK_VARIANTS[2],
+      SELF_VARIANTS[2],
+      ASK_VARIANTS[3],
+    ].flatMap((line) => (line === undefined ? [] : [line]));
+    expect(collapse(session)).toEqual([SELF_VARIANTS[0], ASK_VARIANTS[0]]);
+  });
+
+  test.each<[string, string[], string | null]>([
+    [
+      "Ask what his team looks for in interns.",
+      ["Ask what his team looks for in interns."],
+      "Ask what his team looks for in interns.",
+    ],
+    [
+      "Which Cloudflare team helps agent developers manage bursty traffic?",
+      ["Which Cloudflare team works on helping agent developers manage postage traffic and retry?"],
+      "Which Cloudflare team works on helping agent developers manage postage traffic and retry?",
+    ],
+    [
+      "How do you keep one tenant's retries from starving the others?",
+      SELF_VARIANTS.concat(ASK_VARIANTS),
+      null,
+    ],
+    [
+      "Ask how the shared budget handles a runaway loop.",
+      ["Which Cloudflare team works on helping agent developers manage bursty traffic?"],
+      null,
+    ],
+    [
+      "Mention StudyLoop's 1,200 weekly users.",
+      ["Say StudyLoop has 1,200 weekly users."],
+      "Say StudyLoop has 1,200 weekly users.",
+    ],
+    ["Mention StudyLoop's 1,200 weekly users.", ["Say StudyLoop has users."], null],
+    ["Ask him.", ["Ask her."], null],
+    ["Ask what his team looks for.", [], null],
+  ])("%j against %j is %j", (text, earlier, repeated) => {
+    expect(repeatOf(text, earlier)).toBe(repeated);
   });
 });

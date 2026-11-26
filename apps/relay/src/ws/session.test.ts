@@ -677,9 +677,9 @@ describe("session live conversation", () => {
 
     expect(client.sent).toEqual([
       LISTENING,
-      { type: "heard", speaker: "me", text: "Hi Tim", final: false },
-      { type: "heard", speaker: "me", text: "Hi Tim, I'm Om.", final: true },
-      { type: "heard", speaker: "them", text: "Hello.", final: true },
+      { type: "heard", speaker: "unknown", text: "Hi Tim", final: false },
+      { type: "heard", speaker: "unknown", text: "Hi Tim, I'm Om.", final: true },
+      { type: "heard", speaker: "unknown", text: "Hello.", final: true },
       ENDED,
       TOO_SHORT,
       { type: "error", code: "bad_message", message: "No conversation" },
@@ -739,7 +739,7 @@ describe("session live conversation", () => {
 
     expect(client.sent.at(-1)).toEqual({
       type: "heard",
-      speaker: "me",
+      speaker: "unknown",
       text: "Still here.",
       final: true,
     });
@@ -757,7 +757,7 @@ describe("session live conversation", () => {
       LISTENING,
       { type: "error", code: "bad_message", message: "Finish the conversation first" },
       { type: "error", code: "bad_message", message: "Not recording" },
-      { type: "heard", speaker: "me", text: "Hi.", final: true },
+      { type: "heard", speaker: "unknown", text: "Hi.", final: true },
     ]);
   });
 
@@ -795,7 +795,7 @@ describe("session live conversation", () => {
     expect(first.sent).toEqual([LISTENING]);
     expect(second.sent).toEqual([
       LISTENING,
-      { type: "heard", speaker: "me", text: "Still here.", final: true },
+      { type: "heard", speaker: "unknown", text: "Still here.", final: true },
       ENDED,
       TOO_SHORT,
     ]);
@@ -833,7 +833,8 @@ describe("session live conversation", () => {
     await vi.advanceTimersByTimeAsync(250);
 
     expect(client.sent.slice(1)).toEqual([
-      { type: "heard", speaker: "me", text: "Hi Tim, I'm Om.", final: true },
+      { type: "heard", speaker: "unknown", text: "Hi Tim, I'm Om.", final: true },
+      { type: "heard", speaker: "unknown", text: "What have you built?", final: true },
       { type: "heard", speaker: "them", text: "What have you built?", final: true },
       {
         type: "cue",
@@ -894,8 +895,10 @@ describe("session debrief", () => {
   async function talk(client: Awaited<ReturnType<typeof readySession>>, briefId: string | null) {
     services.fakes.stt?.scriptLive(CONVERSATION);
     await client.receive({ type: "live_start", briefId });
-    await client.session.receiveAudio(FRAME);
-    await client.session.receiveAudio(FRAME);
+    for (let frame = 0; frame < CONVERSATION.length; frame++) {
+      await client.session.receiveAudio(FRAME);
+      await vi.advanceTimersByTimeAsync(250);
+    }
     const started = client.sent[0];
     if (started?.type !== "live_state") throw new Error("no live_state");
     client.sent.length = 0;

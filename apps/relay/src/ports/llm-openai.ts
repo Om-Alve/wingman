@@ -7,7 +7,7 @@ import {
   briefMessage,
   readBriefAnswer,
 } from "../briefs/prompt";
-import { CUE_SYSTEM, type CueDraft, type CueInput, cueUserMessage, parseCueLine } from "./cue";
+import { CUE_SYSTEM, type CueAnswer, type CueInput, cueUserMessage, parseCueAnswer } from "./cue";
 import type { LlmPort } from "./llm";
 
 export type OpenAiCompatCueOptions = {
@@ -20,7 +20,7 @@ export type OpenAiCompatCueOptions = {
   timeoutMs?: number;
 };
 
-export type CueFunction = (input: CueInput) => Promise<CueDraft | null>;
+export type CueFunction = (input: CueInput) => Promise<CueAnswer | null>;
 
 const DEFAULT_TIMEOUT_MS = 5_000;
 // A cue is one short line. The cap only bounds a model that rambles or reasons.
@@ -30,7 +30,7 @@ const ResponseSchema = z.object({
   choices: z.array(z.object({ message: z.object({ content: z.string().nullable() }) })).min(1),
 });
 
-type Outcome = { ok: true; cue: CueDraft | null } | { ok: false; reason: string };
+type Outcome = { ok: true; answer: CueAnswer } | { ok: false; reason: string };
 
 export function chatCompletionsUrl(baseUrl: string): string {
   return `${baseUrl.replace(/\/+$/, "")}/chat/completions`;
@@ -71,9 +71,9 @@ export function createOpenAiCompatCue(options: OpenAiCompatCueOptions): CueFunct
     if (!response.ok) return { ok: false, reason: `HTTP ${response.status}` };
     const parsed = ResponseSchema.safeParse(await response.json());
     if (!parsed.success) return { ok: false, reason: "response failed the schema" };
-    const line = parseCueLine(parsed.data.choices[0]?.message.content ?? "");
-    if (line === null) return { ok: false, reason: "unparseable answer" };
-    return { ok: true, cue: line.type === "none" ? null : line.cue };
+    const answer = parseCueAnswer(parsed.data.choices[0]?.message.content ?? "");
+    if (answer === null) return { ok: false, reason: "unparseable answer" };
+    return { ok: true, answer };
   }
 
   return async (input) => {
@@ -88,7 +88,7 @@ export function createOpenAiCompatCue(options: OpenAiCompatCueOptions): CueFunct
       }),
     );
     clearTimeout(timer);
-    if (outcome.ok) return outcome.cue;
+    if (outcome.ok) return outcome.answer;
     console.warn(`[relay] cue model ${model} failed: ${outcome.reason}`);
     return null;
   };

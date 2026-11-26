@@ -844,16 +844,18 @@ describe("Claude cue", () => {
     goal: "an internship",
     wearer: { name: "Om Alve", summary: "Built StudyLoop with 1,200 weekly users." },
     brief: null,
-    turns: [{ speaker: "them", text: "What do you build?" }],
+    turns: [{ speaker: "unknown", text: "What do you build?", voice: 1 }],
     cues: [],
+    avoid: [],
+    voiceSays: null,
     trigger: "them_spoke",
   };
 
-  test("sends the cue prompt on the fast model and parses the one line", async () => {
-    const client = answering(textReply("SAY: I built StudyLoop."));
+  test("sends the cue prompt on the fast model and parses the two lines", async () => {
+    const client = answering(textReply("WHO: THEM\nSAY: I built StudyLoop."));
     expect(await claude(client).cue(CUE_INPUT)).toEqual({
-      kind: "say",
-      text: "I built StudyLoop.",
+      who: "them",
+      cue: { kind: "say", text: "I built StudyLoop." },
     });
 
     const request = client.calls[0]?.request;
@@ -865,7 +867,10 @@ describe("Claude cue", () => {
   });
 
   test("NONE is no cue and no warning", async () => {
-    expect(await claude(answering(textReply("NONE"))).cue(CUE_INPUT)).toBeNull();
+    expect(await claude(answering(textReply("NONE"))).cue(CUE_INPUT)).toEqual({
+      who: "unsure",
+      cue: null,
+    });
     expect(warn).not.toHaveBeenCalled();
   });
 

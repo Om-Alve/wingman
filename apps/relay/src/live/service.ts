@@ -6,17 +6,26 @@ import type {
   SpeakerRole,
 } from "@backchannel/shared";
 import type { LiveConfig } from "../config";
-import type { CueDraft, CueTrigger } from "../ports/cue";
+import type { CueAnswer, CueDraft, CueTrigger } from "../ports/cue";
 import type { LlmPort } from "../ports/llm";
 import type { ProfilePort, WearerProfile } from "../ports/research";
 import type { LiveSegment, LiveStream, SttPort } from "../ports/stt";
 import {
+  type Decision,
+  decideAfterModel,
+  decideBeforeModel,
+  learn,
+  NO_VOTES,
+  type Signal,
+  trustedSide,
+  type VoiceVotes,
+} from "./attribution";
+import {
   addFinal,
   type Conversation,
-  EMPTY_SPEAKER_MAP,
+  endedTurns,
   liveHints,
-  resolveSpeaker,
-  type Signal,
+  type TurnFacts,
   turnSoFar,
 } from "./conversation";
 import { type CueEvent, type CueState, type DropReason, IDLE, stepCue } from "./cues";
@@ -25,6 +34,7 @@ import {
   countRoles,
   EMPTY_ROLE_LOG,
   logFrame,
+  majorityRole,
   NO_ROLES,
   type RoleCounts,
   type RoleLog,
@@ -91,6 +101,13 @@ type Entry = {
   gapTimer: Timer | null;
   // Frames per role over the whole conversation, logged when it ends.
   roleCounts: RoleCounts;
+  // One per turn of the conversation, in the same order.
+  facts: TurnFacts[];
+  voices: VoiceVotes;
+  // The turn whose speaker the running cue request decides, and every turn a request after
+  // a turn ended was asked to decide.
+  judging: number | null;
+  asked: Set<number>;
   tally: Tally;
 };
 
@@ -99,14 +116,16 @@ type Tally = {
   decidedBy: Record<Signal, number>;
   sent: number;
   empty: number;
-  dropped: Record<DropReason, number>;
+  dropped: Record<DropReason | "not_them", number>;
+  retried: number;
 };
 
 const EMPTY_TALLY: Tally = {
-  decidedBy: { role: 0, voice: 0, none: 0 },
+  decidedBy: { role: 0, echo: 0, model: 0, voice: 0 },
   sent: 0,
   empty: 0,
-  dropped: { repeat: 0, stale: 0 },
+  dropped: { repeat: 0, stale: 0, not_them: 0 },
+  retried: 0,
 };
 
 function describeEnd(conversation: Conversation, tally: Tally, roles: RoleCounts): string {
@@ -115,9 +134,10 @@ function describeEnd(conversation: Conversation, tally: Tally, roles: RoleCounts
   const { decidedBy, dropped } = tally;
   return [
     `${conversation.turns.length} turns (me ${said("me")}, them ${said("them")}, unknown ${said("unknown")};`,
-    `decided by role ${decidedBy.role}, voice ${decidedBy.voice}, none ${decidedBy.none}),`,
+    `decided by role ${decidedBy.role}, echo ${decidedBy.echo}, model ${decidedBy.model}, voice ${decidedBy.voice}),`,
     `cues sent ${tally.sent}, none from the model ${tally.empty},`,
-    `dropped as repeats ${dropped.repeat}, dropped as stale ${dropped.stale};`,
+    `dropped as repeats ${dropped.repeat}, as stale ${dropped.stale}, as not theirs ${dropped.not_them},`,
+    `retried ${tally.retried};`,
     `audio roles self ${roles.self}, other ${roles.other}, unknown ${roles.unknown}`,
   ].join(" ");
 }
@@ -184,29 +204,85 @@ export function createLiveService(deps: LiveDeps): LiveService {
       if (segment.final && text !== "") entry.stt.roles = afterFinal(entry.stt.roles, span);
     }
     conversation.lastActivityMs = atMs;
-    const { speaker, map, by } = resolveSpeaker(conversation.speakerMap, segment.speaker, role);
-    conversation.speakerMap = map;
+    const voice = segment.speaker;
     if (text !== "") {
       entry.sink?.send({
         type: "heard",
-        speaker,
-        text: turnSoFar(conversation.turns, conversation.turnOpen, speaker, text),
+        speaker: "unknown",
+        text: turnSoFar(conversation.turns, entry.facts, conversation.turnOpen, voice, text),
         final: segment.final,
       });
     }
     if (!segment.final) return;
     const next = addFinal(
       conversation.turns,
+      entry.facts,
       conversation.turnOpen,
-      { speaker, text, turnEnd: segment.turnEnd },
+      { voice, role, text, turnEnd: segment.turnEnd },
       atMs,
     );
-    if (next.turns.length > conversation.turns.length) entry.tally.decidedBy[by] += 1;
     conversation.turns = next.turns;
     conversation.turnOpen = next.turnOpen;
-    if (speaker !== "them") return;
-    if (text !== "") entry.themVersion++;
-    if (segment.turnEnd) themSpoke(entry);
+    entry.facts = next.facts;
+    for (const index of next.ended) turnEnded(entry, index);
+  }
+
+  // Lines the lens has shown the wearer, which the wearer may read aloud.
+  function shownLines(entry: Entry): string[] {
+    const { brief, cues } = entry.conversation;
+    return [
+      ...(brief === null ? [] : [brief.opener, brief.ask].filter((line) => line !== "")),
+      ...cues.map(({ cue }) => cue.text),
+    ];
+  }
+
+  // A turn decided now goes to the lens again with its speaker. A wearer turn asks for
+  // nothing; any other turn asks for a cue, and an undecided one is decided by that request.
+  function turnEnded(entry: Entry, index: number): void {
+    const turn = entry.conversation.turns[index];
+    const facts = entry.facts[index];
+    if (turn === undefined || facts === undefined) return;
+    const decision = decideBeforeModel(
+      { text: turn.text, role: majorityRole(facts.roles), voice: facts.voice },
+      shownLines(entry),
+      entry.voices,
+    );
+    if (decision !== null) settle(entry, index, decision, true);
+    if (decision?.speaker === "me") return;
+    // A turn on a voice trusted as the wearer's still asks the model, but does not make a cue
+    // for the other person's last turn stale.
+    if (trustedSide(entry.voices, facts.voice) !== "me") entry.themVersion++;
+    themSpoke(entry);
+  }
+
+  function settle(entry: Entry, index: number, decision: Decision, announce: boolean): void {
+    const { conversation } = entry;
+    const turn = conversation.turns[index];
+    const facts = entry.facts[index];
+    if (turn === undefined || facts === undefined || turn.speaker !== "unknown") return;
+    conversation.turns = conversation.turns.map((other, at) =>
+      at === index ? { ...turn, speaker: decision.speaker } : other,
+    );
+    entry.tally.decidedBy[decision.by] += 1;
+    entry.voices = learn(entry.voices, facts.voice, decision);
+    if (announce) {
+      entry.sink?.send({ type: "heard", speaker: decision.speaker, text: turn.text, final: true });
+    }
+    if (decision.by !== "voice") settleByVoice(entry, false);
+  }
+
+  // Turns no cue request will ask about take their voice id's side once it is trusted. They
+  // are not shown again, since a newer line is already on the lens. Until the conversation
+  // ends, the newest finished turn is left for the model.
+  function settleByVoice(entry: Entry, all: boolean): void {
+    const ended = endedTurns(entry.conversation);
+    const last = all ? ended : ended - 1;
+    for (let index = 0; index < last; index++) {
+      if (index === entry.judging && !all) continue;
+      if (entry.conversation.turns[index]?.speaker !== "unknown") continue;
+      const decision = decideAfterModel(null, entry.facts[index]?.voice ?? null, entry.voices);
+      if (decision !== null) settle(entry, index, decision, false);
+    }
   }
 
   // A turn split across several segments ends once, after the last of them.
@@ -225,14 +301,18 @@ export function createLiveService(deps: LiveDeps): LiveService {
       nowMs: deps.nowMs(),
       themVersion: entry.themVersion,
       lastCueAtMs: last?.atMs ?? null,
-      earlier: entry.conversation.cues.map(({ cue }) => cue.text),
+      earlier: [
+        ...entry.conversation.cues.map(({ cue }) => cue.text),
+        ...entry.conversation.turns.flatMap((turn) => (turn.speaker === "me" ? [turn.text] : [])),
+      ],
       minGapMs: config.cueMinGapMs,
     });
     entry.cue = step.state;
     for (const effect of step.effects) {
       switch (effect.type) {
         case "generate":
-          generateCue(entry, effect.trigger);
+          if (effect.avoid.length > 0) entry.tally.retried += 1;
+          generateCue(entry, effect.trigger, effect.avoid);
           break;
         case "wait":
           waitForGap(entry, effect.untilMs);
@@ -266,31 +346,84 @@ export function createLiveService(deps: LiveDeps): LiveService {
     entry.gapTimer = null;
   }
 
-  function generateCue(entry: Entry, trigger: CueTrigger): void {
+  // The request is about the newest finished turn, and decides its speaker if nothing has.
+  // A cue for the other person's turn is only sent when that turn is theirs.
+  function generateCue(entry: Entry, trigger: CueTrigger, avoid: readonly string[]): void {
     const { conversation } = entry;
     const startedMs = deps.nowMs();
+    const ended = endedTurns(conversation);
+    const target = ended > 0 ? ended - 1 : null;
+    entry.judging =
+      target !== null && conversation.turns[target]?.speaker === "unknown" ? target : null;
+    if (entry.judging !== null && trigger === "them_spoke") entry.asked.add(entry.judging);
+    settleByVoice(entry, false);
     deps.llm
       .cue({
         goal: conversation.brief?.goal ?? "",
         wearer: conversation.wearer,
         brief: conversation.brief,
-        turns: conversation.turns.map(({ speaker, text }) => ({ speaker, text })),
+        turns: conversation.turns.slice(0, ended).map(({ speaker, text }, index) => ({
+          speaker,
+          text,
+          voice: entry.facts[index]?.voice ?? null,
+        })),
         cues: conversation.cues.map(({ cue }) => ({ kind: cue.kind, text: cue.text })),
+        avoid: [...avoid],
+        voiceSays:
+          target === null ? null : trustedSide(entry.voices, entry.facts[target]?.voice ?? null),
         trigger,
       })
-      .catch((cause: unknown) => {
+      .catch((cause: unknown): CueAnswer | null => {
         console.warn(
           `[relay] live cue failed: ${cause instanceof Error ? cause.constructor.name : typeof cause}`,
         );
         return null;
       })
-      .then((draft) => {
-        if (draft === null) entry.tally.empty += 1;
+      .then((answer) => {
         console.log(
-          `[relay] live cue (${trigger}) ${draft === null ? "none" : draft.kind} in ${deps.nowMs() - startedMs} ms`,
+          `[relay] live cue (${trigger}) ${answer?.cue?.kind ?? "none"} in ${deps.nowMs() - startedMs} ms`,
         );
-        dispatch(entry, { type: "finished", draft });
+        if (!isActive(entry)) return;
+        const judged = entry.judging;
+        entry.judging = null;
+        if (judged !== null) {
+          const decision = decideAfterModel(
+            answer?.who ?? null,
+            entry.facts[judged]?.voice ?? null,
+            entry.voices,
+          );
+          if (decision !== null) settle(entry, judged, decision, true);
+        }
+        dispatch(entry, { type: "finished", draft: usableDraft(entry, trigger, target, answer) });
+        askAboutNewest(entry);
       });
+  }
+
+  // A turn that ended while the wearer's request ran, and that request left undecided, still
+  // gets its own request once, so it can be shown as theirs and get its own cue.
+  function askAboutNewest(entry: Entry): void {
+    if (!isActive(entry) || entry.cue.kind !== "idle") return;
+    const newest = endedTurns(entry.conversation) - 1;
+    if (newest < 0 || entry.asked.has(newest)) return;
+    if (entry.conversation.turns[newest]?.speaker !== "unknown") return;
+    themSpoke(entry);
+  }
+
+  function usableDraft(
+    entry: Entry,
+    trigger: CueTrigger,
+    target: number | null,
+    answer: CueAnswer | null,
+  ): CueDraft | null {
+    const draft = answer?.cue ?? null;
+    if (draft === null) {
+      entry.tally.empty += 1;
+      return null;
+    }
+    const theirs = target !== null && entry.conversation.turns[target]?.speaker === "them";
+    if (trigger === "requested" || theirs) return draft;
+    entry.tally.dropped.not_them += 1;
+    return null;
   }
 
   function sendCue(entry: Entry, draft: CueDraft): void {
@@ -308,6 +441,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
     if (entry.graceTimer !== null) clearTimeout(entry.graceTimer);
     if (entry.debounceTimer !== null) clearTimeout(entry.debounceTimer);
     cancelWait(entry);
+    settleByVoice(entry, true);
     if (entry.stt.kind === "open") void entry.stt.stream.close();
     if (entry.stt.kind === "opening") clearTimeout(entry.stt.timer);
     entry.stt = { kind: "stopped" };
@@ -360,7 +494,6 @@ export function createLiveService(deps: LiveDeps): LiveService {
       turnOpen: false,
       cues: [],
       state: "listening",
-      speakerMap: EMPTY_SPEAKER_MAP,
     };
     const entry: Entry = {
       conversation,
@@ -379,6 +512,10 @@ export function createLiveService(deps: LiveDeps): LiveService {
       debounceTimer: null,
       gapTimer: null,
       roleCounts: NO_ROLES,
+      facts: [],
+      voices: NO_VOTES,
+      judging: null,
+      asked: new Set(),
       tally: structuredClone(EMPTY_TALLY),
     };
     active.set(uid, entry);

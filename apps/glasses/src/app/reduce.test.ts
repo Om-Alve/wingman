@@ -858,19 +858,19 @@ describe("starting a live conversation", () => {
 });
 
 describe("heard and cue", () => {
-  test.each([
-    [
-      "a final line from them",
-      heardOf("How many users?"),
-      { speaker: "them", text: "How many users?" },
-    ],
-    [
-      "a final line from an unknown speaker",
-      heardOf("Who else is here?", "unknown"),
-      { speaker: "unknown", text: "Who else is here?" },
-    ],
-  ] as const)("%s is stored as heard", (_, message, heard) => {
-    expect(receive(stateOn(liveOn()), message)).toEqual(unchanged(stateOn(liveOn({ heard }))));
+  test("a final line from them is stored as heard", () => {
+    expect(receive(stateOn(liveOn()), heardOf("How many users?"))).toEqual(
+      unchanged(stateOn(liveOn({ heard: { speaker: "them", text: "How many users?" } }))),
+    );
+  });
+
+  test("a line the relay has not attributed yet keeps the screen, then shows once it is theirs", () => {
+    const listening = stateOn(liveOn());
+    const unattributed = receive(listening, heardOf("Who else is here?", "unknown"));
+    expect(unattributed).toEqual(unchanged(listening));
+    expect(receive(unattributed.state, heardOf("Who else is here?"))).toEqual(
+      unchanged(stateOn(liveOn({ heard: { speaker: "them", text: "Who else is here?" } }))),
+    );
   });
 
   test("a later final line replaces the earlier one", () => {
@@ -884,6 +884,8 @@ describe("heard and cue", () => {
     ["an interim line from them", heardOf("How many", "them", false)],
     ["the wearer's own final line", heardOf("We have 1,200 users.", "me")],
     ["the wearer's own interim line", heardOf("We have", "me", false)],
+    ["an unattributed final line", heardOf("We have 1,200 users.", "unknown")],
+    ["an unattributed interim line", heardOf("We have", "unknown", false)],
   ] as const)("%s is ignored", (_, message) => {
     const state = stateOn(liveOn({ heard: { speaker: "them", text: "How many users?" } }));
     expect(receive(state, message)).toEqual(unchanged(state));
@@ -931,6 +933,7 @@ describe("heard and cue", () => {
   test.each([
     ["an interim line from them", heardOf("Why not", "them", false)],
     ["the wearer's own final line", heardOf("Speed, mostly.", "me")],
+    ["an unattributed final line", heardOf("Speed, mostly.", "unknown")],
   ] as const)("%s leaves the cue current", (_, message) => {
     const state = stateOn(liveOn({ cue: shown(SAY_CUE, NOW_MS - 3000) }));
     expect(receive(state, message)).toEqual(unchanged(state));

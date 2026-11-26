@@ -32,6 +32,14 @@ function sendFrames(socket, count) {
   for (let frame = 0; frame < count; frame++) socket.sendBinary(FRAME);
 }
 
+// One frame per scripted segment, each followed by time for its turn to be attributed.
+async function speakInTurns(socket, count) {
+  for (let frame = 0; frame < count; frame++) {
+    socket.sendBinary(FRAME);
+    await sleep(DEBOUNCE_MS + 300);
+  }
+}
+
 async function collect(socket, count, label) {
   const messages = [];
   while (messages.length < count) messages.push(await socket.next(label));
@@ -88,16 +96,20 @@ async function liveChecks() {
       segment(4, 1, "What are you working on?"),
       segment(5, 0, "An app for smart glasses."),
     ]);
-    sendFrames(first, 5);
-    const heard = await collect(first, 5, "heard");
+    await speakInTurns(first, 5);
+    const heard = await collect(first, 9, "heard");
     check(
-      "scripted segments arrive as heard in order, the interim before its final, mapped me, them, them, me",
+      "scripted segments arrive as heard of unknown speaker, then each finished turn again as me, them, them, me",
       show(heard.map(({ type, speaker, text, final }) => ({ type, speaker, text, final }))) ===
         show([
-          { type: "heard", speaker: "me", text: "Hi Tim", final: false },
+          { type: "heard", speaker: "unknown", text: "Hi Tim", final: false },
+          { type: "heard", speaker: "unknown", text: "Hi Tim, I'm Om.", final: true },
           { type: "heard", speaker: "me", text: "Hi Tim, I'm Om.", final: true },
+          { type: "heard", speaker: "unknown", text: "Nice to meet you, Om.", final: true },
           { type: "heard", speaker: "them", text: "Nice to meet you, Om.", final: true },
+          { type: "heard", speaker: "unknown", text: "What are you working on?", final: true },
           { type: "heard", speaker: "them", text: "What are you working on?", final: true },
+          { type: "heard", speaker: "unknown", text: "An app for smart glasses.", final: true },
           { type: "heard", speaker: "me", text: "An app for smart glasses.", final: true },
         ]),
       show(heard),
@@ -157,7 +169,7 @@ async function liveChecks() {
         resumed.state === "listening" &&
         resumed.conversationId === second.conversationId &&
         afterResume.type === "heard" &&
-        afterResume.speaker === "me" &&
+        afterResume.speaker === "unknown" &&
         afterResume.text === "Sorry, where were we?",
       show(resumed, afterResume),
     );
@@ -193,13 +205,14 @@ async function cueChecks(relay, socket) {
     segment(2, 1, "What have you built?"),
   ]);
   sendFrames(socket, 2);
-  const question = await collect(socket, 3, "heard, heard, cue");
-  const cue = question[2];
+  const question = await collect(socket, 4, "heard, heard, heard, cue");
+  const cue = question[3];
   check(
-    "a scripted question from them yields one cue after its heard, from the brief",
+    "a scripted question from them yields one cue after it is heard as theirs, from the brief",
     started.type === "live_state" &&
-      show(types(question)) === show(["heard", "heard", "cue"]) &&
-      question[1].speaker === "them" &&
+      show(types(question)) === show(["heard", "heard", "heard", "cue"]) &&
+      question[2].speaker === "them" &&
+      question[2].text === "What have you built?" &&
       cue.cue.kind === "say" &&
       cue.cue.text === angle &&
       parseServerMessage(JSON.stringify(cue)).ok,
@@ -215,37 +228,48 @@ async function cueChecks(relay, socket) {
 
   await scriptLive(relay, [segment(1, 1, "And what else?"), segment(2, 1, "Any numbers?")]);
   sendFrames(socket, 1);
-  await sleep(300);
+  await sleep(DEBOUNCE_MS + 300);
   sendFrames(socket, 1);
   const insideGap = await drain(socket, DEBOUNCE_MS + 600);
-  const deferred = await socket.next("the cue deferred to the end of the gap");
-  const afterGap = await drain(socket, DEBOUNCE_MS + 600);
+  const afterGap = await drain(socket, MIN_GAP_MS);
+  const seen = insideGap.map((message) =>
+    message.type === "cue"
+      ? `cue ${message.cue.text}`
+      : `${message.type} ${message.speaker} ${message.text}`,
+  );
   check(
-    "two turn ends from them inside the gap get no cue at once, then one cue when the gap ends",
-    show(types(insideGap)) === show(["heard", "heard"]) &&
-      deferred.type === "cue" &&
-      deferred.cue.text === brief.ask &&
-      afterGap.length === 0,
-    show(insideGap, deferred, afterGap),
+    "two turn ends inside the gap are shown as theirs at once; the cue held for the first is sent when the second ends, and nothing more",
+    show(seen) ===
+      show([
+        "heard unknown And what else?",
+        "heard them And what else?",
+        "heard unknown Any numbers?",
+        "heard them Any numbers?",
+        `cue ${brief.ask}`,
+      ]) && afterGap.length === 0,
+    show(insideGap, afterGap),
   );
 
   await sleep(MIN_GAP_MS);
   await scriptLive(relay, [segment(1, 1, "Anything else?")]);
   sendFrames(socket, 1);
   const heard = await socket.next("heard before live_stop");
+  const lastAttributed = await socket.next("the short turn attributed by its trusted voice");
   const stopped = await request(socket, { type: "live_stop" }, "live_stop");
   const afterStop = await drain(socket, DEBOUNCE_MS + 600);
   const noConversation = await request(socket, { type: "cue_request" }, "cue_request after stop");
   check(
     "no cue arrives after live_stop, only the debrief's answer, and cue_request then has no conversation",
     heard.type === "heard" &&
+      lastAttributed.type === "heard" &&
+      lastAttributed.speaker === "them" &&
       stopped.type === "live_state" &&
       stopped.state === "ended" &&
       show(afterStop) ===
         show([{ type: "error", code: "bad_message", message: "Too short to debrief" }]) &&
       noConversation.type === "error" &&
       noConversation.message === "No conversation",
-    show(heard, stopped, afterStop, noConversation),
+    show(heard, lastAttributed, stopped, afterStop, noConversation),
   );
 }
 
@@ -270,11 +294,12 @@ async function converse(relay, socket) {
   const brief = await briefFor(socket, TIM);
   const started = await request(socket, { type: "live_start", briefId: brief.id }, "live_start");
   await scriptLive(relay, CONVERSATION);
-  sendFrames(socket, CONVERSATION.length);
+  await speakInTurns(socket, CONVERSATION.length);
   await until(
     socket,
-    "the last heard",
-    (message) => message.type === "heard" && message.text.startsWith("Good."),
+    "the last turn heard as theirs",
+    (message) =>
+      message.type === "heard" && message.speaker === "them" && message.text.startsWith("Good."),
   );
   socket.send({ type: "live_stop" });
   const afterStop = await until(

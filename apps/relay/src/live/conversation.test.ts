@@ -1,81 +1,90 @@
-import type { Speaker } from "@backchannel/shared";
 import { describe, expect, test } from "vitest";
 import { ALEX, ELENA, TIM_BRIEF } from "../testing";
 import {
+  type Added,
   addFinal,
-  EMPTY_SPEAKER_MAP,
+  endedTurns,
+  type FinalSegment,
   liveHints,
-  mapSpeaker,
   profileTerms,
-  type Turn,
 } from "./conversation";
 
-describe("mapSpeaker", () => {
-  test("the first id heard is the wearer, every other id is them, and null is unknown", () => {
-    const ids = [null, 3, 3, 0, 1, null, 3];
-    let map = EMPTY_SPEAKER_MAP;
-    const speakers: Speaker[] = [];
-    for (const id of ids) {
-      const mapped = mapSpeaker(map, id);
-      map = mapped.map;
-      speakers.push(mapped.speaker);
-    }
-
-    expect(speakers).toEqual(["unknown", "me", "me", "them", "them", "unknown", "me"]);
-    expect(map).toEqual({ wearer: 3 });
-  });
-});
-
 describe("addFinal", () => {
-  type Step = { speaker: Speaker; text: string; turnEnd: boolean };
+  const seg = (voice: number | null, text: string, turnEnd: boolean): FinalSegment => ({
+    voice,
+    role: "unknown",
+    text,
+    turnEnd,
+  });
 
-  function run(steps: readonly Step[]) {
-    let turns: Turn[] = [];
-    let turnOpen = false;
+  function run(steps: readonly FinalSegment[]): Added {
+    let added: Added = { turns: [], facts: [], turnOpen: false, ended: [] };
+    const ended: number[] = [];
     steps.forEach((step, index) => {
-      ({ turns, turnOpen } = addFinal(turns, turnOpen, step, 1_000 * (index + 1)));
+      added = addFinal(added.turns, added.facts, added.turnOpen, step, 1_000 * (index + 1));
+      ended.push(...added.ended);
     });
-    return { turns, turnOpen };
+    return { ...added, ended };
   }
 
-  test("consecutive finals from one speaker merge into one turn until a turn end", () => {
+  test("finals from one voice join one turn until a turn end, and a new voice starts a turn", () => {
     expect(
       run([
-        { speaker: "me", text: "Hi, I'm Om.", turnEnd: false },
-        { speaker: "me", text: " I build apps. ", turnEnd: true },
-        { speaker: "me", text: "Big fan.", turnEnd: true },
-        { speaker: "them", text: "Thanks.", turnEnd: false },
-        { speaker: "me", text: "Sure.", turnEnd: false },
-        { speaker: "me", text: "", turnEnd: true },
-        { speaker: "them", text: "What do you build?", turnEnd: false },
+        seg(0, "Hi, I'm Om.", false),
+        seg(0, " I build apps. ", true),
+        seg(0, "Big fan.", true),
+        seg(1, "Thanks.", false),
+        seg(0, "Sure.", false),
+        seg(0, "", true),
+        seg(1, "What do you build?", false),
       ]),
     ).toEqual({
       turns: [
-        { speaker: "me", text: "Hi, I'm Om. I build apps.", atMs: 1_000 },
-        { speaker: "me", text: "Big fan.", atMs: 3_000 },
-        { speaker: "them", text: "Thanks.", atMs: 4_000 },
-        { speaker: "me", text: "Sure.", atMs: 5_000 },
-        { speaker: "them", text: "What do you build?", atMs: 7_000 },
+        { speaker: "unknown", text: "Hi, I'm Om. I build apps.", atMs: 1_000 },
+        { speaker: "unknown", text: "Big fan.", atMs: 3_000 },
+        { speaker: "unknown", text: "Thanks.", atMs: 4_000 },
+        { speaker: "unknown", text: "Sure.", atMs: 5_000 },
+        { speaker: "unknown", text: "What do you build?", atMs: 7_000 },
+      ],
+      facts: [
+        { voice: 0, roles: ["unknown", "unknown"] },
+        { voice: 0, roles: ["unknown"] },
+        { voice: 1, roles: ["unknown"] },
+        { voice: 0, roles: ["unknown"] },
+        { voice: 1, roles: ["unknown"] },
       ],
       turnOpen: true,
+      ended: [0, 1, 2, 3],
     });
   });
 
-  test("an empty final adds no turn and only closes the open one", () => {
-    expect(run([{ speaker: "them", text: "  ", turnEnd: false }])).toEqual({
-      turns: [],
-      turnOpen: false,
-    });
-    expect(
-      run([
-        { speaker: "them", text: "So", turnEnd: false },
-        { speaker: "them", text: "", turnEnd: true },
-        { speaker: "them", text: "anyway.", turnEnd: true },
-      ]).turns,
-    ).toEqual([
-      { speaker: "them", text: "So", atMs: 1_000 },
-      { speaker: "them", text: "anyway.", atMs: 3_000 },
+  test("each segment's role is kept with its turn", () => {
+    const added = run([
+      { voice: 0, role: "self", text: "Hi.", turnEnd: false },
+      { voice: 0, role: "unknown", text: "I'm Om.", turnEnd: true },
     ]);
+    expect(added.facts).toEqual([{ voice: 0, roles: ["self", "unknown"] }]);
+  });
+
+  test("an empty final adds no turn and only closes the open one", () => {
+    expect(run([seg(1, "  ", false)])).toEqual({
+      turns: [],
+      facts: [],
+      turnOpen: false,
+      ended: [],
+    });
+    const added = run([seg(1, "So", false), seg(1, "", true), seg(1, "anyway.", true)]);
+    expect(added.turns).toEqual([
+      { speaker: "unknown", text: "So", atMs: 1_000 },
+      { speaker: "unknown", text: "anyway.", atMs: 3_000 },
+    ]);
+    expect(added.ended).toEqual([0, 1]);
+  });
+
+  test("endedTurns leaves out an open last turn", () => {
+    const open = run([seg(0, "Hi.", true), seg(1, "So", false)]);
+    expect(endedTurns(open)).toBe(1);
+    expect(endedTurns({ ...open, turnOpen: false })).toBe(2);
   });
 });
 

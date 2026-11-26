@@ -1,6 +1,6 @@
 import type { Brief, ServerMessage } from "@backchannel/shared";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { CueDraft, CueInput } from "../ports/cue";
+import type { CueAnswer, CueDraft, CueInput } from "../ports/cue";
 import type { LiveSegment } from "../ports/stt";
 import { createLiveService } from "./service";
 
@@ -45,9 +45,15 @@ const SCRIPT: readonly Line[] = [
 // Asked about one of the wearer's own lines, the model still has something to say.
 const ABOUT_THE_WEARER: CueDraft = { kind: "ask", text: "Ask what else the platform team ships." };
 
-function scriptedModel(input: CueInput): Promise<CueDraft | null> {
+// A model that reads who spoke correctly, as the cue model does from content.
+function scriptedModel(input: CueInput): Promise<CueAnswer | null> {
   const newest = SCRIPT.find((line) => line.text === input.turns.at(-1)?.text);
-  return Promise.resolve(newest?.who === "wearer" ? ABOUT_THE_WEARER : (newest?.cue ?? null));
+  if (newest === undefined) return Promise.resolve(null);
+  return Promise.resolve(
+    newest.who === "wearer"
+      ? { who: "me", cue: ABOUT_THE_WEARER }
+      : { who: "them", cue: newest.cue ?? null },
+  );
 }
 
 beforeEach(() => {
@@ -62,7 +68,7 @@ afterEach(() => {
 
 // Condition (b) of the attribution eval: after the first turn the recogniser gives both voices
 // one id, as it did in the owner's session.
-test.fails("no cue follows a turn the wearer spoke when the recogniser hears one voice", async () => {
+test("no cue follows a turn the wearer spoke when the recogniser hears one voice", async () => {
   let segment: (segment: LiveSegment) => void = () => undefined;
   const sent: ServerMessage[] = [];
   const live = createLiveService({

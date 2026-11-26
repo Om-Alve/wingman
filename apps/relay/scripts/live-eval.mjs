@@ -201,16 +201,24 @@ async function run() {
       startMs: span.first * FRAME_MS,
       endMs: (span.last + 1) * FRAME_MS,
       finals: [],
+      decided: [],
       cues: [],
     }));
-    // A final belongs to the utterance playing when it arrived. A cue belongs to the utterance
+    // The relay sends a final as unknown, then once more with its speaker when the turn is
+    // attributed. An unknown final belongs to the utterance playing when it arrived, and the
+    // attributed one to the utterance whose final had its text. A cue belongs to the utterance
     // whose final arrived last before it, which is the turn end that asked for it.
     let lastHeard;
     for (const { at: arrived, body } of socket.messages) {
       const ms = at(arrived);
-      if (body.type === "heard" && body.final) {
+      if (body.type === "heard" && body.final && body.speaker === "unknown") {
         lastHeard = timed.filter((span) => span.startMs <= ms).at(-1);
         lastHeard?.finals.push({ ms, ...body });
+      } else if (body.type === "heard" && body.final) {
+        const owner = timed.findLast((span) =>
+          span.finals.some((final) => body.text.endsWith(final.text)),
+        );
+        owner?.decided.push({ ms, ...body });
       }
       if (body.type === "cue") lastHeard?.cues.push({ ms, ...body.cue });
     }
@@ -222,15 +230,17 @@ async function run() {
     for (const [index, span] of timed.entries()) {
       const last = span.finals.at(-1);
       const heard = last === undefined ? "none" : `${last.ms} (+${last.ms - span.endMs})`;
-      const labels = [...new Set(span.finals.map((final) => final.speaker))].join(",") || "-";
+      const labels = [...new Set(span.decided.map((final) => final.speaker))].join(",") || "-";
       const cue = span.cues[0];
       const cueAt = cue === undefined ? "-" : `${cue.ms} (+${cue.ms - span.endMs})`;
       console.log(
         `${String(index + 1).padStart(4)}  ${span.speaker.padEnd(7)} ${String(span.endMs).padStart(9)}   ${heard.padEnd(20)} ${labels.padEnd(11)} ${cueAt}`,
       );
       console.log(`        said:  ${span.text}`);
-      for (const final of span.finals)
-        console.log(`        heard: [${final.speaker}] ${final.text}`);
+      for (const final of span.finals) console.log(`        heard: ${final.text}`);
+      for (const final of span.decided) {
+        console.log(`        decided: [${final.speaker}] +${final.ms - span.endMs} ms`);
+      }
       for (const extra of span.cues) {
         console.log(`        cue:   ${extra.kind.toUpperCase()}: ${extra.text}`);
       }
@@ -244,11 +254,12 @@ async function run() {
     const cueLatency = them.flatMap((span) =>
       span.cues.length === 0 ? [] : [span.cues[0].ms - span.endMs],
     );
-    const mislabelled = timed.filter((span) =>
-      span.finals.some((final) => final.speaker !== span.speaker),
+    const mislabelled = timed.filter(
+      (span) =>
+        span.decided.length === 0 || span.decided.some((final) => final.speaker !== span.speaker),
     ).length;
     console.log(
-      `\nsummary over ${them.length} turns from them: audio end to final heard ${stat(heardLatency)}; audio end to cue ${stat(cueLatency)}, ${cueLatency.length} of ${them.length} turns cued; ${mislabelled} of ${timed.length} utterances had a final with the wrong speaker label`,
+      `\nsummary over ${them.length} turns from them: audio end to final heard ${stat(heardLatency)}; audio end to cue ${stat(cueLatency)}, ${cueLatency.length} of ${them.length} turns cued; ${mislabelled} of ${timed.length} utterances were not attributed to the right speaker`,
     );
   } finally {
     socket?.close();

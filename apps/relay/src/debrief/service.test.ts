@@ -61,7 +61,6 @@ function conversation(id: string, overrides: Partial<Conversation> = {}): Conver
     turnOpen: false,
     cues: [{ cue: { id: "cue-1", kind: "say", text: "Mention StudyLoop." }, atMs: 0 }],
     state: "ended",
-    speakerMap: { wearer: 0 },
     ...overrides,
   };
 }

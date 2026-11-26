@@ -1,0 +1,83 @@
+import type { SpeakerRole } from "@backchannel/shared";
+import { contentWords, sharedWith } from "./words";
+
+export type Side = "me" | "them";
+
+// What decided who spoke a turn: the Even app's role tag, the turn repeating a line the lens
+// showed, the cue model reading the content, or the voice id's learned side.
+export type Signal = "role" | "echo" | "model" | "voice";
+
+export type Decision = { speaker: Side; by: Signal };
+
+// The cue model's reading of who spoke the newest turn.
+export type Who = Side | "unsure";
+
+export type FinishedTurn = { text: string; role: SpeakerRole; voice: number | null };
+
+export const ECHO_SHARE = 0.6;
+// Fewer content words than this is a short turn, such as "Sure." or "Good one, let me think."
+export const SHORT_TURN_WORDS = 4;
+const VOTE_WINDOW = 4;
+const VOTES_TO_TRUST = 2;
+
+// Each voice id's votes, oldest first, at most VOTE_WINDOW of them.
+export type VoiceVotes = ReadonlyMap<number, readonly Side[]>;
+
+export const NO_VOTES: VoiceVotes = new Map();
+
+export function vote(voices: VoiceVotes, voice: number | null, side: Side): VoiceVotes {
+  if (voice === null) return voices;
+  const next = new Map(voices);
+  next.set(voice, [...(voices.get(voice) ?? []), side].slice(-VOTE_WINDOW));
+  return next;
+}
+
+// An id is trusted after two agreeing votes and no disagreeing one among its last four.
+export function trustedSide(voices: VoiceVotes, voice: number | null): Side | null {
+  if (voice === null) return null;
+  const votes = voices.get(voice) ?? [];
+  const me = votes.filter((side) => side === "me").length;
+  const them = votes.length - me;
+  if (me >= VOTES_TO_TRUST && them === 0) return "me";
+  if (them >= VOTES_TO_TRUST && me === 0) return "them";
+  return null;
+}
+
+// The wearer reading a line the lens showed, even through recognition errors.
+export function echoes(text: string, shown: readonly string[]): boolean {
+  if (contentWords(text).size < SHORT_TURN_WORDS) return false;
+  return shown.some((line) => sharedWith(text, line) >= ECHO_SHARE);
+}
+
+// What decides a finished turn before the cue model is asked, if anything does.
+export function decideBeforeModel(
+  turn: FinishedTurn,
+  shown: readonly string[],
+  voices: VoiceVotes,
+): Decision | null {
+  if (turn.role === "self") return { speaker: "me", by: "role" };
+  if (turn.role === "other") return { speaker: "them", by: "role" };
+  if (echoes(turn.text, shown)) return { speaker: "me", by: "echo" };
+  const trusted = trustedSide(voices, turn.voice);
+  if (trusted !== null && contentWords(turn.text).size < SHORT_TURN_WORDS) {
+    return { speaker: trusted, by: "voice" };
+  }
+  return null;
+}
+
+// The model's answer, or the voice id's side when the model was unsure, failed, or was never
+// asked about the turn.
+export function decideAfterModel(
+  who: Who | null,
+  voice: number | null,
+  voices: VoiceVotes,
+): Decision | null {
+  if (who === "me" || who === "them") return { speaker: who, by: "model" };
+  const trusted = trustedSide(voices, voice);
+  return trusted === null ? null : { speaker: trusted, by: "voice" };
+}
+
+// A decision by any signal but the voice itself teaches the voice map.
+export function learn(voices: VoiceVotes, voice: number | null, decision: Decision): VoiceVotes {
+  return decision.by === "voice" ? voices : vote(voices, voice, decision.speaker);
+}

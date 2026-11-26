@@ -2,11 +2,14 @@ import { describe, expect, test } from "vitest";
 import { TIM_BRIEF } from "../testing";
 import {
   CUE_SYSTEM,
+  type CueAnswer,
   type CueInput,
+  type CueTurn,
   cueByRules,
   cueUserMessage,
   cutCue,
   type ParsedCue,
+  parseCueAnswer,
   parseCueLine,
   recentTranscript,
   toPrintableAscii,
@@ -65,10 +68,48 @@ describe("parseCueLine", () => {
   });
 });
 
+describe("parseCueAnswer", () => {
+  test.each<[string, CueAnswer | null]>([
+    [
+      "WHO: THEM\nASK: What do interns ship?",
+      { who: "them", cue: { kind: "ask", text: "What do interns ship?" } },
+    ],
+    ["WHO: ME\nNONE", { who: "me", cue: null }],
+    [
+      "who: unsure\nSAY: I built smolGPT.",
+      { who: "unsure", cue: { kind: "say", text: "I built smolGPT." } },
+    ],
+    [
+      "\n  WHO: Them.\n\n  STEER: Back to the internship.  ",
+      { who: "them", cue: { kind: "steer", text: "Back to the internship." } },
+    ],
+    ["SAY: First the cue.\nWHO: ME", { who: "me", cue: { kind: "say", text: "First the cue." } }],
+    ["- WHO: ME\n- NONE", { who: "me", cue: null }],
+    ["WHO: ME", { who: "me", cue: null }],
+    ["ASK: Any advice?", { who: "unsure", cue: { kind: "ask", text: "Any advice?" } }],
+    ["NONE", { who: "unsure", cue: null }],
+    ["WHO: BOTH\nSAY: Hi.", { who: "unsure", cue: { kind: "say", text: "Hi." } }],
+    ["WHO: THEM\nI think you should ask about interns.", { who: "them", cue: null }],
+    ["I think you should ask about interns.", null],
+    ["", null],
+  ])("%j", (raw, expected) => {
+    expect(parseCueAnswer(raw)).toEqual(expected);
+  });
+});
+
 describe("CUE_SYSTEM", () => {
   test("forbids answering for the wearer about an experience the profile cannot know", () => {
     expect(CUE_SYSTEM).toContain(
       "Never answer for the wearer about an experience the profile cannot know, such as whether they saw, attended, read, or enjoyed something. Give a STEER or NONE instead.",
+    );
+  });
+
+  test("asks who spoke, and forbids repeating what was shown or said", () => {
+    expect(CUE_SYSTEM).toContain(
+      "Line 1 says who spoke the newest transcript line: WHO: ME for the wearer, WHO: THEM for the other person, or WHO: UNSURE.",
+    );
+    expect(CUE_SYSTEM).toContain(
+      "Once the ask has been made, do not suggest it again unless the other person avoided it, and then say so in a STEER.",
     );
   });
 });
@@ -106,11 +147,19 @@ const INPUT: CueInput = {
   brief: TIM_BRIEF,
   turns: [],
   cues: [],
+  avoid: [],
+  voiceSays: null,
   trigger: "requested",
 };
 
+const said = (speaker: CueTurn["speaker"], voice: number | null, text: string): CueTurn => ({
+  speaker,
+  text,
+  voice,
+});
+
 describe("cueByRules", () => {
-  test.each<[string, Partial<CueInput>, ReturnType<typeof cueByRules>]>([
+  test.each<[string, Partial<CueInput>, CueAnswer["cue"]]>([
     [
       "a request before they spoke says the opener",
       {},
@@ -123,14 +172,14 @@ describe("cueByRules", () => {
     ],
     [
       "a question from them says the first angle line without its prefix",
-      { turns: [{ speaker: "them", text: "What have you built?" }], trigger: "them_spoke" },
+      { turns: [said("them", null, "What have you built?")], trigger: "them_spoke" },
       { kind: "say", text: "StudyLoop has 1,200 weekly users, the shipping record he asks for." },
     ],
     [
       "a question with no angle says the ask",
       {
         brief: { ...TIM_BRIEF, angle: [] },
-        turns: [{ speaker: "them", text: "How can I help?" }],
+        turns: [said("them", null, "How can I help?")],
         trigger: "them_spoke",
       },
       { kind: "say", text: "Could I apply for a software engineering internship next summer?" },
@@ -139,7 +188,7 @@ describe("cueByRules", () => {
       "a question after the angle line was cued says the next answer not cued yet",
       {
         brief: { ...TIM_BRIEF, angle: ["You: First angle.", "Second angle."] },
-        turns: [{ speaker: "them", text: "And?" }],
+        turns: [said("them", null, "And?")],
         cues: [{ kind: "say", text: "First angle." }],
         trigger: "them_spoke",
       },
@@ -149,7 +198,7 @@ describe("cueByRules", () => {
       "a question after every answer was cued gets no cue",
       {
         brief: { ...TIM_BRIEF, angle: ["First angle."], ask: "" },
-        turns: [{ speaker: "them", text: "And?" }],
+        turns: [said("them", null, "And?")],
         cues: [{ kind: "say", text: "First angle." }],
         trigger: "them_spoke",
       },
@@ -157,18 +206,18 @@ describe("cueByRules", () => {
     ],
     [
       "a statement from them gets no cue",
-      { turns: [{ speaker: "them", text: "Nice to meet you." }], trigger: "them_spoke" },
+      { turns: [said("them", null, "Nice to meet you.")], trigger: "them_spoke" },
       null,
     ],
     [
       "a request after a statement asks the ask",
-      { turns: [{ speaker: "them", text: "Nice to meet you." }] },
+      { turns: [said("them", null, "Nice to meet you.")] },
       { kind: "ask", text: "Could I apply for a software engineering internship next summer?" },
     ],
     [
       "a request after the ask was used steers back to the goal",
       {
-        turns: [{ speaker: "them", text: "Nice to meet you." }],
+        turns: [said("them", null, "Nice to meet you.")],
         cues: [
           { kind: "ask", text: "Could I apply for a software engineering internship next summer?" },
         ],
@@ -177,20 +226,62 @@ describe("cueByRules", () => {
     ],
     [
       "a request with no brief and no goal gets nothing",
-      { brief: null, goal: "", turns: [{ speaker: "them", text: "So." }] },
+      { brief: null, goal: "", turns: [said("them", null, "So.")] },
       null,
     ],
   ])("%s", (_label, overrides, expected) => {
-    expect(cueByRules({ ...INPUT, ...overrides })).toEqual(expected);
+    expect(cueByRules({ ...INPUT, ...overrides }).cue).toEqual(expected);
+  });
+
+  test.each<[string, CueTurn[], CueAnswer["who"]]>([
+    [
+      "the first voice heard is the wearer",
+      [said("unknown", 0, "Hi."), said("unknown", 0, "I'm Om.")],
+      "me",
+    ],
+    [
+      "any other voice is the other person",
+      [said("me", 0, "Hi."), said("unknown", 3, "Hello.")],
+      "them",
+    ],
+    ["no voice ids, no reading", [said("unknown", null, "Hi.")], "unsure"],
+    ["nothing said yet", [], "unsure"],
+  ])("who: %s", (_label, turns, who) => {
+    expect(cueByRules({ ...INPUT, turns }).who).toBe(who);
+  });
+
+  test("a question from a voice the rules read as theirs gets the angle line", () => {
+    expect(
+      cueByRules({
+        ...INPUT,
+        turns: [said("me", 0, "Hi Tim."), said("unknown", 1, "What have you built?")],
+        trigger: "them_spoke",
+      }),
+    ).toEqual({
+      who: "them",
+      cue: {
+        kind: "say",
+        text: "StudyLoop has 1,200 weekly users, the shipping record he asks for.",
+      },
+    });
+  });
+
+  test("a line to avoid is skipped like a line already cued", () => {
+    expect(
+      cueByRules({
+        ...INPUT,
+        turns: [said("them", null, "Nice to meet you.")],
+        avoid: ["Could I apply for a software engineering internship next summer?"],
+      }).cue,
+    ).toEqual({ kind: "steer", text: "Bring it back to: an internship" });
   });
 });
 
 describe("cue prompt", () => {
   test("the transcript keeps the newest 12 turns, oldest first", () => {
-    const turns = Array.from({ length: 15 }, (_, n) => ({
-      speaker: n % 2 === 0 ? ("me" as const) : ("them" as const),
-      text: `line ${n}`,
-    }));
+    const turns = Array.from({ length: 15 }, (_, n) =>
+      said(n % 2 === 0 ? "me" : "them", n % 2, `line ${n}`),
+    );
     const lines = recentTranscript(turns);
     expect(lines).toHaveLength(12);
     expect(lines[0]).toBe("Them: line 3");
@@ -198,29 +289,34 @@ describe("cue prompt", () => {
   });
 
   test("the transcript stops at 1,800 characters, and an overlong newest turn keeps its end", () => {
-    const long = (text: string) => ({ speaker: "them" as const, text: text.repeat(500) });
-    expect(
-      recentTranscript([long("a"), long("b"), { speaker: "me", text: "x".repeat(1_000) }]),
-    ).toEqual([`Them: ${"b".repeat(500)}`, `Wearer: ${"x".repeat(1_000)}`]);
-    const newest = recentTranscript([{ speaker: "unknown", text: `${"y".repeat(2_000)}END` }]);
+    const long = (text: string) => said("them", 1, text.repeat(500));
+    expect(recentTranscript([long("a"), long("b"), said("me", 0, "x".repeat(1_000))])).toEqual([
+      `Them: ${"b".repeat(500)}`,
+      `Wearer: ${"x".repeat(1_000)}`,
+    ]);
+    const newest = recentTranscript([said("unknown", null, `${"y".repeat(2_000)}END`)]);
     expect(newest).toEqual([`${"y".repeat(1_797)}END`]);
   });
 
-  test("the user message carries the goal, profile, compact brief, earlier cues, and transcript", () => {
+  test("the user message carries the goal, profile, brief, what was shown and said, and transcript", () => {
     expect(
       cueUserMessage({
         ...INPUT,
         turns: [
-          { speaker: "me", text: "Hi Tim." },
-          { speaker: "them", text: "What do you build?" },
+          said("me", 0, "Hi Tim."),
+          said("them", 1, "What do you build?"),
+          said("me", 0, "I built StudyLoop."),
+          said("unknown", 0, "It has 1,200 weekly users."),
         ],
         cues: [{ kind: "say", text: "Lead with StudyLoop." }],
+        avoid: ["Lead with StudyLoop.", "Start with StudyLoop."],
+        voiceSays: "me",
         trigger: "them_spoke",
       }),
     ).toBe(
       [
         "Goal: an internship",
-        "Now: The other person just finished speaking.",
+        "Now: Someone just finished speaking.",
         "",
         "Wearer: Om Alve",
         "Wearer profile:",
@@ -232,18 +328,31 @@ describe("cue prompt", () => {
         "- Praised Swift Student Challenge winners (LinkedIn, Nov 18)",
         "Angle:",
         "- You: StudyLoop has 1,200 weekly users, the shipping record he asks for.",
-        "Ask: Could I apply for a software engineering internship next summer?",
         "Avoid:",
         "- Do not pitch a product",
         "Lessons:",
         "- Lead with something you built.",
         "",
-        "Earlier cues, oldest first:",
+        "Lines the lens has shown the wearer, oldest first:",
+        "- OPENER: Tim, the Swift Student Challenge post made me want to say hello.",
+        "- THE ASK: Could I apply for a software engineering internship next summer?",
         "- SAY: Lead with StudyLoop.",
+        "",
+        "Things the wearer has already said, oldest first:",
+        "- Hi Tim.",
+        "- I built StudyLoop.",
+        "",
+        "Your last cue repeated these. Suggest something else:",
+        "- Lead with StudyLoop.",
+        "- Start with StudyLoop.",
         "",
         "Transcript, newest last:",
         "Wearer: Hi Tim.",
         "Them: What do you build?",
+        "Wearer: I built StudyLoop.",
+        "Unknown: It has 1,200 weekly users.",
+        "",
+        "Voice note: the newest line's voice has carried the wearer's recent lines.",
       ].join("\n"),
     );
   });
@@ -252,13 +361,16 @@ describe("cue prompt", () => {
     expect(cueUserMessage({ ...INPUT, goal: "", wearer: null, brief: null })).toBe(
       [
         "Goal: (none stated)",
-        "Now: The wearer asked for a cue.",
+        "Now: The wearer tapped for a cue. The newest line may be either person's.",
         "",
         "Wearer profile: (none)",
         "",
         "Brief: (none)",
         "",
-        "Earlier cues, oldest first:",
+        "Lines the lens has shown the wearer, oldest first:",
+        "(none)",
+        "",
+        "Things the wearer has already said, oldest first:",
         "(none)",
         "",
         "Transcript, newest last:",

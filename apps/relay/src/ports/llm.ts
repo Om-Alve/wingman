@@ -10,7 +10,7 @@ import {
   zonedInstant,
   zonedIso,
 } from "../time-zone";
-import { type CueDraft, type CueInput, cueByRules } from "./cue";
+import { type CueAnswer, type CueInput, cueByRules } from "./cue";
 
 export type KnownPerson = { name: string; company: string };
 
@@ -32,8 +32,8 @@ export interface LlmPort {
   routeIntent(input: RouteIntentInput): Promise<Intent>;
   planFollowUp(input: FollowUpInput): Promise<FollowUpDraft>;
   writeBrief(input: BriefInput): Promise<BriefDraft>;
-  // Null means no cue would help.
-  cue(input: CueInput): Promise<CueDraft | null>;
+  // Who spoke the newest turn, and the cue if one would help. Null when the model failed.
+  cue(input: CueInput): Promise<CueAnswer | null>;
   debrief(input: DebriefInput): Promise<DebriefDraft>;
 }
 

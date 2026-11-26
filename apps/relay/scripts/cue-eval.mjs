@@ -174,22 +174,28 @@ async function runModel({ label, cue }, wearer) {
   const cues = [];
   const latencies = [];
   for (const [index, turn] of CONVERSATION.entries()) {
-    turns.push({ speaker: turn.speaker, text: turn.text });
+    turns.push({ speaker: turn.speaker, text: turn.text, voice: turn.speaker === "me" ? 0 : 1 });
     console.log(`${String(index + 1).padStart(2)} ${turn.speaker.padEnd(4)} ${turn.text}`);
     if (turn.trigger === undefined) continue;
     const started = performance.now();
-    const draft = await cue({
+    // The newest turn goes in unattributed, as the relay sends it, so the model reads who.
+    const asked = turns.map((t) => ({ ...t }));
+    asked[asked.length - 1] = { ...turn, speaker: "unknown", voice: asked.at(-1).voice };
+    const reply = await cue({
       goal: BRIEF.goal,
       wearer,
       brief: BRIEF,
-      turns: turns.map((t) => ({ ...t })),
+      turns: asked.map(({ speaker, text, voice }) => ({ speaker, text, voice })),
       cues: cues.map((c) => ({ ...c })),
+      avoid: [],
       trigger: turn.trigger,
     });
+    const draft = reply?.cue ?? null;
     const ms = Math.round(performance.now() - started);
     latencies.push(ms);
     if (draft !== null) cues.push(draft);
-    const answer = draft === null ? "NONE" : `${draft.kind.toUpperCase()}: ${draft.text}`;
+    const who = reply === null ? "failed" : `WHO ${reply.who.toUpperCase()}`;
+    const answer = `${who}, ${draft === null ? "NONE" : `${draft.kind.toUpperCase()}: ${draft.text}`}`;
     const late = ms > RELAY_CUE_TIMEOUT_MS ? "  (over the relay's 5000 ms timeout)" : "";
     console.log(
       `        -> ${turn.trigger.padEnd(10)} ${String(ms).padStart(5)} ms  ${answer}${late}`,

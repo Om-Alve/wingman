@@ -13,6 +13,7 @@ import {
 } from "@backchannel/shared";
 import { describe, expect, test } from "vitest";
 import { diffPage } from "../display/page-spec";
+import { reduce } from "./reduce";
 import { homeBody, render } from "./render";
 import type {
   AppState,
@@ -554,6 +555,27 @@ const THEM = { speaker: "them", text: "So what are you building on the glasses?"
 const LIVE_HINT = "Tap cue  Scroll brief  2xTap end";
 
 describe("live", () => {
+  test("a line is shown as Them: only once the relay says it is theirs", () => {
+    const heard = (speaker: "me" | "them" | "unknown", text: string) =>
+      ({ type: "server", message: { type: "heard", speaker, text, final: true } }) as const;
+    const steps = [
+      heard("unknown", "Which team handles bursty traffic?"),
+      heard("me", "Which team handles bursty traffic?"),
+      heard("unknown", "Mine does. What have you built?"),
+      heard("them", "Mine does. What have you built?"),
+      heard("unknown", "I build search agents."),
+    ];
+    let state = stateOn(liveOf({ cue: shown(SAY_CUE) }));
+    const bodies: Array<string[] | undefined> = [];
+    for (const step of steps) {
+      state = reduce(state, step).state;
+      bodies.push(lens(state).body);
+    }
+    const cued = ["SAY", SAY_CUE.text];
+    const answered = ["SAY (earlier)", SAY_CUE.text, "", "Them: Mine does. What have you built?"];
+    expect(bodies).toEqual([cued, cued, cued, answered, answered]);
+  });
+
   test.each<[string, LiveScreen, string[]]>([
     ["starting", liveOf({ phase: "starting" }), ["Starting..."]],
     ["listening with nothing yet", liveOf(), ["Listening..."]],

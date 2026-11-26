@@ -6,43 +6,78 @@ export type CueTrigger = "them_spoke" | "requested";
 
 export type CueDraft = { kind: Cue["kind"]; text: string };
 
+// voice is the recogniser's voice id for the turn. Speaker stays unknown until the turn is
+// attributed, and the newest turn is the one the model is asked about.
+export type CueTurn = { speaker: Speaker; text: string; voice: number | null };
+
 export type CueInput = {
   goal: string;
   wearer: WearerProfile | null;
   brief: Brief | null;
-  turns: Array<{ speaker: Speaker; text: string }>;
+  turns: CueTurn[];
   cues: CueDraft[];
+  // Lines a cue just repeated, so the retry must not say them again.
+  avoid: string[];
+  // Who the newest line's voice id has belonged to on recent lines, when it has been
+  // consistent; null when it has not, or is new.
+  voiceSays: "me" | "them" | null;
   trigger: CueTrigger;
 };
 
+// The model's reading of who spoke the newest turn.
+export type Who = "me" | "them" | "unsure";
+
+export type CueAnswer = { who: Who; cue: CueDraft | null };
+
 export type ParsedCue = { type: "cue"; cue: CueDraft } | { type: "none" };
 
-export const CUE_PROMPT_LIMITS = { profileChars: 1_500, turns: 12, transcriptChars: 1_800 };
+export const CUE_PROMPT_LIMITS = {
+  profileChars: 1_500,
+  turns: 12,
+  transcriptChars: 1_800,
+  wearerLines: 10,
+  wearerLineChars: 200,
+};
 
 const DEFAULT_OPENER = "Introduce yourself and say why you came over.";
 
 export const CUE_SYSTEM = [
   "You are coaching someone through a live face-to-face conversation.",
   "They wear smart glasses and can glance at one short line.",
-  "They are pursuing the goal stated in the message.",
+  "The wearer is the person in the profile, pursuing the goal stated in the message. The other person is the one the brief describes.",
+  "Answer in exactly two lines.",
+  "Line 1 says who spoke the newest transcript line: WHO: ME for the wearer, WHO: THEM for the other person, or WHO: UNSURE.",
+  "Speech recognition often mishears words and often cannot tell the two voices apart, so transcript labels can be wrong. Decide from content.",
+  "A line that states the wearer's background, makes the wearer's ask, asks the other person to repeat or explain something, answers a question the other person asked the wearer, or repeats a line the lens showed or something the wearer said before, even with a few words changed, is the wearer's.",
+  "A line that explains the other person's own work, or asks the wearer about themselves, is the other person's.",
+  "Speakers usually take turns, so a short reply such as Right or Sure just after the other person spoke is usually the wearer's.",
+  "A voice note, when given, says whose lines the recogniser's voice for the newest line has carried lately. It is usually right but can be wrong.",
+  "Line 2 is the cue: SAY: <line>, ASK: <question>, FACT: <fact>, STEER: <nudge>, or NONE.",
   "Give the single most useful line: what they should say or ask next, a fact from the brief worth using now, or a nudge back to the goal.",
+  "Prefer a cue that responds to what the other person just said, a follow-up question about it or a link between it and the wearer's profile, over restating who the wearer is.",
+  "When the other person asks the wearer a question, the cue is a SAY that answers it, with something from the profile the wearer has not said yet. Never turn their question back on them.",
   "Use at most 110 characters, in plain ASCII.",
   "Write a SAY cue in the wearer's own first-person voice, ready to speak.",
   "Every claim about the wearer must come from the profile, word for word where numbers and names are concerned.",
   "If the profile does not support an answer, the cue must say so honestly rather than bluff.",
   "Never answer for the wearer about an experience the profile cannot know, such as whether they saw, attended, read, or enjoyed something. Give a STEER or NONE instead.",
-  "Never repeat an earlier cue.",
-  "Speaker labels can be wrong, so reason from content.",
-  "Answer NONE when the wearer is doing fine or nothing new was said.",
+  "Never suggest something the wearer has already said or asked, and never repeat an earlier cue, even in new words.",
+  "The brief's opener and ask are fair to suggest until the wearer has said them.",
+  "Once the ask has been made, do not suggest it again unless the other person avoided it, and then say so in a STEER.",
+  "Unless the wearer asked for a cue, answer NONE when the newest line is the wearer's, when the wearer is doing fine, or when nothing new was said.",
   "When the wearer asked for a cue, answer NONE only if nothing at all would help.",
-  "Output exactly one line: SAY: <line>, ASK: <question>, FACT: <fact>, STEER: <nudge>, or NONE.",
 ].join(" ");
+
+const VOICE_NOTES: Record<"me" | "them", string> = {
+  me: "the wearer's recent lines",
+  them: "the other person's recent lines",
+};
 
 const LABELS: Record<Speaker, string> = { me: "Wearer", them: "Them", unknown: "Unknown" };
 
 const TRIGGER_LINES: Record<CueTrigger, string> = {
-  them_spoke: "The other person just finished speaking.",
-  requested: "The wearer asked for a cue.",
+  them_spoke: "Someone just finished speaking.",
+  requested: "The wearer tapped for a cue. The newest line may be either person's.",
 };
 
 function list(title: string, lines: readonly string[]): string[] {
@@ -60,7 +95,6 @@ function briefLines(brief: Brief | null): string[] {
       brief.hooks.map((hook) => `${hook.text} (${hook.source})`),
     ),
     ...list("Angle", brief.angle),
-    ...(brief.ask === "" ? [] : [`Ask: ${brief.ask}`]),
     ...list("Avoid", brief.avoid),
     ...list("Lessons", brief.lessons),
   ];
@@ -85,6 +119,28 @@ export function recentTranscript(turns: CueInput["turns"]): string[] {
   return lines.reverse();
 }
 
+// Everything the lens has shown the wearer: the brief's opener and ask, then every cue.
+function shownLines(input: CueInput): string[] {
+  const { brief } = input;
+  return [
+    ...(brief === null ? [] : [`OPENER: ${brief.opener}`]),
+    ...(brief === null || brief.ask === "" ? [] : [`THE ASK: ${brief.ask}`]),
+    ...input.cues.map((cue) => `${cue.kind.toUpperCase()}: ${cue.text}`),
+  ];
+}
+
+function wearerLines(turns: readonly CueTurn[]): string[] {
+  return turns
+    .filter((turn) => turn.speaker === "me")
+    .slice(-CUE_PROMPT_LIMITS.wearerLines)
+    .map((turn) => tidy(turn.text, CUE_PROMPT_LIMITS.wearerLineChars));
+}
+
+const labelled = (title: string, lines: readonly string[]) => [
+  `${title}:`,
+  ...(lines.length === 0 ? ["(none)"] : lines.map((line) => `- ${line}`)),
+];
+
 export function cueUserMessage(input: CueInput): string {
   const { wearer } = input;
   const transcript = recentTranscript(input.turns);
@@ -99,13 +155,18 @@ export function cueUserMessage(input: CueInput): string {
     "",
     ...briefLines(input.brief),
     "",
-    "Earlier cues, oldest first:",
-    ...(input.cues.length === 0
-      ? ["(none)"]
-      : input.cues.map((cue) => `- ${cue.kind.toUpperCase()}: ${cue.text}`)),
+    ...labelled("Lines the lens has shown the wearer, oldest first", shownLines(input)),
     "",
+    ...labelled("Things the wearer has already said, oldest first", wearerLines(input.turns)),
+    "",
+    ...(input.avoid.length === 0
+      ? []
+      : [...labelled("Your last cue repeated these. Suggest something else", input.avoid), ""]),
     "Transcript, newest last:",
     ...(transcript.length === 0 ? ["(nothing yet)"] : transcript),
+    ...(input.voiceSays === null
+      ? []
+      : ["", `Voice note: the newest line's voice has carried ${VOICE_NOTES[input.voiceSays]}.`]),
   ].join("\n");
 }
 
@@ -163,11 +224,32 @@ export function parseCueLine(raw: string): ParsedCue | null {
   return { type: "cue", cue: { kind, text } };
 }
 
+const WHO_LINE = /^who\s*:\s*(me|them|unsure)[.!]?$/i;
+
+function whoOf(line: string): Who | null {
+  const match = WHO_LINE.exec(unwrap(toPrintableAscii(line).replace(/^-+\s*/, "")));
+  const who = match?.[1]?.toLowerCase();
+  return who === "me" || who === "them" || who === "unsure" ? who : null;
+}
+
+// A WHO line and a cue line, in either order. Without a WHO line the model is taken to be
+// unsure; a WHO line alone means no cue. An answer with neither is unreadable.
+export function parseCueAnswer(raw: string): CueAnswer | null {
+  const lines = raw.split(/\r?\n/).filter((line) => line.trim() !== "");
+  const who = lines.map(whoOf).find((found) => found !== null) ?? null;
+  const cue = lines
+    .filter((line) => whoOf(line) === null)
+    .map(parseCueLine)
+    .find((parsed) => parsed !== null);
+  if (cue === undefined) return who === null ? null : { who, cue: null };
+  return { who: who ?? "unsure", cue: cue.type === "none" ? null : cue.cue };
+}
+
 const ANGLE_PREFIX = /^(?:you|me|say|angle)\s*:\s*/i;
 
-function said(cues: readonly CueDraft[], text: string): boolean {
+function said(lines: readonly string[], text: string): boolean {
   const wanted = text.toLowerCase();
-  return cues.some((cue) => cue.text.toLowerCase() === wanted);
+  return lines.some((line) => line.toLowerCase() === wanted);
 }
 
 function draft(kind: Cue["kind"], text: string): CueDraft | null {
@@ -175,8 +257,28 @@ function draft(kind: Cue["kind"], text: string): CueDraft | null {
   return clean === "" ? null : { kind, text: clean };
 }
 
-export function cueByRules(input: CueInput): CueDraft | null {
+// Without a model, the first voice heard is taken for the wearer, since the wearer walks up
+// and opens.
+function whoByRules(turns: readonly CueTurn[]): Who {
+  const wearerVoice = turns.find((turn) => turn.voice !== null)?.voice;
+  const newest = turns.at(-1);
+  if (newest === undefined || newest.voice === null || wearerVoice === undefined) return "unsure";
+  return newest.voice === wearerVoice ? "me" : "them";
+}
+
+export function cueByRules(input: CueInput): CueAnswer {
+  const who = whoByRules(input.turns);
+  const newest = input.turns.at(-1);
+  const turns =
+    newest?.speaker === "unknown" && who !== "unsure"
+      ? [...input.turns.slice(0, -1), { ...newest, speaker: who }]
+      : input.turns;
+  return { who, cue: cueFromTurns({ ...input, turns }) };
+}
+
+function cueFromTurns(input: CueInput): CueDraft | null {
   const { brief, turns, trigger, goal } = input;
+  const used = [...input.cues.map((cue) => cue.text), ...input.avoid];
   const lastThem = [...turns].reverse().find((turn) => turn.speaker === "them");
   if (trigger === "requested" && lastThem === undefined) {
     return draft("say", brief?.opener ?? DEFAULT_OPENER);
@@ -188,11 +290,11 @@ export function cueByRules(input: CueInput): CueDraft | null {
       brief?.ask ?? "",
     ]
       .filter((line) => line !== "")
-      .find((line) => !said(input.cues, cleanCueText(line)));
+      .find((line) => !said(used, cleanCueText(line)));
     if (answer !== undefined) return draft("say", answer);
   }
   if (trigger === "them_spoke") return null;
-  if (brief !== null && brief.ask !== "" && !said(input.cues, cleanCueText(brief.ask))) {
+  if (brief !== null && brief.ask !== "" && !said(used, cleanCueText(brief.ask))) {
     return draft("ask", brief.ask);
   }
   return goal === "" ? null : draft("steer", `Bring it back to: ${goal}`);

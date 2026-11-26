@@ -16,8 +16,11 @@ const INPUT: CueInput = {
   turns: Array.from({ length: 20 }, (_, n) => ({
     speaker: n % 2 === 0 ? ("me" as const) : ("them" as const),
     text: `turn number ${n}`,
+    voice: n % 2,
   })),
   cues: [],
+  avoid: [],
+  voiceSays: null,
   trigger: "them_spoke",
 };
 
@@ -70,8 +73,11 @@ afterEach(() => {
 
 describe("OpenAI-compatible cue", () => {
   test("posts one chat completion with the api-key header, model, and token cap", async () => {
-    const { cue, calls } = cueWith(async () => reply("SAY: I built StudyLoop."));
-    expect(await cue(INPUT)).toEqual({ kind: "say", text: "I built StudyLoop." });
+    const { cue, calls } = cueWith(async () => reply("WHO: THEM\nSAY: I built StudyLoop."));
+    expect(await cue(INPUT)).toEqual({
+      who: "them",
+      cue: { kind: "say", text: "I built StudyLoop." },
+    });
 
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toBe(
@@ -110,21 +116,25 @@ describe("OpenAI-compatible cue", () => {
 
     expect(message).toContain("Built StudyLoop, an iOS planner with 1,200 weekly users.");
     expect(message.endsWith("Them: turn number 19")).toBe(true);
-    expect(message.match(/turn number \d+/g)).toEqual(
+    const transcript = message.slice(message.indexOf("Transcript, newest last:"));
+    expect(transcript.match(/turn number \d+/g)).toEqual(
       Array.from({ length: 12 }, (_, n) => `turn number ${n + 8}`),
     );
   });
 
-  test("NONE is no cue and logs nothing", async () => {
+  test("NONE is no cue and logs nothing, and the WHO line is kept", async () => {
     const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const { cue } = cueWith(async () => reply("NONE"));
-    expect(await cue(INPUT)).toBeNull();
+    const { cue } = cueWith(async () => reply("WHO: ME\nNONE"));
+    expect(await cue(INPUT)).toEqual({ who: "me", cue: null });
     expect(warned).not.toHaveBeenCalled();
   });
 
   test("curly quotes and dashes come back as ASCII", async () => {
     const { cue } = cueWith(async () => reply("SAY: \u201cIt\u2019s live \u2014 try it.\u201d"));
-    expect(await cue(INPUT)).toEqual({ kind: "say", text: "It's live - try it." });
+    expect(await cue(INPUT)).toEqual({
+      who: "unsure",
+      cue: { kind: "say", text: "It's live - try it." },
+    });
   });
 
   test.each<[string, () => Promise<Response>, string]>([
