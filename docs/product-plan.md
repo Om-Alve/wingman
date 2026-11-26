@@ -93,3 +93,23 @@ In the first conversation the wearer makes one visible mistake, such as answerin
 ## Cheapest test before building unit 1
 
 Two people sit across a table. A third types cues into a large-font window placed just below the partner's chin, with a 2.5 second delay. Run the same three-minute pitch twice, once with 40-character anchors and once with 100-character sentences. Count the times the speaker looks down and the pauses longer than two seconds, and ask the partner which run felt natural. Fifteen minutes, no code.
+
+## Owner direction, later on Nov 26
+
+After trying the product, the owner said two things. Live coaching could not tell the speakers apart and repeated itself. And the target is the experience in Cluely's launch video.
+
+That video is a 99-second staged film. Its overlay moves through visible states: a `Listening...` bar with the words being heard, `Analyzing` when a question lands, a `Suggestion` card with the exact line to say, a green `Continue conversation` when it worked, red `Critical Error` and `Need to Recover` cards when it did not, and context cards pulled in at the right moment (a profile of the person, their work to reference, a calendar when a date is proposed). The viewer reads the line on screen and then hears it said.
+
+This changes shift B. The default is a full line to say, not a 45-character anchor. Gemini argued for anchors and the coordinator agreed. The owner wants the words. What stays from shift B is everything that makes the words arrive sooner and at the right moments.
+
+| From the film | What it means here |
+| --- | --- |
+| The suggestion appears as the question ends | Start writing while the question is still being spoken, show `ANALYZING` at once, and stream the line onto the lens as it is written. Prepared answers to predicted questions appear with no model call. Measured today: about three seconds from the end of the question. |
+| Suggestions come at questions and bad moments, not after every sentence | Trigger on a question to the wearer, an objection, an opening for the ask, and a conversation going wrong. Stay quiet otherwise. |
+| States are visible | `LISTENING`, `ANALYZING`, `SUGGESTION`, then `GOING WELL` or `RECOVER`. |
+| Context cards arrive when relevant | The person's profile card at the start, a `REFERENCE` card when their own work comes up, and the wearer's free slots when a time is proposed. |
+| It knows who is speaking | The film's product hears the microphone and the computer's audio separately. Glasses have one microphone. Unit L2 decides the speaker from content, and the Even app's speaker tag should settle it on hardware. |
+
+One thing is not copied. In the film the assistant feeds its user lies about his age and his job. Backchannel's suggestions stay inside what the wearer's profile supports, unless the owner decides otherwise.
+
+The gym (unit E1) measures this directly with an answer rate: of the questions and objections put to the wearer, the share that got a sayable, grounded answer in time.
