@@ -4,6 +4,7 @@ import { seedDemo } from "./dev/seed";
 import { createFakeCalendar } from "./ports/calendar";
 import { buildRadar, type RadarDeps, startOfUtcDay } from "./radar";
 import { createContactStore } from "./stores/contacts";
+import { type ConversationStore, createConversationStore } from "./stores/conversations";
 import { createIntroStore } from "./stores/intros";
 import { ALEX, ELENA, type FakeDeps, fakeDeps } from "./testing";
 
@@ -12,6 +13,7 @@ const NOW = new Date("2026-11-25T10:00:00.000Z");
 
 let deps: FakeDeps;
 let radarDeps: RadarDeps;
+let conversations: ConversationStore;
 
 function withCalendar(calendar: RadarDeps["calendar"]): RadarDeps {
   return { ...radarDeps, calendar };
@@ -24,7 +26,9 @@ beforeEach(() => {
     calendar: createFakeCalendar({ now: deps.now }),
     contacts: createContactStore(db, deps),
     intros: createIntroStore(db, deps),
+    conversations: createConversationStore(db),
   };
+  conversations = createConversationStore(db);
   seedDemo(radarDeps, UID);
 
   const { intros } = radarDeps;
@@ -89,6 +93,41 @@ describe("buildRadar", () => {
       connectedToday: 0,
       recent: [],
     });
+  });
+});
+
+describe("buildRadar recent", () => {
+  test("lists the wearer's five newest conversations", async () => {
+    for (let day = 20; day <= 25; day++) {
+      conversations.save({
+        uid: UID,
+        personName: `Person ${day}`,
+        company: "",
+        goal: "",
+        atIso: `2026-11-${day}T08:00:00.000Z`,
+        minutes: 2,
+        debrief: {
+          conversationId: `conv-${day}`,
+          outcome: "unclear",
+          recap: "Talked.",
+          wentWell: [],
+          improve: [],
+          commitments: [],
+          nextStep: "",
+          lessons: [],
+        },
+        notionUrl: null,
+      });
+    }
+    const { recent } = await buildRadar(radarDeps, UID, NOW);
+    expect(recent.map((summary) => [summary.conversationId, summary.personName])).toEqual([
+      ["conv-25", "Person 25"],
+      ["conv-24", "Person 24"],
+      ["conv-23", "Person 23"],
+      ["conv-22", "Person 22"],
+      ["conv-21", "Person 21"],
+    ]);
+    expect((await buildRadar(radarDeps, "u_stranger", NOW)).recent).toEqual([]);
   });
 });
 

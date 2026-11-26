@@ -13,6 +13,9 @@ export function wireRelay(services: Services): WiredRelay {
     telegram: services.telegram,
     crm: services.crm,
     calendar: services.calendar,
+    debriefs: services.debriefs,
+    profile: services.profile,
+    conversations: services.conversations,
     now: services.now,
     timeZone: services.timeZone,
     notify: (uid, message) => {

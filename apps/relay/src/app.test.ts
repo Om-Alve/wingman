@@ -396,6 +396,8 @@ describe("relay app", () => {
     ["POST", "/dev/stt/live-script"],
     ["GET", "/dev/calendar/events"],
     ["GET", "/dev/crm/people"],
+    ["GET", "/dev/crm/coach"],
+    ["POST", "/dev/debrief/lessons"],
   ])("%s %s is a 404 when dev routes are off", async (method, path) => {
     const res = await appWith(false).request(path, {
       method,
@@ -454,6 +456,27 @@ describe("relay app", () => {
           status: "CONNECTED",
         },
       ],
+    });
+  });
+
+  test("dev coach routes script the debrief's lessons and show the fake CRM's writes", async () => {
+    const app = appWith(true);
+    const scripted = await app.request(
+      "/dev/debrief/lessons",
+      postJson({ lessons: ["Ask for the decider."] }),
+    );
+    expect(await scripted.json()).toEqual({ ok: true });
+    expect(services.fakes.debrief?.lessons).toEqual(["Ask for the decider."]);
+    const refused = await app.request("/dev/debrief/lessons", postJson({ lessons: [""] }));
+    expect(refused.status).toBe(400);
+
+    await services.crm.addLessons({ lessons: ["Ask early."], dateIso: "2026-11-26", about: "Tim" });
+    const coach = await app.request("/dev/crm/coach");
+    expect(await coach.json()).toEqual({
+      ok: true,
+      conversations: [],
+      people: [],
+      lessons: ["Nov 26 (Tim): Ask early."],
     });
   });
 

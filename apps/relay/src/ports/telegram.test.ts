@@ -36,6 +36,15 @@ describe("fake Telegram", () => {
     expect(await listed.canReachWearer("u_other")).toBe(false);
   });
 
+  test("sendToWearer records a message for a reachable wearer and refuses the rest", async () => {
+    const telegram = createFakeTelegram({ reachable: [], wearers: ["demo"] });
+    expect(await telegram.sendToWearer("demo", "Debrief: Tim")).toBe(true);
+    expect(await telegram.sendToWearer("u_other", "Debrief: Tim")).toBe(false);
+    expect(telegram.outbox).toEqual([
+      { kind: "wearer", uid: "demo", text: "Debrief: Tim", messageId: 1 },
+    ]);
+  });
+
   test("inviteLink is a deep link to the demo bot", () => {
     expect(createFakeTelegram({ reachable: [] }).inviteLink("i_7")).toBe(
       "https://t.me/backchannel_demo_bot?start=intro_i_7",

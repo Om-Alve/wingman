@@ -16,7 +16,10 @@ export type PersonQuery = { name: string; company: string };
 
 export interface ProfilePort {
   wearerProfile(uid: string): Promise<WearerProfile | null>;
+  // Newest lesson first.
   playbook(uid: string): Promise<string[]>;
+  // Called after lessons are written, so the next brief reads them.
+  invalidatePlaybook(): void;
 }
 
 export interface ResearchPort {
@@ -239,10 +242,16 @@ function fakePerson(name: string): FakePerson | null {
   return FAKE_PEOPLE[name.trim().toLowerCase()] ?? null;
 }
 
-export function createFakeProfile(control: ResearchScriptControl): ProfilePort {
+// added are the lines written since start, oldest first, as the Notion page holds them.
+export function createFakeProfile(
+  control: ResearchScriptControl,
+  added: () => readonly string[] = () => [],
+): ProfilePort {
   return {
     wearerProfile: () => scripted(control, "profile", () => FAKE_WEARER_PROFILE),
-    playbook: () => scripted(control, "playbook", () => [...FAKE_PLAYBOOK]),
+    playbook: () =>
+      scripted(control, "playbook", () => [...[...added()].reverse(), ...FAKE_PLAYBOOK]),
+    invalidatePlaybook: () => undefined,
   };
 }
 

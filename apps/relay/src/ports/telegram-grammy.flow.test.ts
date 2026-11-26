@@ -8,7 +8,7 @@ import { createContactStore } from "../stores/contacts";
 import { createIntroStore } from "../stores/intros";
 import { createPlanStore } from "../stores/plans";
 import { createTelegramChatStore } from "../stores/telegram-chats";
-import { ALEX, ELENA, fakeDeps, recordingSession } from "../testing";
+import { ALEX, ELENA, fakeDeps, NO_DEBRIEFS, recordingSession } from "../testing";
 import { createFakeCalendar } from "./calendar";
 import { createFakeCrm } from "./crm";
 import {
@@ -48,6 +48,7 @@ test("a target who had not started the bot opens the invite, gets the card, and 
   const calendar = createFakeCalendar({ now: deps.now });
   const notified: [string, ServerMessage][] = [];
   const execution = createPlanExecution({
+    ...NO_DEBRIEFS,
     plans,
     intros,
     contacts,

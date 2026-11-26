@@ -301,6 +301,29 @@ describe("createNotionProfile caching and errors", () => {
     expect(fetch.urls).toHaveLength(2);
   });
 
+  test("invalidatePlaybook makes the next read fetch the page again, and leaves the profile cached", async () => {
+    const fetch = routedFetch({
+      [children(PROFILE)]: [list(WHO_I_AM_PAGE)],
+      [children(PLAYBOOK)]: [
+        list([block("a", "bulleted_list_item", "Old lesson.")]),
+        list([
+          block("a", "bulleted_list_item", "Old lesson."),
+          block("b", "bulleted_list_item", "Nov 26 (Tim Cook): New lesson."),
+        ]),
+      ],
+    });
+    const profile = profileWith(fetch);
+    await profile.wearerProfile("demo");
+    expect(await profile.playbook("demo")).toEqual(["Old lesson."]);
+    profile.invalidatePlaybook();
+    expect(await profile.playbook("demo")).toEqual([
+      "Nov 26 (Tim Cook): New lesson.",
+      "Old lesson.",
+    ]);
+    await profile.wearerProfile("demo");
+    expect(fetch.paths()).toEqual([children(PROFILE), children(PLAYBOOK), children(PLAYBOOK)]);
+  });
+
   test("a failed refresh returns the last good copy and logs once", async () => {
     const fetch = routedFetch({
       [children(PROFILE)]: [

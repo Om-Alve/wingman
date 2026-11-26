@@ -31,3 +31,17 @@ export function parsePlaybookLine(line: string): PlaybookLine | null {
 export function lessonText(line: string): string {
   return parsePlaybookLine(line)?.lesson ?? line.trim();
 }
+
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})/;
+
+// The calendar date written in the ISO string itself, so a zoned time keeps its local day.
+export function shortDate(dateIso: string): string {
+  const [, , month = "", day = ""] = ISO_DATE.exec(dateIso) ?? [];
+  const name = MONTHS[Number(month) - 1];
+  if (name === undefined) throw new Error(`Not an ISO date: ${dateIso}`);
+  return `${name} ${Number(day)}`;
+}
+
+export function formatPlaybookLine(dateIso: string, about: string, lesson: string): string {
+  return `${shortDate(dateIso)} (${about}): ${lesson}`;
+}

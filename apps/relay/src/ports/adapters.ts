@@ -5,6 +5,7 @@ import { type Config, miniappUrl } from "../config";
 import type { TelegramChatStore } from "../stores/telegram-chats";
 import { type CalendarPort, createFakeCalendar, type FakeCalendar } from "./calendar";
 import { type CrmPort, createFakeCrm, type FakeCrm } from "./crm";
+import { createNotionCrm } from "./crm-notion";
 import { createRuleBasedLlm, type LlmPort } from "./llm";
 import { createClaudeLlm } from "./llm-claude";
 import { createOpenAiCompatCue } from "./llm-openai";
@@ -45,12 +46,16 @@ export type Ports = {
 
 export type AdapterModes = { [Port in keyof Ports]: AdapterMode } & { cue: AdapterMode };
 
+// The lessons the rule-based debrief adds, so the playbook loop runs on fakes.
+export type DebriefScript = { lessons: string[] };
+
 export type Fakes = {
   telegram: FakeTelegram | null;
   crm: FakeCrm | null;
   stt: ScriptedStt | null;
   calendar: FakeCalendar | null;
   research: ResearchScriptControl | null;
+  debrief: DebriefScript | null;
 };
 
 export type Adapters = {
@@ -105,9 +110,20 @@ function selectStt(config: AdapterConfig): SttAdapter {
     : { mode: "live", port: createDeepgramStt(config.deepgram) };
 }
 
-function selectLlm(config: AdapterConfig): LlmAdapter {
+function selectLlm(config: AdapterConfig, script: DebriefScript): LlmAdapter {
   const rules = createRuleBasedLlm();
-  if (config.anthropic === null) return { mode: "fake", port: rules };
+  if (config.anthropic === null) {
+    return {
+      mode: "fake",
+      port: {
+        ...rules,
+        debrief: async (input) => ({
+          ...(await rules.debrief(input)),
+          lessons: [...script.lessons],
+        }),
+      },
+    };
+  }
   const { apiKey, model, briefModel, baseUrl } = config.anthropic;
   // The adapter's own timeout bounds each call, and the rules answer when a call fails.
   const client = new Anthropic({
@@ -155,12 +171,48 @@ function selectResearch(
       };
 }
 
+type CrmAdapter = { mode: "fake"; port: FakeCrm } | { mode: "live"; port: CrmPort };
+
+// The warm-intro writes have no Notion adapter, so they stay in memory beside the live writes.
+function selectCrm(config: AdapterConfig): CrmAdapter {
+  const fake = createFakeCrm();
+  const notion = config.notion;
+  if (
+    notion === null ||
+    notion.conversationsDataSourceId === null ||
+    notion.peopleDataSourceId === null ||
+    notion.playbookPageId === null
+  ) {
+    return { mode: "fake", port: fake };
+  }
+  const { logIntro, setIntroStatus, savePerson } = fake;
+  return {
+    mode: "live",
+    port: {
+      logIntro,
+      setIntroStatus,
+      savePerson,
+      ...createNotionCrm({
+        token: notion.token,
+        fetchImpl: fetch,
+        conversationsDataSourceId: notion.conversationsDataSourceId,
+        peopleDataSourceId: notion.peopleDataSourceId,
+        playbookPageId: notion.playbookPageId,
+      }),
+    },
+  };
+}
+
 function selectProfile(
   config: AdapterConfig,
   script: ResearchScriptControl,
+  crm: CrmAdapter,
   now: () => Date,
 ): PortAdapter<ProfilePort> {
-  if (config.notion === null) return { mode: "fake", port: createFakeProfile(script) };
+  if (config.notion === null) {
+    const added = crm.mode === "fake" ? () => crm.port.lessons : () => [];
+    return { mode: "fake", port: createFakeProfile(script, added) };
+  }
   const { token, profilePageId, playbookPageId, wearerName } = config.notion;
   return {
     mode: "live",
@@ -202,20 +254,21 @@ export function createAdapters(
 ): Adapters {
   const telegram = selectTelegram(config, stores);
   const stt = selectStt(config);
-  const llm = selectLlm(config);
+  const debriefScript: DebriefScript = { lessons: [] };
+  const llm = selectLlm(config, debriefScript);
   const cue = selectCue(config, llm.port);
-  const crm = createFakeCrm();
+  const crm = selectCrm(config);
   const calendar = createFakeCalendar({ now });
   const researchScript = createResearchScript();
   const research = selectResearch(config, researchScript, now);
-  const profile = selectProfile(config, researchScript, now);
+  const profile = selectProfile(config, researchScript, crm, now);
   const social = selectSocial(config, researchScript);
   return {
     ports: {
       calendar,
       llm: cue.port,
       telegram: telegram.port,
-      crm,
+      crm: crm.port,
       stt: stt.port,
       profile: profile.port,
       research: research.port,
@@ -225,7 +278,7 @@ export function createAdapters(
       calendar: "fake",
       llm: llm.mode,
       telegram: telegram.mode,
-      crm: "fake",
+      crm: crm.mode,
       stt: stt.mode,
       profile: profile.mode,
       research: research.mode,
@@ -234,10 +287,11 @@ export function createAdapters(
     },
     fakes: {
       telegram: telegram.mode === "fake" ? telegram.port : null,
-      crm,
+      crm: crm.mode === "fake" ? crm.port : null,
       stt: stt.mode === "fake" ? stt.port : null,
       calendar,
       research: researchScript,
+      debrief: llm.mode === "fake" ? debriefScript : null,
     },
     telegramBot: telegram.mode === "live" ? telegram.port : null,
     cueModel: cue.model,

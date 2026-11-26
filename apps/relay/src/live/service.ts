@@ -18,7 +18,7 @@ export type LiveSink = { send(message: ServerMessage): void };
 export type LiveDeps = {
   stt: SttPort;
   llm: Pick<LlmPort, "cue">;
-  profile: ProfilePort;
+  profile: Pick<ProfilePort, "wearerProfile">;
   briefs: { get(uid: string, briefId: string): Brief | null };
   contacts: { listAll(uid: string): ContactDossier[] };
   wearerName(uid: string): string | null;

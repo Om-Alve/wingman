@@ -3,6 +3,7 @@ import type { BriefInput } from "./briefs/draft";
 import type { BriefIntent } from "./briefs/service";
 import { fixtureContact } from "./dev/seed";
 import type { UtteranceSession } from "./intents/service";
+import type { PlanExecutionDeps } from "./plans/execution";
 import type { Finding, PersonFinding } from "./ports/research";
 import type { ServiceDeps } from "./services";
 
@@ -134,4 +135,11 @@ export const TIM_BRIEF: Brief = {
   sources: [{ title: "Tim Cook | LinkedIn", url: "https://www.linkedin.com/in/tim" }],
   coverage: "rich",
   createdAt: "2026-11-26T09:00:00.000Z",
+};
+
+// Plan execution for flows that never execute a debrief.
+export const NO_DEBRIEFS: Pick<PlanExecutionDeps, "debriefs" | "profile" | "conversations"> = {
+  debriefs: { pending: () => null, drop: () => undefined },
+  profile: { invalidatePlaybook: () => undefined },
+  conversations: { save: () => undefined },
 };

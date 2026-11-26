@@ -37,6 +37,7 @@ describe("openDatabase", () => {
     expect(tableNames(db)).toEqual([
       "briefs",
       "contacts",
+      "conversations",
       "devices",
       "intros",
       "pairing_codes",
@@ -45,7 +46,7 @@ describe("openDatabase", () => {
       "telegram_chats",
       "users",
     ]);
-    expect(appliedMigrationIds(db)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(appliedMigrationIds(db)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
   });
 
   test("enables foreign keys", () => {
@@ -69,9 +70,9 @@ describe("openDatabase", () => {
     first.close();
 
     const second = open(path);
-    expect(appliedMigrationIds(second)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(appliedMigrationIds(second)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     expect(second.prepare("SELECT COUNT(*) AS count FROM schema_migrations").get()).toEqual({
-      count: 7,
+      count: 8,
     });
     expect(second.prepare("SELECT id FROM contacts").all()).toEqual([{ id: "c1" }]);
   });
@@ -90,6 +91,25 @@ describe("openDatabase", () => {
         )
         .run("hash", "ghost", "2026-11-25T10:00:00.000Z", "2026-11-25T10:00:00.000Z"),
     ).toThrow(/FOREIGN KEY constraint failed/);
+  });
+
+  test("conversations have no transcript column", () => {
+    const columns = open(":memory:")
+      .prepare("SELECT name FROM pragma_table_info('conversations')")
+      .all()
+      .map((row) => row.name);
+    expect(columns).toEqual([
+      "id",
+      "uid",
+      "person_name",
+      "company",
+      "goal",
+      "outcome",
+      "at",
+      "minutes",
+      "debrief_json",
+      "notion_url",
+    ]);
   });
 
   test("the status CHECK constraint rejects an unknown intro status", () => {

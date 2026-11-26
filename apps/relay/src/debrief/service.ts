@@ -21,7 +21,7 @@ import type { DebriefDraft } from "./draft";
 export type DebriefServiceDeps = {
   live: Pick<LiveService, "takeEnded">;
   llm: Pick<LlmPort, "debrief">;
-  profile: ProfilePort;
+  profile: Pick<ProfilePort, "wearerProfile" | "playbook">;
   plans: Pick<PlanStore, "save">;
   telegram: Pick<TelegramPort, "canReachWearer">;
   newId(): string;

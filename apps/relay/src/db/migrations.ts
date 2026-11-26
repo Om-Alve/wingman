@@ -107,4 +107,22 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX briefs_uid ON briefs (uid);
     `,
   },
+  {
+    id: 8,
+    sql: `
+      CREATE TABLE conversations (
+        id TEXT PRIMARY KEY,
+        uid TEXT NOT NULL,
+        person_name TEXT NOT NULL,
+        company TEXT NOT NULL,
+        goal TEXT NOT NULL,
+        outcome TEXT NOT NULL CHECK (outcome IN ('achieved', 'progress', 'missed', 'unclear')),
+        at TEXT NOT NULL,
+        minutes INTEGER NOT NULL,
+        debrief_json TEXT NOT NULL,
+        notion_url TEXT
+      );
+      CREATE INDEX conversations_uid_at ON conversations (uid, at);
+    `,
+  },
 ];

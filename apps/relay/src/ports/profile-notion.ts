@@ -101,10 +101,12 @@ export function playbookLines(blocks: readonly PlacedBlock[]): string[] {
 
 type Entry<T> = { value: T; loadedAt: number };
 
-function cachedFor<T>(label: string, now: () => Date, load: () => Promise<T>): () => Promise<T> {
+type Cached<T> = { read(): Promise<T>; invalidate(): void };
+
+function cachedFor<T>(label: string, now: () => Date, load: () => Promise<T>): Cached<T> {
   let entry: Entry<T> | null = null;
   let warned = false;
-  return async () => {
+  const read = async () => {
     const at = now().getTime();
     if (entry !== null && at - entry.loadedAt < PROFILE_CACHE_MS) return entry.value;
     try {
@@ -122,6 +124,12 @@ function cachedFor<T>(label: string, now: () => Date, load: () => Promise<T>): (
       return entry.value;
     }
   };
+  return {
+    read,
+    invalidate: () => {
+      entry = null;
+    },
+  };
 }
 
 export function createNotionProfile(options: NotionProfileOptions): ProfilePort {
@@ -136,15 +144,16 @@ export function createNotionProfile(options: NotionProfileOptions): ProfilePort 
     return { name, summary };
   });
 
-  const playbook =
+  const playbook: Cached<string[]> =
     playbookPageId === null
-      ? async () => []
+      ? { read: async () => [], invalidate: () => undefined }
       : cachedFor("playbook", now, async () =>
           playbookLines(await readPage(client, playbookPageId)),
         );
 
   return {
-    wearerProfile: () => profile(),
-    playbook: () => playbook(),
+    wearerProfile: () => profile.read(),
+    playbook: () => playbook.read(),
+    invalidatePlaybook: () => playbook.invalidate(),
   };
 }

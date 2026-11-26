@@ -19,6 +19,8 @@ export interface TelegramPort {
     text: string;
   }): Promise<{ messageId: number }>;
   sendMessage(input: { toHandle: string; text: string }): Promise<{ messageId: number }>;
+  // False when the wearer has no chat with the bot.
+  sendToWearer(uid: string, text: string): Promise<boolean>;
   inviteLink(introId: string): string;
   onOptInAnswer(handler: OptInHandler): void;
   onInviteOpened(handler: InviteHandler): void;
@@ -26,7 +28,8 @@ export interface TelegramPort {
 
 export type OutboxEntry =
   | { kind: "opt_in"; toHandle: string; text: string; introId: string; messageId: number }
-  | { kind: "message"; toHandle: string; text: string; messageId: number };
+  | { kind: "message"; toHandle: string; text: string; messageId: number }
+  | { kind: "wearer"; uid: string; text: string; messageId: number };
 
 export type FakeTelegram = TelegramPort & {
   readonly outbox: readonly OutboxEntry[];
@@ -72,6 +75,12 @@ export function createFakeTelegram({
       const messageId = outbox.length + 1;
       outbox.push({ kind: "message", toHandle, text, messageId });
       return { messageId };
+    },
+
+    async sendToWearer(uid, text) {
+      if (!reachesWearer(uid)) return false;
+      outbox.push({ kind: "wearer", uid, text, messageId: outbox.length + 1 });
+      return true;
     },
 
     inviteLink(introId) {

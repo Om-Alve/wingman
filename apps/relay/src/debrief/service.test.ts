@@ -44,7 +44,7 @@ let plans: PlanStore;
 let ended: Map<string, Conversation>;
 let llmCalls: PendingLlm[];
 let reachable: boolean;
-let profile: ProfilePort;
+let profile: Pick<ProfilePort, "wearerProfile" | "playbook">;
 let ids: number;
 let service: DebriefService;
 

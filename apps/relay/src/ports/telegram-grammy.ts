@@ -181,6 +181,13 @@ export function createGrammyTelegram({
       return { messageId: sent.message_id };
     },
 
+    async sendToWearer(uid, text) {
+      const chat = chats.findByUid(uid);
+      if (chat === null) return false;
+      await bot.api.sendMessage(chat.chatId, text);
+      return true;
+    },
+
     inviteLink(introId) {
       return `https://t.me/${botUsername}?start=${inviteStartParam(introId)}`;
     },

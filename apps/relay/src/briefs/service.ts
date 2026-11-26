@@ -86,7 +86,7 @@ type Settled<T> =
   | { ok: false; reason: "failed" | "timed_out" | "aborted" };
 
 const POSTS_WINDOW_DAYS = 90;
-const LINKEDIN_PROFILE = /^https?:\/\/(?:[a-z]{2,3}\.|www\.)?linkedin\.com\/in\//i;
+export const LINKEDIN_PROFILE = /^https?:\/\/(?:[a-z]{2,3}\.|www\.)?linkedin\.com\/in\//i;
 const DAY_MS = 24 * 60 * 60_000;
 
 function counted(count: number, one: string, many: string, none: string): string {

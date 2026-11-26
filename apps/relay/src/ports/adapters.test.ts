@@ -32,3 +32,55 @@ describe("createAdapters social", () => {
     expect(await social.recentPosts({ name: "Tim Cook", company: "Apple" })).toEqual([]);
   });
 });
+
+function adaptersFor(config: AdapterConfig) {
+  const deps = fakeDeps("2026-11-26T09:00:00.000Z");
+  const telegramChats = createTelegramChatStore(openDatabase(":memory:"), deps);
+  return createAdapters(config, { telegramChats }, deps.now);
+}
+
+const NOTION = {
+  token: "ntn_test",
+  profilePageId: "11111111-1111-1111-1111-111111111111",
+  playbookPageId: "22222222-2222-2222-2222-222222222222",
+  parentPageId: null,
+  conversationsDbId: null,
+  conversationsDataSourceId: "33333333-3333-3333-3333-333333333333",
+  peopleDbId: null,
+  peopleDataSourceId: "44444444-4444-4444-4444-444444444444",
+  wearerName: null,
+};
+
+describe("createAdapters crm", () => {
+  test("Notion writes are live only with the token, the playbook, and both data sources", () => {
+    expect(adaptersFor(OFFLINE).modes.crm).toBe("fake");
+    expect(
+      adaptersFor({ ...OFFLINE, notion: { ...NOTION, peopleDataSourceId: null } }).modes.crm,
+    ).toBe("fake");
+    const live = adaptersFor({ ...OFFLINE, notion: NOTION });
+    expect([live.modes.crm, live.fakes.crm]).toEqual(["live", null]);
+  });
+
+  test("on fakes the playbook reads the lessons the CRM wrote, newest first, and the debrief adds scripted lessons", async () => {
+    const { ports, fakes } = adaptersFor(OFFLINE);
+    await ports.crm.addLessons({ lessons: ["First."], dateIso: "2026-11-25", about: "Ada" });
+    await ports.crm.addLessons({ lessons: ["Second."], dateIso: "2026-11-26", about: "Bo" });
+    expect(await ports.profile.playbook("demo")).toEqual([
+      "Nov 26 (Bo): Second.",
+      "Nov 25 (Ada): First.",
+      "Lead with something you built, not your resume.",
+      "Ask one specific question before you make the ask.",
+    ]);
+    fakes.debrief?.lessons.push("Scripted lesson.");
+    const debrief = await ports.llm.debrief({
+      goal: "",
+      wearer: null,
+      brief: null,
+      playbook: [],
+      turns: [],
+      cues: [],
+      minutes: 1,
+    });
+    expect(debrief.lessons).toEqual(["Scripted lesson."]);
+  });
+});

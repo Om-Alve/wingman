@@ -14,11 +14,13 @@ import {
 import type { CalendarPort } from "./ports/calendar";
 import type { CrmPort } from "./ports/crm";
 import type { LlmPort } from "./ports/llm";
+import type { ProfilePort } from "./ports/research";
 import type { SttPort } from "./ports/stt";
 import type { TelegramPort } from "./ports/telegram";
 import type { TelegramBotControl } from "./ports/telegram-grammy";
 import { createBriefStore } from "./stores/briefs";
 import { type ContactStore, createContactStore } from "./stores/contacts";
+import { type ConversationStore, createConversationStore } from "./stores/conversations";
 import type { StoreDeps } from "./stores/deps";
 import { createIntroStore, type IntroStore } from "./stores/intros";
 import { createPlanStore, type PlanStore } from "./stores/plans";
@@ -31,6 +33,7 @@ export type Services = {
   contacts: ContactStore;
   intros: IntroStore;
   plans: PlanStore;
+  conversations: ConversationStore;
   telegramChats: TelegramChatStore;
   intents: IntentService;
   briefs: BriefService;
@@ -41,6 +44,7 @@ export type Services = {
   llm: LlmPort;
   telegram: TelegramPort;
   crm: CrmPort;
+  profile: ProfilePort;
   stt: SttPort;
   adapterModes: AdapterModes;
   fakes: Fakes;
@@ -91,6 +95,7 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
     contacts,
     intros,
     plans,
+    conversations: createConversationStore(db),
     telegramChats,
     intents: createIntentService({
       llm,
@@ -120,6 +125,7 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
     llm,
     telegram: adapters.ports.telegram,
     crm: adapters.ports.crm,
+    profile,
     stt: adapters.ports.stt,
     adapterModes: adapters.modes,
     fakes: adapters.fakes,

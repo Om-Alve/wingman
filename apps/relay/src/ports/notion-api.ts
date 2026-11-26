@@ -10,6 +10,8 @@ const MAX_PAGES = 20;
 export type NotionClient = {
   get(path: string): Promise<unknown>;
   post(path: string, body: unknown): Promise<unknown>;
+  patch(path: string, body: unknown): Promise<unknown>;
+  delete(path: string): Promise<unknown>;
 };
 
 export type NotionBlock = { id: string; type: string; hasChildren: boolean; text: string };
@@ -52,7 +54,11 @@ export function createNotionClient({
   token: string;
   fetchImpl: Fetch;
 }): NotionClient {
-  async function send(method: "GET" | "POST", path: string, body?: unknown): Promise<unknown> {
+  async function send(
+    method: "GET" | "POST" | "PATCH" | "DELETE",
+    path: string,
+    body?: unknown,
+  ): Promise<unknown> {
     const response = await fetchImpl(`${NOTION_API_URL}${path}`, {
       method,
       headers: {
@@ -61,6 +67,8 @@ export function createNotionClient({
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    }).catch(() => {
+      throw new Error("Notion: request failed");
     });
     const json: unknown = await response.json().catch(() => null);
     if (!response.ok) {
@@ -72,6 +80,8 @@ export function createNotionClient({
   return {
     get: (path) => send("GET", path),
     post: (path, body) => send("POST", path, body),
+    patch: (path, body) => send("PATCH", path, body),
+    delete: (path) => send("DELETE", path),
   };
 }
 

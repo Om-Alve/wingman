@@ -1,12 +1,14 @@
 import type { RadarSnapshot } from "@backchannel/shared";
 import type { CalendarPort } from "./ports/calendar";
 import type { ContactStore } from "./stores/contacts";
+import type { ConversationStore } from "./stores/conversations";
 import type { IntroStore } from "./stores/intros";
 
 export type RadarDeps = {
   calendar: Pick<CalendarPort, "nextMeeting">;
   contacts: ContactStore;
   intros: IntroStore;
+  conversations: Pick<ConversationStore, "recent">;
 };
 
 export function startOfUtcDay(now: Date): Date {
@@ -14,7 +16,7 @@ export function startOfUtcDay(now: Date): Date {
 }
 
 export async function buildRadar(
-  { calendar, contacts, intros }: RadarDeps,
+  { calendar, contacts, intros, conversations }: RadarDeps,
   uid: string,
   now: Date,
 ): Promise<RadarSnapshot> {
@@ -28,6 +30,6 @@ export async function buildRadar(
         : { startsAtIso: meeting.startsAtIso, dossier },
     pendingIntros: pending,
     connectedToday,
-    recent: [],
+    recent: conversations.recent(uid),
   };
 }

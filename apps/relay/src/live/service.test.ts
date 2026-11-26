@@ -89,7 +89,7 @@ beforeEach(() => {
           });
         }),
     },
-    profile: { wearerProfile: async () => WEARER, playbook: async () => [] },
+    profile: { wearerProfile: async () => WEARER },
     briefs: { get: (_uid, briefId) => (briefId === TIM_BRIEF.id ? TIM_BRIEF : null) },
     contacts: { listAll: () => [ELENA] },
     wearerName: () => "Om Alve",

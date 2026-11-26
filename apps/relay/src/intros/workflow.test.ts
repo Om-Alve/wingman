@@ -9,7 +9,7 @@ import { createFakeTelegram, type FakeTelegram, type TelegramPort } from "../por
 import { type ContactStore, createContactStore } from "../stores/contacts";
 import { createIntroStore, type IntroStore } from "../stores/intros";
 import { createPlanStore, type PlanStore } from "../stores/plans";
-import { ALEX, ELENA, fakeDeps } from "../testing";
+import { ALEX, ELENA, fakeDeps, NO_DEBRIEFS } from "../testing";
 import { createIntroWorkflow, type IntroWorkflow } from "./workflow";
 
 const UID = "u_wearer";
@@ -86,6 +86,7 @@ function workflow(
   const port = overrides.telegram ?? telegram;
   const crmPort = overrides.crm ?? crm;
   const execution = createPlanExecution({
+    ...NO_DEBRIEFS,
     plans,
     intros,
     contacts,
@@ -276,7 +277,11 @@ describe("answerOptIn", () => {
     const { telegramHandle: _handle, ...elenaWithoutHandle } = ELENA;
     await sent({ personA: elenaWithoutHandle });
     expect(await telegram.answer("i_1", true)).toEqual({ reply: "Connected. Here is Elena." });
-    expect(telegram.outbox.slice(1).map((entry) => entry.toHandle)).toEqual(["alexchen"]);
+    expect(
+      telegram.outbox
+        .slice(1)
+        .map((entry) => (entry.kind === "wearer" ? entry.uid : entry.toHandle)),
+    ).toEqual(["alexchen"]);
   });
 
   test("a redelivered accept replies the same and sends nothing new", async () => {
@@ -338,9 +343,8 @@ describe("answerOptIn", () => {
   test("a CRM update that throws is logged and the wearer is still notified", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const flaky: CrmPort = {
-      logIntro: crm.logIntro,
+      ...crm,
       setIntroStatus: () => Promise.reject(new Error("notion down")),
-      savePerson: crm.savePerson,
     };
     await sent({ crm: flaky });
 

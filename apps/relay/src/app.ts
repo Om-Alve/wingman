@@ -28,6 +28,8 @@ const OptInAnswerBodySchema = z.object({ introId: z.string(), accepted: z.boolea
 
 const SttScriptBodySchema = z.object({ transcripts: z.array(z.string()) });
 
+const DebriefLessonsBodySchema = z.object({ lessons: z.array(z.string().trim().min(1)).max(2) });
+
 const LiveScriptBodySchema = z.object({
   segments: z.array(
     z.object({
@@ -118,6 +120,28 @@ export function createApp({
       const last = fakeStt.lastFinished();
       if (last === null) return c.json({ ok: false, error: "not_found" }, 404);
       return c.json({ ok: true, frames: last.frames, bytes: last.bytes });
+    });
+  }
+
+  const coachCrm = services.fakes.crm;
+  if (devRoutes && coachCrm !== null) {
+    app.get("/dev/crm/coach", (c) =>
+      c.json({
+        ok: true,
+        conversations: coachCrm.conversations,
+        people: coachCrm.people,
+        lessons: coachCrm.lessons,
+      }),
+    );
+  }
+
+  const debriefScript = services.fakes.debrief;
+  if (devRoutes && debriefScript !== null) {
+    app.post("/dev/debrief/lessons", async (c) => {
+      const body = DebriefLessonsBodySchema.safeParse(await c.req.json().catch(() => null));
+      if (!body.success) return c.json({ ok: false, error: "bad_request" }, 400);
+      debriefScript.lessons = body.data.lessons;
+      return c.json({ ok: true });
     });
   }
 

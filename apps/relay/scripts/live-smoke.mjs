@@ -1,5 +1,14 @@
 import { parseServerMessage } from "@backchannel/shared";
-import { check, helloSocket, pairDemo, postJson, request, runSmoke, startRelay } from "./lib.mjs";
+import {
+  check,
+  getJson,
+  helloSocket,
+  pairDemo,
+  postJson,
+  request,
+  runSmoke,
+  startRelay,
+} from "./lib.mjs";
 
 const FRAME = new Uint8Array(3200);
 const TIM = "Tim Cook from Apple, I want an internship";
@@ -173,6 +182,7 @@ async function liveChecks() {
 
     await cueChecks(relay, resumer);
     await debriefChecks(relay, resumer);
+    await writeChecks(relay, resumer, deviceToken, sockets);
   } finally {
     for (const socket of sockets) socket.close();
     await relay.stop();
@@ -267,7 +277,7 @@ const CONVERSATION = [
   segment(4, 1, "Good. Send it and I'll pass it to the recruiting team."),
 ];
 
-async function debriefChecks(relay, socket) {
+async function converse(relay, socket) {
   const brief = await briefFor(socket, TIM);
   const started = await request(socket, { type: "live_start", briefId: brief.id }, "live_start");
   await scriptLive(relay, CONVERSATION);
@@ -283,6 +293,11 @@ async function debriefChecks(relay, socket) {
     "debrief",
     (message) => message.type === "debrief" || message.type === "error",
   );
+  return { started, afterStop };
+}
+
+async function debriefChecks(relay, socket) {
+  const { started, afterStop } = await converse(relay, socket);
   const debrief = afterStop.at(-1);
   check(
     "after live_stop a debrief arrives behind live_state ended, and its plan saves the conversation first",
@@ -326,6 +341,72 @@ async function debriefChecks(relay, socket) {
       executed.code === "not_found" &&
       executed.message === `No plan "${planId}"`,
     show(executed),
+  );
+}
+
+const LESSON = "Ask who decides before you make the ask.";
+
+async function writeChecks(relay, socket, deviceToken, sockets) {
+  const scripted = await postJson(`${relay.base}/dev/debrief/lessons`, { lessons: [LESSON] });
+  const { started, afterStop } = await converse(relay, socket);
+  const debrief = afterStop.at(-1);
+  const itemIds = debrief.plan.items.map((item) => item.id);
+  const executed = await request(
+    socket,
+    { type: "execute", planId: debrief.plan.id, itemIds },
+    "execute the debrief plan",
+  );
+  const pushed = await socket.next("snapshot pushed after the debrief plan");
+  check(
+    "executing the debrief plan with all four items returns ok for each",
+    scripted.json.ok === true &&
+      show(itemIds) === show(["save_conversation", "update_person", "add_lessons", "tg_recap"]) &&
+      executed.type === "executed" &&
+      show(executed.results) === show(itemIds.map((itemId) => ({ itemId, ok: true }))) &&
+      pushed.type === "snapshot",
+    show(debrief.plan, executed, pushed),
+  );
+
+  const coach = (await getJson(`${relay.base}/dev/crm/coach`)).json;
+  check(
+    "the fake CRM holds one conversation with the transcript turns, one person, and the lesson",
+    coach.conversations.length === 1 &&
+      show(coach.conversations[0].turns) ===
+        show(
+          CONVERSATION.map(({ speaker, text }) => ({
+            speaker: speaker === 0 ? "me" : "them",
+            text,
+          })),
+        ) &&
+      coach.conversations[0].title === "Tim Cook - an internship" &&
+      coach.people.length === 1 &&
+      coach.people[0].name === "Tim Cook" &&
+      coach.lessons.length === 1 &&
+      coach.lessons[0].endsWith(`(Tim Cook): ${LESSON}`),
+    show(coach),
+  );
+
+  const fresh = await helloSocket(relay, deviceToken);
+  sockets.push(fresh.socket);
+  const recent = fresh.snapshot.radar.recent;
+  check(
+    "a fresh snapshot lists the conversation in recent",
+    recent.length === 1 &&
+      recent[0].conversationId === started.conversationId &&
+      recent[0].personName === "Tim Cook" &&
+      recent[0].outcome === "unclear",
+    show(fresh.snapshot),
+  );
+
+  const again = await request(
+    socket,
+    { type: "execute", planId: debrief.plan.id, itemIds },
+    "execute the debrief plan again",
+  );
+  check(
+    "executing the debrief plan again answers Already sent",
+    again.type === "error" && again.code === "bad_message" && again.message === "Already sent",
+    show(again),
   );
 }
 

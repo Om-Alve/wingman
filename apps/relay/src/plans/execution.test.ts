@@ -1,14 +1,16 @@
-import type { ActionPlan, ContactDossier, ServerMessage } from "@backchannel/shared";
+import type { ActionPlan, ContactDossier, Debrief, ServerMessage } from "@backchannel/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { openDatabase } from "../db/database";
+import type { PendingDebrief } from "../debrief/service";
 import { createFakeCalendar, type FakeCalendar } from "../ports/calendar";
 import { type CrmPort, createFakeCrm, type FakeCrm } from "../ports/crm";
 import { createFakeTelegram, type FakeTelegram, type TelegramPort } from "../ports/telegram";
 import { type ContactStore, createContactStore } from "../stores/contacts";
+import { type ConversationStore, createConversationStore } from "../stores/conversations";
 import { createIntroStore, type IntroStore } from "../stores/intros";
 import { createPlanStore, type PlanStore } from "../stores/plans";
-import { ELENA, fakeDeps } from "../testing";
-import { createPlanExecution, type PlanExecution } from "./execution";
+import { ELENA, fakeDeps, NO_DEBRIEFS, TIM_BRIEF } from "../testing";
+import { createPlanExecution, linkedinUrlOf, type PlanExecution } from "./execution";
 
 const UID = "u_wearer";
 // 01:30 on Thursday Nov 26 in Dubai, still Wednesday Nov 25 in UTC.
@@ -85,6 +87,7 @@ function execution(
   overrides: { telegram?: TelegramPort; crm?: CrmPort; refreshRadar?: () => Promise<void> } = {},
 ): PlanExecution {
   return createPlanExecution({
+    ...NO_DEBRIEFS,
     plans,
     intros,
     contacts,
@@ -304,54 +307,260 @@ describe("execute failures", () => {
   });
 });
 
-describe("coach actions", () => {
-  test("a DEBRIEF plan reports each coach action as not available yet and writes nothing", async () => {
-    const debrief: ActionPlan = {
-      id: "p_debrief",
-      kind: "DEBRIEF",
-      title: "Debrief with Elena",
-      items: [
-        {
-          id: "conversation",
-          enabled: true,
-          action: { kind: "NOTION_SAVE_CONVERSATION", title: "Elena Volkova, Demo Day slot" },
-        },
-        {
-          id: "person",
-          enabled: true,
-          action: { kind: "NOTION_UPDATE_PERSON", name: "Elena Volkova" },
-        },
-        {
-          id: "lessons",
-          enabled: true,
-          action: { kind: "NOTION_ADD_LESSONS", lessons: ["Bring retention numbers."] },
-        },
-        {
-          id: "recap",
-          enabled: true,
-          action: { kind: "TG_SELF_MESSAGE", text: "Recap: progress with Elena" },
-        },
-        {
-          id: "draft",
-          enabled: true,
-          action: { kind: "GMAIL_DRAFT", to: "", subject: "Traction", body: "Hi Elena," },
-        },
+describe("debrief plans", () => {
+  const DEBRIEF: Debrief = {
+    conversationId: "conv-1",
+    outcome: "progress",
+    recap: "Tim asked for the StudyLoop link.",
+    wentWell: ["You led with StudyLoop"],
+    improve: ["Ask who decides"],
+    commitments: [{ owner: "me", text: "Send the link" }],
+    nextStep: "Send the link today",
+    lessons: ["Name the decider early."],
+  };
+  const TURNS = [
+    { speaker: "me" as const, text: "Hi Tim, I built StudyLoop." },
+    { speaker: "them" as const, text: "Send me the link." },
+  ];
+  const PLAN: ActionPlan = {
+    id: "p_debrief",
+    kind: "DEBRIEF",
+    title: "Debrief: Tim",
+    items: [
+      {
+        id: "save_conversation",
+        enabled: true,
+        action: { kind: "NOTION_SAVE_CONVERSATION", title: "Tim Cook - an internship" },
+      },
+      {
+        id: "update_person",
+        enabled: true,
+        action: { kind: "NOTION_UPDATE_PERSON", name: "Tim Cook" },
+      },
+      {
+        id: "add_lessons",
+        enabled: true,
+        action: { kind: "NOTION_ADD_LESSONS", lessons: ["Name the decider early."] },
+      },
+      {
+        id: "tg_recap",
+        enabled: true,
+        action: { kind: "TG_SELF_MESSAGE", text: "Debrief: Tim Cook" },
+      },
+      {
+        id: "draft",
+        enabled: true,
+        action: { kind: "GMAIL_DRAFT", to: "", subject: "Thanks", body: "Hi Tim," },
+      },
+    ],
+  };
+  const ALL_ITEMS = ["save_conversation", "update_person", "add_lessons", "tg_recap", "draft"];
+  const PENDING: PendingDebrief = {
+    uid: UID,
+    plan: PLAN,
+    debrief: DEBRIEF,
+    brief: {
+      ...TIM_BRIEF,
+      sources: [
+        { title: "Tim on X", url: "https://x.com/tim_cook" },
+        { title: "Tim Cook | LinkedIn", url: "https://www.linkedin.com/in/tim" },
       ],
-    };
-    plans.save({ uid: UID, introId: null, plan: debrief });
-    const ids = ["conversation", "person", "lessons", "recap", "draft"];
-    expect(await execution().execute(UID, "p_debrief", ids)).toEqual({
+    },
+    goal: "an internship",
+    turns: TURNS,
+    minutes: 4,
+    startedAt: new Date("2026-11-25T21:20:00.000Z"),
+  };
+
+  let pending: Map<string, PendingDebrief>;
+  let dropped: string[];
+  let invalidated: number;
+  let conversations: ConversationStore;
+
+  beforeEach(() => {
+    pending = new Map([[PLAN.id, PENDING]]);
+    dropped = [];
+    invalidated = 0;
+    conversations = createConversationStore(openDatabase(":memory:"));
+    plans.save({ uid: UID, introId: null, plan: PLAN });
+  });
+
+  function debriefExecution(overrides: { telegram?: TelegramPort; crm?: CrmPort } = {}) {
+    return createPlanExecution({
+      plans,
+      intros,
+      contacts,
+      telegram: overrides.telegram ?? telegram,
+      crm: overrides.crm ?? crm,
+      calendar,
+      debriefs: {
+        pending: (uid, planId) => (uid === UID ? (pending.get(planId) ?? null) : null),
+        drop: (_uid, planId) => {
+          dropped.push(planId);
+          pending.delete(planId);
+        },
+      },
+      profile: {
+        invalidatePlaybook: () => {
+          invalidated++;
+        },
+      },
+      conversations,
+      now: () => new Date(AT),
+      timeZone: "Asia/Dubai",
+      notify: () => undefined,
+      refreshRadar: async (uid) => {
+        refreshed.push(uid);
+      },
+    });
+  }
+
+  test("each write lands with the pending debrief, then the relay keeps the debrief and forgets the transcript", async () => {
+    expect(await debriefExecution().execute(UID, PLAN.id, ALL_ITEMS)).toEqual({
       type: "executed",
-      planId: "p_debrief",
+      planId: PLAN.id,
       results: [
-        { itemId: "conversation", ok: false, detail: "Not available yet" },
-        { itemId: "person", ok: false, detail: "Not available yet" },
-        { itemId: "lessons", ok: false, detail: "Not available yet" },
-        { itemId: "recap", ok: false, detail: "Not available yet" },
+        { itemId: "save_conversation", ok: true },
+        { itemId: "update_person", ok: true },
+        { itemId: "add_lessons", ok: true },
+        { itemId: "tg_recap", ok: true },
         { itemId: "draft", ok: false, detail: "Not available yet" },
       ],
     });
-    expect([telegram.outbox.length, crm.people.length, calendar.events.length]).toEqual([0, 0, 0]);
+    expect(crm.conversations).toEqual([
+      {
+        pageId: "conversation_1",
+        title: "Tim Cook - an internship",
+        person: "Tim Cook",
+        company: "Apple",
+        goal: "an internship",
+        outcome: "progress",
+        dateIso: "2026-11-26T01:30:00+04:00",
+        minutes: 4,
+        debrief: DEBRIEF,
+        turns: TURNS,
+      },
+    ]);
+    expect(crm.people).toEqual([
+      {
+        pageId: "person_1",
+        name: "Tim Cook",
+        company: "Apple",
+        headline: "CEO of Apple",
+        linkedinUrl: "https://www.linkedin.com/in/tim",
+        lastMetIso: "2026-11-26T01:30:00+04:00",
+        notes: ["Nov 26: Tim asked for the StudyLoop link."],
+      },
+    ]);
+    expect(crm.lessons).toEqual(["Nov 26 (Tim Cook): Name the decider early."]);
+    expect(invalidated).toBe(1);
+    expect(telegram.outbox).toEqual([
+      { kind: "wearer", uid: UID, text: "Debrief: Tim Cook", messageId: 1 },
+    ]);
+    expect(conversations.get(UID, "conv-1")).toEqual({
+      summary: {
+        conversationId: "conv-1",
+        personName: "Tim Cook",
+        company: "Apple",
+        goal: "an internship",
+        outcome: "progress",
+        atIso: "2026-11-25T21:20:00.000Z",
+      },
+      minutes: 4,
+      debrief: DEBRIEF,
+      notionUrl: null,
+    });
+    expect(dropped).toEqual([PLAN.id]);
     expect(refreshed).toEqual([UID]);
+  });
+
+  test("the saved page's url is kept with the conversation", async () => {
+    const withUrl: CrmPort = {
+      ...crm,
+      saveConversation: async () => ({ pageId: "pg", url: "https://www.notion.so/pg" }),
+    };
+    await debriefExecution({ crm: withUrl }).execute(UID, PLAN.id, ["save_conversation"]);
+    expect(conversations.get(UID, "conv-1")?.notionUrl).toBe("https://www.notion.so/pg");
+  });
+
+  test("a port that fails reports its error, the rest still run, and a failed lesson write keeps the playbook cache", async () => {
+    const failing: CrmPort = {
+      ...crm,
+      saveConversation: () => Promise.reject(new Error("Notion: 500 internal_server_error")),
+      upsertPerson: () => Promise.reject(new Error("Notion: 400 validation_error")),
+      addLessons: () => Promise.reject(new Error("Notion: 403 restricted_resource")),
+    };
+    const unreachable = createFakeTelegram({ reachable: [], wearers: [] });
+    const executed = await debriefExecution({ crm: failing, telegram: unreachable }).execute(
+      UID,
+      PLAN.id,
+      ALL_ITEMS.slice(0, 4),
+    );
+    expect(executed).toEqual({
+      type: "executed",
+      planId: PLAN.id,
+      results: [
+        {
+          itemId: "save_conversation",
+          ok: false,
+          detail: "Failed: Notion: 500 internal_server_error",
+        },
+        { itemId: "update_person", ok: false, detail: "Failed: Notion: 400 validation_error" },
+        { itemId: "add_lessons", ok: false, detail: "Failed: Notion: 403 restricted_resource" },
+        { itemId: "tg_recap", ok: false, detail: "Open the bot in Telegram first" },
+      ],
+    });
+    expect(invalidated).toBe(0);
+    expect(conversations.get(UID, "conv-1")?.notionUrl).toBeNull();
+  });
+
+  test("an expired debrief fails each write with Debrief expired and keeps no row", async () => {
+    pending.clear();
+    expect(await debriefExecution().execute(UID, PLAN.id, ALL_ITEMS.slice(0, 4))).toEqual({
+      type: "executed",
+      planId: PLAN.id,
+      results: [
+        { itemId: "save_conversation", ok: false, detail: "Debrief expired" },
+        { itemId: "update_person", ok: false, detail: "Debrief expired" },
+        { itemId: "add_lessons", ok: false, detail: "Debrief expired" },
+        { itemId: "tg_recap", ok: false, detail: "Debrief expired" },
+      ],
+    });
+    expect([crm.conversations.length, crm.people.length, crm.lessons.length]).toEqual([0, 0, 0]);
+    expect(telegram.outbox).toEqual([]);
+    expect(invalidated).toBe(0);
+    expect(conversations.list(UID)).toEqual([]);
+  });
+
+  test("a plan run with nothing selected keeps no row but still forgets the debrief", async () => {
+    await debriefExecution().execute(UID, PLAN.id, []);
+    expect(conversations.list(UID)).toEqual([]);
+    expect(dropped).toEqual([PLAN.id]);
+  });
+
+  test("a second person write appends a dated note to the same page", async () => {
+    await crm.upsertPerson({
+      name: "Tim Cook",
+      company: "Apple",
+      headline: "CEO",
+      linkedinUrl: null,
+      lastMetIso: "2026-11-20T10:00:00+04:00",
+      note: "Met at WWDC.",
+    });
+    await debriefExecution().execute(UID, PLAN.id, ["update_person"]);
+    expect(crm.people.map((person) => [person.pageId, person.notes])).toEqual([
+      ["person_1", ["Nov 20: Met at WWDC.", "Nov 26: Tim asked for the StudyLoop link."]],
+    ]);
+  });
+
+  test("linkedinUrlOf takes the first LinkedIn profile among the sources", () => {
+    expect(linkedinUrlOf(PENDING.brief)).toBe("https://www.linkedin.com/in/tim");
+    expect(
+      linkedinUrlOf({
+        ...TIM_BRIEF,
+        sources: [{ title: "Post", url: "https://www.linkedin.com/posts/tim-1" }],
+      }),
+    ).toBeNull();
+    expect(linkedinUrlOf(null)).toBeNull();
   });
 });

@@ -99,6 +99,25 @@ describe("grammY Telegram adapter", () => {
     expect(await telegram.canReachWearer("nobody")).toBe(false);
   });
 
+  test("sendToWearer messages the linked chat, and is false without one", async () => {
+    const pairing = createPairing(db, {
+      ...fakeDeps("2026-11-25T10:00:00.000Z"),
+      randomCode: () => "123456",
+      randomToken: () => "token",
+    });
+    pairing.upsertUser({
+      uid: "tg:501",
+      name: "Alex",
+      telegram: { userId: 501, handle: "AlexChen" },
+    });
+    expect(await telegram.sendToWearer("tg:501", "Debrief: Tim")).toBe(false);
+    await started();
+    expect(await telegram.sendToWearer("tg:501", "Debrief: Tim")).toBe(true);
+    expect(calls).toEqual([
+      { method: "sendMessage", payload: { chat_id: 501, text: "Debrief: Tim" } },
+    ]);
+  });
+
   test("sendOptIn sends one card with Accept and Not now buttons in one row", async () => {
     await started();
     expect(
