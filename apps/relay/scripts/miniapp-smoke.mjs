@@ -9,7 +9,6 @@ import {
   ContactsResponseSchema,
   ConversationResponseSchema,
   ConversationsResponseSchema,
-  IntrosResponseSchema,
   MeResponseSchema,
   MINIAPP_PATHS,
   miniappContactPath,
@@ -25,7 +24,6 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const MINIAPP_DIST = join(REPO_ROOT, "apps/miniapp/dist");
 const SMOKE_USER = "Smoke Tester";
 const SECOND_USER = "Second Tester";
-const UTTERANCE = "Intro Elena to Alex about pilots";
 const LEAK_MARKER = "@backchannel/miniapp";
 
 function show(...values) {
@@ -265,27 +263,6 @@ async function socketChecks(relay, deviceToken) {
       "a WebSocket hello with the Mini App device token gets a snapshot",
       snapshot.type === "snapshot",
       show(snapshot),
-    );
-
-    const planned = await request(socket, { type: "utterance", text: UTTERANCE }, "plan");
-    const itemIds = planned.plan?.items.map((item) => item.id) ?? [];
-    const executed = await request(
-      socket,
-      { type: "execute", planId: planned.plan?.id, itemIds },
-      "executed",
-    );
-    const intros = await api(relay, "GET", MINIAPP_PATHS.intros);
-    check(
-      `after "${UTTERANCE}" and execute, intros lists one PENDING_OPT_IN intro`,
-      planned.type === "plan" &&
-        executed.type === "executed" &&
-        intros.status === 200 &&
-        schemaOk(IntrosResponseSchema, intros.json) &&
-        intros.json.intros.length === 1 &&
-        intros.json.intros[0].status === "PENDING_OPT_IN" &&
-        intros.json.intros[0].personAName === "Elena Volkova" &&
-        intros.json.intros[0].personBName === "Alex Chen",
-      show(planned.type, executed, intros),
     );
   } finally {
     socket.close();

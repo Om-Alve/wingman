@@ -5,35 +5,30 @@ import type { StoreDeps } from "./deps";
 
 export type StoredPlan = {
   plan: ActionPlan;
-  introId: string | null;
   contactId: string | null;
   executedAt: string | null;
 };
 
-export type ClaimedPlan = { plan: ActionPlan; introId: string | null; contactId: string | null };
+export type ClaimedPlan = { plan: ActionPlan; contactId: string | null };
 
 export type PlanStore = {
-  save(input: { uid: string; introId: string | null; contactId?: string; plan: ActionPlan }): void;
+  save(input: { uid: string; contactId?: string; plan: ActionPlan }): void;
   get(uid: string, planId: string): StoredPlan | null;
-  findByIntro(introId: string): StoredPlan | null;
-  discard(uid: string, planId: string): { introId: string | null } | null;
+  // False when there was no unexecuted plan to discard.
+  discard(uid: string, planId: string): boolean;
   claimForExecution(uid: string, planId: string): ClaimedPlan | "not_found" | "already_executed";
 };
 
 const PlanRowSchema = z.object({
   plan_json: z.string(),
-  intro_id: z.string().nullable(),
   contact_id: z.string().nullable(),
   executed_at: z.string().nullable(),
 });
-
-const DiscardedRowSchema = z.object({ intro_id: z.string().nullable() });
 
 function parsePlanRow(raw: unknown): StoredPlan {
   const row = PlanRowSchema.parse(raw);
   return {
     plan: ActionPlanSchema.parse(JSON.parse(row.plan_json)),
-    introId: row.intro_id,
     contactId: row.contact_id,
     executedAt: row.executed_at,
   };
@@ -41,16 +36,13 @@ function parsePlanRow(raw: unknown): StoredPlan {
 
 export function createPlanStore(db: Database, deps: Pick<StoreDeps, "now">): PlanStore {
   const insertRow = db.prepare(
-    "INSERT INTO plans (id, uid, intro_id, contact_id, plan_json, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+    "INSERT INTO plans (id, uid, contact_id, plan_json, created_at) VALUES (?, ?, ?, ?, ?)",
   );
   const selectRow = db.prepare(
-    "SELECT plan_json, intro_id, contact_id, executed_at FROM plans WHERE uid = ? AND id = ?",
-  );
-  const selectByIntro = db.prepare(
-    "SELECT plan_json, intro_id, contact_id, executed_at FROM plans WHERE intro_id = ? ORDER BY created_at, id LIMIT 1",
+    "SELECT plan_json, contact_id, executed_at FROM plans WHERE uid = ? AND id = ?",
   );
   const deleteUnexecuted = db.prepare(
-    "DELETE FROM plans WHERE uid = ? AND id = ? AND executed_at IS NULL RETURNING intro_id",
+    "DELETE FROM plans WHERE uid = ? AND id = ? AND executed_at IS NULL",
   );
   const markExecuted = db.prepare("UPDATE plans SET executed_at = ? WHERE uid = ? AND id = ?");
 
@@ -60,11 +52,10 @@ export function createPlanStore(db: Database, deps: Pick<StoreDeps, "now">): Pla
   };
 
   return {
-    save({ uid, introId, contactId, plan }) {
+    save({ uid, contactId, plan }) {
       insertRow.run(
         plan.id,
         uid,
-        introId,
         contactId ?? null,
         JSON.stringify(plan),
         deps.now().toISOString(),
@@ -73,14 +64,8 @@ export function createPlanStore(db: Database, deps: Pick<StoreDeps, "now">): Pla
 
     get,
 
-    findByIntro(introId) {
-      const row = selectByIntro.get(introId);
-      return row === undefined ? null : parsePlanRow(row);
-    },
-
     discard(uid, planId) {
-      const row = deleteUnexecuted.get(uid, planId);
-      return row === undefined ? null : { introId: DiscardedRowSchema.parse(row).intro_id };
+      return Number(deleteUnexecuted.run(uid, planId).changes) > 0;
     },
 
     claimForExecution(uid, planId) {
@@ -89,7 +74,7 @@ export function createPlanStore(db: Database, deps: Pick<StoreDeps, "now">): Pla
         if (stored === null) return "not_found";
         if (stored.executedAt !== null) return "already_executed";
         markExecuted.run(deps.now().toISOString(), uid, planId);
-        return { plan: stored.plan, introId: stored.introId, contactId: stored.contactId };
+        return { plan: stored.plan, contactId: stored.contactId };
       });
     },
   };

@@ -8,7 +8,7 @@ import {
   FIXTURE_CUES,
   FIXTURE_DEBRIEF,
   fixtureRadar,
-  type IntroSummary,
+  normalizeHandle,
   type ResearchStatus,
   type ResearchStep,
   type ServerMessage,
@@ -18,14 +18,14 @@ import type { RelayLink } from "./link";
 // Each audio_stop stands in for the next utterance, so a scripted walk is deterministic.
 export const FIXTURE_AUDIO_SCRIPT = [
   "Elena from TonX",
-  "Intro Elena to Alex about Even G2 distribution",
   "Tim Cook from Apple, I want an internship",
 ] as const;
 
-const INTRO_UTTERANCE = /^\s*intro\s+(\w+)\b.*?\bto\s+(\w+)(?:\s+about\s+(.+?))?[\s.!?]*$/i;
 const GOAL_CLAUSE = /\b(?:i want|i['\u2019]d like|i need|my goal is|help me|prepare me)\b/i;
-
-type IntroRequest = { personA: string; personB: string; context: string | null };
+const HANDLE = /^\s*@(\w+)\s*$/;
+// Without a goal, only "<name> from <company>" or a capitalized name of up to three words names
+// a person, so stray speech is not taken for one.
+const NAMED_PERSON = /^\s*((?:\p{Lu}[\p{L}'.-]*\s*){1,3}?)(?:\s+from\s+(.+?))?[\s.!?]*$/u;
 
 type BriefRequest = { name: string; company: string; goal: string };
 
@@ -48,8 +48,6 @@ const DONE_DETAILS: Record<SourceStep, string> = {
   web: "3 articles",
   x: "12 recent posts",
 };
-
-type DraftIntro = { optInItemId: string; intro: IntroSummary };
 
 // `live` replies belong to the scripted conversation, which live_stop cuts short.
 type Reply = { message: ServerMessage; afterMs: number; live?: true };
@@ -83,18 +81,28 @@ const notFound = (message: string): ServerMessage => ({
   message,
 });
 
-const firstNameOf = (contact: ContactDossier) => contact.name.split(" ")[0] ?? contact.name;
+const NOT_CAUGHT: ServerMessage = {
+  type: "error",
+  code: "bad_message",
+  message: "Did not catch that",
+};
 
-function contactNamed(first: string): ContactDossier | undefined {
-  return FIXTURE_CONTACTS.find(
-    (contact) => firstNameOf(contact).toLowerCase() === first.toLowerCase(),
+// A scanned handle names the contact who has it, or else just the handle.
+function handleRequest(text: string): BriefRequest | null {
+  const handle = HANDLE.exec(text)?.[1];
+  if (handle === undefined) return null;
+  const contact: ContactDossier | undefined = FIXTURE_CONTACTS.find(
+    (candidate) => candidate.telegramHandle === normalizeHandle(handle),
   );
+  return contact === undefined
+    ? { name: text.trim(), company: "", goal: "" }
+    : { name: contact.name, company: contact.company, goal: "" };
 }
 
-function parseIntroRequest(text: string): IntroRequest | null {
-  const match = text.match(INTRO_UTTERANCE);
-  if (!match?.[1] || !match[2]) return null;
-  return { personA: match[1], personB: match[2], context: match[3]?.trim() || null };
+function namedPerson(text: string): BriefRequest | null {
+  const match = NAMED_PERSON.exec(text);
+  if (match === null) return null;
+  return { name: (match[1] ?? "").trim(), company: (match[2] ?? "").trim(), goal: "" };
 }
 
 // "<name> from <company>, I want <goal>": the words before the goal clause name the person.
@@ -117,21 +125,15 @@ const slug = (name: string) =>
     .replace(/^-+|-+$/g, "");
 
 function briefFor(text: string, request: BriefRequest): Brief {
-  if (/\belena\b/i.test(text)) return FIXTURE_BRIEF;
+  if (/\belena\b/i.test(text)) {
+    return request.goal === "" ? { ...FIXTURE_BRIEF, goal: "" } : FIXTURE_BRIEF;
+  }
   return {
     ...FIXTURE_BRIEF,
     id: `brief-${slug(request.name) || "person"}`,
     person: { ...FIXTURE_BRIEF.person, name: request.name, company: request.company },
     goal: request.goal,
   };
-}
-
-function dossierMatching(text: string): ServerMessage {
-  const lower = text.toLowerCase();
-  const contact = FIXTURE_CONTACTS.find((candidate) =>
-    lower.includes(firstNameOf(candidate).toLowerCase()),
-  );
-  return contact ? { type: "dossier", dossier: contact } : notFound(`No match for "${text}"`);
 }
 
 export type AudioTally = { frames: number; bytes: number };
@@ -148,7 +150,6 @@ const progress = (
 export function createFixtureLink(options: {
   now: () => Date;
   delayMs: number;
-  acceptDelayMs?: number;
   researchStepMs?: number;
   failSteps?: readonly SourceStep[];
   // Which FIXTURE_AUDIO_SCRIPT line the first audio_stop plays.
@@ -156,13 +157,11 @@ export function createFixtureLink(options: {
   liveStepMs?: number;
   debriefMs?: number;
 }): FixtureLink {
-  const acceptDelayMs = options.acceptDelayMs ?? 4000;
   const stepMs = options.researchStepMs ?? 250;
   const liveStepMs = options.liveStepMs ?? 1500;
   const debriefMs = options.debriefMs ?? 1200;
   const failSteps = options.failSteps ?? [];
   const handlers: Array<(message: ServerMessage) => void> = [];
-  const drafts = new Map<string, DraftIntro>();
   const debriefPlans = new Set<string>();
   const liveTimers = new Set<ReturnType<typeof setTimeout>>();
   let audioStops = options.audioScriptStart ?? 0;
@@ -273,93 +272,21 @@ export function createFixtureLink(options: {
     ];
   }
 
-  function planIntro(request: IntroRequest, at: Date): ServerMessage {
-    const a = contactNamed(request.personA);
-    const b = contactNamed(request.personB);
-    if (a === undefined) return notFound(`No match for "${request.personA}"`);
-    if (b === undefined) return notFound(`No match for "${request.personB}"`);
-    if (b.telegramHandle === undefined) return notFound(`No Telegram handle for ${b.name}`);
-    plansMade += 1;
-    const id = `plan-${plansMade}`;
-    const topic = request.context === null ? "" : ` re: ${request.context}`;
-    const plan: ActionPlan = {
-      id,
-      kind: "WARM_INTRO",
-      title: `Intro ${firstNameOf(a)} to ${firstNameOf(b)}`,
-      items: [
-        {
-          id: "opt-in",
-          enabled: true,
-          action: {
-            kind: "TG_OPT_IN",
-            to: b.telegramHandle,
-            text: `Want an intro to ${firstNameOf(a)} (${a.company})${topic}?`,
-          },
-        },
-        {
-          id: "log",
-          enabled: true,
-          action: {
-            kind: "NOTION_LOG_INTRO",
-            summary: `${firstNameOf(a)} <-> ${firstNameOf(b)} (Pending)`,
-          },
-        },
-      ],
-    };
-    drafts.set(id, {
-      optInItemId: "opt-in",
-      intro: {
-        id: `intro-${id}`,
-        personAName: a.name,
-        personBName: b.name,
-        context: request.context ?? "",
-        status: "PENDING_OPT_IN",
-        updatedAt: at.toISOString(),
-      },
-    });
-    return { type: "plan", plan };
+  function utterance(text: string): Reply[] {
+    const request = handleRequest(text) ?? parseBriefRequest(text) ?? namedPerson(text);
+    if (request === null) return [immediate(NOT_CAUGHT)];
+    if (request.name === "") return [immediate(notFound(`No person named in "${text}"`))];
+    return research(text, request);
   }
 
-  function utterance(text: string, at: Date): Reply[] {
-    const intro = parseIntroRequest(text);
-    if (intro !== null) return [immediate(planIntro(intro, at))];
-    const brief = parseBriefRequest(text);
-    if (brief === null) return [immediate(dossierMatching(text))];
-    if (brief.name === "") return [immediate(notFound(`No person named in "${text}"`))];
-    return research(text, brief);
-  }
-
-  function execute(planId: string, itemIds: string[], at: Date): Reply[] {
-    if (debriefPlans.delete(planId)) {
-      return [
-        immediate({
-          type: "executed",
-          planId,
-          results: itemIds.map((itemId) => ({ itemId, ok: true })),
-        }),
-      ];
-    }
-    const draft = drafts.get(planId);
-    if (draft === undefined) return [immediate(notFound(`No plan "${planId}"`))];
-    drafts.delete(planId);
-    const executed = immediate({
-      type: "executed",
-      planId,
-      results: itemIds.map((itemId) => ({ itemId, ok: true })),
-    });
-    if (!itemIds.includes(draft.optInItemId)) return [executed];
-    // The target tapping Accept on the opt-in card, after a pause.
-    const acceptedAt = new Date(at.getTime() + acceptDelayMs).toISOString();
+  function execute(planId: string, itemIds: string[]): Reply[] {
+    if (!debriefPlans.delete(planId)) return [immediate(notFound(`No plan "${planId}"`))];
     return [
-      executed,
-      immediate({ type: "intro_update", intro: draft.intro }),
-      {
-        message: {
-          type: "intro_update",
-          intro: { ...draft.intro, status: "CONNECTED", updatedAt: acceptedAt },
-        },
-        afterMs: acceptDelayMs,
-      },
+      immediate({
+        type: "executed",
+        planId,
+        results: itemIds.map((itemId) => ({ itemId, ok: true })),
+      }),
     ];
   }
 
@@ -367,24 +294,12 @@ export function createFixtureLink(options: {
     switch (message.type) {
       case "hello":
         return [immediate({ type: "snapshot", radar: fixtureRadar(at) })];
-      case "lookup":
-        return [immediate(dossierMatching(message.query))];
       case "utterance":
-        return utterance(message.text, at);
-      case "open_dossier": {
-        const contact = FIXTURE_CONTACTS.find((candidate) => candidate.id === message.contactId);
-        return [
-          immediate(
-            contact
-              ? { type: "dossier", dossier: contact }
-              : notFound(`No contact "${message.contactId}"`),
-          ),
-        ];
-      }
+        return utterance(message.text);
       case "audio_stop": {
         const text = FIXTURE_AUDIO_SCRIPT[audioStops % FIXTURE_AUDIO_SCRIPT.length] ?? "";
         audioStops += 1;
-        return [immediate({ type: "transcript", text, final: true }), ...utterance(text, at)];
+        return [immediate({ type: "transcript", text, final: true }), ...utterance(text)];
       }
       case "open_brief":
         return [
@@ -395,9 +310,8 @@ export function createFixtureLink(options: {
           ),
         ];
       case "execute":
-        return execute(message.planId, message.itemIds, at);
+        return execute(message.planId, message.itemIds);
       case "discard":
-        drafts.delete(message.planId);
         debriefPlans.delete(message.planId);
         return [];
       case "live_start":

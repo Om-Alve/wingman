@@ -1,6 +1,5 @@
 import {
   type ActionPlan,
-  ActionPlanSchema,
   type Brief,
   BriefSchema,
   type ClientMessage,
@@ -20,13 +19,11 @@ import { createFixtureLink, type SourceStep } from "./fixture-link";
 
 const NOW = new Date("2026-11-25T10:00:00.000Z");
 
-const ELENA = FIXTURE_CONTACTS.find((contact) => contact.id === "elena-volkova");
 const ALEX = FIXTURE_CONTACTS.find((contact) => contact.id === "alex-chen");
 
 const settle = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
 
 type SessionOptions = {
-  acceptDelayMs?: number;
   researchStepMs?: number;
   liveStepMs?: number;
   debriefMs?: number;
@@ -35,7 +32,6 @@ type SessionOptions = {
 };
 
 function session({
-  acceptDelayMs = 0,
   researchStepMs = 0,
   liveStepMs = 0,
   debriefMs = 0,
@@ -44,7 +40,6 @@ function session({
   const link = createFixtureLink({
     now: () => NOW,
     delayMs: 0,
-    acceptDelayMs,
     researchStepMs,
     liveStepMs,
     debriefMs,
@@ -65,24 +60,6 @@ function session({
 }
 
 const exchange = (message: ClientMessage) => session().exchange(message);
-
-function introPlan(id: string, text: string): ActionPlan {
-  return {
-    id,
-    kind: "WARM_INTRO",
-    title: "Intro Elena to Alex",
-    items: [
-      { id: "opt-in", enabled: true, action: { kind: "TG_OPT_IN", to: "alexchen", text } },
-      {
-        id: "log",
-        enabled: true,
-        action: { kind: "NOTION_LOG_INTRO", summary: "Elena <-> Alex (Pending)" },
-      },
-    ],
-  };
-}
-
-const G2_PLAN = introPlan("plan-1", "Want an intro to Elena (TonX) re: Even G2 distribution?");
 
 const TIM_BRIEF: Brief = {
   ...FIXTURE_BRIEF,
@@ -116,6 +93,7 @@ function researchFor(brief: Brief, failed: readonly string[] = []): ServerMessag
 }
 
 const TIM_RESEARCH = researchFor(TIM_BRIEF);
+const ELENA_RESEARCH = researchFor({ ...FIXTURE_BRIEF, goal: "" });
 
 describe("demo dataset", () => {
   test("contacts and radar parse with the shared schemas", () => {
@@ -126,10 +104,7 @@ describe("demo dataset", () => {
     const radar = RadarSnapshotSchema.parse(fixtureRadar(NOW));
     expect(radar.nextUp?.startsAtIso).toBe("2026-11-25T10:08:00.000Z");
     expect(radar.nextUp?.dossier).toEqual(ALEX);
-    expect(radar.connectedToday).toBe(5);
-    expect(
-      radar.pendingIntros.map((intro) => `${intro.personAName} <-> ${intro.personBName}`),
-    ).toEqual(["Elena Volkova <-> Alex Chen", "Maya Patel <-> Elena Volkova"]);
+    expect(radar.recent).toEqual([]);
   });
 
   test("every string is ASCII", () => {
@@ -357,90 +332,49 @@ describe("fixture link", () => {
     ).toEqual([{ type: "snapshot", radar: fixtureRadar(NOW) }]);
   });
 
-  test("lookup finds a contact by first name, case-insensitive", async () => {
-    expect(await exchange({ type: "lookup", query: "check @ALEXchen" })).toEqual([
-      { type: "dossier", dossier: ALEX },
+  test("a person with no goal answers with research and the fixture brief without its goal", async () => {
+    expect(await exchange({ type: "utterance", text: "Elena from TonX" })).toEqual(ELENA_RESEARCH);
+  });
+
+  test.each([
+    ["a known handle", "@elena_tonx", "brief-elena-volkova", "Elena Volkova", "TonX"],
+    ["a known handle in another case", "@AlexChen", "brief-alex-chen", "Alex Chen", "Sequoia"],
+    ["an unknown handle", "@zed_nobody", "brief-zed-nobody", "@zed_nobody", ""],
+    ["a bare name", "Tim Cook", "brief-tim-cook", "Tim Cook", ""],
+    ["a name from a company", "Bob from Acme", "brief-bob", "Bob", "Acme"],
+  ])("%s briefs that person with no goal", async (_label, text, id, name, company) => {
+    const brief =
+      name === "Elena Volkova"
+        ? { ...FIXTURE_BRIEF, goal: "" }
+        : { ...FIXTURE_BRIEF, id, person: { ...FIXTURE_BRIEF.person, name, company }, goal: "" };
+    expect((await exchange({ type: "utterance", text })).at(-1)).toEqual({ type: "brief", brief });
+  });
+
+  test("words that name nobody are not caught", async () => {
+    expect(await exchange({ type: "utterance", text: "the quick brown fox" })).toEqual([
+      { type: "error", code: "bad_message", message: "Did not catch that" },
     ]);
   });
 
-  test("utterance answers with the first fixture contact named in it", async () => {
-    expect(await exchange({ type: "utterance", text: "Elena from TonX, Alex knows her" })).toEqual([
-      { type: "dossier", dossier: ELENA },
-    ]);
-  });
-
-  test("an intro utterance answers with a warm intro plan", async () => {
-    const [reply] = await exchange({
-      type: "utterance",
-      text: "Intro Elena from TonX to Alex about Even G2 distribution.",
-    });
-    expect(reply).toEqual({ type: "plan", plan: G2_PLAN });
-    expect(ActionPlanSchema.parse(G2_PLAN)).toEqual(G2_PLAN);
-  });
-
-  test("an intro utterance is case-insensitive and the topic is optional", async () => {
-    expect(await exchange({ type: "utterance", text: "INTRO elena TO alex" })).toEqual([
-      { type: "plan", plan: introPlan("plan-1", "Want an intro to Elena (TonX)?") },
-    ]);
-  });
-
-  test("an intro naming someone unknown is not_found", async () => {
-    expect(await exchange({ type: "utterance", text: "Intro Bob to Alex about tea" })).toEqual([
-      { type: "error", code: "not_found", message: 'No match for "Bob"' },
-    ]);
-    expect(await exchange({ type: "utterance", text: "intro Elena to Zed" })).toEqual([
-      { type: "error", code: "not_found", message: 'No match for "Zed"' },
-    ]);
-  });
-
-  test("an unknown name is not_found", async () => {
-    expect(await exchange({ type: "utterance", text: "Bob from Acme" })).toEqual([
-      { type: "error", code: "not_found", message: 'No match for "Bob from Acme"' },
-    ]);
-    expect(await exchange({ type: "lookup", query: "nobody" })).toEqual([
-      { type: "error", code: "not_found", message: 'No match for "nobody"' },
-    ]);
-  });
-
-  test("open_dossier answers by id", async () => {
-    expect(await exchange({ type: "open_dossier", contactId: "elena-volkova" })).toEqual([
-      { type: "dossier", dossier: ELENA },
-    ]);
-    expect(await exchange({ type: "open_dossier", contactId: "ghost" })).toEqual([
-      { type: "error", code: "not_found", message: 'No contact "ghost"' },
-    ]);
-  });
-
-  test("audio_stop cycles through a lookup, an intro, and a brief", async () => {
+  test("audio_stop cycles through a person with no goal, then a goal sentence", async () => {
     const link = session();
     expect(await link.exchange({ type: "audio_stop" })).toEqual([
       { type: "transcript", text: "Elena from TonX", final: true },
-      { type: "dossier", dossier: ELENA },
-    ]);
-    expect(await link.exchange({ type: "audio_stop" })).toEqual([
-      {
-        type: "transcript",
-        text: "Intro Elena to Alex about Even G2 distribution",
-        final: true,
-      },
-      { type: "plan", plan: G2_PLAN },
+      ...ELENA_RESEARCH,
     ]);
     expect(await link.exchange({ type: "audio_stop" })).toEqual([
       { type: "transcript", text: "Tim Cook from Apple, I want an internship", final: true },
       ...TIM_RESEARCH,
     ]);
-    expect(await link.exchange({ type: "audio_stop" })).toEqual([
-      { type: "transcript", text: "Elena from TonX", final: true },
-      { type: "dossier", dossier: ELENA },
-    ]);
-    expect((await link.exchange({ type: "audio_stop" }))[1]).toEqual({
-      type: "plan",
-      plan: { ...G2_PLAN, id: "plan-2" },
+    expect((await link.exchange({ type: "audio_stop" }))[0]).toEqual({
+      type: "transcript",
+      text: "Elena from TonX",
+      final: true,
     });
   });
 
   test("audioScriptStart picks the line the first audio_stop plays", async () => {
-    const link = session({ audioScriptStart: 2 });
+    const link = session({ audioScriptStart: 1 });
     expect((await link.exchange({ type: "audio_stop" }))[0]).toEqual({
       type: "transcript",
       text: "Tim Cook from Apple, I want an internship",
@@ -453,75 +387,8 @@ describe("fixture link", () => {
     });
   });
 
-  test("execute reports every item ok, then the intro goes pending, then connected", async () => {
-    const link = session();
-    await link.exchange({
-      type: "utterance",
-      text: "Intro Elena to Alex about Even G2 distribution",
-    });
-    const pending = {
-      id: "intro-plan-1",
-      personAName: "Elena Volkova",
-      personBName: "Alex Chen",
-      context: "Even G2 distribution",
-      status: "PENDING_OPT_IN",
-      updatedAt: "2026-11-25T10:00:00.000Z",
-    } as const;
-    expect(
-      await link.exchange({ type: "execute", planId: "plan-1", itemIds: ["opt-in", "log"] }),
-    ).toEqual([
-      {
-        type: "executed",
-        planId: "plan-1",
-        results: [
-          { itemId: "opt-in", ok: true },
-          { itemId: "log", ok: true },
-        ],
-      },
-      { type: "intro_update", intro: pending },
-      { type: "intro_update", intro: { ...pending, status: "CONNECTED" } },
-    ]);
-    expect(await link.exchange({ type: "execute", planId: "plan-1", itemIds: ["log"] })).toEqual([
-      { type: "error", code: "not_found", message: 'No plan "plan-1"' },
-    ]);
-  });
-
-  test("the target accepts only after acceptDelayMs", async () => {
-    const link = session({ acceptDelayMs: 60 });
-    await link.exchange({ type: "utterance", text: "Intro Elena to Alex" });
-    const early = await link.exchange({
-      type: "execute",
-      planId: "plan-1",
-      itemIds: ["opt-in", "log"],
-    });
-    expect(early.map((message) => message.type)).toEqual(["executed", "intro_update"]);
-    await settle(80);
-    expect(link.received().at(-1)).toEqual({
-      type: "intro_update",
-      intro: {
-        id: "intro-plan-1",
-        personAName: "Elena Volkova",
-        personBName: "Alex Chen",
-        context: "",
-        status: "CONNECTED",
-        updatedAt: "2026-11-25T10:00:00.060Z",
-      },
-    });
-  });
-
-  test("execute without the opt-in item creates no intro", async () => {
-    const link = session();
-    await link.exchange({ type: "utterance", text: "Intro Elena to Alex" });
-    expect(await link.exchange({ type: "execute", planId: "plan-1", itemIds: ["log"] })).toEqual([
-      { type: "executed", planId: "plan-1", results: [{ itemId: "log", ok: true }] },
-    ]);
-  });
-
-  test("a discarded plan can no longer be executed", async () => {
-    const link = session();
-    await link.exchange({ type: "utterance", text: "Intro Elena to Alex" });
-    expect(await link.exchange({ type: "discard", planId: "plan-1" })).toEqual([]);
-    expect(await link.exchange({ type: "execute", planId: "plan-1", itemIds: ["log"] })).toEqual([
+  test("execute of a plan the link never made is not_found", async () => {
+    expect(await exchange({ type: "execute", planId: "plan-1", itemIds: ["save"] })).toEqual([
       { type: "error", code: "not_found", message: 'No plan "plan-1"' },
     ]);
   });
@@ -636,16 +503,14 @@ describe("fixture link", () => {
   });
 
   test("delivers to every handler", async () => {
-    const link = createFixtureLink({ now: () => NOW, delayMs: 0 });
+    const link = createFixtureLink({ now: () => NOW, delayMs: 0, researchStepMs: 0 });
     const first: string[] = [];
     const second: string[] = [];
     link.onMessage((reply) => first.push(reply.type));
     link.onMessage((reply) => second.push(reply.type));
     link.send({ type: "audio_stop" });
     await new Promise((resolve) => setTimeout(resolve, 5));
-    expect([first, second]).toEqual([
-      ["transcript", "dossier"],
-      ["transcript", "dossier"],
-    ]);
+    expect(first).toEqual(["transcript", ...ELENA_RESEARCH.map((message) => message.type)]);
+    expect(second).toEqual(first);
   });
 });

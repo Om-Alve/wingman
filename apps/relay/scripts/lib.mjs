@@ -216,3 +216,28 @@ export async function helloSocket(relay, deviceToken) {
   const snapshot = await request(socket, { type: "hello", protocol: 1, deviceToken }, "snapshot");
   return { socket, snapshot };
 }
+
+const BARRIER_BRIEF_ID = "smoke-barrier";
+
+// An open_brief for an unknown id is answered at once, so every message that arrives before
+// its error was already sent.
+export async function untilBarrier(socket, label) {
+  socket.send({ type: "open_brief", briefId: BARRIER_BRIEF_ID });
+  const arrived = [];
+  for (;;) {
+    const message = await socket.next(label);
+    if (message.type === "error" && message.message.includes(BARRIER_BRIEF_ID)) return arrived;
+    arrived.push(message);
+  }
+}
+
+// Every message an utterance yields, up to and including the brief or an error.
+export async function untilBrief(socket, text, label) {
+  socket.send({ type: "utterance", text });
+  const messages = [];
+  for (;;) {
+    const message = await socket.next(label);
+    messages.push(message);
+    if (message.type === "brief" || message.type === "error") return messages;
+  }
+}

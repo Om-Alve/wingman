@@ -18,8 +18,8 @@ import {
 /** @typedef {import("./sim.mjs").Lens} Lens */
 /** @typedef {import("./sim.mjs").ConsoleEntry} ConsoleEntry */
 
-// Line 2 of the fixture's audio script is the Tim Cook request, so the first hold plays it.
-const PAGE_PATH = "/?relay=fixture&script=2";
+// Line 1 of the fixture's audio script is the Tim Cook request, so the first hold plays it.
+const PAGE_PATH = "/?relay=fixture&script=1";
 const HOLD_MS = 1000;
 const RESEARCH_MS = 15_000;
 // The fixture plays its six conversation steps 1.5 s apart.

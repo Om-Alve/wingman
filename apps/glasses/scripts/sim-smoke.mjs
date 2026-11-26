@@ -14,8 +14,12 @@ import {
 /** @typedef {import("./sim.mjs").ConsoleEntry} ConsoleEntry */
 /** @typedef {import("./sim.mjs").Lens} Lens */
 
-const WAIT_MS = 8000;
+// A fixture research run takes about eight seconds, since its replies come 400 ms apart.
+const WAIT_MS = 15_000;
 const HOLD_MS = 1500;
+// The fixture spaces its replies 400 ms apart, so a whole research run lands within this.
+const RESEARCH_TAIL_MS = 15_000;
+const SETTLE_MS = 800;
 // 100 ms of 16 kHz signed 16-bit mono PCM.
 const FRAME_BYTES = 3200;
 const AUDIO_LINE = /^\[backchannel\] audio sent (\d+) frames (\d+) bytes$/;
@@ -55,14 +59,6 @@ const firstLogged = async (sinceId, pattern) =>
 /** @param {ConsoleEntry[]} entries */
 const bridgeOps = (entries) =>
   entries.flatMap((entry) => entry.message.match(/^\[backchannel\] bridge (\w+)/)?.[1] ?? []);
-
-/**
- * How many times the plugin sent a ClientMessage of this type so far.
- * @param {string} type
- */
-const sentCount = async (type) =>
-  (await sim.consoleEntries()).filter((entry) => entry.message === `[backchannel] send ${type}`)
-    .length;
 
 const sleep = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -128,135 +124,110 @@ const selected = (lens) => lens.body.find((line) => line.startsWith("> ")) ?? "n
 
 try {
   {
-    const { lens } = await waitForLens(-1, (line) => line.body.includes("> Open Alex dossier"));
+    const { lens } = await waitForLens(-1, (line) => line.body[0]?.startsWith("NEXT (") === true);
     lastId = lens.id;
     writeFileSync(path.join(SIM_DIR, "01-radar.png"), await waitForStableLens(sim));
     check("01 radar title", lens.title === "BACKCHANNEL - RADAR", describe(lens));
     check(
-      "01 radar menu has all four items, cursor on the first",
-      ["> Open Alex dossier", "  Speak", "  Scan badge", "  Pending intros (2)"].every((item) =>
-        lens.body.includes(item),
-      ),
+      "01 radar shows the next meeting, then Speak and Scan badge with the cursor on Speak",
+      lens.body[0] === "NEXT (8m): ALEX CHEN - SEQUOIA" &&
+        ["> Speak", "  Scan badge"].every((item) => lens.body.includes(item)),
       lens.body.join(" / "),
     );
   }
 
   {
-    const { lens } = await step("02-radar-intros-item.png", ["down", "down", "down"], () => true);
+    const { lens } = await step("02-radar-scan-item.png", ["down"], () => true);
     check(
-      "02 down three times puts the cursor on Pending intros",
-      selected(lens) === "> Pending intros (2)",
+      "02 down puts the cursor on Scan badge",
+      selected(lens) === "> Scan badge",
       selected(lens),
     );
-  }
-
-  {
-    const { lens } = await step("03-intros.png", ["click"], () => true);
+    const back = await step("02-radar-speak-item.png", ["up"], () => true);
     check(
-      "03 click opens the intro list with both intros",
-      lens.kind === "intros" &&
-        lens.title === "PENDING INTROS (2)" &&
-        lens.body.some((line) => line.endsWith("Elena <-> Alex: G2 distribution")) &&
-        lens.body.some((line) => line.endsWith("Maya <-> Elena: Demo Day slot")),
-      describe(lens),
+      "02 up puts it back on Speak and the lens stays lit",
+      selected(back.lens) === "> Speak" && litPixelCount(back.png) > 0,
+      `${selected(back.lens)}; ${litPixelCount(back.png)} lit pixels`,
     );
   }
 
   {
-    const { lens, png } = await step("04-radar-back.png", ["double_click"], () => true);
+    const { lens } = await step("03-listening.png", ["click"], () => true);
     check(
-      "04 double_click returns to radar and the lens stays lit",
-      lens.kind === "radar" && litPixelCount(png) > 0,
-      `${describe(lens)}; ${litPixelCount(png)} lit pixels`,
-    );
-  }
-
-  {
-    const { lens } = await step("05-alex-dossier.png", ["up", "up", "up", "click"], () => true);
-    check(
-      "05 up three times then click opens Alex's dossier",
-      lens.kind === "dossier" &&
-        lens.title.startsWith("ALEX CHEN - SEQUOIA") &&
-        lens.body[0] === 'Last TG Oct 12: "send traction"' &&
-        lens.hint.endsWith("1/2"),
-      describe(lens),
-    );
-  }
-
-  {
-    const { lens } = await step("06a-alex-older.png", ["down"], () => true);
-    check(
-      "06 down shows page 2 with older touchpoints",
-      lens.hint.endsWith("2/2") && lens.body[0] === 'Gmail Sep 28: "Re: Backchannel deck"',
-      describe(lens),
-    );
-    const back = await step("06b-alex-summary.png", ["up"], () => true);
-    check(
-      "06 up returns to page 1",
-      back.lens.hint.endsWith("1/2") && back.lens.body[0] === 'Last TG Oct 12: "send traction"',
-      describe(back.lens),
-    );
-  }
-
-  {
-    const { lens } = await step("07a-listening.png", ["click"], () => true);
-    check(
-      "07 click on the dossier starts listening",
+      "03 click on Speak starts listening",
       lens.kind === "listening" && lens.title === "LISTENING" && lens.body[0] === "Speak now",
       describe(lens),
     );
-    const stopped = await step(
-      "07b-elena-dossier.png",
-      ["click"],
-      (line) => line.kind === "dossier",
-    );
+    const stopped = await step("04-brief.png", ["click"], (line) => line.kind === "brief");
     check(
-      "07 click stops, thinks, and shows the first scripted transcript",
-      stopped.seen.some((line) => line.title === "THINKING") &&
-        stopped.seen.some((line) => line.body[0] === "Elena from TonX"),
+      "04 click stops, thinks over the first scripted transcript, then researches",
+      stopped.seen.some(
+        (line) => line.title === "THINKING" && line.body[0] === "Elena from TonX",
+      ) && stopped.seen.some((line) => line.kind === "researching"),
       stopped.seen.map((line) => line.title).join(" -> "),
     );
     check(
-      "07 then Elena's dossier arrives from the fixture link",
-      stopped.lens.title === "ELENA VOLKOVA - TONX (Head of Ecosystem) [TG CRM]",
+      "04 Elena's brief opens on page 1 with no goal line",
+      stopped.lens.title === "ELENA VOLKOVA - TONX 1/4" &&
+        stopped.lens.body[0]?.startsWith("Runs ecosystem and Demo Day selection") === true &&
+        !stopped.lens.body.some((line) => line.startsWith("Goal:")) &&
+        stopped.lens.hint === "Tap live  Scroll pages  Hold speak  2xTap back",
       describe(stopped.lens),
     );
   }
 
   {
+    const { lens } = await step("05a-page2.png", ["down"], () => true);
+    check(
+      "05 down turns to page 2",
+      lens.title === "ELENA VOLKOVA - TONX 2/4" && lens.body[0] === "YOUR ANGLE",
+      describe(lens),
+    );
+    const last = await step("05b-page4.png", ["down", "down"], () => true);
+    check(
+      "05 two more downs reach page 4",
+      last.lens.title === "ELENA VOLKOVA - TONX 4/4" &&
+        last.lens.body.at(-1)?.startsWith("Research: ") === true,
+      describe(last.lens),
+    );
+    const up = await step("05c-page3.png", ["up"], () => true);
+    check(
+      "05 up returns to page 3",
+      up.lens.title === "ELENA VOLKOVA - TONX 3/4" && up.lens.body[0] === "OPEN WITH",
+      describe(up.lens),
+    );
+  }
+
+  {
+    const { lens } = await step("06-radar-back.png", ["double_click"], () => true);
+    check("06 double_click returns to the radar", lens.kind === "radar", describe(lens));
+  }
+
+  {
     const beforeHold = lastId;
     const heldAt = Date.now();
-    const { lens } = await step("08a-listening-hold.png", ["long_press"], () => true);
+    const { lens } = await step("07a-listening-hold.png", ["long_press"], () => true);
     check(
-      "08 long_press on Elena's dossier starts recording",
+      "07 long_press on the radar starts recording",
       lens.kind === "listening" && lens.title === "LISTENING",
       describe(lens),
     );
     await sleep(Math.max(0, heldAt + HOLD_MS - Date.now()));
     const release = await step(
-      "08b-preview.png",
+      "07b-researching.png",
       ["long_press_release"],
-      (line) => line.kind === "preview",
+      (line) => line.kind === "researching",
     );
     check(
-      "08 long_press_release thinks over the second scripted transcript",
-      release.seen.some((line) => line.title === "THINKING") &&
-        release.seen.some(
-          (line) => line.body[0] === "Intro Elena to Alex about Even G2 distribution",
-        ),
+      "07 long_press_release thinks over the second scripted transcript, then researches",
+      release.seen.some(
+        (line) =>
+          line.title === "THINKING" && line.body[0] === "Tim Cook from Apple, I want an internship",
+      ) && release.lens.title === "RESEARCHING",
       release.seen.map((line) => `${line.title}: ${line.body[0]}`).join(" -> "),
     );
-    check(
-      "08 the plan opens the preview with Send and both items checked",
-      release.lens.title === "INTRO PREVIEW" &&
-        release.lens.body[0] === "> Send (5s undo)" &&
-        release.lens.body[1] === "  [x] TG opt-in -> @alexchen" &&
-        release.lens.body[2] === "  [x] Notion: Elena <-> Alex (Pending)" &&
-        release.lens.hint === "Tap select  Hold 2s send  2xTap cancel",
-      describe(release.lens),
-    );
 
-    const name = `08 a ${HOLD_MS} ms hold forwards at least 5 frames of ${FRAME_BYTES} bytes`;
+    const name = `07 a ${HOLD_MS} ms hold forwards at least 5 frames of ${FRAME_BYTES} bytes`;
     const mic = (await firstLogged(beforeHold, MIC_LINE))?.[1] ?? "not logged";
     const sent = await firstLogged(beforeHold, AUDIO_LINE);
     const frames = Number(sent?.[1] ?? 0);
@@ -270,94 +241,41 @@ try {
   }
 
   {
-    const { lens } = await step("09a-item-off.png", ["down", "click"], () => true);
+    const { lens } = await step("08a-research-cancelled.png", ["double_click"], () => true);
     check(
-      "09 down and click turn the opt-in off",
-      lens.body[1] === "> [ ] TG opt-in -> @alexchen",
+      "08 double_click while researching cancels back to the radar",
+      lens.kind === "radar",
       describe(lens),
     );
-    const again = await step("09b-item-on.png", ["click"], () => true);
+    const cancelledAt = lastId;
+    const lateBriefs = async () =>
+      (await sim.consolePage(cancelledAt)).entries.filter(
+        (entry) => entry.message === "[backchannel] receive brief",
+      );
+    const deadline = Date.now() + RESEARCH_TAIL_MS;
+    while ((await lateBriefs()).length === 0 && Date.now() < deadline) await sleep(200);
+    await sleep(SETTLE_MS);
+    const briefs = await lateBriefs();
+    const late = lensLines((await sim.consolePage(cancelledAt)).entries);
     check(
-      "09 click turns it back on",
-      again.lens.body[1] === "> [x] TG opt-in -> @alexchen",
-      describe(again.lens),
+      "08 the rest of the cancelled run arrives and the lens stays on the radar",
+      briefs.length === 1 && late.length === 0,
+      `${briefs.length} late brief; ${late.map(describe).join(" || ") || "no new screen line"}`,
     );
   }
 
-  let countdownStartedAt = 0;
-  {
-    const { lens } = await step(
-      "10-countdown.png",
-      ["up", "click"],
-      (line) => line.kind === "countdown",
-      1500,
-    );
-    countdownStartedAt = Date.now();
-    check(
-      "10 up and click on Send start the countdown",
-      ["SENDING IN 5s", "SENDING IN 4s"].includes(lens.title) &&
-        lens.body[0]?.startsWith("[#") === true &&
-        lens.body.includes("-> TG opt-in -> @alexchen") &&
-        lens.body.includes("-> Notion: Elena <-> Alex (Pending)") &&
-        lens.hint === "ANY INPUT = CANCEL",
-      describe(lens),
-    );
-  }
-
-  {
-    const { lens } = await step(
-      "11-cancelled.png",
-      ["click"],
-      (line) => line.kind === "preview" && line.hint === "Cancelled",
-    );
-    check(
-      "11 click during the countdown returns to the preview",
-      lens.body[0] === "> Send (5s undo)" && lens.hint === "Cancelled",
-      describe(lens),
-    );
-    await sleep(Math.max(0, countdownStartedAt + 6000 - Date.now()));
-    const executes = await sentCount("execute");
-    const after = lensLines((await sim.consolePage(lastId)).entries);
-    check(
-      "11 the old deadline passes with no execute sent and the lens unchanged",
-      executes === 0 && after.length === 0,
-      `${executes} execute sends; ${after.map(describe).join(" || ") || "no new screen line"}`,
-    );
-  }
-
-  {
-    const sending = await step("12-sent.png", ["click"], (line) => line.hint === "Sent 2/2");
-    check(
-      "12 the uninterrupted countdown says Sending... then Sent 2/2",
-      sending.seen.some((line) => line.kind === "countdown") &&
-        sending.seen.some((line) => line.hint === "Sending...") &&
-        sending.lens.kind === "dossier",
-      sending.seen.map((line) => `${line.kind}: ${line.title} | ${line.hint}`).join(" -> "),
-    );
-    const executes = await sentCount("execute");
-    check("12 exactly one execute was sent", executes === 1, `${executes} execute sends`);
-    const { lens } = await waitForLens(lastId, (line) => line.hint.startsWith("Intro live"));
-    lastId = lens.id;
-    writeFileSync(path.join(SIM_DIR, "13-intro-live.png"), await waitForStableLens(sim));
-    check(
-      "13 the target accepts and the lens says the intro is live",
-      lens.hint === "Intro live: Elena <-> Alex",
-      describe(lens),
-    );
-  }
-
-  await sim.webviewScreenshot("14-webview.png");
+  await sim.webviewScreenshot("09-webview.png");
   const all = await sim.consoleEntries();
   writeFileSync(path.join(SIM_DIR, "console.json"), `${JSON.stringify(all, null, 2)}\n`);
   const errors = all.filter((entry) => entry.level === "error" || /uncaught/i.test(entry.message));
   check(
-    "14 console has no error entries",
+    "09 console has no error entries",
     errors.length === 0,
     errors.map((entry) => entry.message).join(" | ") || `${all.length} entries, none errors`,
   );
   const ops = bridgeOps(all);
   check(
-    "14 bridge log shows exactly one create and zero rebuilds",
+    "09 bridge log shows exactly one create and zero rebuilds",
     ops.filter((op) => op === "create").length === 1 && !ops.includes("rebuild"),
     `${ops.filter((op) => op === "create").length} create, ${ops.filter((op) => op === "upgrade").length} upgrade, ${ops.filter((op) => op === "rebuild").length} rebuild`,
   );
@@ -376,7 +294,7 @@ const hostCalls =
 const count = (/** @type {string} */ name) =>
   hostCalls.filter((call) => call.startsWith(name)).length;
 check(
-  "14 simulator log shows no RebuildPageContainer",
+  "09 simulator log shows no RebuildPageContainer",
   count("TextContainerUpgrade") > 0 && count("RebuildPageContainer") === 0,
   `${count("CreateStartUpPageContainer")} create, ${count("TextContainerUpgrade")} upgrade, ${count("RebuildPageContainer")} rebuild`,
 );

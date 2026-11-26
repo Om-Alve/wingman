@@ -5,13 +5,13 @@ import {
   type ServerMessage,
 } from "@backchannel/shared";
 import { beforeEach, describe, expect, test } from "vitest";
+import type { BriefIntent } from "../briefs/service";
 import { type Database, openDatabase } from "../db/database";
 import { createFakeCalendar, type FakeCalendar } from "../ports/calendar";
 import { createRuleBasedLlm, type LlmPort, type RouteIntentInput } from "../ports/llm";
 import { type ContactStore, createContactStore } from "../stores/contacts";
-import { createIntroStore, type IntroStore } from "../stores/intros";
 import { createPlanStore, type PlanStore } from "../stores/plans";
-import { ALEX, ELENA, fakeDeps, recordingSession } from "../testing";
+import { fakeDeps, recordingSession } from "../testing";
 import { createIntentService, type IntentService } from "./service";
 
 const UID = "u_wearer";
@@ -28,31 +28,8 @@ const MAYA: ContactDossier = {
   sources: ["notion"],
 };
 
-const ELENA_TO_ALEX_PLAN: ActionPlan = {
-  id: "p_1",
-  kind: "WARM_INTRO",
-  title: "Intro Elena -> Alex",
-  items: [
-    {
-      id: "tg_opt_in",
-      enabled: true,
-      action: {
-        kind: "TG_OPT_IN",
-        to: "alexchen",
-        text: "Want an intro to Elena (TonX) re: Even G2 distribution?",
-      },
-    },
-    {
-      id: "notion_log",
-      enabled: true,
-      action: { kind: "NOTION_LOG_INTRO", summary: "Elena <-> Alex (Pending)" },
-    },
-  ],
-};
-
 let db: Database;
 let contacts: ContactStore;
-let intros: IntroStore;
 let plans: PlanStore;
 let calendar: FakeCalendar;
 
@@ -63,7 +40,6 @@ function service(llm: LlmPort = createRuleBasedLlm()): IntentService {
   return createIntentService({
     llm,
     contacts,
-    intros,
     plans,
     calendar,
     newId: () => "p_1",
@@ -75,47 +51,76 @@ function service(llm: LlmPort = createRuleBasedLlm()): IntentService {
 
 beforeEach(() => {
   db = openDatabase(":memory:");
-  const deps = fakeDeps(NOW, { ids: ["i_1", "i_2"] });
+  const deps = fakeDeps(NOW);
   contacts = createContactStore(db, deps);
-  intros = createIntroStore(db, deps);
   plans = createPlanStore(db, deps);
   calendar = createFakeCalendar({ now: deps.now });
   for (const contact of [...FIXTURE_CONTACTS, MAYA]) contacts.upsert(UID, contact);
 });
 
+type Routed = { reply: ServerMessage | null; started: BriefIntent[] };
+
+const brief = (person: string, company: string, goal: string): Routed => ({
+  reply: null,
+  started: [{ kind: "BRIEF", person, company, goal }],
+});
+
 describe("intent service handleUtterance", () => {
-  test.each<[string, string, ServerMessage]>([
-    ["LOOKUP hit", "who is Elena?", { type: "dossier", dossier: ELENA }],
-    ["LOOKUP by handle", "Check @alexchen", { type: "dossier", dossier: ALEX }],
+  test.each<[string, string, Routed]>([
+    ["a person with a company and no goal", "Elena from TonX", brief("Elena", "TonX", "")],
+    ["a bare name", "Tim Cook", brief("Tim Cook", "", "")],
+    ["who is a person", "who is Elena?", brief("Elena", "", "")],
+    ["a known handle", "@elena_tonx", brief("Elena Volkova", "TonX", "")],
+    ["a known handle in another case", " @AlexChen ", brief("Alex Chen", "Sequoia", "")],
+    ["an unknown handle", "@zed_nobody", brief("@zed_nobody", "", "")],
     [
-      "LOOKUP miss",
-      "Check Zed",
-      { type: "error", code: "not_found", message: 'No match for "Zed"' },
+      "a goal sentence",
+      "Tim Cook from Apple, I want an internship",
+      brief("Tim Cook", "Apple", "an internship"),
     ],
     [
-      "WARM_INTRO with an unknown person A",
-      "Intro Zed to Alex",
-      { type: "error", code: "not_found", message: 'No match for "Zed"' },
+      "a follow-up for an unknown person",
+      "Follow up with Zed, send the deck",
+      {
+        reply: { type: "error", code: "not_found", message: 'No match for "Zed"' },
+        started: [],
+      },
     ],
     [
-      "WARM_INTRO with an unknown person B",
-      "Intro Elena to Zed",
-      { type: "error", code: "not_found", message: 'No match for "Zed"' },
+      "junk",
+      "the quick brown fox jumps",
+      { reply: { type: "error", code: "bad_message", message: "Did not catch that" }, started: [] },
     ],
     [
-      "WARM_INTRO with the same contact on both sides",
-      "Intro Elena to Volkova",
-      { type: "error", code: "bad_message", message: "Pick two different people" },
+      "silence",
+      "   ",
+      { reply: { type: "error", code: "bad_message", message: "Did not catch that" }, started: [] },
     ],
-    [
-      "WARM_INTRO to someone without a Telegram handle",
-      "Intro Elena to Maya",
-      { type: "error", code: "bad_message", message: "Maya has no Telegram handle" },
-    ],
-    ["UNKNOWN", "   ", { type: "error", code: "bad_message", message: "Did not catch that" }],
   ])("%s", async (_label, transcript, expected) => {
-    expect(await service().handleUtterance(UID, transcript, recordingSession())).toEqual(expected);
-    expect(intros.countByRequester(UID)).toBe(0);
+    const session = recordingSession();
+    const reply = await service().handleUtterance(UID, transcript, session);
+    expect({ reply, started: session.started }).toEqual(expected);
+    expect(plans.get(UID, "p_1")).toBeNull();
+  });
+
+  test("a handle names its contact without asking the model", async () => {
+    const llm: LlmPort = {
+      ...createRuleBasedLlm(),
+      routeIntent: () => Promise.reject(new Error("the model was called")),
+    };
+    const session = recordingSession();
+    expect(await service(llm).handleUtterance(UID, "@alexchen", session)).toBeNull();
+    expect(session.started).toEqual([
+      { kind: "BRIEF", person: "Alex Chen", company: "Sequoia", goal: "" },
+    ]);
+  });
+
+  test("another wearer's contact does not resolve a handle", async () => {
+    const session = recordingSession();
+    await service().handleUtterance(OTHER, "@elena_tonx", session);
+    expect(session.started).toEqual([
+      { kind: "BRIEF", person: "@elena_tonx", company: "", goal: "" },
+    ]);
   });
 
   test("routes the transcript with the wearer's contacts as known people", async () => {
@@ -125,13 +130,14 @@ describe("intent service handleUtterance", () => {
       ...createRuleBasedLlm(),
       routeIntent: async (input) => {
         inputs.push(input);
-        return { kind: "LOOKUP", query: "Maya" };
+        return { kind: "BRIEF", person: "Maya Patel", company: "Even Realities", goal: "" };
       },
     };
-    expect(await service(llm).handleUtterance(UID, "who is Myra?", recordingSession())).toEqual({
-      type: "dossier",
-      dossier: MAYA,
-    });
+    const session = recordingSession();
+    expect(await service(llm).handleUtterance(UID, "who is Myra?", session)).toBeNull();
+    expect(session.started).toEqual([
+      { kind: "BRIEF", person: "Maya Patel", company: "Even Realities", goal: "" },
+    ]);
     expect(inputs).toEqual([
       {
         transcript: "who is Myra?",
@@ -173,44 +179,6 @@ describe("intent service handleUtterance", () => {
     ]);
     expect(plans.get(UID, "p_1")).toBeNull();
   });
-
-  test("WARM_INTRO returns the plan, stores it, and backs it with one DRAFT intro", async () => {
-    const reply = await service().handleUtterance(
-      UID,
-      "Intro Elena from TonX to Alex about Even G2 distribution.",
-      recordingSession(),
-    );
-    expect(reply).toEqual({ type: "plan", plan: ELENA_TO_ALEX_PLAN });
-
-    expect(plans.get(UID, "p_1")).toEqual({
-      plan: ELENA_TO_ALEX_PLAN,
-      introId: "i_1",
-      contactId: null,
-      executedAt: null,
-    });
-    expect(intros.countByRequester(UID)).toBe(1);
-    expect(intros.get("i_1")).toEqual({
-      id: "i_1",
-      requesterUid: UID,
-      personA: ELENA,
-      personB: ALEX,
-      context: "Even G2 distribution",
-      status: "DRAFT",
-      createdAt: "2026-11-25T10:00:00.000Z",
-    });
-  });
-
-  test("a failed opt-in draft leaves no DRAFT intro and no plan behind", async () => {
-    const llm: LlmPort = {
-      ...createRuleBasedLlm(),
-      draftOptIn: () => Promise.reject(new Error("model overloaded")),
-    };
-    await expect(
-      service(llm).handleUtterance(UID, "Intro Elena to Alex", recordingSession()),
-    ).rejects.toThrow("model overloaded");
-    expect(intros.countByRequester(UID)).toBe(0);
-    expect(plans.get(UID, "p_1")).toBeNull();
-  });
 });
 
 const ELENA_MESSAGE =
@@ -249,11 +217,9 @@ describe("intent service FOLLOW_UP", () => {
     expect(reply).toEqual({ type: "plan", plan });
     expect(plans.get(UID, "p_1")).toEqual({
       plan,
-      introId: null,
       contactId: "elena-volkova",
       executedAt: null,
     });
-    expect(intros.countByRequester(UID)).toBe(0);
   });
 
   test("a person without a Telegram handle gets no message item", async () => {
@@ -287,7 +253,7 @@ describe("intent service FOLLOW_UP", () => {
 
   test("asks without a time get no hold item", async () => {
     expect(
-      await service().handleUtterance(UID, "Tell Alex thanks for the intro", recordingSession()),
+      await service().handleUtterance(UID, "Tell Alex thanks for the advice", recordingSession()),
     ).toEqual({
       type: "plan",
       plan: {
@@ -301,7 +267,7 @@ describe("intent service FOLLOW_UP", () => {
             action: {
               kind: "TG_MESSAGE",
               to: "alexchen",
-              text: "Great meeting you, Alex. Thanks for the intro.",
+              text: "Great meeting you, Alex. Thanks for the advice.",
             },
           },
           {
@@ -310,7 +276,7 @@ describe("intent service FOLLOW_UP", () => {
             action: {
               kind: "NOTION_SAVE_CONTACT",
               name: "Alex Chen",
-              note: "thanks for the intro",
+              note: "thanks for the advice",
             },
           },
         ],
@@ -346,50 +312,38 @@ describe("intent service FOLLOW_UP", () => {
 
 describe("intent service discard", () => {
   let intents: IntentService;
+  let plan: ActionPlan | null;
 
   beforeEach(async () => {
     intents = service();
-    await intents.handleUtterance(
-      UID,
-      "Intro Elena to Alex about Even G2 distribution",
-      recordingSession(),
-    );
+    const reply = await intents.handleUtterance(UID, SPEC_UTTERANCE, recordingSession());
+    plan = reply?.type === "plan" ? reply.plan : null;
   });
 
-  test("removes the plan and its DRAFT intro", () => {
+  test("removes the plan", () => {
     intents.discard(UID, "p_1");
     expect(plans.get(UID, "p_1")).toBeNull();
-    expect(intros.get("i_1")).toBeNull();
-    expect(intros.countByRequester(UID)).toBe(0);
   });
 
   test("discarding twice is harmless", () => {
     intents.discard(UID, "p_1");
     intents.discard(UID, "p_1");
     expect(plans.get(UID, "p_1")).toBeNull();
-    expect(intros.countByRequester(UID)).toBe(0);
   });
 
   test("another uid can neither get nor discard the plan", () => {
     expect(plans.get(OTHER, "p_1")).toBeNull();
     intents.discard(OTHER, "p_1");
-    expect(plans.get(UID, "p_1")?.plan).toEqual(ELENA_TO_ALEX_PLAN);
-    expect(intros.get("i_1")?.status).toBe("DRAFT");
+    expect(plans.get(UID, "p_1")?.plan).toEqual(plan);
+    expect(plan?.title).toBe("Follow up with Elena");
   });
 
-  test("an unknown plan id does nothing", () => {
-    intents.discard(UID, "p_missing");
-    expect(plans.get(UID, "p_1")?.plan).toEqual(ELENA_TO_ALEX_PLAN);
-    expect(intros.countByRequester(UID)).toBe(1);
-  });
-
-  test("an executed plan and its intro stay", () => {
+  test("an executed plan stays", () => {
     db.prepare("UPDATE plans SET executed_at = ? WHERE id = ?").run(
       "2026-11-25T10:05:00.000Z",
       "p_1",
     );
     intents.discard(UID, "p_1");
     expect(plans.get(UID, "p_1")?.executedAt).toBe("2026-11-25T10:05:00.000Z");
-    expect(intros.get("i_1")?.status).toBe("DRAFT");
   });
 });

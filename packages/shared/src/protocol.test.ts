@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { ClientMessage, ContactDossier, IntroSummary, ServerMessage } from "./index";
+import type { ClientMessage, ContactDossier, ServerMessage } from "./index";
 import {
   encodeMessage,
   FIXTURE_BRIEF,
@@ -28,23 +28,12 @@ const elena: ContactDossier = {
   sources: ["telegram", "notion", "gmail", "calendar"],
 };
 
-const pendingIntro: IntroSummary = {
-  id: "intro_1",
-  personAName: "Elena Petrova",
-  personBName: "Alex Chen",
-  context: "Even G2 distribution",
-  status: "PENDING_OPT_IN",
-  updatedAt: "2026-11-25T10:05:00.000Z",
-};
-
 const clientMessages: ByType<ClientMessage> = {
   hello: { type: "hello", protocol: 1, deviceToken: "dev_abc" },
-  lookup: { type: "lookup", query: "Elena from TonX" },
-  utterance: { type: "utterance", text: "Intro Elena to Alex about G2 distribution" },
+  utterance: { type: "utterance", text: "Elena from TonX, I want a Demo Day slot" },
   audio_start: { type: "audio_start" },
   audio_stop: { type: "audio_stop" },
-  open_dossier: { type: "open_dossier", contactId: "c_elena" },
-  execute: { type: "execute", planId: "plan_1", itemIds: ["opt_in", "log"] },
+  execute: { type: "execute", planId: "plan_1", itemIds: ["tg", "log"] },
   discard: { type: "discard", planId: "plan_1" },
   live_start: { type: "live_start", briefId: "brief-elena-volkova" },
   live_stop: { type: "live_stop" },
@@ -57,8 +46,6 @@ const serverMessages: ByType<ServerMessage> = {
     type: "snapshot",
     radar: {
       nextUp: { startsAtIso: "2026-11-25T11:00:00+04:00", dossier: elena },
-      pendingIntros: [pendingIntro],
-      connectedToday: 2,
       recent: [
         {
           conversationId: "conv-elena-volkova",
@@ -71,24 +58,23 @@ const serverMessages: ByType<ServerMessage> = {
       ],
     },
   },
-  transcript: { type: "transcript", text: "Intro Elena", final: false },
-  dossier: { type: "dossier", dossier: elena },
+  transcript: { type: "transcript", text: "Elena from", final: false },
   plan: {
     type: "plan",
     plan: {
       id: "plan_1",
-      kind: "WARM_INTRO",
-      title: "Intro Elena to Alex",
+      kind: "FOLLOW_UP",
+      title: "Follow up with Elena",
       items: [
         {
-          id: "opt_in",
+          id: "tg",
           enabled: true,
-          action: { kind: "TG_OPT_IN", to: "alexchen", text: "Want intro to Elena (TonX)?" },
+          action: { kind: "TG_MESSAGE", to: "elena_tonx", text: "Great chat. Deck attached." },
         },
         {
           id: "log",
           enabled: true,
-          action: { kind: "NOTION_LOG_INTRO", summary: "Elena <-> Alex, pending opt-in" },
+          action: { kind: "NOTION_SAVE_CONTACT", name: "Elena (TonX)", note: "Wants the deck" },
         },
       ],
     },
@@ -97,11 +83,10 @@ const serverMessages: ByType<ServerMessage> = {
     type: "executed",
     planId: "plan_1",
     results: [
-      { itemId: "opt_in", ok: true },
+      { itemId: "tg", ok: true },
       { itemId: "log", ok: false, detail: "Notion timed out" },
     ],
   },
-  intro_update: { type: "intro_update", intro: { ...pendingIntro, status: "CONNECTED" } },
   error: { type: "error", code: "not_found", message: "No contact c_nope" },
   research_progress: { type: "research_progress", step: "people", status: "done", detail: "" },
   brief: { type: "brief", brief: FIXTURE_BRIEF },
@@ -195,8 +180,6 @@ describe("rejects without throwing", () => {
         type: "snapshot",
         radar: {
           nextUp: null,
-          pendingIntros: [],
-          connectedToday: 0,
           recent: Array.from({ length: 6 }, (_, i) => ({
             conversationId: `conv-${i}`,
             personName: "Elena Volkova",

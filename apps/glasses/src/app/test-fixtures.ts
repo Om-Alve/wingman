@@ -3,7 +3,6 @@ import {
   type ContactDossier,
   FIXTURE_CONTACTS,
   fixtureRadar,
-  type IntroSummary,
   type RadarSnapshot,
 } from "@backchannel/shared";
 import type { AppState, Screen } from "./state";
@@ -21,33 +20,24 @@ function fixtureContact(id: string): ContactDossier {
 export const ELENA = fixtureContact("elena-volkova");
 export const ALEX = fixtureContact("alex-chen");
 
-function fixtureIntro(index: number): IntroSummary {
-  const intro = RADAR.pendingIntros[index];
-  if (intro === undefined) throw new Error(`no fixture intro ${index}`);
-  return intro;
-}
-
-export const ELENA_ALEX = fixtureIntro(0);
-export const MAYA_ELENA = fixtureIntro(1);
-
-export const INTRO_PLAN: ActionPlan = {
+export const FOLLOW_UP_PLAN: ActionPlan = {
   id: "plan-1",
-  kind: "WARM_INTRO",
-  title: "Intro Elena to Alex",
+  kind: "FOLLOW_UP",
+  title: "Follow up with Elena",
   items: [
     {
-      id: "opt-in",
+      id: "message",
       enabled: true,
       action: {
-        kind: "TG_OPT_IN",
-        to: "alexchen",
-        text: "Want an intro to Elena (TonX) re: Even G2 distribution?",
+        kind: "TG_MESSAGE",
+        to: "elena_tonx",
+        text: "Great meeting you, Elena. Here is our deck for the Demo Day slot.",
       },
     },
     {
-      id: "log",
+      id: "save",
       enabled: true,
-      action: { kind: "NOTION_LOG_INTRO", summary: "Elena <-> Alex (Pending)" },
+      action: { kind: "NOTION_SAVE_CONTACT", name: "Elena Volkova", note: "send the deck" },
     },
   ],
 };
@@ -59,7 +49,6 @@ export function stateOn(screen: Screen, overrides: Partial<AppState> = {}): AppS
     screen,
     link: "online",
     notice: null,
-    resolvedIntroIds: [],
     dismissedResearch: false,
     ...overrides,
   };

@@ -2,7 +2,6 @@ import {
   type ActionPlan,
   BRIEF_LIMITS,
   type Brief,
-  type ContactDossier,
   CUE_MAX_CHARS,
   DEBRIEF_LIMITS,
   type Debrief,
@@ -17,7 +16,6 @@ import { diffPage } from "../display/page-spec";
 import { render } from "./render";
 import type {
   AppState,
-  BaseScreen,
   BriefScreen,
   CountdownScreen,
   DebriefScreen,
@@ -27,7 +25,7 @@ import type {
   ResearchingScreen,
   Screen,
 } from "./state";
-import { ALEX, ELENA, INTRO_PLAN, NO_MEETING, NOW_MS, RADAR, stateOn } from "./test-fixtures";
+import { FOLLOW_UP_PLAN, NO_MEETING, NOW_MS, RADAR, stateOn } from "./test-fixtures";
 import { BODY_LINES, LINE_CHARS } from "./text";
 
 function lens(state: AppState) {
@@ -35,36 +33,25 @@ function lens(state: AppState) {
   return { title, body: body?.split("\n"), hint };
 }
 
-const dossierOf = (dossier: ContactDossier, page = 0): BaseScreen => ({
-  kind: "dossier",
-  dossier,
-  page,
-});
-
 describe("radar", () => {
-  test("shows the next meeting, the status line, and the menu", () => {
+  test("shows the next meeting and the menu", () => {
     expect(lens(stateOn({ kind: "radar", cursor: 0 }))).toEqual({
       title: "BACKCHANNEL - RADAR",
       body: [
         "NEXT (8m): ALEX CHEN - SEQUOIA",
         'Last TG Oct 12: "send traction"',
-        "2 pending intros - 5 connected today",
-        "> Open Alex dossier",
-        "  Speak",
+        "> Speak",
         "  Scan badge",
-        "  Pending intros (2)",
       ],
       hint: "Tap open  Hold speak  2xTap exit",
     });
   });
 
   test("without a next meeting the first two lines collapse into one", () => {
-    expect(lens(stateOn({ kind: "radar", cursor: 2 }, { radar: NO_MEETING })).body).toEqual([
+    expect(lens(stateOn({ kind: "radar", cursor: 1 }, { radar: NO_MEETING })).body).toEqual([
       "No meeting coming up",
-      "2 pending intros - 5 connected today",
       "  Speak",
-      "  Scan badge",
-      "> Pending intros (2)",
+      "> Scan badge",
     ]);
   });
 
@@ -84,58 +71,8 @@ describe("radar", () => {
   });
 });
 
-describe("intros", () => {
-  test("lists each pending intro with the cursor", () => {
-    expect(lens(stateOn({ kind: "intros", cursor: 1 }))).toEqual({
-      title: "PENDING INTROS (2)",
-      body: ["  Elena <-> Alex: G2 distribution", "> Maya <-> Elena: Demo Day slot"],
-      hint: "2xTap back",
-    });
-  });
-
-  test("an empty list says so", () => {
-    const radar = { ...RADAR, pendingIntros: [] };
-    expect(lens(stateOn({ kind: "intros", cursor: 0 }, { radar }))).toEqual({
-      title: "PENDING INTROS (0)",
-      body: ["No pending intros"],
-      hint: "2xTap back",
-    });
-  });
-});
-
-describe("dossier", () => {
-  test("page 1 is the summary card", () => {
-    expect(lens(stateOn(dossierOf(ELENA)))).toEqual({
-      title: "ELENA VOLKOVA - TONX (Head of Ecosystem) [TG CRM]",
-      body: [
-        'Last TG Nov 2: "Let\'s sync in Dubai on G2 apps"',
-        "Mutual: @alexchen, @maya | Open ask: Demo Day slot",
-        "Note: Prefers Telegram over email",
-      ],
-      hint: "Tap speak  Scroll older  2xTap back  1/2",
-    });
-  });
-
-  test("page 2 lists older touchpoints", () => {
-    expect(lens(stateOn(dossierOf(ALEX, 1)))).toEqual({
-      title: "ALEX CHEN - SEQUOIA (Partner) [TG MAIL]",
-      body: ['Gmail Sep 28: "Re: Backchannel deck"', 'TG Sep 3: "Ping me after Demo Day"'],
-      hint: "Tap speak  Scroll older  2xTap back  2/2",
-    });
-  });
-
-  test("a contact with no older touchpoints has one page and no scroll hint", () => {
-    const bare: ContactDossier = { ...ALEX, touchpoints: [], mutuals: [], hooks: [], sources: [] };
-    expect(lens(stateOn(dossierOf(bare)))).toEqual({
-      title: "ALEX CHEN - SEQUOIA (Partner)",
-      body: ['Last TG Oct 12: "send traction"'],
-      hint: "Tap speak  2xTap back",
-    });
-  });
-});
-
 describe("scanning", () => {
-  const scanning: Screen = { kind: "scanning", returnTo: { kind: "radar", cursor: 2 } };
+  const scanning: Screen = { kind: "scanning", returnTo: { kind: "radar", cursor: 1 } };
 
   test("asks the wearer to point the phone at the code", () => {
     expect(lens(stateOn(scanning))).toEqual({
@@ -146,7 +83,7 @@ describe("scanning", () => {
   });
 
   test("uses the radar page's boxes, so opening it is a text upgrade", () => {
-    const radar = render(stateOn({ kind: "radar", cursor: 2 }));
+    const radar = render(stateOn({ kind: "radar", cursor: 1 }));
     const page = render(stateOn(scanning));
     expect(page.captureId).toBe(radar.captureId);
     expect(page.texts.map(({ content: _, ...box }) => box)).toEqual([
@@ -869,25 +806,25 @@ const DEBRIEF: ActionPlan = {
 };
 
 describe("preview", () => {
-  test("an intro plan shows Send, both items, and the opt-in text", () => {
-    expect(lens(stateOn(previewOf(INTRO_PLAN)))).toEqual({
-      title: "INTRO PREVIEW",
+  test("a follow-up plan shows Send, both items, and the message text", () => {
+    expect(lens(stateOn(previewOf(FOLLOW_UP_PLAN)))).toEqual({
+      title: "FOLLOW-UP PREVIEW",
       body: [
         "> Send (5s undo)",
-        "  [x] TG opt-in -> @alexchen",
-        "  [x] Notion: Elena <-> Alex (Pending)",
-        '"Want an intro to Elena (TonX) re: Even G2',
-        'distribution?"',
+        "  [x] TG msg -> @elena_tonx",
+        "  [x] Notion: save Elena Volkova",
+        '"Great meeting you, Elena. Here is our deck for the Demo',
+        'Day slot."',
       ],
       hint: "Tap select  Hold 2s send  2xTap cancel",
     });
   });
 
   test("an unchecked item shows an empty box and its text is not quoted", () => {
-    expect(lens(stateOn(previewOf(togglePlanItem(INTRO_PLAN, "opt-in"), 1))).body).toEqual([
+    expect(lens(stateOn(previewOf(togglePlanItem(FOLLOW_UP_PLAN, "message"), 1))).body).toEqual([
       "  Send (5s undo)",
-      "> [ ] TG opt-in -> @alexchen",
-      "  [x] Notion: Elena <-> Alex (Pending)",
+      "> [ ] TG msg -> @elena_tonx",
+      "  [x] Notion: save Elena Volkova",
     ]);
   });
 
@@ -907,7 +844,9 @@ describe("preview", () => {
   });
 
   test("a notice replaces the hint", () => {
-    expect(lens(stateOn(previewOf(INTRO_PLAN), { notice: "Cancelled" })).hint).toBe("Cancelled");
+    expect(lens(stateOn(previewOf(FOLLOW_UP_PLAN), { notice: "Cancelled" })).hint).toBe(
+      "Cancelled",
+    );
   });
 
   test("a debrief plan labels every coach action", () => {
@@ -950,7 +889,7 @@ describe("preview", () => {
 });
 
 describe("countdown", () => {
-  const ACTIONS = ["-> TG opt-in -> @alexchen", "-> Notion: Elena <-> Alex (Pending)"];
+  const ACTIONS = ["-> TG msg -> @elena_tonx", "-> Notion: save Elena Volkova"];
 
   test.each([
     [5000, "SENDING IN 5s", "[##########]"],
@@ -959,7 +898,7 @@ describe("countdown", () => {
     [1, "SENDING IN 1s", "[#---------]"],
     [0, "SENDING IN 1s", "[----------]"],
   ])("%i ms left reads %s with %s", (remainingMs, title, bar) => {
-    expect(lens(stateOn(countdownOf(INTRO_PLAN, remainingMs)))).toEqual({
+    expect(lens(stateOn(countdownOf(FOLLOW_UP_PLAN, remainingMs)))).toEqual({
       title,
       body: [bar, ...ACTIONS],
       hint: "ANY INPUT = CANCEL",
@@ -978,9 +917,6 @@ describe("countdown", () => {
 
 const EVERY_SCREEN: Screen[] = [
   { kind: "radar", cursor: 0 },
-  { kind: "intros", cursor: 1 },
-  dossierOf(ELENA, 0),
-  dossierOf(ALEX, 1),
   { kind: "listening", phase: "recording", transcript: "", returnTo: { kind: "radar", cursor: 0 } },
   {
     kind: "listening",
@@ -988,11 +924,11 @@ const EVERY_SCREEN: Screen[] = [
     transcript: "Elena from TonX",
     returnTo: { kind: "radar", cursor: 0 },
   },
-  previewOf(INTRO_PLAN),
+  previewOf(FOLLOW_UP_PLAN),
   previewOf(FOLLOW_UP, 4),
-  countdownOf(INTRO_PLAN, 5000),
-  countdownOf(INTRO_PLAN, 0),
-  { kind: "scanning", returnTo: { kind: "radar", cursor: 2 } },
+  countdownOf(FOLLOW_UP_PLAN, 5000),
+  countdownOf(FOLLOW_UP_PLAN, 0),
+  { kind: "scanning", returnTo: { kind: "radar", cursor: 1 } },
   researchingOf(SOURCES_STARTED),
   briefOf(FIXTURE_BRIEF, 0),
   briefOf(FIXTURE_BRIEF, 3),
@@ -1018,34 +954,24 @@ test("every screen uses the same boxes, so any change between screens is a text 
   }
 });
 
-test("very long names, touchpoints, and transcripts never exceed the line budget", () => {
+test("very long names, plans, and transcripts never exceed the line budget", () => {
   const long = (word: string) => Array.from({ length: 30 }, () => word).join(" ");
-  const huge: ContactDossier = {
-    ...ELENA,
-    name: long("Maximiliana"),
-    company: long("Conglomerate"),
-    role: long("Director"),
-    lastTouchpoint: long("touchpoint"),
-    mutuals: Array.from({ length: 20 }, (_, i) => `mutual_handle_${i}`),
-    hooks: [long("hook")],
-    note: long("note"),
-    touchpoints: Array.from({ length: 30 }, (_, i) => `${i} ${long("older")}`),
-  };
+  const nextUp = RADAR.nextUp;
+  if (nextUp === null) throw new Error("the fixture radar has a next meeting");
   const radar = {
     ...RADAR,
-    nextUp: { startsAtIso: RADAR.nextUp?.startsAtIso ?? "", dossier: huge },
-    pendingIntros: Array.from({ length: 12 }, (_, i) => ({
-      ...RADAR.pendingIntros[0],
-      id: `intro-${i}`,
-      personAName: long("Bartholomew"),
-      personBName: "Alex Chen",
-      context: long("context"),
-      status: "PENDING_OPT_IN" as const,
-      updatedAt: "2026-11-25T09:00:00.000Z",
-    })),
+    nextUp: {
+      startsAtIso: nextUp.startsAtIso,
+      dossier: {
+        ...nextUp.dossier,
+        name: long("Maximiliana"),
+        company: long("Conglomerate"),
+        lastTouchpoint: long("touchpoint"),
+      },
+    },
   };
   const longPlan: ActionPlan = {
-    ...INTRO_PLAN,
+    ...FOLLOW_UP_PLAN,
     items: Array.from({ length: 9 }, (_, i) => ({
       id: `item-${i}`,
       enabled: true,
@@ -1056,15 +982,12 @@ test("very long names, touchpoints, and transcripts never exceed the line budget
     previewOf(longPlan, 8),
     previewOf({ ...longPlan, items: longPlan.items.slice(0, 2) }),
     countdownOf(longPlan, 3000),
-    { kind: "radar", cursor: 2 },
-    { kind: "intros", cursor: 11 },
-    dossierOf(huge, 0),
-    dossierOf(huge, 2),
+    { kind: "radar", cursor: 1 },
     {
       kind: "listening",
       phase: "thinking",
       transcript: long("transcript"),
-      returnTo: dossierOf(huge),
+      returnTo: { kind: "radar", cursor: 0 },
     },
   ];
   for (const screen of screens) {
@@ -1077,11 +1000,6 @@ test("very long names, touchpoints, and transcripts never exceed the line budget
       expect(line.length).toBeLessThanOrEqual(LINE_CHARS);
     }
   }
-  expect(
-    render(stateOn({ kind: "intros", cursor: 11 }, { radar }))
-      .texts[1]?.content.split("\n")
-      .at(-1),
-  ).toBe("> Bartholomew <-> Alex: context context context conte...");
 });
 
 describe("link status", () => {
@@ -1096,7 +1014,8 @@ describe("link status", () => {
   });
 
   test("unpaired hides any screen and any notice", () => {
-    expect(lens(stateOn(dossierOf(ALEX), { link: "unpaired", notice: "Cancelled" }))).toEqual({
+    const brief: Screen = { kind: "brief", brief: FIXTURE_BRIEF, page: 1, returnTo: radarScreen };
+    expect(lens(stateOn(brief, { link: "unpaired", notice: "Cancelled" }))).toEqual({
       title: "BACKCHANNEL",
       body: ["Not paired.", "Open Backchannel on your phone", "and enter your pairing code."],
       hint: "",
@@ -1111,21 +1030,17 @@ describe("link status", () => {
         body: [
           "NEXT (8m): ALEX CHEN - SEQUOIA",
           'Last TG Oct 12: "send traction"',
-          "2 pending intros - 5 connected today",
-          "> Open Alex dossier",
-          "  Speak",
+          "> Speak",
           "  Scan badge",
-          "  Pending intros (2)",
         ],
         hint: "Offline. Reconnecting...",
       });
     },
   );
 
-  test("offline on a dossier replaces its hint too", () => {
-    expect(lens(stateOn(dossierOf(ALEX), { link: "offline" })).hint).toBe(
-      "Offline. Reconnecting...",
-    );
+  test("offline on a brief replaces its hint too", () => {
+    const brief: Screen = { kind: "brief", brief: FIXTURE_BRIEF, page: 1, returnTo: radarScreen };
+    expect(lens(stateOn(brief, { link: "offline" })).hint).toBe("Offline. Reconnecting...");
   });
 
   test("a notice wins over the offline hint", () => {

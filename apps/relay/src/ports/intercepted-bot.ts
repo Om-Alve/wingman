@@ -77,25 +77,3 @@ export function textUpdate(from: User, text: string): Update {
     },
   };
 }
-
-export function callbackUpdate(
-  from: User,
-  data: string,
-  card: { messageId: number; text: string },
-): Update {
-  return {
-    update_id: nextUpdateId++,
-    callback_query: {
-      id: "cb_1",
-      from,
-      chat_instance: "ci_1",
-      data,
-      message: {
-        message_id: card.messageId,
-        date: DATE,
-        chat: { id: from.id, type: "private", first_name: from.first_name },
-        text: card.text,
-      },
-    },
-  };
-}

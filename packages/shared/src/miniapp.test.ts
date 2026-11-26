@@ -6,7 +6,6 @@ import {
   ConversationResponseSchema,
   ConversationsResponseSchema,
   FIXTURE_CONTACTS,
-  IntrosResponseSchema,
   MeResponseSchema,
   MINIAPP_PATHS,
   miniappContactPath,
@@ -66,7 +65,6 @@ test("paths are the literal relay routes", () => {
     contacts: "/miniapp/api/contacts",
     contact: "/miniapp/api/contacts/:id",
     demoContacts: "/miniapp/api/demo-contacts",
-    intros: "/miniapp/api/intros",
     conversations: "/miniapp/api/conversations",
     conversation: "/miniapp/api/conversations/:id",
     playbook: "/miniapp/api/playbook",
@@ -84,15 +82,6 @@ const VALID_ME = {
   adapters: { telegram: "live", crm: "fake" },
   devices: { count: 1, lastSeenAtIso: "2026-11-25T10:00:00.000Z" },
   botUsername: "backchannel_demo_bot",
-};
-
-const INTRO = {
-  id: "intro-1",
-  personAName: "Elena Volkova",
-  personBName: "Alex Chen",
-  context: "G2 distribution",
-  status: "PENDING_OPT_IN",
-  updatedAt: "2026-11-25T10:00:00.000Z",
 };
 
 test("MeResponseSchema accepts a full body and rejects an unknown adapter mode", () => {
@@ -128,13 +117,6 @@ test("ContactResponseSchema wraps one contact", () => {
 test("OkResponseSchema only accepts ok true", () => {
   expect(OkResponseSchema.safeParse({ ok: true }).success).toBe(true);
   expect(OkResponseSchema.safeParse({ ok: false }).success).toBe(false);
-});
-
-test("IntrosResponseSchema checks the intro status", () => {
-  expect(IntrosResponseSchema.safeParse({ ok: true, intros: [INTRO] }).success).toBe(true);
-  expect(
-    IntrosResponseSchema.safeParse({ ok: true, intros: [{ ...INTRO, status: "SENT" }] }).success,
-  ).toBe(false);
 });
 
 const SUMMARY = {

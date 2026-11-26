@@ -6,17 +6,16 @@ import type {
   PlanItem,
   ServerMessage,
 } from "@backchannel/shared";
+import { parseTelegramHandle } from "@backchannel/shared";
 import type { BriefIntent } from "../briefs/service";
 import type { CalendarPort } from "../ports/calendar";
 import { type FollowUpMeeting, firstName, type LlmPort } from "../ports/llm";
 import type { ContactStore } from "../stores/contacts";
-import type { IntroStore } from "../stores/intros";
 import type { PlanStore } from "../stores/plans";
 
 export type IntentServiceDeps = {
   llm: LlmPort;
   contacts: ContactStore;
-  intros: IntroStore;
   plans: PlanStore;
   calendar: CalendarPort;
   newId: () => string;
@@ -63,8 +62,20 @@ function messageItems({ telegramHandle }: ContactDossier, text: string): PlanIte
   ];
 }
 
+// A lone @handle is what the badge scan sends.
+function loneHandle(transcript: string): string | null {
+  const text = transcript.trim();
+  return text.startsWith("@") ? parseTelegramHandle(text) : null;
+}
+
+export function handleBrief(contact: ContactDossier | null, transcript: string): BriefIntent {
+  return contact === null
+    ? { kind: "BRIEF", person: transcript.trim(), company: "", goal: "" }
+    : { kind: "BRIEF", person: contact.name, company: contact.company, goal: "" };
+}
+
 export function createIntentService(deps: IntentServiceDeps): IntentService {
-  const { llm, contacts, intros, plans, calendar, newId, now, timeZone, deckUrl } = deps;
+  const { llm, contacts, plans, calendar, newId, now, timeZone, deckUrl } = deps;
 
   // A busy slot is still offered, switched off, so the wearer can see why and turn it back on.
   async function holdItems(uid: string, meeting: FollowUpMeeting | null): Promise<PlanItem[]> {
@@ -81,47 +92,6 @@ export function createIntentService(deps: IntentServiceDeps): IntentService {
   }
 
   const handlers: IntentHandlers = {
-    LOOKUP: async (uid, { query }) => {
-      const [dossier] = contacts.search(uid, query);
-      return dossier === undefined ? noMatch(query) : { type: "dossier", dossier };
-    },
-
-    WARM_INTRO: async (uid, { personA: nameA, personB: nameB, context }) => {
-      const [personA] = contacts.search(uid, nameA);
-      if (personA === undefined) return noMatch(nameA);
-      const [personB] = contacts.search(uid, nameB);
-      if (personB === undefined) return noMatch(nameB);
-      if (personA.id === personB.id) return error("bad_message", "Pick two different people");
-      if (personB.telegramHandle === undefined) {
-        return error("bad_message", `${firstName(personB)} has no Telegram handle`);
-      }
-
-      const optIn = await llm.draftOptIn({ personA, personB, context });
-      const intro = intros.createDraft({ requesterUid: uid, personA, personB, context });
-      const plan: ActionPlan = {
-        id: newId(),
-        kind: "WARM_INTRO",
-        title: `Intro ${firstName(personA)} -> ${firstName(personB)}`,
-        items: [
-          {
-            id: "tg_opt_in",
-            enabled: true,
-            action: { kind: "TG_OPT_IN", to: personB.telegramHandle, text: optIn },
-          },
-          {
-            id: "notion_log",
-            enabled: true,
-            action: {
-              kind: "NOTION_LOG_INTRO",
-              summary: `${firstName(personA)} <-> ${firstName(personB)} (Pending)`,
-            },
-          },
-        ],
-      };
-      plans.save({ uid, introId: intro.id, plan });
-      return { type: "plan", plan };
-    },
-
     FOLLOW_UP: async (uid, { person: name, asks }) => {
       const [person] = contacts.search(uid, name);
       if (person === undefined) return noMatch(name);
@@ -141,7 +111,7 @@ export function createIntentService(deps: IntentServiceDeps): IntentService {
           ...(await holdItems(uid, draft.meeting)),
         ],
       };
-      plans.save({ uid, introId: null, contactId: person.id, plan });
+      plans.save({ uid, contactId: person.id, plan });
       return { type: "plan", plan };
     },
 
@@ -164,6 +134,11 @@ export function createIntentService(deps: IntentServiceDeps): IntentService {
 
   return {
     async handleUtterance(uid, transcript, session) {
+      const handle = loneHandle(transcript);
+      if (handle !== null) {
+        session.startBrief(handleBrief(contacts.findByHandle(uid, handle), transcript));
+        return null;
+      }
       const knownPeople = contacts
         .listAll(uid)
         .slice(0, KNOWN_PEOPLE_LIMIT)
@@ -173,8 +148,7 @@ export function createIntentService(deps: IntentServiceDeps): IntentService {
     },
 
     discard(uid, planId) {
-      const discarded = plans.discard(uid, planId);
-      if (discarded !== null && discarded.introId !== null) intros.discardDraft(discarded.introId);
+      plans.discard(uid, planId);
     },
   };
 }

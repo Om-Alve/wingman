@@ -16,8 +16,6 @@ export type KnownPerson = { name: string; company: string };
 
 export type RouteIntentInput = { transcript: string; knownPeople: KnownPerson[] };
 
-export type DraftInput = { personA: ContactDossier; personB: ContactDossier; context: string };
-
 export type FollowUpInput = {
   person: ContactDossier;
   asks: string[];
@@ -32,8 +30,6 @@ export type FollowUpDraft = { message: string; note: string; meeting: FollowUpMe
 
 export interface LlmPort {
   routeIntent(input: RouteIntentInput): Promise<Intent>;
-  draftOptIn(input: DraftInput): Promise<string>;
-  draftIntro(input: DraftInput): Promise<string>;
   planFollowUp(input: FollowUpInput): Promise<FollowUpDraft>;
   writeBrief(input: BriefInput): Promise<BriefDraft>;
   // Null means no cue would help.
@@ -41,15 +37,15 @@ export interface LlmPort {
   debrief(input: DebriefInput): Promise<DebriefDraft>;
 }
 
-const DEFAULT_INTRO_CONTEXT = "a quick intro";
-
-const WARM_INTRO_PATTERN =
-  /^(?:introduce|intro|connect)\s+(.+?)\s+(?:to|with|and)\s+(.+?)(?:\s+(?:about|regarding|re|on):?\s+(.+))?$/i;
-
-const LOOKUP_PREFIX = /^(?:check|look up|lookup|who is|find)\s+/i;
+const PERSON_PREFIX = /^(?:check|look up|lookup|who is|find|brief me on)\s+/i;
+const PERSON_AT_COMPANY = /^(.+?)\s+(?:from|at|of)\s+(.+)$/i;
+// Without a company, only capitalized words or a handle read as a name, so stray speech stays
+// UNKNOWN.
+const NAME_WORD = /^(?:\p{Lu}[\p{L}'’.-]*|@\w+)$/u;
 
 // A separator only ends the person's name when the name before it is this short.
 const MAX_NAME_WORDS = 3;
+const MAX_COMPANY_WORDS = 4;
 
 type FollowUpLead = { prefix: RegExp; separator: RegExp | null };
 
@@ -100,12 +96,6 @@ export function firstName(contact: ContactDossier): string {
   return contact.name.split(/\s+/)[0] ?? contact.name;
 }
 
-function introduce(contact: ContactDossier): string {
-  const where =
-    contact.role === undefined ? contact.company : `${contact.role} at ${contact.company}`;
-  return `${firstName(contact)} (${where})`;
-}
-
 function cleanTranscript(transcript: string): string {
   return transcript.trim().replace(/[.?!]$/, "");
 }
@@ -123,6 +113,26 @@ function splitPerson(
   return { person: first.replace(/[,:.]$/, ""), rest: rest.join(" ") };
 }
 
+const wordCount = (text: string) => text.split(/\s+/).length;
+
+const trimmed = (text: string) => text.trim().replace(/[,.;:]+$/, "");
+
+function personBrief(person: string, company: string): Intent | null {
+  const name = trimmed(person);
+  if (name === "" || wordCount(name) > MAX_NAME_WORDS) return null;
+  return { kind: "BRIEF", person: name, company: trimmed(company), goal: "" };
+}
+
+function routePerson(text: string): Intent | null {
+  const named = text.replace(PERSON_PREFIX, "");
+  const atCompany = PERSON_AT_COMPANY.exec(named);
+  if (atCompany !== null) {
+    const [, person = "", company = ""] = atCompany;
+    return wordCount(company) <= MAX_COMPANY_WORDS ? personBrief(person, company) : null;
+  }
+  return named.split(/\s+/).every((word) => NAME_WORD.test(word)) ? personBrief(named, "") : null;
+}
+
 function routeFollowUp(text: string): Intent | null {
   for (const { prefix, separator } of FOLLOW_UP_LEADS) {
     const lead = prefix.exec(text);
@@ -133,9 +143,7 @@ function routeFollowUp(text: string): Intent | null {
       .split(ASK_SEPARATOR)
       .map((ask) => ask.trim())
       .filter((ask) => ask !== "");
-    return asks.length === 0
-      ? { kind: "LOOKUP", query: person }
-      : { kind: "FOLLOW_UP", person, asks };
+    return asks.length === 0 ? personBrief(person, "") : { kind: "FOLLOW_UP", person, asks };
   }
   return null;
 }
@@ -164,16 +172,10 @@ function routeBrief(text: string): Intent | null {
 function routeByRules(transcript: string): Intent {
   const text = cleanTranscript(transcript);
   if (text === "") return { kind: "UNKNOWN", transcript: text };
-
-  const intro = WARM_INTRO_PATTERN.exec(text);
-  if (intro !== null) {
-    const [, personA = "", personB = "", context = DEFAULT_INTRO_CONTEXT] = intro;
-    return { kind: "WARM_INTRO", personA, personB, context };
-  }
-
   return (
     routeFollowUp(text) ??
-    routeBrief(text) ?? { kind: "LOOKUP", query: text.replace(LOOKUP_PREFIX, "") }
+    routeBrief(text) ??
+    routePerson(text) ?? { kind: "UNKNOWN", transcript: text }
   );
 }
 
@@ -253,16 +255,6 @@ export function createRuleBasedLlm(): LlmPort {
   return {
     async routeIntent({ transcript }) {
       return routeByRules(transcript);
-    },
-    async draftOptIn({ personA, context }) {
-      return `Want an intro to ${firstName(personA)} (${personA.company}) re: ${context}?`;
-    },
-    async draftIntro({ personA, personB, context }) {
-      return [
-        `${firstName(personA)}, meet ${introduce(personB)}.`,
-        `${firstName(personB)}, meet ${introduce(personA)}.`,
-        `You two should talk about ${context}.`,
-      ].join(" ");
     },
     async planFollowUp(input) {
       return planFollowUpByRules(input);

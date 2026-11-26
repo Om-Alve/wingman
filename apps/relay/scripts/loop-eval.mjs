@@ -272,7 +272,6 @@ async function run() {
   const before = new Set((await playbookBlocks()).map((block) => block.id));
   const execution = createPlanExecution({
     plans: services.plans,
-    intros: services.intros,
     contacts: services.contacts,
     telegram: services.telegram,
     crm: timedCrm(services.crm),
@@ -282,7 +281,6 @@ async function run() {
     conversations: services.conversations,
     now: services.now,
     timeZone: services.timeZone,
-    notify: () => undefined,
     refreshRadar: async () => undefined,
   });
   const executed = await execution.execute(UID, plan.id, itemIds);

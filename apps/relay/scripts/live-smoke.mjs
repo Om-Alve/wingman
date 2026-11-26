@@ -8,6 +8,7 @@ import {
   request,
   runSmoke,
   startRelay,
+  untilBarrier,
 } from "./lib.mjs";
 
 const FRAME = new Uint8Array(3200);
@@ -37,16 +38,9 @@ async function collect(socket, count, label) {
   return messages;
 }
 
-// A lookup is answered at once, so everything that arrives before its dossier was already sent.
 async function drain(socket, waitMs) {
   await sleep(waitMs);
-  socket.send({ type: "lookup", query: "Elena" });
-  const arrived = [];
-  for (;;) {
-    const message = await socket.next("lookup after waiting");
-    if (message.type === "dossier") return arrived;
-    arrived.push(message);
-  }
+  return untilBarrier(socket, "barrier after waiting");
 }
 
 async function briefFor(socket, text) {

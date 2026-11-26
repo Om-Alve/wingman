@@ -1,4 +1,4 @@
-import type { ActionPlan, ContactDossier, Debrief, ServerMessage } from "@backchannel/shared";
+import type { ActionPlan, ContactDossier, Debrief } from "@backchannel/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { openDatabase } from "../db/database";
 import type { PendingDebrief } from "../debrief/service";
@@ -7,7 +7,6 @@ import { type CrmPort, createFakeCrm, type FakeCrm } from "../ports/crm";
 import { createFakeTelegram, type FakeTelegram, type TelegramPort } from "../ports/telegram";
 import { type ContactStore, createContactStore } from "../stores/contacts";
 import { type ConversationStore, createConversationStore } from "../stores/conversations";
-import { createIntroStore, type IntroStore } from "../stores/intros";
 import { createPlanStore, type PlanStore } from "../stores/plans";
 import { ELENA, fakeDeps, NO_DEBRIEFS, TIM_BRIEF } from "../testing";
 import { createPlanExecution, linkedinUrlOf, type PlanExecution } from "./execution";
@@ -56,27 +55,23 @@ const ELENA_AFTER_MESSAGE: ContactDossier = {
 };
 
 let contacts: ContactStore;
-let intros: IntroStore;
 let plans: PlanStore;
 let telegram: FakeTelegram;
 let crm: FakeCrm;
 let calendar: FakeCalendar;
-let notified: [string, ServerMessage][];
 let refreshed: string[];
 
 beforeEach(() => {
   const db = openDatabase(":memory:");
   const deps = fakeDeps(AT);
   contacts = createContactStore(db, deps);
-  intros = createIntroStore(db, deps);
   plans = createPlanStore(db, deps);
   telegram = createFakeTelegram({ reachable: ["elena_tonx"] });
   crm = createFakeCrm();
   calendar = createFakeCalendar({ now: deps.now });
-  notified = [];
   refreshed = [];
   contacts.upsert(UID, ELENA);
-  plans.save({ uid: UID, introId: null, contactId: ELENA.id, plan: PLAN });
+  plans.save({ uid: UID, contactId: ELENA.id, plan: PLAN });
 });
 
 afterEach(() => {
@@ -89,16 +84,12 @@ function execution(
   return createPlanExecution({
     ...NO_DEBRIEFS,
     plans,
-    intros,
     contacts,
     telegram: overrides.telegram ?? telegram,
     crm: overrides.crm ?? crm,
     calendar,
     now: () => new Date(AT),
     timeZone: "Asia/Dubai",
-    notify: (uid, message) => {
-      notified.push([uid, message]);
-    },
     refreshRadar:
       overrides.refreshRadar ??
       (async (uid) => {
@@ -139,7 +130,6 @@ describe("execute a follow-up", () => {
     ]);
     expect(elena()).toEqual({ ...ELENA_AFTER_MESSAGE, notionPageId: "person_1", note: NOTE });
     expect(refreshed).toEqual([UID]);
-    expect(notified).toEqual([]);
   });
 
   test("runs only the selected items", async () => {
@@ -181,7 +171,7 @@ describe("TG_MESSAGE", () => {
       ],
     };
     contacts.upsert(UID, { ...ELENA, sources: ["notion"] });
-    plans.save({ uid: UID, introId: null, contactId: ELENA.id, plan });
+    plans.save({ uid: UID, contactId: ELENA.id, plan });
     await execution().execute(UID, "p_2", ["tg_message"]);
     expect(elena()).toEqual({
       ...ELENA_AFTER_MESSAGE,
@@ -280,7 +270,7 @@ describe("execute failures", () => {
   });
 
   test("a plan whose contact is gone fails each follow-up item", async () => {
-    plans.save({ uid: UID, introId: null, contactId: "zed", plan: { ...PLAN, id: "p_3" } });
+    plans.save({ uid: UID, contactId: "zed", plan: { ...PLAN, id: "p_3" } });
     expect(await execution().execute(UID, "p_3", ALL)).toEqual({
       type: "executed",
       planId: "p_3",
@@ -382,13 +372,12 @@ describe("debrief plans", () => {
     dropped = [];
     invalidated = 0;
     conversations = createConversationStore(openDatabase(":memory:"));
-    plans.save({ uid: UID, introId: null, plan: PLAN });
+    plans.save({ uid: UID, plan: PLAN });
   });
 
   function debriefExecution(overrides: { telegram?: TelegramPort; crm?: CrmPort } = {}) {
     return createPlanExecution({
       plans,
-      intros,
       contacts,
       telegram: overrides.telegram ?? telegram,
       crm: overrides.crm ?? crm,
@@ -408,7 +397,6 @@ describe("debrief plans", () => {
       conversations,
       now: () => new Date(AT),
       timeZone: "Asia/Dubai",
-      notify: () => undefined,
       refreshRadar: async (uid) => {
         refreshed.push(uid);
       },

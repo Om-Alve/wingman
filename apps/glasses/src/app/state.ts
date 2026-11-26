@@ -1,7 +1,6 @@
 import type {
   ActionPlan,
   Brief,
-  ContactDossier,
   Cue,
   Debrief,
   PlanItem,
@@ -10,8 +9,6 @@ import type {
   ResearchStep,
   Speaker,
 } from "@backchannel/shared";
-import { BODY_LINES } from "./text";
-
 export const COUNTDOWN_MS = 5000;
 export const BRIEF_PAGES = 4;
 export const HOLD_TO_SEND_MS = 2000;
@@ -25,8 +22,6 @@ export const WRAPPING_TIMEOUT_MS = 45_000;
 export type LinkStatus = "fixture" | "unpaired" | "connecting" | "online" | "offline";
 
 export type RadarScreen = { kind: "radar"; cursor: number };
-export type IntrosScreen = { kind: "intros"; cursor: number };
-export type DossierScreen = { kind: "dossier"; dossier: ContactDossier; page: number };
 export type BriefScreen = { kind: "brief"; brief: Brief; page: number; returnTo: BaseScreen };
 // The preview of its plan returns here, so a cancelled save is not a lost debrief.
 export type DebriefScreen = {
@@ -36,7 +31,7 @@ export type DebriefScreen = {
   page: number;
   discardArmedAtMs: number | null;
 };
-export type BaseScreen = RadarScreen | IntrosScreen | DossierScreen | BriefScreen | DebriefScreen;
+export type BaseScreen = RadarScreen | BriefScreen | DebriefScreen;
 export type ResearchEntry = { step: ResearchStep; status: ResearchStatus; detail: string };
 export type ResearchingScreen = {
   kind: "researching";
@@ -100,8 +95,6 @@ export type AppState = {
   screen: Screen;
   link: LinkStatus;
   notice: string | null;
-  // Intros already seen CONNECTED or DECLINED, so a repeated update is a no-op.
-  resolvedIntroIds: readonly string[];
   // The wearer cancelled a research run. Progress carries no run id, so the rest of that run,
   // up to its brief or an error, is dropped instead of reopening the researching screen.
   dismissedResearch: boolean;
@@ -109,18 +102,9 @@ export type AppState = {
 
 export type PreviewRow = { kind: "send" } | { kind: "item"; item: PlanItem };
 
-export type RadarItem =
-  | { kind: "open"; dossier: ContactDossier }
-  | { kind: "speak" }
-  | { kind: "scan" }
-  | { kind: "intros"; count: number };
+export type RadarItem = { kind: "speak" } | { kind: "scan" };
 
-export const EMPTY_RADAR: RadarSnapshot = {
-  nextUp: null,
-  pendingIntros: [],
-  connectedToday: 0,
-  recent: [],
-};
+export const EMPTY_RADAR: RadarSnapshot = { nextUp: null, recent: [] };
 
 export function initialState(nowMs: number, link: LinkStatus): AppState {
   return {
@@ -129,7 +113,6 @@ export function initialState(nowMs: number, link: LinkStatus): AppState {
     screen: { kind: "radar", cursor: 0 },
     link,
     notice: null,
-    resolvedIntroIds: [],
     dismissedResearch: false,
   };
 }
@@ -149,8 +132,6 @@ export function micOpen(screen: Screen): boolean {
     case "live":
       return screen.phase !== "ending";
     case "radar":
-    case "intros":
-    case "dossier":
     case "brief":
     case "researching":
     case "preview":
@@ -171,8 +152,6 @@ export function shouldForwardAudio(state: AppState): boolean {
 export function baseOf(screen: Screen): BaseScreen {
   switch (screen.kind) {
     case "radar":
-    case "intros":
-    case "dossier":
     case "brief":
     case "debrief":
       return screen;
@@ -197,14 +176,8 @@ export function debriefPages(debrief: Debrief): DebriefPage[] {
   ];
 }
 
-export function radarMenu(radar: RadarSnapshot): RadarItem[] {
-  const open: RadarItem[] = radar.nextUp ? [{ kind: "open", dossier: radar.nextUp.dossier }] : [];
-  return [
-    ...open,
-    { kind: "speak" },
-    { kind: "scan" },
-    { kind: "intros", count: radar.pendingIntros.length },
-  ];
+export function radarMenu(_radar: RadarSnapshot): RadarItem[] {
+  return [{ kind: "speak" }, { kind: "scan" }];
 }
 
 export function firstName(fullName: string): string {
@@ -213,22 +186,13 @@ export function firstName(fullName: string): string {
 
 export function radarItemLabel(item: RadarItem): string {
   switch (item.kind) {
-    case "open":
-      return `Open ${firstName(item.dossier.name)} dossier`;
     case "speak":
       return "Speak";
     case "scan":
       return "Scan badge";
-    case "intros":
-      return `Pending intros (${item.count})`;
   }
 }
 
 export function clampCursor(cursor: number, length: number): number {
   return Math.max(0, Math.min(cursor, length - 1));
-}
-
-// The first dossier page is the summary; each later page lists one body's worth of touchpoints.
-export function dossierPageCount(dossier: ContactDossier): number {
-  return 1 + Math.ceil(dossier.touchpoints.length / BODY_LINES);
 }

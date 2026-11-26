@@ -24,8 +24,6 @@ const DEMO_USER = { uid: "demo", name: "Demo Wearer" } as const;
 
 const PairBodySchema = z.object({ code: z.string() });
 
-const OptInAnswerBodySchema = z.object({ introId: z.string(), accepted: z.boolean() });
-
 const SttScriptBodySchema = z.object({ transcripts: z.array(z.string()) });
 
 const DebriefLessonsBodySchema = z.object({ lessons: z.array(z.string().trim().min(1)).max(2) });
@@ -86,18 +84,6 @@ export function createApp({
   const fakeTelegram = services.adapterModes.telegram === "fake" ? services.fakes.telegram : null;
   if (devRoutes && fakeTelegram !== null) {
     app.get("/dev/telegram/outbox", (c) => c.json({ ok: true, outbox: fakeTelegram.outbox }));
-
-    app.post("/dev/telegram/answer", async (c) => {
-      const body = OptInAnswerBodySchema.safeParse(await c.req.json().catch(() => null));
-      if (!body.success) return c.json({ ok: false, error: "bad_request" }, 400);
-      const { reply } = await fakeTelegram.answer(body.data.introId, body.data.accepted);
-      return c.json({ ok: true, reply });
-    });
-
-    const fakeCrm = services.fakes.crm;
-    if (fakeCrm !== null) {
-      app.get("/dev/crm/rows", (c) => c.json({ ok: true, rows: fakeCrm.rows }));
-    }
   }
 
   const fakeStt = services.adapterModes.stt === "fake" ? services.fakes.stt : null;

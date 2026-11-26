@@ -8,7 +8,7 @@ const BORIS: ContactDossier = {
   id: "c_boris",
   name: "Boris Ivanov",
   company: "TonX",
-  lastTouchpoint: "Intro call",
+  lastTouchpoint: "First call",
   mutuals: [],
   hooks: [],
   touchpoints: [],

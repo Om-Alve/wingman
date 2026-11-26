@@ -2,7 +2,7 @@ import type { Intent } from "@backchannel/shared";
 import { afterEach, beforeEach, describe, expect, type MockInstance, test, vi } from "vitest";
 import { type BriefDraft, writeBriefByRules } from "../briefs/draft";
 import { type DebriefDraft, type DebriefInput, debriefByRules } from "../debrief/draft";
-import { ALEX, ELENA, TIM_BRIEF, TIM_BRIEF_INPUT, TIM_POST, TIM_PROFILE_FINDING } from "../testing";
+import { ELENA, TIM_BRIEF, TIM_BRIEF_INPUT, TIM_POST, TIM_PROFILE_FINDING } from "../testing";
 import { tidy } from "../text";
 import { CUE_SYSTEM, type CueInput, cueUserMessage } from "./cue";
 import {
@@ -81,7 +81,7 @@ afterEach(() => {
 
 describe("Claude routeIntent request", () => {
   test("asks for the route_intent tool without forcing it and sends the known people and the transcript", async () => {
-    const client = answering(toolCall({ kind: "LOOKUP", query: "Elena Volkova" }));
+    const client = answering(toolCall({ kind: "BRIEF", person: "Elena Volkova", company: "TonX" }));
     await claude(client).routeIntent({ transcript: "Alina from tonics", knownPeople: KNOWN });
 
     expect(client.calls).toHaveLength(1);
@@ -108,21 +108,21 @@ describe("Claude routeIntent request", () => {
   });
 
   test("says so when the wearer has no known people", async () => {
-    const client = answering(toolCall({ kind: "LOOKUP", query: "Zed" }));
+    const client = answering(toolCall({ kind: "BRIEF", person: "Zed" }));
     await claude(client).routeIntent({ transcript: "who is Zed", knownPeople: [] });
     expect(client.calls[0]?.request.messages).toEqual([
       { role: "user", content: "Known people:\n(none)\n\nTranscript: who is Zed" },
     ]);
   });
 
-  test("the tool schema names the five kinds", async () => {
-    const client = answering(toolCall({ kind: "LOOKUP", query: "Alex Chen" }));
+  test("the tool schema names the three kinds", async () => {
+    const client = answering(toolCall({ kind: "BRIEF", person: "Alex Chen" }));
     await claude(client).routeIntent({ transcript: "Check Alex", knownPeople: KNOWN });
     const tool = client.calls[0]?.request.tools?.[0];
     expect(tool !== undefined && "input_schema" in tool && tool.input_schema).toMatchObject({
       type: "object",
       required: ["kind"],
-      properties: { kind: { enum: ["BRIEF", "LOOKUP", "WARM_INTRO", "FOLLOW_UP", "UNKNOWN"] } },
+      properties: { kind: { enum: ["BRIEF", "FOLLOW_UP", "UNKNOWN"] } },
     });
   });
 });
@@ -130,14 +130,9 @@ describe("Claude routeIntent request", () => {
 describe("Claude routeIntent parsing", () => {
   test.each<[string, unknown, Intent]>([
     [
-      "LOOKUP",
-      { kind: "LOOKUP", query: "Elena Volkova" },
-      { kind: "LOOKUP", query: "Elena Volkova" },
-    ],
-    [
-      "WARM_INTRO",
-      { kind: "WARM_INTRO", personA: "Elena Volkova", personB: "Alex Chen", context: "G2" },
-      { kind: "WARM_INTRO", personA: "Elena Volkova", personB: "Alex Chen", context: "G2" },
+      "BRIEF without a goal",
+      { kind: "BRIEF", person: "Elena Volkova", company: "TonX" },
+      { kind: "BRIEF", person: "Elena Volkova", company: "TonX", goal: "" },
     ],
     [
       "FOLLOW_UP",
@@ -160,9 +155,9 @@ describe("Claude routeIntent parsing", () => {
       { kind: "BRIEF", person: "Tim Cook", company: "", goal: "pitch our seed round" },
     ],
     [
-      "LOOKUP, dropping fields of other kinds",
-      { kind: "LOOKUP", query: "Alex Chen", personA: "", asks: [] },
-      { kind: "LOOKUP", query: "Alex Chen" },
+      "FOLLOW_UP, dropping fields of other kinds",
+      { kind: "FOLLOW_UP", person: "Alex Chen", asks: ["the deck"], goal: "x", company: "y" },
+      { kind: "FOLLOW_UP", person: "Alex Chen", asks: ["the deck"] },
     ],
   ])("%s", async (_label, input, expected) => {
     const transcript = "  what time is lunch  ";
@@ -172,7 +167,7 @@ describe("Claude routeIntent parsing", () => {
   });
 
   test("an empty or blank transcript returns UNKNOWN without a request", async () => {
-    const client = answering(toolCall({ kind: "LOOKUP", query: "Alex Chen" }));
+    const client = answering(toolCall({ kind: "BRIEF", person: "Alex Chen" }));
     const llm = claude(client);
     expect(await llm.routeIntent({ transcript: "", knownPeople: KNOWN })).toEqual({
       kind: "UNKNOWN",
@@ -187,12 +182,12 @@ describe("Claude routeIntent parsing", () => {
 });
 
 describe("Claude routeIntent fallback", () => {
-  const TRANSCRIPT = "Intro Elena to Alex about G2";
+  const TRANSCRIPT = "Elena from TonX, I want a Demo Day slot";
   const RULES_INTENT: Intent = {
-    kind: "WARM_INTRO",
-    personA: "Elena",
-    personB: "Alex",
-    context: "G2",
+    kind: "BRIEF",
+    person: "Elena",
+    company: "TonX",
+    goal: "a Demo Day slot",
   };
 
   function route(client: MessagesClient) {
@@ -261,9 +256,9 @@ describe("Claude routeIntent fallback", () => {
 
   test.each<[string, unknown]>([
     ["an unknown kind", { kind: "SCHEDULE", person: "Alex Chen" }],
-    ["a missing field", { kind: "WARM_INTRO", personA: "Elena Volkova", personB: "Alex Chen" }],
+    ["a missing field", { kind: "FOLLOW_UP", person: "Alex Chen" }],
     ["a wrong field type", { kind: "FOLLOW_UP", person: "Alex Chen", asks: "the deck" }],
-    ["a non-object input", "LOOKUP Elena"],
+    ["a non-object input", "BRIEF Elena"],
   ])("tool input with %s falls back to the rules", async (_label, input) => {
     await expect(route(answering(toolCall(input)))).resolves.toEqual(RULES_INTENT);
     expectOneCleanWarning(
@@ -272,131 +267,12 @@ describe("Claude routeIntent fallback", () => {
   });
 });
 
-describe("Claude draft requests", () => {
-  test("draftOptIn sends one plain-text request about both people and the reason", async () => {
-    const client = answering(textReply("Want an intro to Elena Volkova of TonX about G2?"));
-    await claude(client).draftOptIn({ personA: ELENA, personB: ALEX, context: "G2 distribution" });
-
-    expect(client.calls).toHaveLength(1);
-    const request = client.calls[0]?.request;
-    expect(request?.model).toBe("claude-haiku-5-5");
-    expect(request?.max_tokens).toBe(1000);
-    expect(request?.output_config).toEqual({ effort: "low" });
-    expect(request?.tools).toBeUndefined();
-    expect(request?.tool_choice).toBeUndefined();
-    expect(request?.system).toContain(
-      "At most 140 characters. No greeting, no emojis, no markdown.",
-    );
-    expect(request?.messages).toEqual([
-      {
-        role: "user",
-        content:
-          "Person A: Elena Volkova, Head of Ecosystem at TonX\n" +
-          "Person B: Alex Chen, Partner at Sequoia\n" +
-          "Reason: G2 distribution",
-      },
-    ]);
-  });
-
-  test("draftIntro asks for two or three sentences within 400 characters", async () => {
-    const { role: _role, ...alexWithoutRole } = ALEX;
-    const client = answering(textReply("Elena, Alex: meet."));
-    await claude(client).draftIntro({
-      personA: ELENA,
-      personB: alexWithoutRole,
-      context: "seed rounds",
-    });
-
-    const request = client.calls[0]?.request;
-    expect(request?.system).toContain(
-      "two or three sentences addressed to both people by first name",
-    );
-    expect(request?.system).toContain("At most 400 characters. No emojis, no markdown.");
-    expect(request?.messages).toEqual([
-      {
-        role: "user",
-        content:
-          "Person A: Elena Volkova, Head of Ecosystem at TonX\n" +
-          "Person B: Alex Chen at Sequoia\n" +
-          "Reason: seed rounds",
-      },
-    ]);
-  });
-
-  test("returns the tidied reply", async () => {
-    const llm = claude(
-      answering(textReply('"Want an intro to Elena (TonX)\nabout G2 distribution?"')),
-    );
-    expect(await llm.draftOptIn({ personA: ELENA, personB: ALEX, context: "G2" })).toBe(
-      "Want an intro to Elena (TonX) about G2 distribution?",
-    );
-    expect(warn).not.toHaveBeenCalled();
-  });
-
-  test("cuts an over-long opt-in at 140 characters", async () => {
-    const long = `Would you like an intro to Elena Volkova, Head of Ecosystem at TonX, ${"about G2 distribution ".repeat(6)}?`;
-    const drafted = await claude(answering(textReply(long))).draftOptIn({
-      personA: ELENA,
-      personB: ALEX,
-      context: "G2",
-    });
-    expect(drafted).toBe(
-      "Would you like an intro to Elena Volkova, Head of Ecosystem at TonX, about G2 distribution about G2 distribution about G2 distribution...",
-    );
-    expect(drafted.length).toBeLessThanOrEqual(140);
-  });
-});
-
-describe("Claude draft fallback", () => {
-  const INPUT = { personA: ELENA, personB: ALEX, context: "Even G2 distribution" };
-
-  test("an API error on draftOptIn returns the rules' opt-in", async () => {
-    const client = fakeClient(() => Promise.reject(new TypeError("fetch failed")));
-    expect(await claude(client).draftOptIn(INPUT)).toBe(
-      "Want an intro to Elena (TonX) re: Even G2 distribution?",
-    );
-    expect(warn.mock.calls).toEqual([
-      ["[relay] llm draftOptIn fell back to rules: request failed: TypeError"],
-    ]);
-  });
-
-  test("an API error on draftIntro returns the rules' intro", async () => {
-    const client = fakeClient(() => Promise.reject(new Error("boom")));
-    expect(await claude(client).draftIntro(INPUT)).toBe(
-      "Elena, meet Alex (Partner at Sequoia). Alex, meet Elena (Head of Ecosystem at TonX). " +
-        "You two should talk about Even G2 distribution.",
-    );
-    expect(warn.mock.calls).toEqual([
-      ["[relay] llm draftIntro fell back to rules: request failed: Error"],
-    ]);
-  });
-
-  test.each<[string, MessagesResponse, string]>([
-    ["a blank reply", textReply('  "" \n'), "[relay] llm draftOptIn fell back to rules: no text"],
-    [
-      "a reply cut off at max_tokens",
-      { stop_reason: "max_tokens", content: [{ type: "text", text: "Want an intro to" }] },
-      "[relay] llm draftOptIn fell back to rules: stop reason max_tokens",
-    ],
-    [
-      "a refusal",
-      { stop_reason: "refusal", content: [] },
-      "[relay] llm draftOptIn fell back to rules: stop reason refusal",
-    ],
-  ])("%s returns the rules' opt-in", async (_label, response, warning) => {
-    expect(await claude(answering(response)).draftOptIn(INPUT)).toBe(
-      "Want an intro to Elena (TonX) re: Even G2 distribution?",
-    );
-    expect(warn.mock.calls).toEqual([[warning]]);
-  });
-});
-
 describe("tidy", () => {
   test.each<[string, string, number, string]>([
-    ["already clean", "Want an intro to Elena (TonX)?", 140, "Want an intro to Elena (TonX)?"],
+    ["already clean", "Want a coffee with Elena (TonX)?", 140, "Want a coffee with Elena (TonX)?"],
     ["newlines and runs of spaces", "  Hi Elena,\n\nmeet   Alex.\t ", 140, "Hi Elena, meet Alex."],
-    ["wrapping double quotes", '"Want an intro?"', 140, "Want an intro?"],
-    ["wrapping curly quotes", "\u201cWant an intro?\u201d", 140, "Want an intro?"],
+    ["wrapping double quotes", '"Want a coffee?"', 140, "Want a coffee?"],
+    ["wrapping curly quotes", "\u201cWant a coffee?\u201d", 140, "Want a coffee?"],
     ["only one pair of quotes", "\"'quoted'\"", 140, "'quoted'"],
     ["inner quotes stay", 'Say "hi" to Alex', 140, 'Say "hi" to Alex'],
     ["exactly at the limit", "abcde fghij", 11, "abcde fghij"],

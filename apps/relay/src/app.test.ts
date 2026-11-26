@@ -97,7 +97,7 @@ describe("relay app", () => {
     ] as const) {
       const res = await app.request(path, {
         method,
-        ...(method === "POST" ? postJson({ introId: "i_1", accepted: true }) : {}),
+        ...(method === "POST" ? postJson({ lessons: [] }) : {}),
       });
       expect(res.status).toBe(404);
     }
@@ -278,14 +278,14 @@ describe("relay app", () => {
 
     const scripted = await app.request(
       "/dev/stt/script",
-      postJson({ transcripts: ["Intro Elena to Alex", "Elena"] }),
+      postJson({ transcripts: ["Tim Cook from Apple", "Elena"] }),
     );
     expect(await scripted.json()).toEqual({ ok: true });
 
     const stream = services.stt.open({ hints: [], onInterim: () => undefined });
     stream.write(new Uint8Array(3200));
     stream.write(new Uint8Array(3200));
-    expect(await stream.finish()).toBe("Intro Elena to Alex");
+    expect(await stream.finish()).toBe("Tim Cook from Apple");
 
     const last = await app.request("/dev/stt/last");
     expect(last.status).toBe(200);
@@ -389,8 +389,6 @@ describe("relay app", () => {
 
   test.each([
     ["GET", "/dev/telegram/outbox"],
-    ["POST", "/dev/telegram/answer"],
-    ["GET", "/dev/crm/rows"],
     ["POST", "/dev/stt/script"],
     ["GET", "/dev/stt/last"],
     ["POST", "/dev/stt/live-script"],
@@ -407,56 +405,37 @@ describe("relay app", () => {
     expect(await res.json()).toEqual({ ok: false, error: "not_found" });
   });
 
-  test("dev Telegram and CRM routes show the fakes and stand in for the target's tap", async () => {
+  test("the dev Telegram outbox shows what the fake sent", async () => {
     const { execution } = wireRelay(services);
     seedDemo(services, "demo");
     const planned = await services.intents.handleUtterance(
       "demo",
-      "Intro Elena to Alex",
+      "Great chat with Elena, send her our deck",
       recordingSession(),
     );
     if (planned?.type !== "plan") throw new Error(`expected a plan, got ${planned?.type}`);
-    await execution.execute("demo", planned.plan.id, ["tg_opt_in", "notion_log"]);
-    const app = appWith(true);
+    await execution.execute("demo", planned.plan.id, ["tg_message"]);
 
-    const outbox = await app.request("/dev/telegram/outbox");
+    const outbox = await appWith(true).request("/dev/telegram/outbox");
     expect(await outbox.json()).toEqual({
       ok: true,
       outbox: [
         {
-          kind: "opt_in",
-          toHandle: "alexchen",
-          text: "Want an intro to Elena (TonX) re: a quick intro?",
-          introId: "id_3",
+          kind: "message",
+          toHandle: "elena_tonx",
+          text: "Great meeting you, Elena. Send her our deck.",
           messageId: 1,
         },
       ],
     });
+  });
 
-    const answered = await app.request(
-      "/dev/telegram/answer",
-      postJson({ introId: "id_3", accepted: true }),
-    );
-    expect(answered.status).toBe(200);
-    expect(await answered.json()).toEqual({
-      ok: true,
-      reply: "Connected. I sent you both an intro.",
-    });
-
-    const rows = await app.request("/dev/crm/rows");
-    expect(await rows.json()).toEqual({
-      ok: true,
-      rows: [
-        {
-          rowId: "row_1",
-          introId: "id_3",
-          personAName: "Elena Volkova",
-          personBName: "Alex Chen",
-          context: "a quick intro",
-          status: "CONNECTED",
-        },
-      ],
-    });
+  test.each([
+    ["POST", "/dev/telegram/answer"],
+    ["GET", "/dev/crm/rows"],
+  ])("%s %s no longer exists with dev routes on", async (method, path) => {
+    const res = await appWith(true).request(path, { method });
+    expect(res.status).toBe(404);
   });
 
   test("dev coach routes script the debrief's lessons and show the fake CRM's writes", async () => {
@@ -478,15 +457,6 @@ describe("relay app", () => {
       people: [],
       lessons: ["Nov 26 (Tim): Ask early."],
     });
-  });
-
-  test("POST /dev/telegram/answer rejects a body without a boolean accepted", async () => {
-    const res = await appWith(true).request(
-      "/dev/telegram/answer",
-      postJson({ introId: "id_3", accepted: "yes" }),
-    );
-    expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ ok: false, error: "bad_request" });
   });
 
   test("dev pairing code, then POST /pair, yields a token for the demo user", async () => {

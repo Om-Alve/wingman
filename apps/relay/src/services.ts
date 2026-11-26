@@ -22,7 +22,6 @@ import { createBriefStore } from "./stores/briefs";
 import { type ContactStore, createContactStore } from "./stores/contacts";
 import { type ConversationStore, createConversationStore } from "./stores/conversations";
 import type { StoreDeps } from "./stores/deps";
-import { createIntroStore, type IntroStore } from "./stores/intros";
 import { createPlanStore, type PlanStore } from "./stores/plans";
 import { createTelegramChatStore, type TelegramChatStore } from "./stores/telegram-chats";
 
@@ -31,7 +30,6 @@ export type Services = {
   now: () => Date;
   newId: () => string;
   contacts: ContactStore;
-  intros: IntroStore;
   plans: PlanStore;
   conversations: ConversationStore;
   telegramChats: TelegramChatStore;
@@ -68,7 +66,6 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
   const telegramChats = createTelegramChatStore(db, deps);
   const adapters = createAdapters(config, { telegramChats }, deps.now);
   const contacts = createContactStore(db, deps);
-  const intros = createIntroStore(db, deps);
   const plans = createPlanStore(db, deps);
   const { llm, profile, research, social } = adapters.ports;
   const briefs = createBriefService({
@@ -99,14 +96,12 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
     now: deps.now,
     newId: deps.newId,
     contacts,
-    intros,
     plans,
     conversations: createConversationStore(db),
     telegramChats,
     intents: createIntentService({
       llm,
       contacts,
-      intros,
       plans,
       calendar: adapters.ports.calendar,
       newId: deps.newId,

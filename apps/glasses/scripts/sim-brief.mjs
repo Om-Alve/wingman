@@ -18,14 +18,14 @@ import {
 /** @typedef {import("./sim.mjs").Lens} Lens */
 /** @typedef {import("./sim.mjs").ConsoleEntry} ConsoleEntry */
 
-// Line 2 of the fixture's audio script is the Tim Cook request, so the first hold plays it.
-const PAGE_PATH = "/?relay=fixture&script=2";
+// Line 1 of the fixture's audio script is the Tim Cook request, so the first hold plays it.
+const PAGE_PATH = "/?relay=fixture&script=1";
 const HOLD_MS = 1000;
 const RESEARCH_MS = 15_000;
 const SETTLE_MS = 800;
 const RADAR_TITLE = "BACKCHANNEL - RADAR";
 const BRIEF_HINT = "Tap live  Scroll pages  Hold speak  2xTap back";
-const ELENA_TITLE = "ELENA VOLKOVA - TONX (Head of Ecosystem) [TG CRM]";
+const ELENA_TITLE = "ELENA VOLKOVA - TONX 1/4";
 const STEP_LABELS = [
   "Your profile",
   "Your playbook",
@@ -200,24 +200,19 @@ try {
   );
 
   // 5
-  const elena = await holdToSpeak(lens.id, (line) => line.kind === "dossier");
+  const elena = await holdToSpeak(lens.id, (line) => line.kind === "brief");
   lens = elena.lens;
   await shoot(live, "brief-05-elena.png");
   check(
-    "05 the next hold plays the lookup and opens Elena's dossier",
+    "05 the next hold names Elena with no goal, researches, and opens her brief with no goal line",
     lens.title === ELENA_TITLE &&
-      elena.seen.some((line) => line.kind === "listening" && line.body[0] === "Elena from TonX"),
-    trail(elena.seen),
+      !lens.body.some((line) => line.startsWith("Goal:")) &&
+      elena.seen.some((line) => line.kind === "listening" && line.body[0] === "Elena from TonX") &&
+      elena.seen.some((line) => line.kind === "researching"),
+    `${trail(elena.seen)} -> ${describeLens(lens)}`,
   );
 
   // 6
-  const intro = await holdToSpeak(lens.id, (line) => line.kind === "preview");
-  lens = await gesture(live, intro.lens.id, ["double_click"]);
-  check(
-    "06 the intro step opens a preview, and double_click discards it back to the dossier",
-    intro.lens.title === "INTRO PREVIEW" && lens.title === ELENA_TITLE,
-    `${trail(intro.seen)} -> ${describeLens(lens)}`,
-  );
   const again = await holdToSpeak(
     lens.id,
     (line) => line.kind === "researching" && line.body.some((row) => !row.endsWith(": ...")),
@@ -227,8 +222,8 @@ try {
   lens = await gesture(live, cancelledFrom.id, ["double_click"]);
   await shoot(live, "brief-06-cancelled.png");
   check(
-    "06 double_click while researching returns to Elena's dossier",
-    lens.kind === "dossier" && lens.title === ELENA_TITLE,
+    "06 double_click while researching returns to Elena's brief",
+    lens.kind === "brief" && lens.title === ELENA_TITLE,
     `cancelled at ${describeLens(cancelledFrom)}; now ${describeLens(lens)}`,
   );
   const cancelId = lens.id;
@@ -246,7 +241,7 @@ try {
   ).length;
   const lateScreens = lensLines(afterCancel);
   check(
-    "06 the late progress and brief arrive and the lens stays on the dossier",
+    "06 the late progress and brief arrive and the lens stays on Elena's brief",
     briefLanded === 1 && lateProgress > 0 && lateScreens.length === 0,
     `${lateProgress} late progress, ${briefLanded} late brief; ${lateScreens.map(describeLens).join(" || ") || "no new screen line"}`,
   );

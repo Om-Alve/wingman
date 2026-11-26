@@ -1,7 +1,17 @@
 import { performance } from "node:perf_hooks";
 import { isDeepStrictEqual } from "node:util";
 import { parseServerMessage } from "@backchannel/shared";
-import { check, helloSocket, pairDemo, postJson, request, runSmoke, startRelay } from "./lib.mjs";
+import {
+  check,
+  helloSocket,
+  pairDemo,
+  postJson,
+  request,
+  runSmoke,
+  startRelay,
+  untilBarrier,
+  untilBrief,
+} from "./lib.mjs";
 
 const RESEARCH_TIMEOUT_MS = 700;
 const TIM = "Tim Cook from Apple, I want an internship";
@@ -29,16 +39,9 @@ async function collectBrief(socket, text, label) {
   }
 }
 
-// A lookup is answered at once, so everything that arrives before its dossier was already sent.
 async function drain(socket) {
   await sleep(SETTLE_MS);
-  const extra = [];
-  socket.send({ type: "lookup", query: "Elena" });
-  for (;;) {
-    const message = await socket.next("lookup after the brief");
-    if (message.type === "dossier") return extra;
-    extra.push(message);
-  }
+  return untilBarrier(socket, "barrier after the brief");
 }
 
 function progress(messages) {
@@ -176,10 +179,13 @@ async function briefChecks() {
     );
 
     await script(relay, {});
-    const elena = await request(socket, { type: "utterance", text: "Elena from TonX" }, "lookup");
+    const elena = (await untilBrief(socket, "Elena from TonX", "no-goal brief")).at(-1);
     check(
-      '"Elena from TonX" still returns a dossier',
-      elena.type === "dossier" && elena.dossier.name === "Elena Volkova",
+      '"Elena from TonX" returns a brief with an empty goal and no ask',
+      elena?.type === "brief" &&
+        elena.brief.person.name === "Elena" &&
+        elena.brief.goal === "" &&
+        elena.brief.ask === "",
       show(elena),
     );
   } finally {

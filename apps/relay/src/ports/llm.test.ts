@@ -1,44 +1,35 @@
 import type { ContactDossier, Intent } from "@backchannel/shared";
 import { describe, expect, test } from "vitest";
-import { ALEX, ELENA } from "../testing";
+import { ELENA } from "../testing";
 import { createRuleBasedLlm, type FollowUpDraft, type FollowUpMeeting } from "./llm";
 
 const llm = createRuleBasedLlm();
 
+const named = (person: string, company = ""): Intent => ({
+  kind: "BRIEF",
+  person,
+  company,
+  goal: "",
+});
+
 describe("rule-based LLM routeIntent", () => {
   test.each<[string, Intent]>([
+    ["Elena from TonX", named("Elena", "TonX")],
+    ["Tim Cook from Apple", named("Tim Cook", "Apple")],
+    ["tim cook at apple.", named("tim cook", "apple")],
+    ["Check @alexchen", named("@alexchen")],
+    ["who is Elena?", named("Elena")],
+    ["Look up Alex Chen", named("Alex Chen")],
+    ["lookup Maya", named("Maya")],
+    ["Brief me on Satya Nadella from Microsoft", named("Satya Nadella", "Microsoft")],
+    ["  Elena...  ", named("Elena")],
+    ["Tim Cook", named("Tim Cook")],
+    ["find the TonX person", { kind: "UNKNOWN", transcript: "find the TonX person" }],
+    ["the quick brown fox jumps", { kind: "UNKNOWN", transcript: "the quick brown fox jumps" }],
     [
-      "Intro Elena from TonX to Alex about Even G2 distribution.",
-      {
-        kind: "WARM_INTRO",
-        personA: "Elena from TonX",
-        personB: "Alex",
-        context: "Even G2 distribution",
-      },
+      "Some very long name of someone from TonX",
+      { kind: "UNKNOWN", transcript: "Some very long name of someone from TonX" },
     ],
-    [
-      "introduce elena to alex",
-      { kind: "WARM_INTRO", personA: "elena", personB: "alex", context: "a quick intro" },
-    ],
-    [
-      "Connect Maya with Alex re: seed round",
-      { kind: "WARM_INTRO", personA: "Maya", personB: "Alex", context: "seed round" },
-    ],
-    [
-      "INTRO Elena and Alex regarding the Dubai trip!",
-      { kind: "WARM_INTRO", personA: "Elena", personB: "Alex", context: "the Dubai trip" },
-    ],
-    [
-      "intro Elena to Alex on G2 apps?",
-      { kind: "WARM_INTRO", personA: "Elena", personB: "Alex", context: "G2 apps" },
-    ],
-    ["Elena from TonX", { kind: "LOOKUP", query: "Elena from TonX" }],
-    ["Check @alexchen", { kind: "LOOKUP", query: "@alexchen" }],
-    ["who is Elena?", { kind: "LOOKUP", query: "Elena" }],
-    ["Look up Alex Chen", { kind: "LOOKUP", query: "Alex Chen" }],
-    ["lookup Maya", { kind: "LOOKUP", query: "Maya" }],
-    ["find the TonX person", { kind: "LOOKUP", query: "the TonX person" }],
-    ["  Elena...  ", { kind: "LOOKUP", query: "Elena.." }],
     ["", { kind: "UNKNOWN", transcript: "" }],
     ["   \t ", { kind: "UNKNOWN", transcript: "" }],
     ["?", { kind: "UNKNOWN", transcript: "" }],
@@ -52,7 +43,7 @@ describe("rule-based LLM routeIntent", () => {
         transcript: "Alina from tonics",
         knownPeople: [{ name: "Elena Volkova", company: "TonX" }],
       }),
-    ).toEqual({ kind: "LOOKUP", query: "Alina from tonics" });
+    ).toEqual(named("Alina", "tonics"));
   });
 });
 
@@ -71,8 +62,8 @@ describe("rule-based LLM routeIntent FOLLOW_UP", () => {
       { kind: "FOLLOW_UP", person: "Alex", asks: ["send the deck", "book a call"] },
     ],
     [
-      "Follow up with Elena from TonX, intro to Maya AND the deck",
-      { kind: "FOLLOW_UP", person: "Elena from TonX", asks: ["intro to Maya", "the deck"] },
+      "Follow up with Elena from TonX, ping Maya AND the deck",
+      { kind: "FOLLOW_UP", person: "Elena from TonX", asks: ["ping Maya", "the deck"] },
     ],
     [
       "great meeting with Maya. Coffee tomorrow at 3",
@@ -88,26 +79,17 @@ describe("rule-based LLM routeIntent FOLLOW_UP", () => {
     ],
     ["Send @elena_tonx the deck", { kind: "FOLLOW_UP", person: "@elena_tonx", asks: ["the deck"] }],
     [
-      "Tell Alex thanks for the intro",
-      { kind: "FOLLOW_UP", person: "Alex", asks: ["thanks for the intro"] },
+      "Tell Alex thanks for the advice",
+      { kind: "FOLLOW_UP", person: "Alex", asks: ["thanks for the advice"] },
     ],
     [
       "tell Alex, thanks and see you Thursday",
       { kind: "FOLLOW_UP", person: "Alex", asks: ["thanks", "see you Thursday"] },
     ],
-    ["Follow up with Elena", { kind: "LOOKUP", query: "Elena" }],
-    ["Great chat with Elena.", { kind: "LOOKUP", query: "Elena" }],
-    ["Follow up with Alex:", { kind: "LOOKUP", query: "Alex" }],
-    ["tell Maya", { kind: "LOOKUP", query: "Maya" }],
-    [
-      "Intro Elena to Alex about a follow up with Maya",
-      {
-        kind: "WARM_INTRO",
-        personA: "Elena",
-        personB: "Alex",
-        context: "a follow up with Maya",
-      },
-    ],
+    ["Follow up with Elena", named("Elena")],
+    ["Great chat with Elena.", named("Elena")],
+    ["Follow up with Alex:", named("Alex")],
+    ["tell Maya", named("Maya")],
   ])("%j", async (transcript, expected) => {
     expect(await llm.routeIntent({ transcript, knownPeople: [] })).toEqual(expected);
   });
@@ -150,8 +132,8 @@ describe("rule-based LLM routeIntent BRIEF", () => {
       brief("Alex Chen", "", "raise our seed round"),
     ],
     [
-      "Alex Chen: goal is an intro to his partner",
-      brief("Alex Chen", "", "an intro to his partner"),
+      "Alex Chen: goal is a meeting with his partner",
+      brief("Alex Chen", "", "a meeting with his partner"),
     ],
     [
       "Satya Nadella from Microsoft help me ask about Copilot jobs",
@@ -166,17 +148,12 @@ describe("rule-based LLM routeIntent BRIEF", () => {
       brief("Tim Cook", "", "ask for an internship"),
     ],
     ["Tim Cook, prepare me for a chat about hiring", brief("Tim Cook", "", "a chat about hiring")],
-    ["Tim Cook, I want", { kind: "LOOKUP", query: "Tim Cook, I want" }],
-    ["Tim Cook from Apple", { kind: "LOOKUP", query: "Tim Cook from Apple" }],
-    ["Tim Cook I want an internship", { kind: "LOOKUP", query: "Tim Cook I want an internship" }],
+    ["Tim Cook, I want", { kind: "UNKNOWN", transcript: "Tim Cook, I want" }],
+    ["Tim Cook from Apple", brief("Tim Cook", "Apple", "")],
+    ["Tim Cook from Apple, prepare me for our meeting", brief("Tim Cook", "Apple", "our meeting")],
     [
-      "Intro Elena to Alex about I want a Demo Day slot",
-      {
-        kind: "WARM_INTRO",
-        personA: "Elena",
-        personB: "Alex",
-        context: "I want a Demo Day slot",
-      },
+      "Tim Cook I want an internship",
+      { kind: "UNKNOWN", transcript: "Tim Cook I want an internship" },
     ],
     [
       "Follow up with Alex, I want to send the deck",
@@ -384,34 +361,5 @@ describe("rule-based LLM planFollowUp", () => {
       startIso: "2026-11-01T09:00:00-08:00",
       endIso: "2026-11-01T09:30:00-08:00",
     });
-  });
-});
-
-describe("rule-based LLM draftOptIn", () => {
-  test("asks person B about person A by first name and company", async () => {
-    expect(
-      await llm.draftOptIn({ personA: ELENA, personB: ALEX, context: "Even G2 distribution" }),
-    ).toBe("Want an intro to Elena (TonX) re: Even G2 distribution?");
-  });
-});
-
-describe("rule-based LLM draftIntro", () => {
-  test("introduces each person to the other with role and company", async () => {
-    expect(
-      await llm.draftIntro({ personA: ELENA, personB: ALEX, context: "Even G2 distribution" }),
-    ).toBe(
-      "Elena, meet Alex (Partner at Sequoia). Alex, meet Elena (Head of Ecosystem at TonX). " +
-        "You two should talk about Even G2 distribution.",
-    );
-  });
-
-  test("omits a missing role", async () => {
-    const { role: _role, ...alexWithoutRole } = ALEX;
-    expect(
-      await llm.draftIntro({ personA: ELENA, personB: alexWithoutRole, context: "seed rounds" }),
-    ).toBe(
-      "Elena, meet Alex (Sequoia). Alex, meet Elena (Head of Ecosystem at TonX). " +
-        "You two should talk about seed rounds.",
-    );
   });
 });

@@ -5,7 +5,6 @@ import {
   type Debrief,
   type ErrorCode,
   enabledItemIds,
-  type IntroSummary,
   type RadarSnapshot,
   type ServerMessage,
   togglePlanItem,
@@ -25,13 +24,9 @@ import {
   canSend,
   clampCursor,
   type DebriefScreen,
-  type DossierScreen,
   debriefPages,
-  dossierPageCount,
   END_CONFIRM_MS,
-  firstName,
   HOLD_TO_SEND_MS,
-  type IntrosScreen,
   type LinkStatus,
   type ListeningScreen,
   type LiveScreen,
@@ -97,7 +92,7 @@ function startListening(state: AppState, from: BaseScreen): Step {
   ]);
 }
 
-// Same rule as Send: the lookup that a scan leads to needs a live link.
+// Same rule as Send: the brief that a scan leads to needs a live link.
 const startScan: Gesture<RadarScreen> = (state, screen) =>
   canSend(state.link)
     ? goTo(state, { kind: "scanning", returnTo: screen }, [{ type: "scan" }])
@@ -112,22 +107,6 @@ const moveRadarCursor =
     goTo(state, {
       ...screen,
       cursor: clampCursor(screen.cursor + delta, radarMenu(state.radar).length),
-    });
-
-const moveIntrosCursor =
-  (delta: number): Gesture<IntrosScreen> =>
-  (state, screen) =>
-    goTo(state, {
-      ...screen,
-      cursor: clampCursor(screen.cursor + delta, state.radar.pendingIntros.length),
-    });
-
-const turnPage =
-  (delta: number): Gesture<DossierScreen> =>
-  (state, screen) =>
-    goTo(state, {
-      ...screen,
-      page: clampCursor(screen.page + delta, dossierPageCount(screen.dossier)),
     });
 
 const turnBriefPage =
@@ -146,14 +125,10 @@ const leaveBrief: Gesture<BriefScreen> = (state, screen) => {
 const activateRadarItem: Gesture<RadarScreen> = (state, screen) => {
   const item = radarMenu(state.radar)[screen.cursor];
   switch (item?.kind) {
-    case "open":
-      return goTo(state, { kind: "dossier", dossier: item.dossier, page: 0 });
     case "speak":
       return startListening(state, screen);
     case "scan":
       return startScan(state, screen);
-    case "intros":
-      return goTo(state, { kind: "intros", cursor: 0 });
     case undefined:
       return stay(state);
   }
@@ -350,8 +325,6 @@ const PREVIEW: Gestures<PreviewScreen> = {
 
 const GESTURES: {
   radar: Gestures<RadarScreen>;
-  intros: Gestures<IntrosScreen>;
-  dossier: Gestures<DossierScreen>;
   brief: Gestures<BriefScreen>;
   recording: Gestures<ListeningScreen>;
   thinking: Gestures<ListeningScreen>;
@@ -372,22 +345,6 @@ const GESTURES: {
     tap: activateRadarItem,
     hold_start: startListening,
     double_tap: exitPlugin,
-  },
-  intros: {
-    scroll_up: moveIntrosCursor(-1),
-    scroll_down: moveIntrosCursor(1),
-    double_tap: (state) =>
-      backToRadar(
-        state,
-        radarMenu(state.radar).findIndex((item) => item.kind === "intros"),
-      ),
-  },
-  dossier: {
-    scroll_up: turnPage(-1),
-    scroll_down: turnPage(1),
-    tap: startListening,
-    hold_start: startListening,
-    double_tap: (state) => backToRadar(state, 0),
   },
   brief: {
     scroll_up: turnBriefPage(-1),
@@ -476,10 +433,6 @@ function onGesture(state: AppState, input: InputType): Step {
   switch (screen.kind) {
     case "radar":
       return run(GESTURES.radar[input], state, screen);
-    case "intros":
-      return run(GESTURES.intros[input], state, screen);
-    case "dossier":
-      return run(GESTURES.dossier[input], state, screen);
     case "brief":
       return run(GESTURES.brief[input], state, screen);
     case "listening":
@@ -594,8 +547,6 @@ function onTick(state: AppState, nowMs: number): Step {
     case "wrapping":
       return tickWrapping(ticked, screen);
     case "radar":
-    case "intros":
-    case "dossier":
     case "brief":
     case "listening":
     case "researching":
@@ -614,9 +565,6 @@ function clampBase(screen: BaseScreen, radar: RadarSnapshot): BaseScreen {
   switch (screen.kind) {
     case "radar":
       return clampRadar(screen, radar);
-    case "intros":
-      return { ...screen, cursor: clampCursor(screen.cursor, radar.pendingIntros.length) };
-    case "dossier":
     case "debrief":
       return screen;
     case "brief":
@@ -627,8 +575,6 @@ function clampBase(screen: BaseScreen, radar: RadarSnapshot): BaseScreen {
 function clampScreen(screen: Screen, radar: RadarSnapshot): Screen {
   switch (screen.kind) {
     case "radar":
-    case "intros":
-    case "dossier":
     case "brief":
     case "debrief":
       return clampBase(screen, radar);
@@ -646,40 +592,6 @@ function clampScreen(screen: Screen, radar: RadarSnapshot): Screen {
 
 function withRadar(state: AppState, radar: RadarSnapshot): AppState {
   return { ...state, radar, screen: clampScreen(state.screen, radar) };
-}
-
-const introPair = (intro: IntroSummary) =>
-  `${firstName(intro.personAName)} <-> ${firstName(intro.personBName)}`;
-
-function onIntroUpdate(state: AppState, intro: IntroSummary): Step {
-  if (state.resolvedIntroIds.includes(intro.id)) return stay(state);
-  const { radar } = state;
-  const others = radar.pendingIntros.filter((pending) => pending.id !== intro.id);
-  const known = others.length !== radar.pendingIntros.length;
-  const resolve = (notice: string, connected: number): Step =>
-    stay(
-      withRadar(
-        { ...state, notice, resolvedIntroIds: [...state.resolvedIntroIds, intro.id] },
-        { ...radar, pendingIntros: others, connectedToday: radar.connectedToday + connected },
-      ),
-    );
-  switch (intro.status) {
-    case "PENDING_OPT_IN":
-      return stay(
-        withRadar(state, {
-          ...radar,
-          pendingIntros: known
-            ? radar.pendingIntros.map((pending) => (pending.id === intro.id ? intro : pending))
-            : [intro, ...radar.pendingIntros],
-        }),
-      );
-    case "CONNECTED":
-      return resolve(`Intro live: ${introPair(intro)}`, 1);
-    case "DECLINED":
-      return resolve(`Intro declined: ${introPair(intro)}`, 0);
-    case "DRAFT":
-      return stay(withRadar(state, { ...radar, pendingIntros: others }));
-  }
 }
 
 type ExecuteResult = Extract<ServerMessage, { type: "executed" }>["results"][number];
@@ -710,8 +622,6 @@ function onResearchProgress(state: AppState, entry: ResearchEntry): Step {
       return goTo(state, { ...screen, steps: withStep(screen.steps, entry) });
     case "listening":
     case "radar":
-    case "intros":
-    case "dossier":
     case "brief":
       return leaveTo(state, { kind: "researching", steps: [entry], returnTo: baseOf(screen) });
     case "preview":
@@ -788,8 +698,6 @@ function onError(state: AppState, code: ErrorCode, notice: string): Step {
     case "wrapping":
       return backToRadar(noticed, 0);
     case "radar":
-    case "intros":
-    case "dossier":
     case "brief":
     case "preview":
     case "countdown":
@@ -834,10 +742,6 @@ function onServer(state: AppState, message: ServerMessage): Step {
       return state.screen.kind === "listening"
         ? goTo(state, { ...state.screen, transcript: message.text })
         : stay(state);
-    case "dossier":
-      return holding
-        ? stay(state)
-        : leaveTo(state, { kind: "dossier", dossier: message.dossier, page: 0 });
     case "plan":
       return holding
         ? stay(state)
@@ -850,8 +754,6 @@ function onServer(state: AppState, message: ServerMessage): Step {
           });
     case "error":
       return onError(state, message.code, message.message);
-    case "intro_update":
-      return onIntroUpdate(state, message.intro);
     case "executed":
       return onExecuted(state, message.planId, message.results);
     case "research_progress":
@@ -906,19 +808,20 @@ function onMicFailed(state: AppState): Step {
     : stay(state);
 }
 
-// A result that lands after the wearer left the scanning screen is dropped. A handle is
-// looked up on the listening screen, so the relay's answer moves the lens as it does after voice.
+// A result that lands after the wearer left the scanning screen is dropped. A handle is sent as
+// an utterance from the listening screen, so the relay's answer moves the lens as it does after
+// voice.
 function onScanResult(state: AppState, result: ScanResult): Step {
   const { screen } = state;
   if (screen.kind !== "scanning") return stay(state);
   switch (result.kind) {
     case "handle": {
       if (!canSend(state.link)) return goTo(withNotice(state, "Offline"), screen.returnTo);
-      const query = `@${result.handle}`;
+      const text = `@${result.handle}`;
       return goTo(
         state,
-        { kind: "listening", phase: "thinking", transcript: query, returnTo: screen.returnTo },
-        [{ type: "send", message: { type: "lookup", query } }],
+        { kind: "listening", phase: "thinking", transcript: text, returnTo: screen.returnTo },
+        [{ type: "send", message: { type: "utterance", text } }],
       );
     }
     case "no_code":

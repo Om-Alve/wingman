@@ -7,8 +7,6 @@ import {
   ResearchStepSchema,
   SpeakerSchema,
 } from "./coach";
-import { ContactDossierSchema } from "./contact";
-import { IntroSummarySchema } from "./intro";
 import { ActionPlanSchema } from "./plan";
 import { RadarSnapshotSchema } from "./radar";
 
@@ -22,11 +20,9 @@ export const ClientMessageSchema = z.discriminatedUnion("type", [
     protocol: z.literal(PROTOCOL_VERSION),
     deviceToken: z.string(),
   }),
-  z.object({ type: z.literal("lookup"), query: z.string() }),
   z.object({ type: z.literal("utterance"), text: z.string() }),
   z.object({ type: z.literal("audio_start") }),
   z.object({ type: z.literal("audio_stop") }),
-  z.object({ type: z.literal("open_dossier"), contactId: z.string() }),
   z.object({ type: z.literal("execute"), planId: z.string(), itemIds: z.array(z.string()) }),
   z.object({ type: z.literal("discard"), planId: z.string() }),
   z.object({ type: z.literal("live_start"), briefId: Text.nullable() }),
@@ -47,7 +43,6 @@ export type ErrorCode = z.infer<typeof ErrorCodeSchema>;
 export const ServerMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("snapshot"), radar: RadarSnapshotSchema }),
   z.object({ type: z.literal("transcript"), text: z.string(), final: z.boolean() }),
-  z.object({ type: z.literal("dossier"), dossier: ContactDossierSchema }),
   z.object({ type: z.literal("plan"), plan: ActionPlanSchema }),
   z.object({
     type: z.literal("executed"),
@@ -56,7 +51,6 @@ export const ServerMessageSchema = z.discriminatedUnion("type", [
       z.object({ itemId: z.string(), ok: z.boolean(), detail: z.string().optional() }),
     ),
   }),
-  z.object({ type: z.literal("intro_update"), intro: IntroSummarySchema }),
   z.object({ type: z.literal("error"), code: ErrorCodeSchema, message: z.string() }),
   z.object({
     type: z.literal("research_progress"),

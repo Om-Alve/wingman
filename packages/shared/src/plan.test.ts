@@ -74,7 +74,7 @@ type ByKind<U extends { kind: string }> = { [K in U["kind"]]: Extract<U, { kind:
 
 const coachActions: Omit<
   ByKind<PlannedAction>,
-  "TG_OPT_IN" | "TG_MESSAGE" | "NOTION_LOG_INTRO" | "NOTION_SAVE_CONTACT" | "GCAL_HOLD"
+  "TG_MESSAGE" | "NOTION_SAVE_CONTACT" | "GCAL_HOLD"
 > = {
   NOTION_SAVE_CONVERSATION: {
     kind: "NOTION_SAVE_CONVERSATION",

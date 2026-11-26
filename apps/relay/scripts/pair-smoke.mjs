@@ -7,6 +7,8 @@ import {
   request,
   runSmoke,
   startRelay,
+  untilBarrier,
+  untilBrief,
 } from "./lib.mjs";
 
 const MINUTE_MS = 60_000;
@@ -31,23 +33,9 @@ async function devRelayChecks() {
       JSON.stringify(snapshot),
     );
     check(
-      "snapshot has 2 pending intros",
-      snapshot.radar?.pendingIntros.length === 2,
-      JSON.stringify(snapshot.radar?.pendingIntros),
-    );
-
-    const elena = await request(socket, { type: "lookup", query: "Elena from TonX" }, "lookup");
-    check(
-      'lookup "Elena from TonX" returns Elena\'s dossier',
-      elena.type === "dossier" && elena.dossier.name === "Elena Volkova",
-      JSON.stringify(elena),
-    );
-
-    const missing = await request(socket, { type: "lookup", query: "zzz" }, "lookup miss");
-    check(
-      'lookup "zzz" returns not_found',
-      missing.type === "error" && missing.code === "not_found",
-      JSON.stringify(missing),
+      "snapshot has no recent conversations",
+      Array.isArray(snapshot.radar?.recent) && snapshot.radar.recent.length === 0,
+      JSON.stringify(snapshot.radar),
     );
 
     const execute = await request(
@@ -89,66 +77,84 @@ async function devRelayChecks() {
   }
 }
 
+const ELENA_HISTORY = 'TG Nov 2: "Let\'s sync in Dubai on G2 apps"';
+
+function briefIn(messages) {
+  const last = messages.at(-1);
+  return last?.type === "brief" ? last.brief : null;
+}
+
 async function intentChecks(socket, relay, deviceToken) {
-  const intro = await request(
+  const elena = await untilBrief(socket, "Elena from TonX", "Elena brief");
+  const elenaBrief = briefIn(elena);
+  check(
+    '"Elena from TonX" yields research progress, then a brief with an empty goal and a history line from the stored record',
+    elena.some((message) => message.type === "research_progress") &&
+      elenaBrief?.person.name === "Elena" &&
+      elenaBrief.person.company === "TonX" &&
+      elenaBrief.goal === "" &&
+      elenaBrief.history[0] === ELENA_HISTORY,
+    JSON.stringify(elena.at(-1)),
+  );
+
+  const scanned = await untilBrief(socket, "@elena_tonx", "scanned handle brief");
+  const scannedBrief = briefIn(scanned);
+  check(
+    '"@elena_tonx" yields a brief for Elena Volkova at TonX',
+    scanned.some((message) => message.type === "research_progress") &&
+      scannedBrief?.person.name === "Elena Volkova" &&
+      scannedBrief.person.company === "TonX" &&
+      scannedBrief.goal === "",
+    JSON.stringify(scanned.at(-1)),
+  );
+
+  const junk = await request(
     socket,
-    { type: "utterance", text: "Intro Elena to Alex about Even G2 distribution." },
-    "intro plan",
+    { type: "utterance", text: "the quick brown fox jumps" },
+    "junk",
   );
-  const [optIn, notionLog] = intro.plan?.items ?? [];
   check(
-    'utterance "Intro Elena to Alex about Even G2 distribution." returns the intro plan',
-    intro.type === "plan" &&
-      intro.plan.title === "Intro Elena -> Alex" &&
-      optIn?.action.kind === "TG_OPT_IN" &&
-      optIn.action.to === "alexchen" &&
-      optIn.action.text === "Want an intro to Elena (TonX) re: Even G2 distribution?" &&
-      notionLog?.action.kind === "NOTION_LOG_INTRO",
-    JSON.stringify(intro),
+    'utterance "the quick brown fox jumps" returns bad_message',
+    junk.type === "error" && junk.code === "bad_message",
+    JSON.stringify(junk),
   );
 
-  const reverse = await request(
+  const followUp = await request(
     socket,
-    { type: "utterance", text: "Introduce Alex to Elena re: Demo Day slot" },
-    "reverse intro plan",
+    { type: "utterance", text: "Great chat with Elena, send her our deck" },
+    "follow-up plan",
   );
   check(
-    'utterance "Introduce Alex to Elena re: Demo Day slot" returns a second plan',
-    reverse.type === "plan" &&
-      reverse.plan.title === "Intro Alex -> Elena" &&
-      reverse.plan.id !== intro.plan?.id,
-    JSON.stringify(reverse),
-  );
-
-  const whoIs = await request(socket, { type: "utterance", text: "who is Elena" }, "who is");
-  check(
-    'utterance "who is Elena" returns Elena\'s dossier',
-    whoIs.type === "dossier" && whoIs.dossier.name === "Elena Volkova",
-    JSON.stringify(whoIs),
+    'utterance "Great chat with Elena, send her our deck" returns a follow-up plan',
+    followUp.type === "plan" &&
+      followUp.plan.kind === "FOLLOW_UP" &&
+      followUp.plan.title === "Follow up with Elena",
+    JSON.stringify(followUp),
   );
 
-  const zed = await request(socket, { type: "utterance", text: "Intro Elena to Zed" }, "zed");
+  const zed = await request(
+    socket,
+    { type: "utterance", text: "Follow up with Zed, send the deck" },
+    "zed",
+  );
   check(
-    'utterance "Intro Elena to Zed" returns not_found naming Zed',
+    'utterance "Follow up with Zed, send the deck" returns not_found naming Zed',
     zed.type === "error" && zed.code === "not_found" && zed.message.includes("Zed"),
     JSON.stringify(zed),
   );
 
-  socket.send({ type: "discard", planId: intro.plan?.id });
-  socket.send({ type: "discard", planId: reverse.plan?.id });
-  const afterDiscard = await request(socket, { type: "lookup", query: "Alex" }, "after discard");
-  check(
-    "discard replies nothing",
-    afterDiscard.type === "dossier" && afterDiscard.dossier.name === "Alex Chen",
-    JSON.stringify(afterDiscard),
-  );
+  socket.send({ type: "discard", planId: followUp.plan?.id });
+  const afterDiscard = await untilBarrier(socket, "after discard");
+  check("discard replies nothing", afterDiscard.length === 0, JSON.stringify(afterDiscard));
 
   const { socket: second, snapshot } = await helloSocket(relay, deviceToken);
   try {
     check(
-      "a second socket's snapshot still has exactly 2 pending intros",
-      snapshot.type === "snapshot" && snapshot.radar.pendingIntros.length === 2,
-      JSON.stringify(snapshot.radar?.pendingIntros),
+      "a second socket's snapshot still has Alex next up and no recent conversations",
+      snapshot.type === "snapshot" &&
+        snapshot.radar.nextUp?.dossier.name === "Alex Chen" &&
+        snapshot.radar.recent.length === 0,
+      JSON.stringify(snapshot.radar),
     );
   } finally {
     second.close();
@@ -161,8 +167,6 @@ async function prodRelayChecks() {
     for (const [method, path] of [
       ["POST", "/dev/pairing-code"],
       ["GET", "/dev/telegram/outbox"],
-      ["POST", "/dev/telegram/answer"],
-      ["GET", "/dev/crm/rows"],
     ]) {
       const res = await fetch(`${relay.base}${path}`, { method });
       check(

@@ -1,8 +1,6 @@
 import {
   type ActionPlan,
   type Brief,
-  type ContactDossier,
-  type ContactSource,
   type Cue,
   type Debrief,
   DISPLAY,
@@ -20,11 +18,7 @@ import {
   canSend,
   type DebriefPage,
   type DebriefScreen,
-  type DossierScreen,
   debriefPages,
-  dossierPageCount,
-  firstName,
-  type IntrosScreen,
   type ListeningScreen,
   type LiveScreen,
   type PreviewRow,
@@ -70,13 +64,6 @@ type Content = { title: string; body: string[]; hint: string };
 
 const MINUTE_MS = 60_000;
 
-const SOURCE_TAGS: Record<ContactSource, string> = {
-  telegram: "TG",
-  notion: "CRM",
-  gmail: "MAIL",
-  calendar: "CAL",
-};
-
 const selectable = (label: string, selected: boolean) => `${selected ? "> " : "  "}${label}`;
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
@@ -98,68 +85,13 @@ function nextUpLines(nowMs: number, next: RadarSnapshot["nextUp"]): string[] {
 function radarContent(state: AppState, screen: RadarScreen): Content {
   const { radar } = state;
   const nextLines = nextUpLines(state.nowMs, radar.nextUp);
-  const status = `${plural(radar.pendingIntros.length, "pending intro")} - ${radar.connectedToday} connected today`;
   const menu = radarMenu(radar).map((item, index) =>
     selectable(radarItemLabel(item), index === screen.cursor),
   );
   return {
     title: "BACKCHANNEL - RADAR",
-    body: [...nextLines, status, ...menu],
+    body: [...nextLines, ...menu],
     hint: "Tap open  Hold speak  2xTap exit",
-  };
-}
-
-function introsContent(state: AppState, screen: IntrosScreen): Content {
-  const intros = state.radar.pendingIntros;
-  const lines = intros.map((intro, index) =>
-    selectable(
-      `${firstName(intro.personAName)} <-> ${firstName(intro.personBName)}: ${intro.context}`,
-      index === screen.cursor,
-    ),
-  );
-  const start = Math.max(0, screen.cursor - BODY_LINES + 1);
-  return {
-    title: `PENDING INTROS (${intros.length})`,
-    body: lines.length === 0 ? ["No pending intros"] : lines.slice(start, start + BODY_LINES),
-    hint: "2xTap back",
-  };
-}
-
-function dossierTitle(dossier: ContactDossier): string {
-  const tags = [...new Set(dossier.sources.map((source) => SOURCE_TAGS[source]))];
-  const tag = tags.length === 0 ? "" : ` [${tags.join(" ")}]`;
-  const role = dossier.role ? ` (${dossier.role})` : "";
-  const head = `${dossier.name.toUpperCase()} - ${dossier.company.toUpperCase()}${role}`;
-  return `${fitLine(head, LINE_CHARS - tag.length)}${tag}`;
-}
-
-function dossierSummary(dossier: ContactDossier): string[] {
-  const mutuals =
-    dossier.mutuals.length === 0
-      ? []
-      : [`Mutual: ${dossier.mutuals.map((handle) => `@${handle}`).join(", ")}`];
-  const connections = [...mutuals, ...dossier.hooks.slice(0, 1)].join(" | ");
-  return [
-    `Last ${dossier.lastTouchpoint}`,
-    ...(connections === "" ? [] : [connections]),
-    ...(dossier.note ? [`Note: ${dossier.note}`] : []),
-  ];
-}
-
-function dossierContent(screen: DossierScreen): Content {
-  const { dossier, page } = screen;
-  const pages = dossierPageCount(dossier);
-  const body =
-    page === 0
-      ? dossierSummary(dossier)
-      : dossier.touchpoints.slice((page - 1) * BODY_LINES, page * BODY_LINES);
-  return {
-    title: dossierTitle(dossier),
-    body,
-    hint:
-      pages > 1
-        ? `Tap speak  Scroll older  2xTap back  ${page + 1}/${pages}`
-        : "Tap speak  2xTap back",
   };
 }
 
@@ -450,9 +382,7 @@ function utcSlot(iso: string): string {
 }
 
 const ACTION_LABELS: { [K in ActionKind]: (action: ActionOf<K>) => string } = {
-  TG_OPT_IN: (action) => `TG opt-in -> @${action.to}`,
   TG_MESSAGE: (action) => `TG msg -> @${action.to}`,
-  NOTION_LOG_INTRO: (action) => `Notion: ${action.summary}`,
   NOTION_SAVE_CONTACT: (action) => `Notion: save ${action.name}`,
   GCAL_HOLD: (action) =>
     `Cal hold ${utcSlot(action.startIso)} ${action.free ? "(free)" : "(busy)"}`,
@@ -470,7 +400,6 @@ function actionLabel<K extends ActionKind>(action: ActionOf<K>): string {
 }
 
 const PREVIEW_TITLES: Record<ActionPlan["kind"], string> = {
-  WARM_INTRO: "INTRO PREVIEW",
   FOLLOW_UP: "FOLLOW-UP PREVIEW",
   DEBRIEF: "DEBRIEF - SAVE?",
 };
@@ -486,7 +415,7 @@ function previewRowLabel(row: PreviewRow): string {
 
 function firstTelegramText(plan: ActionPlan): string | null {
   for (const { enabled, action } of plan.items) {
-    if (enabled && (action.kind === "TG_OPT_IN" || action.kind === "TG_MESSAGE")) {
+    if (enabled && action.kind === "TG_MESSAGE") {
       return action.text;
     }
   }
@@ -539,10 +468,6 @@ function screenContent(state: AppState): Content {
   switch (screen.kind) {
     case "radar":
       return radarContent(state, screen);
-    case "intros":
-      return introsContent(state, screen);
-    case "dossier":
-      return dossierContent(screen);
     case "brief":
       return briefContent(screen);
     case "listening":

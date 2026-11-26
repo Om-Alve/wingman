@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { ConversationSummarySchema, DebriefSchema } from "./coach";
 import { ContactDossierSchema, normalizeHandle } from "./contact";
-import { IntroSummarySchema } from "./intro";
 import { IsoDateTimeSchema } from "./time";
 
 export const MINIAPP_PATHS = {
@@ -12,7 +11,6 @@ export const MINIAPP_PATHS = {
   contacts: "/miniapp/api/contacts",
   contact: "/miniapp/api/contacts/:id",
   demoContacts: "/miniapp/api/demo-contacts",
-  intros: "/miniapp/api/intros",
   conversations: "/miniapp/api/conversations",
   conversation: "/miniapp/api/conversations/:id",
   playbook: "/miniapp/api/playbook",
@@ -86,12 +84,6 @@ export type ContactResponse = z.infer<typeof ContactResponseSchema>;
 
 export const OkResponseSchema = z.object({ ok: z.literal(true) });
 export type OkResponse = z.infer<typeof OkResponseSchema>;
-
-export const IntrosResponseSchema = z.object({
-  ok: z.literal(true),
-  intros: z.array(IntroSummarySchema),
-});
-export type IntrosResponse = z.infer<typeof IntrosResponseSchema>;
 
 const NotionUrlSchema = z.url({ protocol: /^https?$/ }).nullable();
 

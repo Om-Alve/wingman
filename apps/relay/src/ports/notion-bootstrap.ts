@@ -5,7 +5,7 @@ export const PLAYBOOK_TITLE = "Playbook";
 export const CONVERSATIONS_TITLE = "Conversations";
 export const PEOPLE_TITLE = "People";
 
-export const PLAYBOOK_INTRO =
+export const PLAYBOOK_PREAMBLE =
   "Backchannel adds a dated lesson here after each conversation and reads them before each brief.";
 
 export const OUTCOMES = ["Achieved", "Progress", "Missed", "Unclear"] as const;
@@ -76,7 +76,7 @@ export async function bootstrapNotion(
       await client.post("/pages", {
         parent: { type: "page_id", page_id: parentPageId },
         properties: { title: { title: text(PLAYBOOK_TITLE) } },
-        children: [{ type: "paragraph", paragraph: { rich_text: text(PLAYBOOK_INTRO) } }],
+        children: [{ type: "paragraph", paragraph: { rich_text: text(PLAYBOOK_PREAMBLE) } }],
       }),
     );
     if (!page.success) throw new Error("Notion: 200 with an unexpected page");

@@ -4,7 +4,6 @@ import type {
   ContactSource,
   PlannedAction,
   ServerMessage,
-  WarmIntroRequest,
 } from "@backchannel/shared";
 import { LINKEDIN_PROFILE } from "../briefs/service";
 import type { DebriefService, PendingDebrief } from "../debrief/service";
@@ -14,14 +13,12 @@ import type { ProfilePort } from "../ports/research";
 import type { TelegramPort } from "../ports/telegram";
 import type { ContactStore } from "../stores/contacts";
 import type { ConversationStore } from "../stores/conversations";
-import type { IntroStore } from "../stores/intros";
 import type { ClaimedPlan, PlanStore } from "../stores/plans";
 import { monthDay, zonedIso } from "../time-zone";
 
 export type ExecutionContext = {
   uid: string;
   planId: string;
-  introId: string | null;
   contactId: string | null;
 };
 
@@ -29,7 +26,6 @@ export type Outcome = { ok: true } | { ok: false; detail: string };
 
 export type PlanExecutionDeps = {
   plans: PlanStore;
-  intros: IntroStore;
   contacts: ContactStore;
   telegram: TelegramPort;
   crm: CrmPort;
@@ -39,14 +35,11 @@ export type PlanExecutionDeps = {
   conversations: Pick<ConversationStore, "save">;
   now: () => Date;
   timeZone: string;
-  notify(uid: string, message: ServerMessage): void;
   refreshRadar(uid: string): Promise<void>;
 };
 
 export type PlanExecution = {
   execute(uid: string, planId: string, itemIds: string[]): Promise<ServerMessage>;
-  attempt(context: ExecutionContext, action: PlannedAction): Promise<Outcome>;
-  announceIntro(uid: string, introId: string): Promise<void>;
 };
 
 type ActionOfKind = { [A in PlannedAction as A["kind"]]: A };
@@ -107,8 +100,7 @@ export function linkedinUrlOf(brief: PendingDebrief["brief"]): string | null {
 }
 
 export function createPlanExecution(deps: PlanExecutionDeps): PlanExecution {
-  const { plans, intros, contacts, telegram, crm, calendar, now, timeZone, notify, refreshRadar } =
-    deps;
+  const { plans, contacts, telegram, crm, calendar, now, timeZone, refreshRadar } = deps;
   const { debriefs, profile, conversations } = deps;
   // The Notion page each debrief plan saved, until the plan finishes.
   const savedPages = new Map<string, string | null>();
@@ -122,12 +114,6 @@ export function createPlanExecution(deps: PlanExecutionDeps): PlanExecution {
     return pending === null ? EXPIRED : write(pending);
   }
 
-  function requireIntro(introId: string | null): WarmIntroRequest {
-    const intro = introId === null ? null : intros.get(introId);
-    if (intro === null) throw new Error("This plan has no intro");
-    return intro;
-  }
-
   function requireContact(uid: string, contactId: string | null): ContactDossier {
     const person = contactId === null ? null : contacts.getById(uid, contactId);
     if (person === null) throw new Error("This plan has no contact");
@@ -135,32 +121,6 @@ export function createPlanExecution(deps: PlanExecutionDeps): PlanExecution {
   }
 
   const executors: Executors = {
-    TG_OPT_IN: async ({ introId }, { to, text }) => {
-      const intro = requireIntro(introId);
-      if (!(await telegram.canReach(to))) {
-        return {
-          ok: false,
-          detail: `@${to} has not started the bot. Share ${telegram.inviteLink(intro.id)}`,
-        };
-      }
-      const { messageId } = await telegram.sendOptIn({ introId: intro.id, toHandle: to, text });
-      const sent = intros.apply(intro.id, { type: "send" }, { telegramMessageId: messageId });
-      return sent.ok ? OK : { ok: false, detail: `Failed: ${sent.reason}` };
-    },
-
-    NOTION_LOG_INTRO: async ({ introId }) => {
-      const intro = requireIntro(introId);
-      const { rowId } = await crm.logIntro({
-        introId: intro.id,
-        personAName: intro.personA.name,
-        personBName: intro.personB.name,
-        context: intro.context,
-        status: intro.status,
-      });
-      intros.setNotionRow(intro.id, rowId);
-      return OK;
-    },
-
     TG_MESSAGE: async ({ uid, contactId }, { to, text }) => {
       const person = requireContact(uid, contactId);
       if (!(await telegram.canReach(to))) {
@@ -273,18 +233,7 @@ export function createPlanExecution(deps: PlanExecutionDeps): PlanExecution {
     }
   }
 
-  async function announceIntro(uid: string, introId: string): Promise<void> {
-    const summary = intros.summary(introId);
-    if (summary !== null) notify(uid, { type: "intro_update", intro: summary });
-    await refresh(uid);
-  }
-
   const afterExecute: AfterExecute = {
-    WARM_INTRO: async (uid, { introId }) => {
-      if (introId !== null && intros.get(introId)?.status === "PENDING_OPT_IN") {
-        await announceIntro(uid, introId);
-      }
-    },
     FOLLOW_UP: (uid) => refresh(uid),
     // Whatever the wearer chose to write, the relay keeps the debrief, never the transcript.
     DEBRIEF: async (uid, { plan }, results) => {
@@ -308,9 +257,6 @@ export function createPlanExecution(deps: PlanExecutionDeps): PlanExecution {
   };
 
   return {
-    attempt,
-    announceIntro,
-
     async execute(uid, planId, itemIds) {
       const claimed = plans.claimForExecution(uid, planId);
       if (claimed === "not_found") {
@@ -320,8 +266,8 @@ export function createPlanExecution(deps: PlanExecutionDeps): PlanExecution {
         return { type: "error", code: "bad_message", message: "Already sent" };
       }
 
-      const { plan, introId, contactId } = claimed;
-      const context: ExecutionContext = { uid, planId, introId, contactId };
+      const { plan, contactId } = claimed;
+      const context: ExecutionContext = { uid, planId, contactId };
       const selected = new Set(itemIds);
       const results: ExecutedResults = [];
       for (const item of plan.items) {

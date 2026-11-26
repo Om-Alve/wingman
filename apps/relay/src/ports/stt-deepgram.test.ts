@@ -176,7 +176,7 @@ describe("Deepgram stt stream", () => {
   });
 
   test("frames written before open arrive in order, then finish sends CloseStream and resolves the finals", async () => {
-    const upstream = await startUpstream(closeAfter("intro elena", "to alex "));
+    const upstream = await startUpstream(closeAfter("tim cook", "from apple "));
     const { stream } = open(upstream.url);
     stream.write(Uint8Array.of(1, 2));
     stream.write(Uint8Array.of(3, 4));
@@ -185,7 +185,7 @@ describe("Deepgram stt stream", () => {
     await until(() => connection.received.length === 3);
     stream.write(Uint8Array.of(6));
 
-    expect(await stream.finish()).toBe("intro elena to alex");
+    expect(await stream.finish()).toBe("tim cook from apple");
     expect(connection.received).toEqual([[1, 2], [3, 4], [5], [6], CLOSE_STREAM]);
   });
 
@@ -206,18 +206,18 @@ describe("Deepgram stt stream", () => {
     const upstream = await startUpstream((upstream, message) => {
       finishWith(upstream, message);
       if (upstream.received.length > 1) return;
-      upstream.socket.send(results("intro", false));
-      upstream.socket.send(results("intro elena", false));
-      upstream.socket.send(results("intro elena", false));
-      upstream.socket.send(results("intro elena to", true));
-      upstream.socket.send(results("alex", false));
+      upstream.socket.send(results("tim", false));
+      upstream.socket.send(results("tim cook", false));
+      upstream.socket.send(results("tim cook", false));
+      upstream.socket.send(results("tim cook from", true));
+      upstream.socket.send(results("apple", false));
     });
     const { stream, interims } = open(upstream.url);
     stream.write(new Uint8Array(3200));
     await until(() => interims.length === 3);
 
-    expect(interims).toEqual(["intro", "intro elena", "intro elena to alex"]);
-    expect(await stream.finish()).toBe("intro elena to about g2");
+    expect(interims).toEqual(["tim", "tim cook", "tim cook from apple"]);
+    expect(await stream.finish()).toBe("tim cook from about g2");
   });
 
   test("an upstream close before finish resolves with the finals so far", async () => {

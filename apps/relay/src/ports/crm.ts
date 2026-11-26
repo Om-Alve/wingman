@@ -1,13 +1,5 @@
-import type { Debrief, IntroStatus, Outcome, Speaker } from "@backchannel/shared";
+import type { Debrief, Outcome, Speaker } from "@backchannel/shared";
 import { formatPlaybookLine, shortDate } from "../playbook";
-
-export type IntroLogInput = {
-  introId: string;
-  personAName: string;
-  personBName: string;
-  context: string;
-  status: IntroStatus;
-};
 
 export type SavePersonInput = {
   name: string;
@@ -45,8 +37,6 @@ export type AddLessonsInput = { lessons: string[]; dateIso: string; about: strin
 export type SavedPage = { pageId: string; url: string | null };
 
 export interface CrmPort {
-  logIntro(input: IntroLogInput): Promise<{ rowId: string }>;
-  setIntroStatus(input: { rowId: string; status: IntroStatus }): Promise<void>;
   savePerson(input: SavePersonInput): Promise<{ pageId: string }>;
   saveConversation(input: SaveConversationInput): Promise<SavedPage>;
   upsertPerson(input: UpsertPersonInput): Promise<SavedPage>;
@@ -54,8 +44,6 @@ export interface CrmPort {
 }
 
 export type CoachWrites = Pick<CrmPort, "saveConversation" | "upsertPerson" | "addLessons">;
-
-export type CrmRow = IntroLogInput & { rowId: string };
 
 export type CrmPerson = {
   pageId: string;
@@ -71,7 +59,6 @@ export type CrmPerson = {
 export type CrmConversation = SaveConversationInput & { pageId: string };
 
 export type FakeCrm = CrmPort & {
-  readonly rows: readonly CrmRow[];
   readonly people: readonly CrmPerson[];
   readonly conversations: readonly CrmConversation[];
   // Playbook lines in the order they were added, as the Notion page holds them.
@@ -81,29 +68,15 @@ export type FakeCrm = CrmPort & {
 export const noteLine = (dateIso: string, note: string) => `${shortDate(dateIso)}: ${note}`;
 
 export function createFakeCrm(): FakeCrm {
-  const rows: CrmRow[] = [];
   const people: CrmPerson[] = [];
   const conversations: CrmConversation[] = [];
   const lessons: string[] = [];
   let createdPeople = 0;
 
   return {
-    rows,
     people,
     conversations,
     lessons,
-
-    async logIntro(input) {
-      const rowId = `row_${rows.length + 1}`;
-      rows.push({ rowId, ...input });
-      return { rowId };
-    },
-
-    async setIntroStatus({ rowId, status }) {
-      const row = rows.find((candidate) => candidate.rowId === rowId);
-      if (row === undefined) throw new Error(`No CRM row ${rowId}`);
-      row.status = status;
-    },
 
     async savePerson({ name, company, telegramHandle, note, existingPageId }) {
       const existing = people.find((person) => person.pageId === existingPageId);

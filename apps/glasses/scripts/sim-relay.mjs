@@ -22,7 +22,7 @@ import {
 
 const RADAR_HINT = "Tap open  Hold speak  2xTap exit";
 const OFFLINE_HINT = "Offline. Reconnecting...";
-const RELAY_STATUS = "2 pending intros - 0 connected today";
+const RESEARCH_MS = 15_000;
 const OFFLINE_WITHIN_MS = 5000;
 const BACK_WITHIN_MS = 12_000;
 const RELAY_LOG = "relay";
@@ -34,7 +34,7 @@ const showsRelayRadar = (lens) =>
   lens.kind === "radar" &&
   lens.body[0]?.startsWith("NEXT (") === true &&
   lens.body[0].includes("ALEX CHEN") &&
-  lens.body.includes(RELAY_STATUS);
+  lens.body.includes("  Scan badge");
 
 /** @param {ConsoleEntry[]} entries */
 const logged = (entries, /** @type {string} */ line) =>
@@ -72,8 +72,8 @@ try {
   );
   await shoot(sim, "relay-01-radar.png");
   check(
-    "01 the lens shows the relay radar with Alex next up and 2 intros, 0 connected",
-    lens.title === "BACKCHANNEL - RADAR" && lens.body.includes("> Open Alex dossier"),
+    "01 the lens shows the relay radar with Alex next up and the cursor on Speak",
+    lens.title === "BACKCHANNEL - RADAR" && lens.body.includes("> Speak"),
     describeLens(lens),
   );
 
@@ -88,23 +88,30 @@ try {
       .join(", "),
   );
 
-  lens = await gesture(sim, lens.id, ["down", "down", "down", "click"]);
-  await shoot(sim, "relay-03-intros.png");
-  check(
-    "03 down, down, down, click opens the relay's intro list",
-    lens.kind === "intros" &&
-      lens.title === "PENDING INTROS (2)" &&
-      lens.body.some((line) => line.endsWith("Elena <-> Alex: G2 distribution")) &&
-      lens.body.some((line) => line.endsWith("Alex <-> Elena: Demo Day slot")),
-    describeLens(lens),
+  const scripted = await fetch(`${relay.base}/dev/stt/script`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ transcripts: ["Elena from TonX"] }),
+  });
+  if (!scripted.ok) throw new Error(`stt script failed: ${scripted.status}`);
+  const live = sim;
+  const radarId = lens.id;
+  lens = await gesture(live, radarId, ["click", "click"]);
+  lens = await waitForLens(live, radarId, (line) => line.kind === "brief", RESEARCH_MS);
+  await shoot(live, "relay-03-brief.png");
+  const toBrief = lensLines((await live.consolePage(radarId)).entries).filter(
+    (line) => line.id <= lens.id,
   );
-
-  lens = await gesture(sim, lens.id, ["double_click", "up", "up", "up", "click"]);
-  await shoot(sim, "relay-04-alex.png");
   check(
-    "04 double_click, up, up, up, click opens Alex's dossier",
-    lens.kind === "dossier" && lens.title.startsWith("ALEX CHEN - SEQUOIA"),
-    describeLens(lens),
+    '03 saying "Elena from TonX" researches through the relay and opens her brief',
+    toBrief.some((line) => line.kind === "researching") && lens.title === "ELENA - TONX 1/4",
+    `${toBrief.map((line) => line.title).join(" -> ")}; ${describeLens(lens)}`,
+  );
+  check(
+    "03 the brief starts from the wearer's own record of her, with no goal line",
+    lens.body.some((line) => line.startsWith("Before: TG Nov 2: \"Let's sync in Dubai")) &&
+      !lens.body.some((line) => line.startsWith("Goal:")),
+    lens.body.join(" / "),
   );
 
   lens = await gesture(sim, lens.id, ["double_click"]);

@@ -4,7 +4,6 @@ import {
   ContactsResponseSchema,
   ConversationResponseSchema,
   ConversationsResponseSchema,
-  IntrosResponseSchema,
   MeResponseSchema,
   MINIAPP_PATHS,
   miniappContactPath,
@@ -237,7 +236,7 @@ describe("mini app API", () => {
     expect(services.contacts.listAll(ADA_UID)).toEqual([]);
   });
 
-  test("demo-contacts upserts the fixtures, adds no intros, and is idempotent", async () => {
+  test("demo-contacts upserts the fixtures and is idempotent", async () => {
     await call("POST", MINIAPP_PATHS.contacts, { body: MAYA_INPUT });
     const first = await call("POST", MINIAPP_PATHS.demoContacts);
     const second = await call("POST", MINIAPP_PATHS.demoContacts);
@@ -247,44 +246,6 @@ describe("mini app API", () => {
       contacts: [ALEX, ELENA, MAYA],
     });
     expect(second.json).toEqual(first.json);
-    expect(services.intros.countByRequester(ADA_UID)).toBe(0);
-  });
-
-  test("intros lists the caller's intros newest first, ties by id", async () => {
-    const empty = await call("GET", MINIAPP_PATHS.intros);
-    expect(parsedWith(IntrosResponseSchema, empty.json)).toEqual({ ok: true, intros: [] });
-
-    const create = (requesterUid: string, context: string) =>
-      services.intros.createDraft({ requesterUid, personA: ELENA, personB: ALEX, context });
-    deps.setNow("2026-11-25T09:00:00.000Z");
-    const older = create(ADA_UID, "older");
-    services.intros.apply(older.id, { type: "send" });
-    create("dev:bob-builder", "bob's");
-    deps.setNow("2026-11-25T10:00:00.000Z");
-    create(ADA_UID, "newer");
-
-    const listed = await call("GET", MINIAPP_PATHS.intros);
-    expect(parsedWith(IntrosResponseSchema, listed.json)).toEqual({
-      ok: true,
-      intros: [
-        {
-          id: "c_3",
-          personAName: "Elena Volkova",
-          personBName: "Alex Chen",
-          context: "newer",
-          status: "DRAFT",
-          updatedAt: "2026-11-25T10:00:00.000Z",
-        },
-        {
-          id: "c_1",
-          personAName: "Elena Volkova",
-          personBName: "Alex Chen",
-          context: "older",
-          status: "PENDING_OPT_IN",
-          updatedAt: "2026-11-25T09:00:00.000Z",
-        },
-      ],
-    });
   });
 
   test("a second user sees and deletes none of the first user's contacts", async () => {
@@ -316,7 +277,7 @@ describe("mini app API", () => {
     ["POST", MINIAPP_PATHS.contacts],
     ["DELETE", miniappContactPath("c_1")],
     ["POST", MINIAPP_PATHS.demoContacts],
-    ["GET", MINIAPP_PATHS.intros],
+    ["GET", MINIAPP_PATHS.conversations],
     ["GET", "/miniapp/api/nope"],
   ] as const)("%s %s without credentials is 401 unauthorized", async (method, path) => {
     const res = await call(method, path, {

@@ -1,6 +1,7 @@
 import {
   type ClientMessage,
   encodeMessage,
+  FIXTURE_DEBRIEF,
   parseClientMessage,
   type ServerMessage,
 } from "@backchannel/shared";
@@ -116,7 +117,7 @@ describe("session before hello", () => {
 
   test("any other first message closes with unauthorized", async () => {
     const client = connect();
-    await client.receive({ type: "lookup", query: "Elena" });
+    await client.receive({ type: "utterance", text: "Elena from TonX" });
     expect(client.sent).toEqual([
       { type: "error", code: "unauthorized", message: "Send hello first" },
     ]);
@@ -143,25 +144,6 @@ describe("session before hello", () => {
         type: "snapshot",
         radar: {
           nextUp: { startsAtIso: "2026-11-25T10:08:00.000Z", dossier: ALEX },
-          pendingIntros: [
-            {
-              id: "id_1",
-              personAName: "Elena Volkova",
-              personBName: "Alex Chen",
-              context: "G2 distribution",
-              status: "PENDING_OPT_IN",
-              updatedAt: "2026-11-25T10:00:00.000Z",
-            },
-            {
-              id: "id_2",
-              personAName: "Alex Chen",
-              personBName: "Elena Volkova",
-              context: "Demo Day slot",
-              status: "PENDING_OPT_IN",
-              updatedAt: "2026-11-25T10:00:00.000Z",
-            },
-          ],
-          connectedToday: 0,
           recent: [],
         },
       },
@@ -175,7 +157,7 @@ describe("session before hello", () => {
     useDeps({ radar: () => Promise.reject(new Error("calendar down")) });
     const client = connect();
     await client.receive({ type: "hello", protocol: 1, deviceToken: DEMO_TOKEN });
-    await client.receive({ type: "lookup", query: "Elena" });
+    await client.receive({ type: "open_brief", briefId: "brief-elena-volkova" });
 
     expect(client.sent).toEqual([
       { type: "error", code: "upstream_failed", message: "Something went wrong" },
@@ -198,40 +180,14 @@ describe("session before hello", () => {
 describe("session when ready", () => {
   test.each<[string, ClientMessage, ServerMessage[]]>([
     [
-      "lookup hit",
-      { type: "lookup", query: "Elena from TonX" },
-      [{ type: "dossier", dossier: ELENA }],
+      "an utterance that names nobody",
+      { type: "utterance", text: "the quick brown fox jumps" },
+      [{ type: "error", code: "bad_message", message: "Did not catch that" }],
     ],
     [
-      "lookup by a scanned Telegram handle",
-      { type: "lookup", query: "@elena_tonx" },
-      [{ type: "dossier", dossier: ELENA }],
-    ],
-    [
-      "lookup by a scanned Telegram handle in upper case",
-      { type: "lookup", query: "@ELENA_TONX" },
-      [{ type: "dossier", dossier: ELENA }],
-    ],
-    [
-      "lookup miss",
-      { type: "lookup", query: "zzz" },
-      [{ type: "error", code: "not_found", message: 'No match for "zzz"' }],
-    ],
-    ["utterance hit", { type: "utterance", text: "alex" }, [{ type: "dossier", dossier: ALEX }]],
-    [
-      "utterance miss",
-      { type: "utterance", text: "who is that" },
-      [{ type: "error", code: "not_found", message: 'No match for "that"' }],
-    ],
-    [
-      "open_dossier hit",
-      { type: "open_dossier", contactId: "alex-chen" },
-      [{ type: "dossier", dossier: ALEX }],
-    ],
-    [
-      "open_dossier miss",
-      { type: "open_dossier", contactId: "nobody" },
-      [{ type: "error", code: "not_found", message: 'No contact with id "nobody"' }],
+      "a follow-up for an unknown person",
+      { type: "utterance", text: "Follow up with Zed, send the deck" },
+      [{ type: "error", code: "not_found", message: 'No match for "Zed"' }],
     ],
     ["audio_start", { type: "audio_start" }, []],
     [
@@ -276,58 +232,52 @@ describe("session when ready", () => {
     ]);
     expect(client.closes()).toBe(0);
 
-    await client.receive({ type: "lookup", query: "elena" });
-    expect(client.sent.at(-1)).toEqual({ type: "dossier", dossier: ELENA });
-  });
-
-  test("lookups only search the session user's contacts", async () => {
-    const client = await readySession(OTHER_TOKEN);
-    await client.receive({ type: "lookup", query: "elena" });
-    expect(client.sent).toEqual([
-      { type: "error", code: "not_found", message: 'No match for "elena"' },
-    ]);
+    await client.receive({ type: "utterance", text: "the quick brown fox jumps" });
+    expect(client.sent.at(-1)).toEqual({
+      type: "error",
+      code: "bad_message",
+      message: "Did not catch that",
+    });
   });
 });
+
+const FOLLOW_UP_UTTERANCE = "Great chat with Elena, send her our deck";
 
 const PLAN_REPLY: ServerMessage = {
   type: "plan",
   plan: {
-    id: "id_4",
-    kind: "WARM_INTRO",
-    title: "Intro Elena -> Alex",
+    id: "id_1",
+    kind: "FOLLOW_UP",
+    title: "Follow up with Elena",
     items: [
       {
-        id: "tg_opt_in",
+        id: "tg_message",
         enabled: true,
         action: {
-          kind: "TG_OPT_IN",
-          to: "alexchen",
-          text: "Want an intro to Elena (TonX) re: Even G2 distribution?",
+          kind: "TG_MESSAGE",
+          to: "elena_tonx",
+          text: "Great meeting you, Elena. Send her our deck.",
         },
       },
       {
-        id: "notion_log",
+        id: "notion_save",
         enabled: true,
-        action: { kind: "NOTION_LOG_INTRO", summary: "Elena <-> Alex (Pending)" },
+        action: { kind: "NOTION_SAVE_CONTACT", name: "Elena Volkova", note: "send her our deck" },
       },
     ],
   },
 };
 
 describe("session intents", () => {
-  test("an intro utterance yields the plan and discard removes it without a reply", async () => {
+  test("a follow-up utterance yields the plan and discard removes it without a reply", async () => {
     const client = await readySession();
-    await client.receive({
-      type: "utterance",
-      text: "Intro Elena to Alex about Even G2 distribution.",
-    });
+    await client.receive({ type: "utterance", text: FOLLOW_UP_UTTERANCE });
     expect(client.sent).toEqual([PLAN_REPLY]);
-    expect(services.plans.get("demo", "id_4")?.introId).toBe("id_3");
+    expect(services.plans.get("demo", "id_1")?.contactId).toBe("elena-volkova");
 
-    await client.receive({ type: "discard", planId: "id_4" });
+    await client.receive({ type: "discard", planId: "id_1" });
     expect(client.sent).toEqual([PLAN_REPLY]);
-    expect(services.plans.get("demo", "id_4")).toBeNull();
-    expect(services.intros.get("id_3")).toBeNull();
+    expect(services.plans.get("demo", "id_1")).toBeNull();
   });
 
   test("a handler that rejects or throws yields upstream_failed and the session goes on", async () => {
@@ -347,19 +297,23 @@ describe("session intents", () => {
       message: "Something went wrong",
     };
 
-    await client.receive({ type: "utterance", text: "Intro Elena to Alex" });
+    await client.receive({ type: "utterance", text: "Elena from TonX" });
     await client.receive({ type: "discard", planId: "p_1" });
-    await client.receive({ type: "lookup", query: "elena" });
+    await client.receive({ type: "open_brief", briefId: "brief-1" });
 
-    expect(client.sent).toEqual([FAILED, FAILED, { type: "dossier", dossier: ELENA }]);
+    expect(client.sent).toEqual([
+      FAILED,
+      FAILED,
+      { type: "error", code: "not_found", message: 'No brief with id "brief-1"' },
+    ]);
     expect(client.closes()).toBe(0);
     expect(logged).toHaveBeenCalledTimes(2);
     logged.mockRestore();
   });
 
   test("replies keep frame order even when the first handler resolves last", async () => {
-    const SLOW: ServerMessage = { type: "dossier", dossier: ELENA };
-    const FAST: ServerMessage = { type: "dossier", dossier: ALEX };
+    const SLOW: ServerMessage = { type: "transcript", text: "slow", final: true };
+    const FAST: ServerMessage = { type: "transcript", text: "fast", final: true };
     useDeps({
       intents: {
         handleUtterance: (_uid, text) =>
@@ -394,8 +348,6 @@ function kinds(sent: readonly ServerMessage[]): string[] {
         return `${message.step} ${message.status}`;
       case "brief":
         return `brief ${message.brief.person.name}`;
-      case "dossier":
-        return `dossier ${message.dossier.name}`;
       case "error":
         return `error ${message.message}`;
       default:
@@ -452,18 +404,19 @@ describe("session briefs", () => {
     expect(client.sent).toEqual([sent]);
   });
 
-  test("a lookup sent during research is answered before the brief", async () => {
+  test("a frame sent during research is answered before the brief", async () => {
     services.fakes.research?.set({ delayMs: 500 });
     const client = await readySession();
     await client.receive({ type: "utterance", text: TIM_UTTERANCE });
     await vi.advanceTimersByTimeAsync(100);
-    await client.receive({ type: "lookup", query: "Elena" });
-    expect(kinds(client.sent)).toEqual([...SIX_STARTED, "dossier Elena Volkova"]);
+    await client.receive({ type: "open_brief", briefId: "brief-1" });
+    const missing = 'error No brief with id "brief-1"';
+    expect(kinds(client.sent)).toEqual([...SIX_STARTED, missing]);
 
     await vi.advanceTimersByTimeAsync(400);
     expect(kinds(client.sent)).toEqual([
       ...SIX_STARTED,
-      "dossier Elena Volkova",
+      missing,
       ...SIX_DONE,
       "writing started",
       "writing done",
@@ -520,7 +473,7 @@ describe("session briefs", () => {
 });
 
 const FRAME = new Uint8Array(3200);
-const SPOKEN = "Intro Elena to Alex about Even G2 distribution";
+const SPOKEN = FOLLOW_UP_UTTERANCE;
 
 type StubStream = {
   hints: string[];
@@ -564,7 +517,7 @@ describe("session audio", () => {
     await Promise.all(sending);
 
     expect(client.sent).toEqual([
-      { type: "transcript", text: "Intro", final: false },
+      { type: "transcript", text: "Great", final: false },
       { type: "transcript", text: SPOKEN, final: true },
       PLAN_REPLY,
     ]);
@@ -675,9 +628,9 @@ describe("session live conversation", () => {
   const LISTENING: ServerMessage = {
     type: "live_state",
     state: "listening",
-    conversationId: "id_3",
+    conversationId: "id_1",
   };
-  const ENDED: ServerMessage = { type: "live_state", state: "ended", conversationId: "id_3" };
+  const ENDED: ServerMessage = { type: "live_state", state: "ended", conversationId: "id_1" };
   const TOO_SHORT: ServerMessage = {
     type: "error",
     code: "bad_message",
@@ -791,7 +744,7 @@ describe("session live conversation", () => {
       LISTENING,
       {
         type: "cue",
-        cue: { id: "id_4", kind: "say", text: "Introduce yourself and say why you came over." },
+        cue: { id: "id_2", kind: "say", text: "Introduce yourself and say why you came over." },
       },
     ]);
   });
@@ -818,7 +771,7 @@ describe("session live conversation", () => {
       {
         type: "cue",
         cue: {
-          id: "id_5",
+          id: "id_3",
           kind: "say",
           text: "Computer science student at the University of Dubai, graduating in June 2027.",
         },
@@ -904,7 +857,7 @@ describe("session debrief", () => {
           lessons: [],
         },
         plan: {
-          id: "id_5",
+          id: "id_3",
           kind: "DEBRIEF",
           title: "Debrief: Tim",
           items: [
@@ -1010,85 +963,18 @@ describe("sttHints", () => {
 });
 
 describe("session execute", () => {
-  const SEEDED_PENDING = [
-    {
-      id: "id_1",
-      personAName: "Elena Volkova",
-      personBName: "Alex Chen",
-      context: "G2 distribution",
-      status: "PENDING_OPT_IN",
-      updatedAt: "2026-11-25T10:00:00.000Z",
-    },
-    {
-      id: "id_2",
-      personAName: "Alex Chen",
-      personBName: "Elena Volkova",
-      context: "Demo Day slot",
-      status: "PENDING_OPT_IN",
-      updatedAt: "2026-11-25T10:00:00.000Z",
-    },
-  ] as const;
-
-  const NEW_INTRO = {
-    id: "id_3",
-    personAName: "Elena Volkova",
-    personBName: "Alex Chen",
-    context: "Even G2 distribution",
-    updatedAt: "2026-11-25T10:00:00.000Z",
-  } as const;
-
-  async function planned() {
+  test("execute replies executed, then pushes a snapshot", async () => {
     const client = await readySession();
-    await client.receive({
-      type: "utterance",
-      text: "Intro Elena to Alex about Even G2 distribution.",
-    });
+    await client.receive({ type: "utterance", text: FOLLOW_UP_UTTERANCE });
     client.sent.length = 0;
-    return client;
-  }
-
-  test("execute replies executed, then pushes the intro update and a snapshot", async () => {
-    const client = await planned();
-    await client.receive({ type: "execute", planId: "id_4", itemIds: ["tg_opt_in", "notion_log"] });
+    await client.receive({ type: "execute", planId: "id_1", itemIds: ["notion_save"] });
 
     expect(client.sent).toEqual([
-      {
-        type: "executed",
-        planId: "id_4",
-        results: [
-          { itemId: "tg_opt_in", ok: true },
-          { itemId: "notion_log", ok: true },
-        ],
-      },
-      { type: "intro_update", intro: { ...NEW_INTRO, status: "PENDING_OPT_IN" } },
+      { type: "executed", planId: "id_1", results: [{ itemId: "notion_save", ok: true }] },
       {
         type: "snapshot",
         radar: {
           nextUp: { startsAtIso: "2026-11-25T10:08:00.000Z", dossier: ALEX },
-          pendingIntros: [...SEEDED_PENDING, { ...NEW_INTRO, status: "PENDING_OPT_IN" }],
-          connectedToday: 0,
-          recent: [],
-        },
-      },
-    ]);
-  });
-
-  test("an accept on the fake Telegram pushes the connected intro to the wearer", async () => {
-    const client = await planned();
-    await client.receive({ type: "execute", planId: "id_4", itemIds: ["tg_opt_in", "notion_log"] });
-    client.sent.length = 0;
-
-    expect(await services.fakes.telegram?.answer("id_3", true)).toEqual({
-      reply: "Connected. I sent you both an intro.",
-    });
-    expect(client.sent).toEqual([
-      { type: "intro_update", intro: { ...NEW_INTRO, status: "CONNECTED" } },
-      {
-        type: "snapshot",
-        radar: {
-          nextUp: { startsAtIso: "2026-11-25T10:08:00.000Z", dossier: ALEX },
-          pendingIntros: [...SEEDED_PENDING],
-          connectedToday: 1,
           recent: [],
         },
       },
@@ -1127,19 +1013,35 @@ describe("hub", () => {
 
   test("refreshRadar rebuilds the snapshot and pushes it", async () => {
     const client = await readySession();
-    const draft = services.intros.createDraft({
-      requesterUid: "demo",
-      personA: ELENA,
-      personB: ALEX,
-      context: "Fresh",
+    services.conversations.save({
+      uid: "demo",
+      personName: "Elena Volkova",
+      company: "TonX",
+      goal: "get a Demo Day slot",
+      atIso: "2026-11-25T09:30:00.000Z",
+      minutes: 4,
+      debrief: FIXTURE_DEBRIEF,
+      notionUrl: null,
     });
-    services.intros.apply(draft.id, { type: "send" });
 
     expect(await hub.refreshRadar("demo")).toBe(1);
-    expect(client.sent).toHaveLength(1);
-    const [message] = client.sent;
-    expect(
-      message?.type === "snapshot" && message.radar.pendingIntros.map((i) => i.context),
-    ).toEqual(["G2 distribution", "Demo Day slot", "Fresh"]);
+    expect(client.sent).toEqual([
+      {
+        type: "snapshot",
+        radar: {
+          nextUp: { startsAtIso: "2026-11-25T10:08:00.000Z", dossier: ALEX },
+          recent: [
+            {
+              conversationId: "conv-elena-volkova",
+              personName: "Elena Volkova",
+              company: "TonX",
+              goal: "get a Demo Day slot",
+              outcome: "progress",
+              atIso: "2026-11-25T09:30:00.000Z",
+            },
+          ],
+        },
+      },
+    ]);
   });
 });

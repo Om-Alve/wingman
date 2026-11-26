@@ -253,7 +253,7 @@ export function createDebriefService(deps: DebriefServiceDeps): DebriefService {
       timeZone,
       reachesWearer: await telegram.canReachWearer(uid).catch(() => false),
     });
-    plans.save({ uid, introId: null, plan });
+    plans.save({ uid, plan });
     const entry: Entry = {
       uid,
       plan,

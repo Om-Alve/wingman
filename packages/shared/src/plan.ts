@@ -4,9 +4,7 @@ import { IsoDateTimeSchema } from "./time";
 const Text = z.string().trim().min(1);
 
 export const PlannedActionSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("TG_OPT_IN"), to: z.string(), text: z.string() }),
   z.object({ kind: z.literal("TG_MESSAGE"), to: z.string(), text: z.string() }),
-  z.object({ kind: z.literal("NOTION_LOG_INTRO"), summary: z.string() }),
   z.object({ kind: z.literal("NOTION_SAVE_CONTACT"), name: z.string(), note: z.string() }),
   z.object({
     kind: z.literal("GCAL_HOLD"),
@@ -37,7 +35,7 @@ export type PlanItem = z.infer<typeof PlanItemSchema>;
 
 export const ActionPlanSchema = z.object({
   id: z.string(),
-  kind: z.enum(["WARM_INTRO", "FOLLOW_UP", "DEBRIEF"]),
+  kind: z.enum(["FOLLOW_UP", "DEBRIEF"]),
   title: z.string(),
   items: z.array(PlanItemSchema).min(1),
 });

@@ -132,8 +132,6 @@ async function fixtureBrief() {
     briefModel: anthropic.briefModel,
     fallback: {
       routeIntent: fellBack,
-      draftOptIn: fellBack,
-      draftIntro: fellBack,
       planFollowUp: fellBack,
       writeBrief: fellBack,
     },

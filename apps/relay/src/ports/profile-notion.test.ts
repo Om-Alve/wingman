@@ -261,7 +261,7 @@ describe("createNotionProfile playbook", () => {
     const fetch = routedFetch({
       [children(PLAYBOOK)]: [
         list([
-          block("intro", "paragraph", "Backchannel adds a dated lesson here."),
+          block("preamble", "paragraph", "Backchannel adds a dated lesson here."),
           ...items,
           block("h", "heading_2", "Old"),
         ]),

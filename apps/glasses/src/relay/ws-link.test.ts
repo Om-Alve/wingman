@@ -17,7 +17,7 @@ const RADAR = fixtureRadar(new Date("2026-11-25T10:00:00.000Z"));
 const SNAPSHOT: ServerMessage = { type: "snapshot", radar: RADAR };
 const HELLO = '{"type":"hello","protocol":1,"deviceToken":"tok_1"}';
 const OFFLINE: ServerMessage = { type: "error", code: "upstream_failed", message: "Offline" };
-const EXECUTE: ClientMessage = { type: "execute", planId: "plan-1", itemIds: ["opt-in"] };
+const EXECUTE: ClientMessage = { type: "execute", planId: "plan-1", itemIds: ["save"] };
 const PCM = new Uint8Array([1, 0, 255, 127]);
 
 class FakeSocket implements WebSocketLike {
@@ -268,8 +268,8 @@ describe("send", () => {
   test("while online it goes out on the socket", () => {
     const { goOnline, latest, link } = harness();
     goOnline();
-    link.send({ type: "lookup", query: "Elena" });
-    expect(latest().sent).toEqual([HELLO, '{"type":"lookup","query":"Elena"}']);
+    link.send({ type: "utterance", text: "Elena" });
+    expect(latest().sent).toEqual([HELLO, '{"type":"utterance","text":"Elena"}']);
   });
 
   test("while not online it never reaches a socket, even after reconnecting", () => {

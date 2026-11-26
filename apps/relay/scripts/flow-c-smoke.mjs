@@ -1,5 +1,14 @@
 import { dubaiDayAhead } from "./follow-up-day.mjs";
-import { check, getJson, helloSocket, pairDemo, request, runSmoke, startRelay } from "./lib.mjs";
+import {
+  check,
+  getJson,
+  helloSocket,
+  pairDemo,
+  request,
+  runSmoke,
+  startRelay,
+  untilBrief,
+} from "./lib.mjs";
 
 const TIME_ZONE = "Asia/Dubai";
 const DECK_URL = "https://example.com/deck";
@@ -26,8 +35,11 @@ async function executeAndRefresh(socket, planId, itemIds) {
   return { executed, snapshot };
 }
 
-async function lookupElena(socket) {
-  return request(socket, { type: "lookup", query: "Elena" }, "lookup Elena");
+// The brief reads the wearer's own record of the person into its history lines.
+async function elenaHistory(socket) {
+  const messages = await untilBrief(socket, "Elena from TonX", "Elena brief");
+  const last = messages.at(-1);
+  return last?.type === "brief" ? last.brief.history : null;
 }
 
 async function records(relay) {
@@ -45,7 +57,7 @@ async function flowC() {
   try {
     const { deviceToken } = await pairDemo(relay);
     socket = (await helloSocket(relay, deviceToken)).socket;
-    const before = await lookupElena(socket);
+    const before = await elenaHistory(socket);
 
     const expectedStart = HOLD_START;
     const first = await plan(socket, UTTERANCE, "follow-up plan");
@@ -89,7 +101,7 @@ async function flowC() {
       show(sent, afterSend),
     );
 
-    const after = await lookupElena(socket);
+    const after = await elenaHistory(socket);
     const today = new Intl.DateTimeFormat("en-US", {
       timeZone: TIME_ZONE,
       month: "short",
@@ -97,15 +109,12 @@ async function flowC() {
     }).format(new Date());
     const expectedTouchpoint = `TG ${today}: "${message.text.slice(0, 40)}..."`;
     check(
-      "a lookup for Elena shows the new last touchpoint, the old one first in touchpoints, and the note",
-      before.type === "dossier" &&
-        after.type === "dossier" &&
-        after.dossier.lastTouchpoint === expectedTouchpoint &&
-        after.dossier.touchpoints[0] === before.dossier.lastTouchpoint &&
-        after.dossier.touchpoints.length === before.dossier.touchpoints.length + 1 &&
-        after.dossier.note === note &&
-        after.dossier.notionPageId === afterSend.people[0].pageId,
-      show(expectedTouchpoint, after),
+      "a brief for Elena now starts from the new last touchpoint and the note, not the old touchpoint",
+      before?.[0] === 'TG Nov 2: "Let\'s sync in Dubai on G2 apps"' &&
+        after?.length === 2 &&
+        after[0] === expectedTouchpoint &&
+        after[1] === note,
+      show(expectedTouchpoint, before, after),
     );
 
     const repeat = await request(
@@ -150,9 +159,9 @@ async function flowC() {
       show(zed),
     );
 
-    const thanks = await plan(socket, "Tell Alex thanks for the intro", "plan without a time");
+    const thanks = await plan(socket, "Tell Alex thanks for the advice", "plan without a time");
     check(
-      "Tell Alex thanks for the intro yields tg_message and notion_save and no gcal_hold",
+      "Tell Alex thanks for the advice yields tg_message and notion_save and no gcal_hold",
       thanks.type === "plan" &&
         thanks.plan.title === "Follow up with Alex" &&
         thanks.plan.items.map((item) => item.id).join(",") === "tg_message,notion_save",

@@ -125,4 +125,26 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX conversations_uid_at ON conversations (uid, at);
     `,
   },
+  {
+    id: 9,
+    // SQLite cannot drop a column that holds a foreign key, so plans is rebuilt without it.
+    // A plan that belonged to the removed table cannot be executed any more, so it is not copied.
+    sql: `
+      CREATE TABLE plans_next (
+        id TEXT PRIMARY KEY,
+        uid TEXT NOT NULL,
+        contact_id TEXT,
+        plan_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        executed_at TEXT
+      );
+      INSERT INTO plans_next (id, uid, contact_id, plan_json, created_at, executed_at)
+        SELECT id, uid, contact_id, plan_json, created_at, executed_at FROM plans
+        WHERE intro_id IS NULL;
+      DROP TABLE plans;
+      ALTER TABLE plans_next RENAME TO plans;
+      CREATE INDEX plans_uid ON plans (uid);
+      DROP TABLE intros;
+    `,
+  },
 ];

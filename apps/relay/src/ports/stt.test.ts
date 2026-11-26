@@ -45,14 +45,14 @@ describe("scripted stt", () => {
 
   test("the first frame sends the first word of a multi-word transcript as an interim, once", () => {
     const stt = createScriptedStt();
-    stt.script(["Intro Elena to Alex"]);
+    stt.script(["Tim Cook from Apple"]);
     const log = interimLog();
     const stream = stt.open(log.options);
 
     expect(log.calls).toEqual([]);
     stream.write(FRAME);
     stream.write(FRAME);
-    expect(log.calls).toEqual(["Intro"]);
+    expect(log.calls).toEqual(["Tim"]);
   });
 
   test("a one-word transcript sends no interim", () => {

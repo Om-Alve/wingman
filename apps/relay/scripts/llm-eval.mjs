@@ -6,31 +6,29 @@ import { FIXTURE_CONTACTS } from "@backchannel/shared";
 import { parseConfig, RELAY_DIR } from "../src/config.ts";
 import { createClaudeLlm } from "../src/ports/llm-claude.ts";
 
-const PASS_THRESHOLD = 16;
+const PASS_THRESHOLD = 14;
 const ELENA = "Elena Volkova";
 const ALEX = "Alex Chen";
 
+// The last column says whether a BRIEF must carry a goal or must carry none.
 const ROWS = [
-  ["Elena from TonX", "LOOKUP", [ELENA]],
-  ["Who is Alex Chen?", "LOOKUP", [ALEX]],
-  ["Check @alexchen", "LOOKUP", [ALEX]],
-  ["the Sequoia partner", "LOOKUP", [ALEX]],
-  ["look up the TonX ecosystem lead", "LOOKUP", [ELENA]],
-  ["Alina from tonics", "LOOKUP", [ELENA]],
-  ["Alex Chan", "LOOKUP", [ALEX]],
-  ["Intro Elena to Alex about Even G2 distribution", "WARM_INTRO", [ELENA, ALEX]],
-  ["Introduce Alex to Elena", "WARM_INTRO", [ALEX, ELENA]],
-  ["intro Helena to Alex Chan about G2", "WARM_INTRO", [ELENA, ALEX]],
-  ["connect Elena Volkoff with Alex Chin re the Dubai trip", "WARM_INTRO", [ELENA, ALEX]],
+  ["Elena from TonX", "BRIEF", [ELENA, "TonX"], "none"],
+  ["Who is Alex Chen?", "BRIEF", [ALEX, "Sequoia"], "none"],
+  ["the Sequoia partner", "BRIEF", [ALEX, "Sequoia"], "none"],
+  ["look up the TonX ecosystem lead", "BRIEF", [ELENA, "TonX"], "none"],
+  ["Alina from tonics", "BRIEF", [ELENA, "TonX"], "none"],
+  ["Alex Chan", "BRIEF", [ALEX, "Sequoia"], "none"],
+  ["Tim Cook from Apple", "BRIEF", ["Tim Cook", "Apple"], "none"],
+  ["Satya Nadella", "BRIEF", ["Satya Nadella", ""], "none"],
   ["Follow up with Alex, send him the deck and book a call next week", "FOLLOW_UP", [ALEX]],
   ["Send Elena the G2 one-pager tomorrow", "FOLLOW_UP", [ELENA]],
+  ["Tell Alex thanks for the advice", "FOLLOW_UP", [ALEX]],
   ["uh what time does the keynote start", "UNKNOWN", []],
   ["testing testing one two three", "UNKNOWN", []],
-  ["Tim Cook from Apple, I want an internship", "BRIEF", ["Tim Cook", "Apple"]],
-  ["Tim Cook, I'd like to pitch our seed round", "BRIEF", ["Tim Cook", ""]],
-  ["Alina from tonics, I want a Demo Day slot", "BRIEF", [ELENA, "TonX"]],
-  ["Alex Chan at Sequoia, help me pitch our seed round", "BRIEF", [ALEX, "Sequoia"]],
-  ["Tim Cook from Apple", "LOOKUP", ["Tim Cook from Apple"]],
+  ["Tim Cook from Apple, I want an internship", "BRIEF", ["Tim Cook", "Apple"], "goal"],
+  ["Tim Cook, I'd like to pitch our seed round", "BRIEF", ["Tim Cook", ""], "goal"],
+  ["Alina from tonics, I want a Demo Day slot", "BRIEF", [ELENA, "TonX"], "goal"],
+  ["Alex Chan at Sequoia, help me pitch our seed round", "BRIEF", [ALEX, "Sequoia"], "goal"],
 ];
 
 const rootEnvFile = resolve(RELAY_DIR, "../../.env");
@@ -63,8 +61,6 @@ const llm = createClaudeLlm({
   briefModel: anthropic.briefModel,
   fallback: {
     routeIntent: fellBack,
-    draftOptIn: fellBack,
-    draftIntro: fellBack,
     planFollowUp: fellBack,
     writeBrief: fellBack,
   },
@@ -76,10 +72,6 @@ function peopleOf(intent) {
   switch (intent.kind) {
     case "BRIEF":
       return [intent.person, intent.company];
-    case "LOOKUP":
-      return [intent.query];
-    case "WARM_INTRO":
-      return [intent.personA, intent.personB];
     case "FOLLOW_UP":
       return [intent.person];
     case "UNKNOWN":
@@ -113,14 +105,15 @@ const list = (people) => (people.length === 0 ? "-" : people.join(" + "));
 console.log(`llm eval: ${anthropic.model}, ${ROWS.length} utterances\n`);
 const latencies = [];
 let passed = 0;
-for (const [transcript, expectedKind, expectedPeople] of ROWS) {
+for (const [transcript, expectedKind, expectedPeople, expectedGoal] of ROWS) {
   const result = await timed(() => llm.routeIntent({ transcript, knownPeople }));
   latencies.push(result.ms);
   const actualKind = result.error === undefined ? result.value.kind : "FALLBACK";
   const actualPeople = result.error === undefined ? peopleOf(result.value) : [];
   const goal = result.value?.kind === "BRIEF" ? result.value.goal : null;
-  const ok =
-    actualKind === expectedKind && list(actualPeople) === list(expectedPeople) && goal !== "";
+  const goalOk =
+    expectedGoal === undefined || (expectedGoal === "goal" ? goal !== "" : goal === "");
+  const ok = actualKind === expectedKind && list(actualPeople) === list(expectedPeople) && goalOk;
   if (ok) passed++;
   console.log(
     [
@@ -132,22 +125,6 @@ for (const [transcript, expectedKind, expectedPeople] of ROWS) {
       ...(goal === null ? [] : [`goal ${JSON.stringify(goal)}`]),
     ].join("  "),
   );
-}
-
-const [elena, alex] = ["elena-volkova", "alex-chen"].map((id) =>
-  FIXTURE_CONTACTS.find((contact) => contact.id === id),
-);
-const draftInput = { personA: elena, personB: alex, context: "Even G2 distribution" };
-const drafts = [
-  ["draftOptIn", 140, () => llm.draftOptIn(draftInput)],
-  ["draftIntro", 400, () => llm.draftIntro(draftInput)],
-];
-console.log("");
-for (const [method, maxChars, run] of drafts) {
-  const result = await timed(run);
-  const ok = result.error === undefined && result.value.length <= maxChars;
-  const text = result.error ?? `${JSON.stringify(result.value)} (${result.value.length} chars)`;
-  console.log(`${ok ? "PASS" : "FAIL"}  ${String(result.ms).padStart(5)} ms  ${method}: ${text}`);
 }
 
 console.log(

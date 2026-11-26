@@ -27,7 +27,7 @@ import { lessonText } from "../playbook";
 import { tidy } from "../text";
 import { weekdayName, zonedIso } from "../time-zone";
 import { CUE_SYSTEM, type CueDraft, cueUserMessage, parseCueLine } from "./cue";
-import type { DraftInput, FollowUpDraft, FollowUpInput, KnownPerson, LlmPort } from "./llm";
+import type { FollowUpDraft, FollowUpInput, KnownPerson, LlmPort } from "./llm";
 import type { Finding } from "./research";
 
 type ResponseBlock = { type: string; text?: string; name?: string; input?: unknown };
@@ -72,9 +72,6 @@ const DEFAULT_CUE_TIMEOUT_MS = 8_000;
 const DEFAULT_DEBRIEF_TIMEOUT_MS = 40_000;
 // Thinking is always on for the deployed model, and thinking tokens count toward max_tokens.
 const ROUTE_MAX_TOKENS = 1_000;
-const DRAFT_MAX_TOKENS = 1_000;
-const OPT_IN_MAX_CHARS = 140;
-const INTRO_MAX_CHARS = 400;
 const FOLLOW_UP_MAX_TOKENS = 2_000;
 const FOLLOW_UP_MESSAGE_MAX_CHARS = 400;
 const FOLLOW_UP_NOTE_MAX_CHARS = 200;
@@ -95,14 +92,12 @@ function callTheTool(toolName: string): string {
 
 const ROUTE_SYSTEM = [
   "You route one spoken command from someone wearing smart glasses at a networking event.",
-  "Pick BRIEF when they name one person and say what they want from that person, such as 'Tim Cook from Apple, I want an internship'.",
-  "For BRIEF, person is the name, company is the company they named or empty, and goal is what they want in their own words without the leading 'I want to' or 'I'd like to'.",
-  "Pick LOOKUP when they name or describe one person and state no goal.",
-  "Pick WARM_INTRO when they want two people connected.",
+  "Pick BRIEF when they name one person, with or without what they want from that person, such as 'Tim Cook from Apple, I want an internship' or 'Elena from TonX'.",
+  "For BRIEF, person is the name, company is the company they named or empty, and goal is what they want in their own words without the leading 'I want to' or 'I'd like to', or empty when they stated no goal.",
   "Pick FOLLOW_UP when they want something sent or scheduled after a conversation.",
   "Pick UNKNOWN when it is none of these.",
   "Speech recognition mangles names. When a name or description plausibly means a known person, use that person's full name exactly as listed, and their company.",
-  "Keep context, asks, and goals short and in the wearer's words.",
+  "Keep asks and goals short and in the wearer's words.",
   "Never invent people.",
   callTheTool(ROUTE_TOOL_NAME),
 ].join(" ");
@@ -115,7 +110,7 @@ const ROUTE_TOOL: Anthropic.Tool = {
     properties: {
       kind: {
         type: "string",
-        enum: ["BRIEF", "LOOKUP", "WARM_INTRO", "FOLLOW_UP", "UNKNOWN"],
+        enum: ["BRIEF", "FOLLOW_UP", "UNKNOWN"],
         description: "What the wearer asked for.",
       },
       company: {
@@ -125,27 +120,7 @@ const ROUTE_TOOL: Anthropic.Tool = {
       goal: {
         type: "string",
         description:
-          "BRIEF only. What the wearer wants from the person, such as 'an internship' or 'pitch our seed round'.",
-      },
-      query: {
-        type: "string",
-        description:
-          "LOOKUP only. The known person's full name, or the wearer's words when no known person matches.",
-      },
-      personA: {
-        type: "string",
-        description:
-          "WARM_INTRO only. The person being introduced, the first one named in 'intro A to B'.",
-      },
-      personB: {
-        type: "string",
-        description:
-          "WARM_INTRO only. The person A is introduced to. They are asked to opt in first.",
-      },
-      context: {
-        type: "string",
-        description:
-          "WARM_INTRO only. Why they should meet, in a few of the wearer's words. 'a quick intro' when no reason is given.",
+          "BRIEF only. What the wearer wants from the person, such as 'an internship' or 'pitch our seed round', or empty when they stated no goal.",
       },
       person: {
         type: "string",
@@ -161,22 +136,6 @@ const ROUTE_TOOL: Anthropic.Tool = {
     required: ["kind"],
   },
 };
-
-const OPT_IN_SYSTEM = [
-  "You write a Telegram message that a networking assistant sends for its user.",
-  "Write one question to person B asking whether they want an introduction to person A.",
-  "Name person A and their company, and give the reason.",
-  `At most ${OPT_IN_MAX_CHARS} characters. No greeting, no emojis, no markdown.`,
-  "Reply with the message only.",
-].join(" ");
-
-const INTRO_SYSTEM = [
-  "You write a Telegram message that introduces two people who both agreed to meet.",
-  "Write two or three sentences addressed to both people by first name.",
-  "Say who each person is and why they should talk.",
-  `At most ${INTRO_MAX_CHARS} characters. No emojis, no markdown.`,
-  "Reply with the message only.",
-].join(" ");
 
 const FOLLOW_UP_SYSTEM = [
   "You plan the follow-up after someone wearing smart glasses met a person at a networking event.",
@@ -424,14 +383,6 @@ function describePerson(label: string, contact: ContactDossier): string {
   return `${label}: ${contact.name}${role} at ${contact.company}`;
 }
 
-function draftMessage({ personA, personB, context }: DraftInput): string {
-  return [
-    describePerson("Person A", personA),
-    describePerson("Person B", personB),
-    `Reason: ${context}`,
-  ].join("\n");
-}
-
 function followUpMessage({ person, asks, now, timeZone, deckUrl }: FollowUpInput): string {
   return [
     describePerson("Person", person),
@@ -512,7 +463,9 @@ function readIntent(response: MessagesResponse, transcript: string): Outcome<Int
   if (!call.ok) return call;
   const input = call.value;
   const parsed = IntentSchema.safeParse(
-    typeof input === "object" && input !== null ? { company: "", ...input, transcript } : input,
+    typeof input === "object" && input !== null
+      ? { company: "", goal: "", ...input, transcript }
+      : input,
   );
   return parsed.success ? ok(parsed.data) : fail(`${ROUTE_TOOL_NAME} input failed the schema`);
 }
@@ -612,17 +565,6 @@ function readDebrief(response: MessagesResponse, input: DebriefInput): Outcome<D
   });
 }
 
-function readText(response: MessagesResponse, maxChars: number): Outcome<string> {
-  if (response.stop_reason !== "end_turn") return fail(`stop reason ${response.stop_reason}`);
-  const text = tidy(
-    response.content
-      .flatMap((block) => (block.type === "text" && block.text !== undefined ? [block.text] : []))
-      .join(" "),
-    maxChars,
-  );
-  return text === "" ? fail("no text") : ok(text);
-}
-
 function readCue(response: MessagesResponse): Outcome<CueDraft | null> {
   if (response.stop_reason !== "end_turn") return fail(`stop reason ${response.stop_reason}`);
   const text = response.content
@@ -703,16 +645,6 @@ export function createClaudeLlm(options: ClaudeLlmOptions): LlmPort {
     return useFallback();
   }
 
-  function draftRequest(system: string, input: DraftInput): MessagesRequest {
-    return {
-      model,
-      max_tokens: DRAFT_MAX_TOKENS,
-      output_config: { effort: "low" },
-      system,
-      messages: [{ role: "user", content: draftMessage(input) }],
-    };
-  }
-
   return {
     async routeIntent(input) {
       const { transcript, knownPeople } = input;
@@ -729,24 +661,6 @@ export function createClaudeLlm(options: ClaudeLlmOptions): LlmPort {
         },
         (response) => readIntent(response, transcript),
         () => fallback.routeIntent(input),
-      );
-    },
-
-    async draftOptIn(input) {
-      return guarded(
-        "draftOptIn",
-        draftRequest(OPT_IN_SYSTEM, input),
-        (response) => readText(response, OPT_IN_MAX_CHARS),
-        () => fallback.draftOptIn(input),
-      );
-    },
-
-    async draftIntro(input) {
-      return guarded(
-        "draftIntro",
-        draftRequest(INTRO_SYSTEM, input),
-        (response) => readText(response, INTRO_MAX_CHARS),
-        () => fallback.draftIntro(input),
       );
     },
 

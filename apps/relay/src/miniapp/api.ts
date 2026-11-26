@@ -5,7 +5,6 @@ import {
   type ConversationResponse,
   type ConversationsResponse,
   FIXTURE_CONTACTS,
-  type IntrosResponse,
   type MeResponse,
   MINIAPP_PATHS,
   NewContactInputSchema,
@@ -26,7 +25,6 @@ export type MiniappApiDeps = {
     Services,
     | "pairing"
     | "contacts"
-    | "intros"
     | "conversations"
     | "profile"
     | "notionUrls"
@@ -53,7 +51,7 @@ export function createMiniappApi({
   auth,
   botUsername,
 }: MiniappApiDeps): Hono<MiniappEnv> {
-  const { pairing, contacts, intros } = services;
+  const { pairing, contacts } = services;
   const api = new Hono<MiniappEnv>();
 
   api.use(`${MINIAPP_PATHS.api}/*`, async (c, next) => {
@@ -119,11 +117,6 @@ export function createMiniappApi({
     const { uid } = c.get("caller");
     for (const contact of FIXTURE_CONTACTS) contacts.upsert(uid, contact);
     const body: ContactsResponse = { ok: true, contacts: contacts.listAll(uid) };
-    return c.json(body);
-  });
-
-  api.get(MINIAPP_PATHS.intros, (c) => {
-    const body: IntrosResponse = { ok: true, intros: intros.listByRequester(c.get("caller").uid) };
     return c.json(body);
   });
 

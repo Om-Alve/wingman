@@ -32,14 +32,14 @@ describe("fitLine", () => {
   });
 
   test("truncates a long line with an ellipsis inside the budget", () => {
-    expect(fitLine("Pending intros", 10)).toBe("Pending...");
+    expect(fitLine("Recent talks", 10)).toBe("Recent...");
   });
 });
 
 describe("wrap", () => {
   test("breaks at spaces", () => {
-    expect(wrap("Intro Elena to Alex about distributions", 12)).toEqual([
-      "Intro Elena",
+    expect(wrap("Greet Elena to Alex about distributions", 12)).toEqual([
+      "Greet Elena",
       "to Alex",
       "about",
       "distribution",

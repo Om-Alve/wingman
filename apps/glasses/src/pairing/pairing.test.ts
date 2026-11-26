@@ -44,7 +44,7 @@ describe("stored pairing and radar", () => {
 
   test.each([
     ["corrupt JSON", "[[["],
-    ["the wrong shape", '{"nextUp":null,"pendingIntros":[],"connectedToday":-1}'],
+    ["the wrong shape", '{"nextUp":null,"recent":"none"}'],
   ])("a radar stored as %s is treated as absent", async (_, raw) => {
     expect(await loadRadar(createMemoryStore({ [RADAR_KEY]: raw }))).toBeNull();
   });

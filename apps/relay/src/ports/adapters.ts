@@ -173,7 +173,7 @@ function selectResearch(
 
 type CrmAdapter = { mode: "fake"; port: FakeCrm } | { mode: "live"; port: CrmPort };
 
-// The warm-intro writes have no Notion adapter, so they stay in memory beside the live writes.
+// Saving a follow-up contact has no Notion adapter, so it stays in memory beside the live writes.
 function selectCrm(config: AdapterConfig): CrmAdapter {
   const fake = createFakeCrm();
   const notion = config.notion;
@@ -185,12 +185,10 @@ function selectCrm(config: AdapterConfig): CrmAdapter {
   ) {
     return { mode: "fake", port: fake };
   }
-  const { logIntro, setIntroStatus, savePerson } = fake;
+  const { savePerson } = fake;
   return {
     mode: "live",
     port: {
-      logIntro,
-      setIntroStatus,
       savePerson,
       ...createNotionCrm({
         token: notion.token,

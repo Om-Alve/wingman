@@ -40,25 +40,6 @@ export function fixtureRadar(now: Date): RadarSnapshot {
   const at = (minutes: number) => new Date(now.getTime() + minutes * MINUTE_MS).toISOString();
   return {
     nextUp: { startsAtIso: at(8), dossier: ALEX },
-    pendingIntros: [
-      {
-        id: "intro-elena-alex",
-        personAName: "Elena Volkova",
-        personBName: "Alex Chen",
-        context: "G2 distribution",
-        status: "PENDING_OPT_IN",
-        updatedAt: at(-45),
-      },
-      {
-        id: "intro-maya-elena",
-        personAName: "Maya Patel",
-        personBName: "Elena Volkova",
-        context: "Demo Day slot",
-        status: "PENDING_OPT_IN",
-        updatedAt: at(-120),
-      },
-    ],
-    connectedToday: 5,
     recent: [],
   };
 }

@@ -136,23 +136,9 @@ function stopLive({ uid, ready, live, startDebrief }: ReadyContext): Reply {
   return { type: "live_state", state: "ended", conversationId };
 }
 
-function lookup({ uid, contacts }: ReadyContext, text: string): ServerMessage {
-  const [first] = contacts.search(uid, text);
-  return first === undefined
-    ? error("not_found", `No match for "${text}"`)
-    : { type: "dossier", dossier: first };
-}
-
 const READY_HANDLERS: ReadyHandlers = {
   hello: () => null,
-  lookup: (ctx, { query }) => lookup(ctx, query),
   utterance: (ctx, { text }) => ctx.intents.handleUtterance(ctx.uid, text, ctx),
-  open_dossier: ({ uid, contacts }, { contactId }) => {
-    const dossier = contacts.getById(uid, contactId);
-    return dossier === null
-      ? error("not_found", `No contact with id "${contactId}"`)
-      : { type: "dossier", dossier };
-  },
   audio_start: startAudio,
   audio_stop: stopAudio,
   execute: ({ uid, execution }, { planId, itemIds }) => execution.execute(uid, planId, itemIds),
@@ -222,7 +208,7 @@ export class Session {
     while (this.queued > 0) await this.queue;
   }
 
-  // A push caused by a frame, such as the intro update after an execute, must follow that
+  // A push caused by a frame, such as the snapshot after an execute, must follow that
   // frame's reply, so a push waits behind any queued work.
   deliver(message: ServerMessage): boolean {
     if (this.state.kind !== "ready") return false;
