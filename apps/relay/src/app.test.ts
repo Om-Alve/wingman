@@ -41,6 +41,7 @@ beforeEach(() => {
     timeZone: "Asia/Dubai",
     deckUrl: null,
     researchTimeoutMs: 8_000,
+    live: { resumeGraceMs: 120_000, maxMinutes: 30 },
   });
 });
 
@@ -79,6 +80,7 @@ describe("relay app", () => {
       timeZone: "Asia/Dubai",
       deckUrl: null,
       researchTimeoutMs: 8_000,
+      live: { resumeGraceMs: 120_000, maxMinutes: 30 },
     });
     const app = appWith(true);
     const health = await app.request("/health");
@@ -110,6 +112,7 @@ describe("relay app", () => {
       timeZone: "Asia/Dubai",
       deckUrl: null,
       researchTimeoutMs: 8_000,
+      live: { resumeGraceMs: 120_000, maxMinutes: 30 },
     });
     const app = appWith(true);
     const health = await app.request("/health");
@@ -118,7 +121,8 @@ describe("relay app", () => {
     });
     const script = await app.request("/dev/stt/script", postJson({ transcripts: ["hi"] }));
     const last = await app.request("/dev/stt/last");
-    expect([script.status, last.status]).toEqual([404, 404]);
+    const live = await app.request("/dev/stt/live-script", postJson({ segments: [] }));
+    expect([script.status, last.status, live.status]).toEqual([404, 404, 404]);
   });
 
   test("with an Exa key, /health reports live research and the other sources stay fake", async () => {
@@ -133,6 +137,7 @@ describe("relay app", () => {
       timeZone: "Asia/Dubai",
       deckUrl: null,
       researchTimeoutMs: 8_000,
+      live: { resumeGraceMs: 120_000, maxMinutes: 30 },
     });
     const health = await appWith(false).request("/health");
     expect(await health.json()).toMatchObject({
@@ -162,6 +167,7 @@ describe("relay app", () => {
       timeZone: "Asia/Dubai",
       deckUrl: null,
       researchTimeoutMs: 8_000,
+      live: { resumeGraceMs: 120_000, maxMinutes: 30 },
     });
     const health = await appWith(false).request("/health");
     expect(await health.json()).toMatchObject({
@@ -181,6 +187,7 @@ describe("relay app", () => {
       timeZone: "Asia/Dubai",
       deckUrl: null,
       researchTimeoutMs: 8_000,
+      live: { resumeGraceMs: 120_000, maxMinutes: 30 },
     });
     const health = await appWith(false).request("/health");
     expect(await health.json()).toMatchObject({
@@ -205,6 +212,7 @@ describe("relay app", () => {
       timeZone: "Asia/Dubai",
       deckUrl: null,
       researchTimeoutMs: 8_000,
+      live: { resumeGraceMs: 120_000, maxMinutes: 30 },
     });
     const health = await appWith(false).request("/health");
     expect(await health.json()).toMatchObject({
@@ -232,6 +240,43 @@ describe("relay app", () => {
     const last = await app.request("/dev/stt/last");
     expect(last.status).toBe(200);
     expect(await last.json()).toEqual({ ok: true, frames: 2, bytes: 6400 });
+  });
+
+  test("POST /dev/stt/live-script scripts the fake live stream by frame count", async () => {
+    const app = appWith(true);
+    const scripted = await app.request(
+      "/dev/stt/live-script",
+      postJson({
+        segments: [
+          { afterFrames: 1, speaker: 0, text: "Hi", final: false, turnEnd: false },
+          { afterFrames: 2, speaker: 0, text: "Hi there.", final: true, turnEnd: true },
+        ],
+      }),
+    );
+    expect(await scripted.json()).toEqual({ ok: true });
+
+    const segments: unknown[] = [];
+    const stream = services.stt.openLive({
+      hints: [],
+      onSegment: (segment) => segments.push(segment),
+      onError: () => undefined,
+    });
+    stream.write(new Uint8Array(3200));
+    stream.write(new Uint8Array(3200));
+    expect(segments).toEqual([
+      { speaker: 0, text: "Hi", final: false, turnEnd: false },
+      { speaker: 0, text: "Hi there.", final: true, turnEnd: true },
+    ]);
+  });
+
+  test.each([
+    { segments: [{ afterFrames: -1, speaker: 0, text: "Hi", final: true, turnEnd: true }] },
+    { segments: [{ afterFrames: 1, speaker: "me", text: "Hi", final: true, turnEnd: true }] },
+    { segments: "Hi" },
+  ])("POST /dev/stt/live-script rejects %j", async (body) => {
+    const res = await appWith(true).request("/dev/stt/live-script", postJson(body));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ ok: false, error: "bad_request" });
   });
 
   test("POST /dev/research/script replaces the fake research script", async () => {
@@ -298,6 +343,7 @@ describe("relay app", () => {
     ["GET", "/dev/crm/rows"],
     ["POST", "/dev/stt/script"],
     ["GET", "/dev/stt/last"],
+    ["POST", "/dev/stt/live-script"],
     ["GET", "/dev/calendar/events"],
     ["GET", "/dev/crm/people"],
   ])("%s %s is a 404 when dev routes are off", async (method, path) => {

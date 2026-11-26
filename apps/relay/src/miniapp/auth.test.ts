@@ -42,6 +42,7 @@ beforeEach(() => {
     timeZone: "Asia/Dubai",
     deckUrl: null,
     researchTimeoutMs: 8_000,
+    live: { resumeGraceMs: 120_000, maxMinutes: 30 },
   });
 });
 

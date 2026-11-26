@@ -28,6 +28,18 @@ const OptInAnswerBodySchema = z.object({ introId: z.string(), accepted: z.boolea
 
 const SttScriptBodySchema = z.object({ transcripts: z.array(z.string()) });
 
+const LiveScriptBodySchema = z.object({
+  segments: z.array(
+    z.object({
+      afterFrames: z.number().int().min(0),
+      speaker: z.number().int().min(0).nullable(),
+      text: z.string(),
+      final: z.boolean(),
+      turnEnd: z.boolean(),
+    }),
+  ),
+});
+
 export function createApp({
   services,
   startedAt,
@@ -92,6 +104,13 @@ export function createApp({
       const body = SttScriptBodySchema.safeParse(await c.req.json().catch(() => null));
       if (!body.success) return c.json({ ok: false, error: "bad_request" }, 400);
       fakeStt.script(body.data.transcripts);
+      return c.json({ ok: true });
+    });
+
+    app.post("/dev/stt/live-script", async (c) => {
+      const body = LiveScriptBodySchema.safeParse(await c.req.json().catch(() => null));
+      if (!body.success) return c.json({ ok: false, error: "bad_request" }, 400);
+      fakeStt.scriptLive(body.data.segments);
       return c.json({ ok: true });
     });
 

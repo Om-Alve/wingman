@@ -8,6 +8,7 @@ import type {
 } from "@backchannel/shared";
 import type { BriefIntent, BriefService } from "../briefs/service";
 import type { IntentService } from "../intents/service";
+import type { LiveService, LiveSink } from "../live/service";
 import type { PlanExecution } from "../plans/execution";
 import type { SttPort, SttStream } from "../ports/stt";
 import type { ContactStore } from "../stores/contacts";
@@ -21,6 +22,7 @@ export type SessionDeps = {
   execution: Pick<PlanExecution, "execute">;
   stt: SttPort;
   briefs: BriefService;
+  live: LiveService;
   radar(uid: string): Promise<RadarSnapshot>;
 };
 
@@ -30,7 +32,10 @@ export const AUDIO_FRAME_LIMIT_BYTES = 64 * 1024;
 export const AUDIO_STREAM_LIMIT_BYTES = 60 * 16_000 * 2;
 const HINT_LIMIT = 50;
 
-type AudioState = { kind: "idle" } | { kind: "streaming"; stream: SttStream; bytes: number };
+type AudioState =
+  | { kind: "idle" }
+  | { kind: "streaming"; stream: SttStream; bytes: number }
+  | { kind: "live"; sink: LiveSink };
 
 type ReadyState = {
   kind: "ready";
@@ -43,11 +48,15 @@ type SessionState = { kind: "awaiting_hello" } | ReadyState | { kind: "closed" }
 
 type MessageOfType = { [M in ClientMessage as M["type"]]: M };
 
-type ReadyContext = Pick<SessionDeps, "contacts" | "intents" | "execution" | "stt" | "briefs"> & {
+type ReadyContext = Pick<
+  SessionDeps,
+  "contacts" | "intents" | "execution" | "stt" | "briefs" | "live"
+> & {
   uid: string;
   ready: ReadyState;
   send(message: ServerMessage): void;
   startBrief(intent: BriefIntent): void;
+  liveSink(): LiveSink;
 };
 
 type Reply = ServerMessage | null;
@@ -72,7 +81,8 @@ export function sttHints(contacts: readonly ContactDossier[]): string[] {
   return [...new Set(hints)].slice(0, HINT_LIMIT);
 }
 
-function startAudio({ uid, contacts, stt, ready, send }: ReadyContext): null {
+function startAudio({ uid, contacts, stt, ready, send }: ReadyContext): Reply {
+  if (ready.audio.kind === "live") return error("bad_message", "Finish the conversation first");
   if (ready.audio.kind === "streaming") ready.audio.stream.abort();
   const stream: SttStream = stt.open({
     hints: sttHints(contacts.listAll(uid)),
@@ -91,7 +101,7 @@ function startAudio({ uid, contacts, stt, ready, send }: ReadyContext): null {
 async function stopAudio(ctx: ReadyContext): Promise<Reply> {
   const { uid, intents, ready, send } = ctx;
   const { audio } = ready;
-  if (audio.kind === "idle") return error("bad_message", "Not recording");
+  if (audio.kind !== "streaming") return error("bad_message", "Not recording");
   ready.audio = { kind: "idle" };
   const text = await audio.stream.finish().catch((cause: unknown) => {
     console.error("[relay] speech recognition failed", cause);
@@ -103,6 +113,24 @@ async function stopAudio(ctx: ReadyContext): Promise<Reply> {
 }
 
 const notYet = (): ServerMessage => error("bad_message", "Not available yet");
+
+// A live_start after a reconnect resumes the conversation, so it answers the same way.
+function startLive(ctx: ReadyContext, briefId: string | null): Reply {
+  const { uid, ready, live } = ctx;
+  if (ready.audio.kind === "streaming") ready.audio.stream.abort();
+  const sink = ready.audio.kind === "live" ? ready.audio.sink : ctx.liveSink();
+  const { conversationId } = live.start(uid, briefId, sink);
+  ready.audio = { kind: "live", sink };
+  return { type: "live_state", state: "listening", conversationId };
+}
+
+function stopLive({ uid, ready, live }: ReadyContext): Reply {
+  const conversationId = live.stop(uid);
+  if (ready.audio.kind === "live") ready.audio = { kind: "idle" };
+  return conversationId === null
+    ? error("bad_message", "No conversation")
+    : { type: "live_state", state: "ended", conversationId };
+}
 
 function lookup({ uid, contacts }: ReadyContext, text: string): ServerMessage {
   const [first] = contacts.search(uid, text);
@@ -128,8 +156,8 @@ const READY_HANDLERS: ReadyHandlers = {
     intents.discard(uid, planId);
     return null;
   },
-  live_start: notYet,
-  live_stop: notYet,
+  live_start: (ctx, { briefId }) => startLive(ctx, briefId),
+  live_stop: stopLive,
   cue_request: notYet,
   open_brief: ({ uid, briefs }, { briefId }) => {
     const brief = briefs.get(uid, briefId);
@@ -205,7 +233,9 @@ export class Session {
   dispose(): void {
     clearTimeout(this.helloTimer);
     if (this.state.kind === "ready") {
-      if (this.state.audio.kind === "streaming") this.state.audio.stream.abort();
+      const { audio, uid } = this.state;
+      if (audio.kind === "streaming") audio.stream.abort();
+      if (audio.kind === "live") this.deps.live.detach(uid, audio.sink);
       this.state.research?.abort();
     }
     this.state = { kind: "closed" };
@@ -233,6 +263,20 @@ export class Session {
       });
   }
 
+  // The conversation can end by itself, and then this session is no longer live.
+  private liveSink(ready: ReadyState): LiveSink {
+    const sink: LiveSink = {
+      send: (message) => {
+        const ends = message.type === "live_state" && message.state === "ended";
+        if (ends && ready.audio.kind === "live" && ready.audio.sink === sink) {
+          ready.audio = { kind: "idle" };
+        }
+        this.deliver(message);
+      },
+    };
+    return sink;
+  }
+
   private enqueue(work: () => void | Promise<void>): Promise<void> {
     this.queued++;
     this.queue = this.queue.then(work).finally(() => {
@@ -258,7 +302,7 @@ export class Session {
           this.io.send(error("bad_message", frame.error));
           return;
         }
-        const { contacts, intents, execution, stt, briefs } = this.deps;
+        const { contacts, intents, execution, stt, briefs, live } = this.deps;
         const ready = this.state;
         const send = (message: ServerMessage) => {
           if (this.state === ready) this.io.send(message);
@@ -272,8 +316,10 @@ export class Session {
           execution,
           stt,
           briefs,
+          live,
           send,
           startBrief,
+          liveSink: () => this.liveSink(ready),
         };
         const reply = await replyTo(ctx, frame.message);
         if (reply !== null) send(reply);
@@ -284,7 +330,11 @@ export class Session {
 
   private handleAudio(pcm: Uint8Array): void {
     if (this.state.kind !== "ready") return;
-    const { audio } = this.state;
+    const { audio, uid } = this.state;
+    if (audio.kind === "live") {
+      this.deps.live.write(uid, pcm);
+      return;
+    }
     if (audio.kind !== "streaming") return;
     if (audio.bytes + pcm.byteLength > AUDIO_STREAM_LIMIT_BYTES) return;
     audio.bytes += pcm.byteLength;

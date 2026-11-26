@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { openDatabase } from "../db/database";
 import { seedDemo } from "../dev/seed";
 import type { PlanExecution } from "../plans/execution";
-import type { SttPort } from "../ports/stt";
+import type { ScriptedSegment, SttPort } from "../ports/stt";
 import { createServices, type Services } from "../services";
 import { ALEX, ELENA, fakeDeps } from "../testing";
 import { wireRelay } from "../wiring";
@@ -72,6 +72,7 @@ beforeEach(() => {
       timeZone: "Asia/Dubai",
       deckUrl: null,
       researchTimeoutMs: 8_000,
+      live: { resumeGraceMs: 120_000, maxMinutes: 30 },
     },
   );
   pairDevice("demo");
@@ -245,14 +246,9 @@ describe("session when ready", () => {
     ["discard of an unknown plan", { type: "discard", planId: "p_1" }, []],
     ["hello again", { type: "hello", protocol: 1, deviceToken: DEMO_TOKEN }, []],
     [
-      "live_start",
-      { type: "live_start", briefId: null },
-      [{ type: "error", code: "bad_message", message: "Not available yet" }],
-    ],
-    [
-      "live_stop",
+      "live_stop with no conversation",
       { type: "live_stop" },
-      [{ type: "error", code: "bad_message", message: "Not available yet" }],
+      [{ type: "error", code: "bad_message", message: "No conversation" }],
     ],
     [
       "cue_request",
@@ -548,6 +544,7 @@ function stubStt(finish: () => Promise<string> = async () => "") {
         },
       };
     },
+    openLive: () => ({ write: () => undefined, close: async () => undefined }),
   };
   useDeps({ stt: port });
   return streams;
@@ -670,6 +667,124 @@ describe("session audio", () => {
     hub.disconnect(client.session);
 
     expect(streams.map((stream) => stream.aborted)).toEqual([true]);
+  });
+});
+
+describe("session live conversation", () => {
+  const LISTENING: ServerMessage = {
+    type: "live_state",
+    state: "listening",
+    conversationId: "id_3",
+  };
+  const ENDED: ServerMessage = { type: "live_state", state: "ended", conversationId: "id_3" };
+
+  function scriptLive(...segments: ScriptedSegment[]) {
+    services.fakes.stt?.scriptLive(segments);
+  }
+
+  test("live_start replies listening, frames become heard messages, live_stop replies ended", async () => {
+    scriptLive(
+      { afterFrames: 1, speaker: 0, text: "Hi Tim", final: false, turnEnd: false },
+      { afterFrames: 2, speaker: 0, text: "Hi Tim, I'm Om.", final: true, turnEnd: true },
+      { afterFrames: 3, speaker: 1, text: "Hello.", final: true, turnEnd: true },
+    );
+    const client = await readySession();
+    await client.receive({ type: "live_start", briefId: null });
+    for (let frame = 0; frame < 3; frame++) await client.session.receiveAudio(FRAME);
+    await client.receive({ type: "live_stop" });
+    await client.receive({ type: "live_stop" });
+
+    expect(client.sent).toEqual([
+      LISTENING,
+      { type: "heard", speaker: "me", text: "Hi Tim", final: false },
+      { type: "heard", speaker: "me", text: "Hi Tim, I'm Om.", final: true },
+      { type: "heard", speaker: "them", text: "Hello.", final: true },
+      ENDED,
+      { type: "error", code: "bad_message", message: "No conversation" },
+    ]);
+  });
+
+  test("a conversation takes audio past the 60-second cap of a command", async () => {
+    scriptLive({ afterFrames: 700, speaker: 0, text: "Still here.", final: true, turnEnd: true });
+    const client = await readySession();
+    await client.receive({ type: "live_start", briefId: null });
+    for (let frame = 0; frame < 700; frame++) await client.session.receiveAudio(FRAME);
+
+    expect(client.sent.at(-1)).toEqual({
+      type: "heard",
+      speaker: "me",
+      text: "Still here.",
+      final: true,
+    });
+  });
+
+  test("audio_start and audio_stop during a conversation are refused and it goes on", async () => {
+    scriptLive({ afterFrames: 1, speaker: 0, text: "Hi.", final: true, turnEnd: true });
+    const client = await readySession();
+    await client.receive({ type: "live_start", briefId: null });
+    await client.receive({ type: "audio_start" });
+    await client.receive({ type: "audio_stop" });
+    await client.session.receiveAudio(FRAME);
+
+    expect(client.sent).toEqual([
+      LISTENING,
+      { type: "error", code: "bad_message", message: "Finish the conversation first" },
+      { type: "error", code: "bad_message", message: "Not recording" },
+      { type: "heard", speaker: "me", text: "Hi.", final: true },
+    ]);
+  });
+
+  test("live_start while a command is recording aborts the recording", async () => {
+    const streams = stubStt();
+    const client = await readySession();
+    await client.receive({ type: "audio_start" });
+    await client.receive({ type: "live_start", briefId: null });
+    await client.receive({ type: "audio_stop" });
+
+    expect(streams.map((stream) => stream.aborted)).toEqual([true]);
+    expect(client.sent).toEqual([
+      LISTENING,
+      { type: "error", code: "bad_message", message: "Not recording" },
+    ]);
+  });
+
+  test("a second live_start on the same socket resumes the same conversation", async () => {
+    const client = await readySession();
+    await client.receive({ type: "live_start", briefId: null });
+    await client.receive({ type: "live_start", briefId: null });
+    expect(client.sent).toEqual([LISTENING, LISTENING]);
+  });
+
+  test("closing the socket keeps the conversation for the next socket to resume", async () => {
+    const first = await readySession();
+    await first.receive({ type: "live_start", briefId: null });
+    hub.disconnect(first.session);
+    scriptLive({ afterFrames: 1, speaker: 0, text: "Still here.", final: true, turnEnd: true });
+    const second = await readySession();
+    await second.receive({ type: "live_start", briefId: null });
+    await second.session.receiveAudio(FRAME);
+    await second.receive({ type: "live_stop" });
+
+    expect(first.sent).toEqual([LISTENING]);
+    expect(second.sent).toEqual([
+      LISTENING,
+      { type: "heard", speaker: "me", text: "Still here.", final: true },
+      ENDED,
+    ]);
+  });
+
+  test("a conversation that ends by itself tells the session, which can record again", async () => {
+    const client = await readySession();
+    await client.receive({ type: "live_start", briefId: null });
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    await client.receive({ type: "audio_start" });
+    await client.receive({ type: "live_stop" });
+
+    expect(client.sent).toEqual([
+      LISTENING,
+      ENDED,
+      { type: "error", code: "bad_message", message: "No conversation" },
+    ]);
   });
 });
 

@@ -1,7 +1,8 @@
 import type { IncomingMessage } from "node:http";
 import { afterEach, describe, expect, test } from "vitest";
 import { type WebSocket, WebSocketServer } from "ws";
-import { createDeepgramStt, type DeepgramOptions, listenUrl } from "./stt-deepgram";
+import type { LiveSegment } from "./stt";
+import { createDeepgramStt, type DeepgramOptions, listenUrl, liveListenUrl } from "./stt-deepgram";
 
 type Received = number[] | string;
 
@@ -300,5 +301,289 @@ describe("Deepgram stt stream", () => {
 
     expect(connection.received[0]).toBe('{"type":"KeepAlive"}');
     stream.abort();
+  });
+});
+
+type LiveWord = [word: string, punctuated: string, speaker: number];
+
+function liveResults(
+  words: readonly LiveWord[],
+  { final, speechFinal = false }: { final: boolean; speechFinal?: boolean },
+): string {
+  return JSON.stringify({
+    type: "Results",
+    channel_index: [0, 1],
+    duration: 1,
+    start: 0,
+    is_final: final,
+    speech_final: speechFinal,
+    channel: {
+      alternatives: [
+        {
+          transcript: words.map(([, punctuated]) => punctuated).join(" "),
+          confidence: 0.97,
+          words: words.map(([word, punctuated, speaker], index) => ({
+            word,
+            start: index * 0.4,
+            end: index * 0.4 + 0.3,
+            confidence: 0.97,
+            punctuated_word: punctuated,
+            speaker,
+          })),
+        },
+      ],
+    },
+    metadata: {
+      request_id: "req_1",
+      model_info: { name: "general-nova-3", version: "2025", arch: "nova-3" },
+      model_uuid: "model_1",
+    },
+  });
+}
+
+const utteranceEnd = (lastWordEnd: number) =>
+  JSON.stringify({ type: "UtteranceEnd", channel: [0, 1], last_word_end: lastWordEnd });
+
+function openLive(
+  url: string,
+  { hints = [], ...options }: Partial<DeepgramOptions> & { hints?: string[] } = {},
+) {
+  const segments: LiveSegment[] = [];
+  const errors: string[] = [];
+  const stream = createDeepgramStt({
+    apiKey: "dg_test_key",
+    model: "nova-3",
+    url,
+    closeTimeoutMs: 100,
+    ...options,
+  }).openLive({
+    hints,
+    onSegment: (segment) => segments.push(segment),
+    onError: (error) => errors.push(error.message),
+  });
+  return { stream, segments, errors };
+}
+
+// Replies to the first audio frame with the given upstream messages.
+function replyToAudio(...messages: string[]): Behaviour {
+  return ({ socket, received }, message) => {
+    if (typeof message === "string" || received.length !== 1) return;
+    for (const text of messages) socket.send(text);
+  };
+}
+
+const LIVE_QUERY =
+  "model=nova-3&encoding=linear16&sample_rate=16000&channels=1&interim_results=true&diarize=true&endpointing=300&utterance_end_ms=1000&smart_format=true";
+
+describe("Deepgram live stream", () => {
+  test("the live URL adds diarization, endpointing, utterance end, and smart formatting", () => {
+    expect(liveListenUrl("wss://api.deepgram.com/v1/listen", "nova-3", ["Tim Cook", "Apple"])).toBe(
+      `wss://api.deepgram.com/v1/listen?${LIVE_QUERY}&keyterm=Tim+Cook&keyterm=Apple&redact_usage=true`,
+    );
+  });
+
+  test("connects with the Authorization header and the literal live query", async () => {
+    const upstream = await startUpstream();
+    const { stream } = openLive(upstream.url, { hints: ["Tim Cook", "Apple"] });
+    const connection = await upstream.connection();
+
+    expect(connection.request.headers.authorization).toBe("Token dg_test_key");
+    expect(connection.url).toBe(
+      `/v1/listen?${LIVE_QUERY}&keyterm=Tim+Cook&keyterm=Apple&redact_usage=true`,
+    );
+    await stream.close();
+  });
+
+  test("interim, final, and speech_final results become segments with punctuated words", async () => {
+    const upstream = await startUpstream(
+      replyToAudio(
+        liveResults([["so", "So", 1]], { final: false }),
+        liveResults(
+          [
+            ["so", "So", 1],
+            ["what", "what", 1],
+          ],
+          { final: false },
+        ),
+        liveResults(
+          [
+            ["so", "So", 1],
+            ["what", "what", 1],
+            ["brings", "brings", 1],
+          ],
+          { final: true },
+        ),
+        liveResults(
+          [
+            ["you", "you", 1],
+            ["here", "here?", 1],
+          ],
+          { final: true, speechFinal: true },
+        ),
+      ),
+    );
+    const { stream, segments, errors } = openLive(upstream.url);
+    stream.write(new Uint8Array(3200));
+    await until(() => segments.length === 4);
+
+    expect(segments).toEqual([
+      { speaker: 1, text: "So", final: false, turnEnd: false },
+      { speaker: 1, text: "So what", final: false, turnEnd: false },
+      { speaker: 1, text: "So what brings", final: true, turnEnd: false },
+      { speaker: 1, text: "you here?", final: true, turnEnd: true },
+    ]);
+    expect(errors).toEqual([]);
+    await stream.close();
+  });
+
+  test("a final result with two speakers splits into one segment per speaker run", async () => {
+    const upstream = await startUpstream(
+      replyToAudio(
+        liveResults(
+          [
+            ["thanks", "Thanks.", 0],
+            ["sure", "Sure,", 1],
+            ["anytime", "anytime.", 1],
+          ],
+          { final: true, speechFinal: true },
+        ),
+      ),
+    );
+    const { stream, segments } = openLive(upstream.url);
+    stream.write(new Uint8Array(3200));
+    await until(() => segments.length === 2);
+
+    expect(segments).toEqual([
+      { speaker: 0, text: "Thanks.", final: true, turnEnd: false },
+      { speaker: 1, text: "Sure, anytime.", final: true, turnEnd: true },
+    ]);
+    await stream.close();
+  });
+
+  test("a result without words is one segment with no speaker", async () => {
+    const upstream = await startUpstream(replyToAudio(results("hello there", true)));
+    const { stream, segments } = openLive(upstream.url);
+    stream.write(new Uint8Array(3200));
+    await until(() => segments.length === 1);
+
+    expect(segments).toEqual([{ speaker: null, text: "hello there", final: true, turnEnd: true }]);
+    await stream.close();
+  });
+
+  test("UtteranceEnd ends a turn that speech_final left open, once, and -1 is ignored", async () => {
+    const upstream = await startUpstream(
+      replyToAudio(
+        liveResults([["right", "Right.", 1]], { final: true }),
+        utteranceEnd(-1),
+        utteranceEnd(1.3),
+        utteranceEnd(2.6),
+        liveResults([["okay", "Okay.", 0]], { final: true, speechFinal: true }),
+        utteranceEnd(3.1),
+        liveResults([], { final: true, speechFinal: false }),
+      ),
+    );
+    const { stream, segments } = openLive(upstream.url);
+    stream.write(new Uint8Array(3200));
+    await until(() => segments.length === 3);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    expect(segments).toEqual([
+      { speaker: 1, text: "Right.", final: true, turnEnd: false },
+      { speaker: 1, text: "", final: true, turnEnd: true },
+      { speaker: 0, text: "Okay.", final: true, turnEnd: true },
+    ]);
+    await stream.close();
+  });
+
+  test("an empty speech_final result ends the open turn", async () => {
+    const upstream = await startUpstream(
+      replyToAudio(
+        liveResults([["right", "Right.", 1]], { final: true }),
+        liveResults([], { final: true, speechFinal: true }),
+      ),
+    );
+    const { stream, segments } = openLive(upstream.url);
+    stream.write(new Uint8Array(3200));
+    await until(() => segments.length === 2);
+
+    expect(segments).toEqual([
+      { speaker: 1, text: "Right.", final: true, turnEnd: false },
+      { speaker: 1, text: "", final: true, turnEnd: true },
+    ]);
+    await stream.close();
+  });
+
+  test("frames written before open arrive first, and an idle stream sends KeepAlive", async () => {
+    const upstream = await startUpstream();
+    const { stream } = openLive(upstream.url, { keepAliveMs: 20 });
+    stream.write(Uint8Array.of(1));
+    stream.write(Uint8Array.of(2));
+    const connection = await upstream.connection();
+    await until(() => connection.received.length >= 3);
+
+    expect(connection.received.slice(0, 3)).toEqual([[1], [2], '{"type":"KeepAlive"}']);
+    await stream.close();
+  });
+
+  test("close sends CloseStream and resolves when the upstream closes, with no error", async () => {
+    const upstream = await startUpstream(closeAfter());
+    const { stream, errors } = openLive(upstream.url);
+    stream.write(Uint8Array.of(1));
+    const connection = await upstream.connection();
+    await until(() => connection.received.length === 1);
+    stream.write(Uint8Array.of(2));
+    await stream.close();
+
+    expect(connection.received).toEqual([[1], [2], CLOSE_STREAM]);
+    expect(errors).toEqual([]);
+  });
+
+  test("close resolves after the close timeout when the upstream never closes", async () => {
+    const upstream = await startUpstream();
+    const { stream, errors } = openLive(upstream.url, { closeTimeoutMs: 50 });
+    const connection = await upstream.connection();
+    await until(() => connection.socket.readyState === connection.socket.OPEN);
+    const startedAt = Date.now();
+    await stream.close();
+
+    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(45);
+    await connection.closed;
+    expect(connection.received).toEqual([CLOSE_STREAM]);
+    expect(errors).toEqual([]);
+  });
+
+  test("an upstream Error message calls onError once and drops later frames", async () => {
+    const upstream = await startUpstream(({ socket }) => {
+      socket.send(JSON.stringify({ type: "Error", variant: "Overloaded", description: "Busy" }));
+    });
+    const { stream, errors } = openLive(upstream.url);
+    stream.write(Uint8Array.of(1));
+    const connection = await upstream.connection();
+    await connection.closed;
+    stream.write(Uint8Array.of(2));
+
+    expect(errors).toEqual(["Deepgram: Busy"]);
+    expect(connection.received).toEqual([[1]]);
+  });
+
+  test("an unexpected upstream close calls onError once", async () => {
+    const upstream = await startUpstream(({ socket }) => socket.close(1011));
+    const { stream, errors } = openLive(upstream.url);
+    stream.write(Uint8Array.of(1));
+    await (await upstream.connection()).closed;
+    await until(() => errors.length > 0);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(errors).toEqual(["Deepgram: connection closed (1011)"]);
+    await stream.close();
+  });
+
+  test("a refused connection calls onError once", async () => {
+    const upstream = await startUpstream(undefined, { rejectWith: 401 });
+    const { errors } = openLive(upstream.url);
+    await until(() => errors.length > 0);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(errors).toEqual(["Deepgram: Unexpected server response: 401"]);
   });
 });

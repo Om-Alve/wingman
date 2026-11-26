@@ -120,6 +120,10 @@ describe("pairing", () => {
     ]);
   });
 
+  test("userName returns the stored name, or null for an unknown uid", () => {
+    expect([pairing.userName("u_wearer"), pairing.userName("u_nobody")]).toEqual(["Wearer", null]);
+  });
+
   test("upsertUser inserts once, then updates a changed name or handle", () => {
     const users = () =>
       db

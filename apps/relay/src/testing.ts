@@ -1,4 +1,4 @@
-import type { ContactDossier } from "@backchannel/shared";
+import type { Brief, ContactDossier } from "@backchannel/shared";
 import type { BriefInput } from "./briefs/draft";
 import type { BriefIntent } from "./briefs/service";
 import { fixtureContact } from "./dev/seed";
@@ -118,4 +118,20 @@ export const TIM_BRIEF_INPUT: BriefInput = {
   posts: [TIM_OLD_POST, TIM_POST],
   web: [TIM_PAGE],
   social: [TIM_TWEET],
+};
+
+export const TIM_BRIEF: Brief = {
+  id: "brief-tim",
+  person: { name: "Tim Cook", company: "Apple", role: "CEO", headline: "CEO of Apple" },
+  goal: "an internship",
+  hooks: [{ text: "Praised Swift Student Challenge winners", source: "LinkedIn, Nov 18" }],
+  history: [],
+  angle: ["You: StudyLoop has 1,200 weekly users, the shipping record he asks for."],
+  opener: "Tim, the Swift Student Challenge post made me want to say hello.",
+  ask: "Could I apply for a software engineering internship next summer?",
+  avoid: ["Do not pitch a product"],
+  lessons: ["Lead with something you built."],
+  sources: [{ title: "Tim Cook | LinkedIn", url: "https://www.linkedin.com/in/tim" }],
+  coverage: "rich",
+  createdAt: "2026-11-26T09:00:00.000Z",
 };

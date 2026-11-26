@@ -25,6 +25,7 @@ describe("parseConfig", () => {
         timeZone: PROCESS_ZONE,
         deckUrl: null,
         researchTimeoutMs: 8000,
+        live: { resumeGraceMs: 120_000, maxMinutes: 30 },
       },
     });
   });
@@ -48,6 +49,7 @@ describe("parseConfig", () => {
         timeZone: PROCESS_ZONE,
         deckUrl: null,
         researchTimeoutMs: 8000,
+        live: { resumeGraceMs: 120_000, maxMinutes: 30 },
       },
     });
   });
@@ -70,6 +72,7 @@ describe("parseConfig", () => {
         timeZone: PROCESS_ZONE,
         deckUrl: null,
         researchTimeoutMs: 8000,
+        live: { resumeGraceMs: 120_000, maxMinutes: 30 },
       },
     });
   });
@@ -92,6 +95,7 @@ describe("parseConfig", () => {
         timeZone: PROCESS_ZONE,
         deckUrl: null,
         researchTimeoutMs: 8000,
+        live: { resumeGraceMs: 120_000, maxMinutes: 30 },
       },
     });
   });
@@ -119,6 +123,7 @@ describe("parseConfig", () => {
         timeZone: PROCESS_ZONE,
         deckUrl: null,
         researchTimeoutMs: 8000,
+        live: { resumeGraceMs: 120_000, maxMinutes: 30 },
       },
     });
   });
@@ -460,6 +465,25 @@ describe("parseConfig RESEARCH_TIMEOUT_MS", () => {
     ["soon", "RESEARCH_TIMEOUT_MS must be an integer"],
   ])("rejects %s", (raw, problem) => {
     expect(parseConfig({ RESEARCH_TIMEOUT_MS: raw })).toEqual({ ok: false, problems: [problem] });
+  });
+});
+
+describe("parseConfig live conversation limits", () => {
+  test("reads LIVE_RESUME_GRACE_MS and LIVE_MAX_MINUTES", () => {
+    const parsed = parseConfig({ LIVE_RESUME_GRACE_MS: "5000", LIVE_MAX_MINUTES: "2" });
+    expect(parsed.ok && parsed.config.live).toEqual({ resumeGraceMs: 5000, maxMinutes: 2 });
+  });
+
+  test.each([
+    [
+      { LIVE_RESUME_GRACE_MS: "-1" },
+      "LIVE_RESUME_GRACE_MS must be zero or a positive number of milliseconds",
+    ],
+    [{ LIVE_RESUME_GRACE_MS: "2.5" }, "LIVE_RESUME_GRACE_MS must be an integer"],
+    [{ LIVE_MAX_MINUTES: "0" }, "LIVE_MAX_MINUTES must be a positive number of minutes"],
+    [{ LIVE_MAX_MINUTES: "half" }, "LIVE_MAX_MINUTES must be an integer"],
+  ])("rejects %j", (env, problem) => {
+    expect(parseConfig(env)).toEqual({ ok: false, problems: [problem] });
   });
 });
 

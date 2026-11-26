@@ -26,6 +26,7 @@ export type DeviceSummary = { count: number; lastSeenAtIso: string | null };
 export type Pairing = {
   ensureUser(uid: string, name: string): void;
   upsertUser(user: UserRecord): void;
+  userName(uid: string): string | null;
   deviceSummary(uid: string): DeviceSummary;
   issueCode(uid: string): IssuedCode;
   redeem(code: string): RedeemResult;
@@ -50,6 +51,8 @@ const CodeRowSchema = z.object({
   redeemed_at: z.string().nullable(),
 });
 type CodeRow = z.infer<typeof CodeRowSchema>;
+
+const UserNameRowSchema = z.object({ name: z.string() });
 
 const DeviceSummaryRowSchema = z.object({
   count: z.number().int(),
@@ -76,6 +79,7 @@ export function createPairing(db: Database, deps: PairingDeps): Pairing {
       telegram_user_id = excluded.telegram_user_id,
       telegram_handle = excluded.telegram_handle
   `);
+  const selectUserName = db.prepare("SELECT name FROM users WHERE uid = ?");
   const selectDeviceSummary = db.prepare(
     "SELECT COUNT(*) AS count, MAX(last_seen_at) AS last_seen_at FROM devices WHERE uid = ?",
   );
@@ -124,6 +128,11 @@ export function createPairing(db: Database, deps: PairingDeps): Pairing {
         handle === undefined ? null : normalizeHandle(handle),
         deps.now().toISOString(),
       );
+    },
+
+    userName(uid) {
+      const row = selectUserName.get(uid);
+      return row === undefined ? null : UserNameRowSchema.parse(row).name;
     },
 
     deviceSummary(uid) {

@@ -31,6 +31,8 @@ export type NotionConfig = {
   wearerName: string | null;
 };
 
+export type LiveConfig = { resumeGraceMs: number; maxMinutes: number };
+
 export type Config = {
   port: number;
   databasePath: string;
@@ -46,6 +48,7 @@ export type Config = {
   timeZone: string;
   deckUrl: string | null;
   researchTimeoutMs: number;
+  live: LiveConfig;
 };
 
 export function miniappUrl(publicUrl: string): string {
@@ -188,6 +191,16 @@ const EnvSchema = z
       .int({ error: "must be an integer" })
       .min(1, { error: "must be a positive number of milliseconds" })
       .default(8_000),
+    LIVE_RESUME_GRACE_MS: z.coerce
+      .number({ error: "must be an integer" })
+      .int({ error: "must be an integer" })
+      .min(0, { error: "must be zero or a positive number of milliseconds" })
+      .default(120_000),
+    LIVE_MAX_MINUTES: z.coerce
+      .number({ error: "must be an integer" })
+      .int({ error: "must be an integer" })
+      .min(1, { error: "must be a positive number of minutes" })
+      .default(30),
   })
   .superRefine((env, ctx) => {
     const token = env.TELEGRAM_BOT_TOKEN !== undefined;
@@ -251,6 +264,8 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     DEFAULT_TIME_ZONE: unlessBlank(env.DEFAULT_TIME_ZONE),
     DECK_URL: unlessBlank(env.DECK_URL),
     RESEARCH_TIMEOUT_MS: unlessBlank(env.RESEARCH_TIMEOUT_MS),
+    LIVE_RESUME_GRACE_MS: unlessBlank(env.LIVE_RESUME_GRACE_MS),
+    LIVE_MAX_MINUTES: unlessBlank(env.LIVE_MAX_MINUTES),
   });
   if (!parsed.success) {
     return {
@@ -311,6 +326,10 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
       timeZone: parsed.data.DEFAULT_TIME_ZONE,
       deckUrl: parsed.data.DECK_URL ?? null,
       researchTimeoutMs: parsed.data.RESEARCH_TIMEOUT_MS,
+      live: {
+        resumeGraceMs: parsed.data.LIVE_RESUME_GRACE_MS,
+        maxMinutes: parsed.data.LIVE_MAX_MINUTES,
+      },
     },
   };
 }

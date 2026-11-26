@@ -1,6 +1,6 @@
 import { type RawData, WebSocket } from "ws";
 import { z } from "zod";
-import type { SttPort, SttStream } from "./stt";
+import type { LiveOptions, LiveSegment, LiveStream, SttPort, SttStream } from "./stt";
 
 export const DEEPGRAM_LISTEN_URL = "wss://api.deepgram.com/v1/listen";
 
@@ -9,10 +9,12 @@ export type DeepgramOptions = {
   model: string;
   url?: string;
   finishTimeoutMs?: number;
+  closeTimeoutMs?: number;
   keepAliveMs?: number;
 };
 
 const FINISH_TIMEOUT_MS = 5_000;
+const CLOSE_TIMEOUT_MS = 3_000;
 // Deepgram closes a stream that gets neither audio nor KeepAlive for 10 seconds.
 const KEEP_ALIVE_MS = 4_000;
 const KEYWORD_LIMIT = 100;
@@ -35,7 +37,28 @@ function keywordsFrom(hints: readonly string[]): string[] {
   return [...new Set(words)].slice(0, KEYWORD_LIMIT);
 }
 
+// Measured on two synthetic voices: speakers labelled per word, finals 0.5 to 0.7 s after speech.
+const LIVE_PARAMETERS: ReadonlyArray<readonly [string, string]> = [
+  ["diarize", "true"],
+  ["endpointing", "300"],
+  ["utterance_end_ms", "1000"],
+  ["smart_format", "true"],
+];
+
 export function listenUrl(base: string, model: string, hints: readonly string[]): string {
+  return buildListenUrl(base, model, [], hints);
+}
+
+export function liveListenUrl(base: string, model: string, hints: readonly string[]): string {
+  return buildListenUrl(base, model, LIVE_PARAMETERS, hints);
+}
+
+function buildListenUrl(
+  base: string,
+  model: string,
+  extra: ReadonlyArray<readonly [string, string]>,
+  hints: readonly string[],
+): string {
   const url = new URL(base);
   const params = url.searchParams;
   params.set("model", model);
@@ -43,6 +66,7 @@ export function listenUrl(base: string, model: string, hints: readonly string[])
   params.set("sample_rate", "16000");
   params.set("channels", "1");
   params.set("interim_results", "true");
+  for (const [name, value] of extra) params.set(name, value);
   const parameter = hintParameter(model);
   if (parameter === null) return url.toString();
   const values = parameter === "keyterm" ? hints : keywordsFrom(hints);
@@ -53,12 +77,25 @@ export function listenUrl(base: string, model: string, hints: readonly string[])
   return url.toString();
 }
 
+const WordSchema = z.object({
+  word: z.string(),
+  punctuated_word: z.string().optional(),
+  speaker: z.number().int().optional(),
+});
+type Word = z.infer<typeof WordSchema>;
+
 const UpstreamMessageSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("Results"),
     is_final: z.boolean().optional(),
-    channel: z.object({ alternatives: z.array(z.object({ transcript: z.string() })) }),
+    speech_final: z.boolean().optional(),
+    channel: z.object({
+      alternatives: z.array(
+        z.object({ transcript: z.string(), words: z.array(WordSchema).optional() }),
+      ),
+    }),
   }),
+  z.object({ type: z.literal("UtteranceEnd"), last_word_end: z.number().optional() }),
   z.object({ type: z.literal("Error"), description: z.string() }),
 ]);
 type UpstreamMessage = z.infer<typeof UpstreamMessageSchema>;
@@ -122,6 +159,7 @@ function openDeepgramStream(
       socket.close();
       return;
     }
+    if (message.type === "UtteranceEnd") return;
     const transcript = message.channel.alternatives[0]?.transcript ?? "";
     if (message.is_final === true) {
       finals.push(transcript);
@@ -182,15 +220,162 @@ function openDeepgramStream(
   };
 }
 
+type Run = { speaker: number | null; text: string };
+
+// Consecutive words from one speaker form one run, in the punctuated form when diarized
+// results carry it.
+function runsOf(transcript: string, words: readonly Word[]): Run[] {
+  if (words.length === 0) {
+    const text = transcript.trim();
+    return text === "" ? [] : [{ speaker: null, text }];
+  }
+  const runs: Run[] = [];
+  for (const word of words) {
+    const speaker = word.speaker ?? null;
+    const text = word.punctuated_word ?? word.word;
+    const last = runs.at(-1);
+    if (last !== undefined && last.speaker === speaker) last.text = `${last.text} ${text}`;
+    else runs.push({ speaker, text });
+  }
+  return runs;
+}
+
+type LivePhase =
+  | { kind: "connecting"; pending: Uint8Array[]; closeRequested: boolean }
+  | { kind: "streaming" }
+  | { kind: "closing" }
+  | { kind: "ended" };
+
+function openDeepgramLive(options: Required<DeepgramOptions>, live: LiveOptions): LiveStream {
+  const { onSegment, onError } = live;
+  const socket = new WebSocket(liveListenUrl(options.url, options.model, live.hints), {
+    headers: { Authorization: `Token ${options.apiKey}` },
+  });
+  let phase: LivePhase = { kind: "connecting", pending: [], closeRequested: false };
+  // The speaker of the last final segment, while its turn has not ended.
+  let unfinishedTurn: { speaker: number | null } | null = null;
+  let audioSinceKeepAlive = false;
+  let keepAlive: ReturnType<typeof setInterval> | undefined;
+  const closed = new Promise<void>((resolve) => socket.once("close", () => resolve()));
+
+  function closeStream(): void {
+    socket.send(CLOSE_STREAM);
+    phase = { kind: "closing" };
+  }
+
+  function fail(error: Error): void {
+    const expected =
+      phase.kind === "closing" ||
+      phase.kind === "ended" ||
+      (phase.kind === "connecting" && phase.closeRequested);
+    phase = { kind: "ended" };
+    clearInterval(keepAlive);
+    if (!expected) onError(error);
+  }
+
+  function endTurn(): void {
+    if (unfinishedTurn === null) return;
+    onSegment({ speaker: unfinishedTurn.speaker, text: "", final: true, turnEnd: true });
+    unfinishedTurn = null;
+  }
+
+  function receiveResults(final: boolean, speechFinal: boolean, runs: readonly Run[]): void {
+    if (!final) {
+      for (const run of runs) onSegment({ ...run, final: false, turnEnd: false });
+      return;
+    }
+    const last = runs.at(-1);
+    if (last === undefined) {
+      if (speechFinal) endTurn();
+      return;
+    }
+    const segments: LiveSegment[] = runs.map((run) => ({
+      ...run,
+      final: true,
+      turnEnd: speechFinal && run === last,
+    }));
+    unfinishedTurn = speechFinal ? null : { speaker: last.speaker };
+    for (const segment of segments) onSegment(segment);
+  }
+
+  function receive(message: UpstreamMessage): void {
+    switch (message.type) {
+      case "Error":
+        fail(new Error(`Deepgram: ${message.description}`));
+        socket.close();
+        return;
+      // A last_word_end of -1 means the result was already finalized before the gap.
+      case "UtteranceEnd":
+        if (message.last_word_end !== -1) endTurn();
+        return;
+      case "Results": {
+        const alternative = message.channel.alternatives[0];
+        if (alternative === undefined) return;
+        receiveResults(
+          message.is_final === true,
+          message.speech_final === true,
+          runsOf(alternative.transcript, alternative.words ?? []),
+        );
+        return;
+      }
+    }
+  }
+
+  socket.on("open", () => {
+    if (phase.kind !== "connecting") return;
+    const { pending, closeRequested } = phase;
+    for (const pcm of pending) socket.send(pcm);
+    phase = { kind: "streaming" };
+    keepAlive = setInterval(() => {
+      if (phase.kind === "streaming" && !audioSinceKeepAlive) socket.send(KEEP_ALIVE);
+      audioSinceKeepAlive = false;
+    }, options.keepAliveMs);
+    if (closeRequested) closeStream();
+  });
+  socket.on("message", (data, isBinary) => {
+    if (isBinary || phase.kind === "ended") return;
+    const message = parseUpstream(data);
+    if (message !== null) receive(message);
+  });
+  socket.on("error", (error) => fail(new Error(`Deepgram: ${error.message}`)));
+  socket.on("close", (code) => fail(new Error(`Deepgram: connection closed (${code})`)));
+
+  return {
+    write(pcm) {
+      if (phase.kind === "connecting") {
+        if (!phase.closeRequested) phase.pending.push(pcm);
+      } else if (phase.kind === "streaming") {
+        socket.send(pcm);
+        audioSinceKeepAlive = true;
+      }
+    },
+
+    async close() {
+      if (phase.kind === "connecting") phase.closeRequested = true;
+      if (phase.kind === "streaming") closeStream();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timedOut = new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(true), options.closeTimeoutMs);
+      });
+      const late = await Promise.race([closed.then(() => false), timedOut]);
+      clearTimeout(timer);
+      clearInterval(keepAlive);
+      if (late) socket.terminate();
+    },
+  };
+}
+
 export function createDeepgramStt(options: DeepgramOptions): SttPort {
   const resolved: Required<DeepgramOptions> = {
     apiKey: options.apiKey,
     model: options.model,
     url: options.url ?? DEEPGRAM_LISTEN_URL,
     finishTimeoutMs: options.finishTimeoutMs ?? FINISH_TIMEOUT_MS,
+    closeTimeoutMs: options.closeTimeoutMs ?? CLOSE_TIMEOUT_MS,
     keepAliveMs: options.keepAliveMs ?? KEEP_ALIVE_MS,
   };
   return {
     open: ({ hints, onInterim }) => openDeepgramStream(resolved, hints, onInterim),
+    openLive: (live) => openDeepgramLive(resolved, live),
   };
 }

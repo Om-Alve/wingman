@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { createScriptedStt } from "./stt";
+import { createScriptedStt, type LiveSegment } from "./stt";
 
 const FRAME = new Uint8Array(3200);
 
@@ -74,5 +74,60 @@ describe("scripted stt", () => {
     expect(stt.lastFinished()).toBeNull();
     expect(await stt.open(interimLog().options).finish()).toBe("kept for later");
     expect(stt.lastFinished()).toEqual({ frames: 0, bytes: 0 });
+  });
+});
+
+describe("scripted live stt", () => {
+  function openLive(stt: ReturnType<typeof createScriptedStt>) {
+    const segments: LiveSegment[] = [];
+    const stream = stt.openLive({
+      hints: [],
+      onSegment: (segment) => segments.push(segment),
+      onError: () => undefined,
+    });
+    return { stream, segments };
+  }
+
+  test("emits each scripted segment once the stream has received its frame count", () => {
+    const stt = createScriptedStt();
+    stt.scriptLive([
+      { afterFrames: 1, speaker: 0, text: "Hi", final: false, turnEnd: false },
+      { afterFrames: 3, speaker: 0, text: "Hi, I'm Om.", final: true, turnEnd: true },
+      { afterFrames: 3, speaker: 1, text: "Nice to meet you.", final: true, turnEnd: true },
+    ]);
+    const { stream, segments } = openLive(stt);
+
+    stream.write(FRAME);
+    expect(segments).toEqual([{ speaker: 0, text: "Hi", final: false, turnEnd: false }]);
+    stream.write(FRAME);
+    expect(segments).toHaveLength(1);
+    stream.write(FRAME);
+    stream.write(FRAME);
+    expect(segments).toEqual([
+      { speaker: 0, text: "Hi", final: false, turnEnd: false },
+      { speaker: 0, text: "Hi, I'm Om.", final: true, turnEnd: true },
+      { speaker: 1, text: "Nice to meet you.", final: true, turnEnd: true },
+    ]);
+  });
+
+  test("frames count from when the script is set, so an open stream can be scripted later", () => {
+    const stt = createScriptedStt();
+    const { stream, segments } = openLive(stt);
+    stream.write(FRAME);
+    stream.write(FRAME);
+    stt.scriptLive([{ afterFrames: 1, speaker: null, text: "Later", final: true, turnEnd: false }]);
+    stream.write(FRAME);
+
+    expect(segments).toEqual([{ speaker: null, text: "Later", final: true, turnEnd: false }]);
+  });
+
+  test("a closed stream emits nothing more", async () => {
+    const stt = createScriptedStt();
+    stt.scriptLive([{ afterFrames: 1, speaker: 0, text: "Hi", final: true, turnEnd: true }]);
+    const { stream, segments } = openLive(stt);
+    await stream.close();
+    stream.write(FRAME);
+
+    expect(segments).toEqual([]);
   });
 });

@@ -2,6 +2,7 @@ import { type BriefService, createBriefService } from "./briefs/service";
 import type { Config } from "./config";
 import type { Database } from "./db/database";
 import { createIntentService, type IntentService } from "./intents/service";
+import { createLiveService, type LiveService } from "./live/service";
 import { createPairing, type Pairing, type PairingDeps } from "./pairing/pairing";
 import {
   type AdapterConfig,
@@ -32,6 +33,7 @@ export type Services = {
   telegramChats: TelegramChatStore;
   intents: IntentService;
   briefs: BriefService;
+  live: LiveService;
   pairing: Pairing;
   calendar: CalendarPort;
   llm: LlmPort;
@@ -47,7 +49,7 @@ export type Services = {
 export type ServiceDeps = StoreDeps & PairingDeps;
 
 export type ServiceConfig = AdapterConfig &
-  Pick<Config, "timeZone" | "deckUrl" | "researchTimeoutMs">;
+  Pick<Config, "timeZone" | "deckUrl" | "researchTimeoutMs" | "live">;
 
 export function createServices(db: Database, deps: ServiceDeps, config: ServiceConfig): Services {
   const telegramChats = createTelegramChatStore(db, deps);
@@ -56,6 +58,18 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
   const intros = createIntroStore(db, deps);
   const plans = createPlanStore(db, deps);
   const { llm, profile, research, social } = adapters.ports;
+  const briefs = createBriefService({
+    profile,
+    research,
+    social,
+    llm,
+    contacts,
+    briefs: createBriefStore(db),
+    now: deps.now,
+    newId: deps.newId,
+    timeouts: { sourceMs: config.researchTimeoutMs },
+  });
+  const pairing = createPairing(db, deps);
   return {
     db,
     now: deps.now,
@@ -75,18 +89,18 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
       timeZone: config.timeZone,
       deckUrl: config.deckUrl,
     }),
-    briefs: createBriefService({
+    briefs,
+    live: createLiveService({
+      stt: adapters.ports.stt,
       profile,
-      research,
-      social,
-      llm,
+      briefs,
       contacts,
-      briefs: createBriefStore(db),
-      now: deps.now,
+      wearerName: (uid) => pairing.userName(uid),
       newId: deps.newId,
-      timeouts: { sourceMs: config.researchTimeoutMs },
+      nowMs: () => deps.now().getTime(),
+      config: config.live,
     }),
-    pairing: createPairing(db, deps),
+    pairing,
     calendar: adapters.ports.calendar,
     llm,
     telegram: adapters.ports.telegram,

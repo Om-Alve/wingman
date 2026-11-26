@@ -4,14 +4,37 @@ export interface SttStream {
   abort(): void;
 }
 
+// One run of speech from one speaker. A final segment with empty text only marks a turn end.
+export type LiveSegment = {
+  speaker: number | null;
+  text: string;
+  final: boolean;
+  turnEnd: boolean;
+};
+
+export type LiveOptions = {
+  hints: string[];
+  onSegment(segment: LiveSegment): void;
+  onError(error: Error): void;
+};
+
+export interface LiveStream {
+  write(pcm: Uint8Array): void;
+  close(): Promise<void>;
+}
+
 export interface SttPort {
   open(options: { hints: string[]; onInterim(text: string): void }): SttStream;
+  openLive(options: LiveOptions): LiveStream;
 }
 
 export type SttCounts = { frames: number; bytes: number };
 
+export type ScriptedSegment = LiveSegment & { afterFrames: number };
+
 export type ScriptedStt = SttPort & {
   script(transcripts: readonly string[]): void;
+  scriptLive(segments: readonly ScriptedSegment[]): void;
   lastFinished(): SttCounts | null;
 };
 
@@ -22,10 +45,19 @@ function words(text: string): string[] {
 export function createScriptedStt(): ScriptedStt {
   let queue: string[] = [];
   let last: SttCounts | null = null;
+  let liveQueue: ScriptedSegment[] = [];
+  let framesSinceScript = 0;
 
   return {
     script(transcripts) {
       queue = [...transcripts];
+    },
+
+    // Frames count from the moment the script is set, so a script can follow a stream that
+    // is already open.
+    scriptLive(segments) {
+      liveQueue = [...segments];
+      framesSinceScript = 0;
     },
 
     lastFinished: () => last,
@@ -48,6 +80,28 @@ export function createScriptedStt(): ScriptedStt {
         },
         abort() {
           done = true;
+        },
+      };
+    },
+
+    openLive({ onSegment }) {
+      let closed = false;
+      return {
+        write() {
+          if (closed) return;
+          framesSinceScript++;
+          for (
+            let next = liveQueue[0];
+            next !== undefined && next.afterFrames <= framesSinceScript;
+            next = liveQueue[0]
+          ) {
+            liveQueue = liveQueue.slice(1);
+            const { speaker, text, final, turnEnd } = next;
+            onSegment({ speaker, text, final, turnEnd });
+          }
+        },
+        async close() {
+          closed = true;
         },
       };
     },
