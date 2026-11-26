@@ -9,3 +9,5 @@ coverage
 .audit/
 .DS_Store
 apps/glasses/.sim/
+apps/glasses/app.json
+*.ehpk

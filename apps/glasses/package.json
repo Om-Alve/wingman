@@ -1,5 +1,6 @@
 {
   "name": "@backchannel/glasses",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -12,7 +13,11 @@
     "sim:relay": "node scripts/sim-relay.mjs",
     "sim:flow-b": "node scripts/sim-flow-b.mjs",
     "sim:brief": "node scripts/sim-brief.mjs",
-    "sim:live": "node scripts/sim-live.mjs"
+    "sim:live": "node scripts/sim-live.mjs",
+    "manifest": "node scripts/manifest.mjs",
+    "pack": "node scripts/pack.mjs",
+    "pack:dev": "node scripts/pack.mjs --dev",
+    "qr": "node scripts/qr.mjs"
   },
   "dependencies": {
     "@backchannel/shared": "workspace:*",
@@ -21,6 +26,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@evenrealities/evenhub-cli": "0.2.0",
     "@evenrealities/evenhub-simulator": "0.9.5",
     "@types/node": "^22.20.5",
     "vite": "^8.3.8"

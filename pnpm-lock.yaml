@@ -33,6 +33,9 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@evenrealities/evenhub-cli':
+        specifier: 0.2.0
+        version: 0.2.0
       '@evenrealities/evenhub-simulator':
         specifier: 0.9.5
         version: 0.9.5
@@ -456,6 +459,11 @@ packages:
   '@evenrealities/even_hub_sdk@0.0.16':
     resolution: {integrity: sha512-8/qMR4W3vna6xAM5/dFDmKoTR98D7Vo3TDBrtS0JgdUSvBVyAnUXuhODI3H587fI2TfLbp4T+FNT3EdkB3+Big==}
     engines: {node: ^20.0.0 || >=22.0.0}
+
+  '@evenrealities/evenhub-cli@0.2.0':
+    resolution: {integrity: sha512-OCjgPmq49LiVXX417P4Jm0z8Uz+53536UCj20HMC32BLTYlwmJrkoaGsCgEObv87+HIQYKtlLZ7UW4/Qs66RMw==}
+    engines: {node: ^20.17.0 || ^22.13.0 || >=23.5.0}
+    hasBin: true
 
   '@evenrealities/evenhub-simulator@0.9.5':
     resolution: {integrity: sha512-pGqNoog8BI9qatQQOwqgaz+jWHvktjIcrCIHkWNrwGpN8oCZIkz9oIFdtstpk6CG/QiO3NhFuaVpInBYb3KhfQ==}
@@ -1659,6 +1667,8 @@ snapshots:
     optional: true
 
   '@evenrealities/even_hub_sdk@0.0.16': {}
+
+  '@evenrealities/evenhub-cli@0.2.0': {}
 
   '@evenrealities/evenhub-simulator@0.9.5':
     optionalDependencies:
