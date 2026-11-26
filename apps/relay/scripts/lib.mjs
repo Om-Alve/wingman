@@ -22,6 +22,8 @@ const OFFLINE_ENV = {
   DEEPGRAM_API_KEY: "",
   ANTHROPIC_API_KEY: "",
   EXA_API_KEY: "",
+  NOTION_TOKEN: "",
+  NOTION_PROFILE_PAGE_ID: "",
   PUBLIC_URL: "",
 };
 

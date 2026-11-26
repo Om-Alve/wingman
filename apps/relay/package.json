@@ -14,7 +14,9 @@
     "smoke:brief": "tsx scripts/brief-smoke.mjs",
     "eval:llm": "tsx scripts/llm-eval.mjs",
     "eval:brief": "tsx scripts/brief-eval.mjs",
-    "eval:research": "tsx scripts/research-eval.mjs"
+    "eval:research": "tsx scripts/research-eval.mjs",
+    "notion:bootstrap": "tsx scripts/notion-bootstrap.mjs",
+    "eval:profile": "tsx scripts/profile-eval.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.13.0",

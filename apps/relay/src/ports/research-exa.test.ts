@@ -1,11 +1,6 @@
 import { describe, expect, test } from "vitest";
-import {
-  createExaResearch,
-  EXA_SEARCH_URL,
-  type Fetch,
-  nameMatches,
-  webQuery,
-} from "./research-exa";
+import type { Fetch } from "./fetch";
+import { createExaResearch, EXA_SEARCH_URL, nameMatches, webQuery } from "./research-exa";
 
 const API_KEY = "exa-test-key";
 const NOW = new Date("2026-11-26T09:00:00.000Z");

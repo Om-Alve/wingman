@@ -35,6 +35,7 @@ beforeEach(() => {
     deepgram: null,
     anthropic: null,
     exa: null,
+    notion: null,
     publicUrl: null,
     timeZone: "Asia/Dubai",
     deckUrl: null,
@@ -71,6 +72,7 @@ describe("relay app", () => {
       deepgram: null,
       anthropic: null,
       exa: null,
+      notion: null,
       publicUrl: null,
       timeZone: "Asia/Dubai",
       deckUrl: null,
@@ -100,6 +102,7 @@ describe("relay app", () => {
       deepgram: { apiKey: "dg_test_key", model: "nova-3" },
       anthropic: null,
       exa: null,
+      notion: null,
       publicUrl: null,
       timeZone: "Asia/Dubai",
       deckUrl: null,
@@ -121,6 +124,7 @@ describe("relay app", () => {
       deepgram: null,
       anthropic: null,
       exa: { apiKey: "exa-test-key" },
+      notion: null,
       publicUrl: null,
       timeZone: "Asia/Dubai",
       deckUrl: null,
@@ -129,6 +133,34 @@ describe("relay app", () => {
     const health = await appWith(false).request("/health");
     expect(await health.json()).toMatchObject({
       adapters: { profile: "fake", research: "live", social: "fake" },
+    });
+  });
+
+  test("with a Notion token and profile page, /health reports a live profile", async () => {
+    services = createServices(openDatabase(":memory:"), deps, {
+      telegram: null,
+      deepgram: null,
+      anthropic: null,
+      exa: null,
+      notion: {
+        token: "ntn_test_token",
+        profilePageId: "42466104-aee5-80a1-b9c1-e4c5d6f7a8b9",
+        playbookPageId: null,
+        parentPageId: null,
+        conversationsDbId: null,
+        conversationsDataSourceId: null,
+        peopleDbId: null,
+        peopleDataSourceId: null,
+        wearerName: null,
+      },
+      publicUrl: null,
+      timeZone: "Asia/Dubai",
+      deckUrl: null,
+      researchTimeoutMs: 8_000,
+    });
+    const health = await appWith(false).request("/health");
+    expect(await health.json()).toMatchObject({
+      adapters: { profile: "live", research: "fake", social: "fake" },
     });
   });
 
@@ -143,6 +175,7 @@ describe("relay app", () => {
         baseUrl: null,
       },
       exa: null,
+      notion: null,
       publicUrl: null,
       timeZone: "Asia/Dubai",
       deckUrl: null,

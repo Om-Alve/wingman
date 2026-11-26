@@ -1,11 +1,10 @@
 import { z } from "zod";
 import { BRIEF_TEXT_LIMITS } from "../briefs/draft";
 import { sentences, tidy } from "../text";
+import type { Fetch } from "./fetch";
 import type { Finding, PersonFinding, PersonQuery, ResearchPort } from "./research";
 
 export const EXA_SEARCH_URL = "https://api.exa.ai/search";
-
-export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
 export type ExaResearchOptions = { apiKey: string; fetchImpl: Fetch; now: () => Date };
 

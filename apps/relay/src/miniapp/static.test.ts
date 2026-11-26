@@ -22,6 +22,7 @@ function appFor(miniappDist: string) {
     deepgram: null,
     anthropic: null,
     exa: null,
+    notion: null,
     publicUrl: null,
     timeZone: "Asia/Dubai",
     deckUrl: null,

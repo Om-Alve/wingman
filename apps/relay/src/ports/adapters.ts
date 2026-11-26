@@ -7,6 +7,7 @@ import { type CalendarPort, createFakeCalendar, type FakeCalendar } from "./cale
 import { type CrmPort, createFakeCrm, type FakeCrm } from "./crm";
 import { createRuleBasedLlm, type LlmPort } from "./llm";
 import { createClaudeLlm } from "./llm-claude";
+import { createNotionProfile } from "./profile-notion";
 import {
   createFakeProfile,
   createFakeResearch,
@@ -59,7 +60,7 @@ export type Adapters = {
 
 export type AdapterConfig = Pick<
   Config,
-  "telegram" | "deepgram" | "anthropic" | "exa" | "publicUrl"
+  "telegram" | "deepgram" | "anthropic" | "exa" | "notion" | "publicUrl"
 >;
 
 export type AdapterStores = { telegramChats: TelegramChatStore };
@@ -127,6 +128,26 @@ function selectResearch(
       };
 }
 
+function selectProfile(
+  config: AdapterConfig,
+  script: ResearchScriptControl,
+  now: () => Date,
+): PortAdapter<ProfilePort> {
+  if (config.notion === null) return { mode: "fake", port: createFakeProfile(script) };
+  const { token, profilePageId, playbookPageId, wearerName } = config.notion;
+  return {
+    mode: "live",
+    port: createNotionProfile({
+      token,
+      profilePageId,
+      playbookPageId,
+      wearerName,
+      fetchImpl: fetch,
+      now,
+    }),
+  };
+}
+
 export function createAdapters(
   config: AdapterConfig,
   stores: AdapterStores,
@@ -139,6 +160,7 @@ export function createAdapters(
   const calendar = createFakeCalendar({ now });
   const researchScript = createResearchScript();
   const research = selectResearch(config, researchScript, now);
+  const profile = selectProfile(config, researchScript, now);
   return {
     ports: {
       calendar,
@@ -146,7 +168,7 @@ export function createAdapters(
       telegram: telegram.port,
       crm,
       stt: stt.port,
-      profile: createFakeProfile(researchScript),
+      profile: profile.port,
       research: research.port,
       social: createFakeSocial(researchScript),
     },
@@ -156,7 +178,7 @@ export function createAdapters(
       telegram: telegram.mode,
       crm: "fake",
       stt: stt.mode,
-      profile: "fake",
+      profile: profile.mode,
       research: research.mode,
       social: "fake",
     },

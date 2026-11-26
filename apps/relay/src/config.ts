@@ -17,6 +17,18 @@ export type AnthropicConfig = {
 
 export type ExaConfig = { apiKey: string };
 
+export type NotionConfig = {
+  token: string;
+  profilePageId: string;
+  playbookPageId: string | null;
+  parentPageId: string | null;
+  conversationsDbId: string | null;
+  conversationsDataSourceId: string | null;
+  peopleDbId: string | null;
+  peopleDataSourceId: string | null;
+  wearerName: string | null;
+};
+
 export type Config = {
   port: number;
   databasePath: string;
@@ -25,6 +37,7 @@ export type Config = {
   deepgram: DeepgramConfig | null;
   anthropic: AnthropicConfig | null;
   exa: ExaConfig | null;
+  notion: NotionConfig | null;
   publicUrl: string | null;
   miniappDist: string;
   timeZone: string;
@@ -70,6 +83,27 @@ export const DEFAULT_ANTHROPIC_MODEL = "claude-haiku-5-5";
 const ClaudeModelSchema = z.string().regex(/^claude-[a-z0-9.-]+$/, {
   error: `must be a Claude model id such as ${DEFAULT_ANTHROPIC_MODEL}`,
 });
+
+// Notion shows ids with or without hyphens. Requests use the hyphenated form.
+const NotionIdSchema = z
+  .string()
+  .regex(/^[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}$/, {
+    error: "must be a Notion id, 32 hex digits with or without hyphens",
+  })
+  .transform((id) => {
+    const hex = id.replaceAll("-", "").toLowerCase();
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  });
+
+const NOTION_IDS = [
+  "NOTION_PROFILE_PAGE_ID",
+  "NOTION_PLAYBOOK_PAGE_ID",
+  "NOTION_PARENT_PAGE_ID",
+  "NOTION_CONVERSATIONS_DB_ID",
+  "NOTION_CONVERSATIONS_DATA_SOURCE_ID",
+  "NOTION_PEOPLE_DB_ID",
+  "NOTION_PEOPLE_DATA_SOURCE_ID",
+] as const;
 
 const EnvSchema = z
   .object({
@@ -120,6 +154,20 @@ const EnvSchema = z
       .url({ protocol: /^https$/, error: "must be an absolute https URL" })
       .optional(),
     EXA_API_KEY: z.string().regex(/^\S+$/, { error: "must not contain whitespace" }).optional(),
+    NOTION_TOKEN: z.string().regex(/^\S+$/, { error: "must not contain whitespace" }).optional(),
+    NOTION_PROFILE_PAGE_ID: NotionIdSchema.optional(),
+    NOTION_PLAYBOOK_PAGE_ID: NotionIdSchema.optional(),
+    NOTION_PARENT_PAGE_ID: NotionIdSchema.optional(),
+    NOTION_CONVERSATIONS_DB_ID: NotionIdSchema.optional(),
+    NOTION_CONVERSATIONS_DATA_SOURCE_ID: NotionIdSchema.optional(),
+    NOTION_PEOPLE_DB_ID: NotionIdSchema.optional(),
+    NOTION_PEOPLE_DATA_SOURCE_ID: NotionIdSchema.optional(),
+    WEARER_NAME: z
+      .string()
+      .trim()
+      .min(1)
+      .max(80, { error: "must be at most 80 characters" })
+      .optional(),
     PUBLIC_URL: PublicUrlSchema.optional(),
     MINIAPP_DIST: z
       .string()
@@ -154,6 +202,22 @@ const EnvSchema = z
         message: "is required when TELEGRAM_BOT_USERNAME is set",
       });
     }
+    const notionToken = env.NOTION_TOKEN !== undefined;
+    const profilePage = env.NOTION_PROFILE_PAGE_ID !== undefined;
+    if (notionToken && !profilePage) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["NOTION_PROFILE_PAGE_ID"],
+        message: "is required when NOTION_TOKEN is set",
+      });
+    }
+    if (profilePage && !notionToken) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["NOTION_TOKEN"],
+        message: "is required when NOTION_PROFILE_PAGE_ID is set",
+      });
+    }
   });
 
 function unlessBlank(value: string | undefined): string | undefined {
@@ -174,6 +238,9 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     ANTHROPIC_BRIEF_MODEL: unlessBlank(env.ANTHROPIC_BRIEF_MODEL),
     ANTHROPIC_BASE_URL: unlessBlank(env.ANTHROPIC_BASE_URL),
     EXA_API_KEY: unlessBlank(env.EXA_API_KEY),
+    NOTION_TOKEN: unlessBlank(env.NOTION_TOKEN),
+    ...Object.fromEntries(NOTION_IDS.map((name) => [name, unlessBlank(env[name])])),
+    WEARER_NAME: unlessBlank(env.WEARER_NAME),
     PUBLIC_URL: unlessBlank(env.PUBLIC_URL),
     MINIAPP_DIST: unlessBlank(env.MINIAPP_DIST),
     DEFAULT_TIME_ZONE: unlessBlank(env.DEFAULT_TIME_ZONE),
@@ -196,6 +263,8 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     ANTHROPIC_BRIEF_MODEL: briefModel = anthropicModel,
     ANTHROPIC_BASE_URL: anthropicBaseUrl,
     EXA_API_KEY: exaKey,
+    NOTION_TOKEN: notionToken,
+    NOTION_PROFILE_PAGE_ID: profilePageId,
   } = parsed.data;
   return {
     ok: true,
@@ -216,6 +285,20 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
               baseUrl: anthropicBaseUrl ?? null,
             },
       exa: exaKey === undefined ? null : { apiKey: exaKey },
+      notion:
+        notionToken === undefined || profilePageId === undefined
+          ? null
+          : {
+              token: notionToken,
+              profilePageId,
+              playbookPageId: parsed.data.NOTION_PLAYBOOK_PAGE_ID ?? null,
+              parentPageId: parsed.data.NOTION_PARENT_PAGE_ID ?? null,
+              conversationsDbId: parsed.data.NOTION_CONVERSATIONS_DB_ID ?? null,
+              conversationsDataSourceId: parsed.data.NOTION_CONVERSATIONS_DATA_SOURCE_ID ?? null,
+              peopleDbId: parsed.data.NOTION_PEOPLE_DB_ID ?? null,
+              peopleDataSourceId: parsed.data.NOTION_PEOPLE_DATA_SOURCE_ID ?? null,
+              wearerName: parsed.data.WEARER_NAME ?? null,
+            },
       publicUrl: parsed.data.PUBLIC_URL ?? null,
       miniappDist: parsed.data.MINIAPP_DIST,
       timeZone: parsed.data.DEFAULT_TIME_ZONE,

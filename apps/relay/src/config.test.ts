@@ -18,6 +18,7 @@ describe("parseConfig", () => {
         deepgram: null,
         anthropic: null,
         exa: null,
+        notion: null,
         publicUrl: null,
         miniappDist: DEFAULT_MINIAPP_DIST,
         timeZone: PROCESS_ZONE,
@@ -39,6 +40,7 @@ describe("parseConfig", () => {
         deepgram: null,
         anthropic: null,
         exa: null,
+        notion: null,
         publicUrl: null,
         miniappDist: DEFAULT_MINIAPP_DIST,
         timeZone: PROCESS_ZONE,
@@ -59,6 +61,7 @@ describe("parseConfig", () => {
         deepgram: null,
         anthropic: null,
         exa: null,
+        notion: null,
         publicUrl: null,
         miniappDist: DEFAULT_MINIAPP_DIST,
         timeZone: PROCESS_ZONE,
@@ -79,6 +82,7 @@ describe("parseConfig", () => {
         deepgram: null,
         anthropic: null,
         exa: null,
+        notion: null,
         publicUrl: null,
         miniappDist: DEFAULT_MINIAPP_DIST,
         timeZone: PROCESS_ZONE,
@@ -104,6 +108,7 @@ describe("parseConfig", () => {
         deepgram: null,
         anthropic: null,
         exa: null,
+        notion: null,
         publicUrl: null,
         miniappDist: DEFAULT_MINIAPP_DIST,
         timeZone: PROCESS_ZONE,
@@ -244,6 +249,80 @@ describe("parseConfig Exa", () => {
     expect(parseConfig({ EXA_API_KEY: "exa key" })).toEqual({
       ok: false,
       problems: ["EXA_API_KEY must not contain whitespace"],
+    });
+  });
+});
+
+describe("parseConfig Notion", () => {
+  const TOKEN = "ntn_test_token";
+  const PROFILE = "42466104aee580a1b9c1e4c5d6f7a8b9";
+
+  test("a token and a profile page select Notion; ids are hyphenated and lower case", () => {
+    const parsed = parseConfig({
+      NOTION_TOKEN: TOKEN,
+      NOTION_PROFILE_PAGE_ID: PROFILE,
+      NOTION_PLAYBOOK_PAGE_ID: "52466104-AEE5-80A1-B9C1-E4C5D6F7A8B9",
+      NOTION_PARENT_PAGE_ID: "62466104aee580a1b9c1e4c5d6f7a8b9",
+      NOTION_CONVERSATIONS_DB_ID: "72466104aee580a1b9c1e4c5d6f7a8b9",
+      NOTION_CONVERSATIONS_DATA_SOURCE_ID: "82466104aee580a1b9c1e4c5d6f7a8b9",
+      NOTION_PEOPLE_DB_ID: "92466104aee580a1b9c1e4c5d6f7a8b9",
+      NOTION_PEOPLE_DATA_SOURCE_ID: "a2466104aee580a1b9c1e4c5d6f7a8b9",
+      WEARER_NAME: "  Om Alve ",
+    });
+    expect(parsed.ok && parsed.config.notion).toEqual({
+      token: TOKEN,
+      profilePageId: "42466104-aee5-80a1-b9c1-e4c5d6f7a8b9",
+      playbookPageId: "52466104-aee5-80a1-b9c1-e4c5d6f7a8b9",
+      parentPageId: "62466104-aee5-80a1-b9c1-e4c5d6f7a8b9",
+      conversationsDbId: "72466104-aee5-80a1-b9c1-e4c5d6f7a8b9",
+      conversationsDataSourceId: "82466104-aee5-80a1-b9c1-e4c5d6f7a8b9",
+      peopleDbId: "92466104-aee5-80a1-b9c1-e4c5d6f7a8b9",
+      peopleDataSourceId: "a2466104-aee5-80a1-b9c1-e4c5d6f7a8b9",
+      wearerName: "Om Alve",
+    });
+  });
+
+  test("the optional ids default to null", () => {
+    const parsed = parseConfig({ NOTION_TOKEN: TOKEN, NOTION_PROFILE_PAGE_ID: PROFILE });
+    expect(parsed.ok && parsed.config.notion).toEqual({
+      token: TOKEN,
+      profilePageId: "42466104-aee5-80a1-b9c1-e4c5d6f7a8b9",
+      playbookPageId: null,
+      parentPageId: null,
+      conversationsDbId: null,
+      conversationsDataSourceId: null,
+      peopleDbId: null,
+      peopleDataSourceId: null,
+      wearerName: null,
+    });
+  });
+
+  test("no token, or blank values, leave Notion off", () => {
+    const blank = parseConfig({ NOTION_TOKEN: "", NOTION_PROFILE_PAGE_ID: "" });
+    const parentOnly = parseConfig({ NOTION_PARENT_PAGE_ID: PROFILE });
+    expect(blank.ok && blank.config.notion).toBe(null);
+    expect(parentOnly.ok && parentOnly.config.notion).toBe(null);
+  });
+
+  test("a token needs a profile page, and a profile page needs a token", () => {
+    expect(parseConfig({ NOTION_TOKEN: TOKEN })).toEqual({
+      ok: false,
+      problems: ["NOTION_PROFILE_PAGE_ID is required when NOTION_TOKEN is set"],
+    });
+    expect(parseConfig({ NOTION_PROFILE_PAGE_ID: PROFILE })).toEqual({
+      ok: false,
+      problems: ["NOTION_TOKEN is required when NOTION_PROFILE_PAGE_ID is set"],
+    });
+  });
+
+  test("rejects an id that is not 32 hex digits", () => {
+    expect(
+      parseConfig({ NOTION_TOKEN: TOKEN, NOTION_PROFILE_PAGE_ID: "My-profile-42466104aee5" }),
+    ).toEqual({
+      ok: false,
+      problems: [
+        "NOTION_PROFILE_PAGE_ID must be a Notion id, 32 hex digits with or without hyphens",
+      ],
     });
   });
 });
