@@ -18,6 +18,7 @@ export type NotionCrmOptions = {
   conversationsDataSourceId: string;
   peopleDataSourceId: string;
   playbookPageId: string;
+  testPrefix: string;
 };
 
 // Request limits from developers.notion.com/reference/request-limits: 2000 characters per rich
@@ -152,7 +153,7 @@ function personFilter(name: string, company: string) {
 }
 
 export function createNotionCrm(options: NotionCrmOptions): CoachWrites {
-  const { conversationsDataSourceId, peopleDataSourceId, playbookPageId } = options;
+  const { conversationsDataSourceId, peopleDataSourceId, playbookPageId, testPrefix } = options;
   const client: NotionClient = createNotionClient(options);
 
   async function appendChildren(blockId: string, children: readonly BlockRequest[]) {
@@ -192,7 +193,7 @@ export function createNotionCrm(options: NotionCrmOptions): CoachWrites {
         await client.post("/pages", {
           parent: { type: "data_source_id", data_source_id: conversationsDataSourceId },
           properties: {
-            Name: title(input.title),
+            Name: title(`${testPrefix}${input.title}`),
             Person: text(input.person),
             Company: text(input.company),
             Goal: text(input.goal),
@@ -209,7 +210,8 @@ export function createNotionCrm(options: NotionCrmOptions): CoachWrites {
 
     async upsertPerson(input) {
       const line = noteLine(input.lastMetIso, input.note);
-      const existing = await findPerson(input.name, input.company);
+      const name = `${testPrefix}${input.name}`;
+      const existing = await findPerson(name, input.company);
       if (existing !== null) {
         const notes = (existing.properties.Notes?.rich_text ?? [])
           .map((part) => part.plain_text)
@@ -222,7 +224,7 @@ export function createNotionCrm(options: NotionCrmOptions): CoachWrites {
       return savedPage(
         await client.post("/pages", {
           parent: { type: "data_source_id", data_source_id: peopleDataSourceId },
-          properties: { Name: title(input.name), ...personProperties(input, appendNote("", line)) },
+          properties: { Name: title(name), ...personProperties(input, appendNote("", line)) },
         }),
       );
     },
@@ -230,7 +232,9 @@ export function createNotionCrm(options: NotionCrmOptions): CoachWrites {
     async addLessons({ lessons, dateIso, about }) {
       await appendChildren(
         playbookPageId,
-        lessons.map((lesson) => bullet(formatPlaybookLine(dateIso, about, lesson))),
+        lessons.map((lesson) =>
+          bullet(formatPlaybookLine(dateIso, `${testPrefix}${about}`, lesson)),
+        ),
       );
     },
   };

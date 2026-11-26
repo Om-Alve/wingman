@@ -14,6 +14,7 @@ import {
 import type { CalendarPort } from "./ports/calendar";
 import type { CrmPort } from "./ports/crm";
 import type { LlmPort } from "./ports/llm";
+import type { NotionCleanup } from "./ports/notion-cleanup";
 import type { ProfilePort } from "./ports/research";
 import type { SttPort } from "./ports/stt";
 import type { TelegramPort } from "./ports/telegram";
@@ -50,6 +51,7 @@ export type Services = {
   cueModel: string;
   timeZone: string;
   notionUrls: NotionUrls;
+  notionCleanup: NotionCleanup | null;
 };
 
 export type NotionUrls = { profile: string | null; playbook: string | null };
@@ -137,5 +139,6 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
       profile: notionPageUrl(config.notion?.profilePageId ?? null),
       playbook: notionPageUrl(config.notion?.playbookPageId ?? null),
     },
+    notionCleanup: adapters.notionCleanup,
   };
 }

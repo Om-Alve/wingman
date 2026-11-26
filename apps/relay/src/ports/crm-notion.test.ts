@@ -47,6 +47,7 @@ const crm = () =>
     conversationsDataSourceId: CONVERSATIONS,
     peopleDataSourceId: PEOPLE,
     playbookPageId: PLAYBOOK,
+    testPrefix: "",
   });
 
 const ALLOWED_PATHS = [
@@ -379,6 +380,58 @@ describe("addLessons", () => {
   });
 });
 
+describe("test prefix", () => {
+  const prefixed = () =>
+    createNotionCrm({
+      token: TOKEN,
+      fetchImpl,
+      conversationsDataSourceId: CONVERSATIONS,
+      peopleDataSourceId: PEOPLE,
+      playbookPageId: PLAYBOOK,
+      testPrefix: "[test] ",
+    });
+
+  test("goes in front of the conversation title, the person's name and lookup, and the playbook name", async () => {
+    answers = [
+      { id: PAGE, url: null },
+      { results: [] },
+      { id: PERSON, url: null },
+      { results: [] },
+    ];
+    const writes = prefixed();
+    await writes.saveConversation({ ...CONVERSATION, turns: [] });
+    await writes.upsertPerson({
+      name: "Tim Cook",
+      company: "Apple",
+      headline: "CEO of Apple",
+      linkedinUrl: null,
+      lastMetIso: "2026-11-26T10:00:00+04:00",
+      note: "Asked for the link.",
+    });
+    await writes.addLessons({
+      lessons: ["Name the decider early."],
+      dateIso: "2026-11-26T10:00:00+04:00",
+      about: "Tim Cook",
+    });
+    const properties = (index: number) => bodyAt(index).properties as Record<string, unknown>;
+    expect(properties(0).Name).toEqual({ title: rt("[test] Tim Cook - an internship") });
+    expect(properties(0).Person).toEqual({ rich_text: rt("Tim Cook") });
+    expect(sent[1]?.body).toEqual({
+      filter: {
+        and: [
+          { property: "Name", title: { equals: "[test] Tim Cook" } },
+          { property: "Company", rich_text: { equals: "Apple" } },
+        ],
+      },
+      page_size: 1,
+    });
+    expect(properties(2).Name).toEqual({ title: rt("[test] Tim Cook") });
+    expect(sent[3]?.body).toEqual({
+      children: [li("Nov 26 ([test] Tim Cook): Name the decider early.")],
+    });
+  });
+});
+
 describe("errors and reach", () => {
   test("an API error becomes Notion: with the status and code, never the token", async () => {
     answers = [
@@ -401,6 +454,7 @@ describe("errors and reach", () => {
       conversationsDataSourceId: CONVERSATIONS,
       peopleDataSourceId: PEOPLE,
       playbookPageId: PLAYBOOK,
+      testPrefix: "",
     });
     await expect(
       offline.addLessons({ lessons: ["x"], dateIso: "2026-11-26", about: "y" }),

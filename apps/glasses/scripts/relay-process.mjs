@@ -80,10 +80,11 @@ export function adapterModes(lines) {
  * Starts the relay with dev routes and waits for /health. `adapters: "fake"` forces every
  * credential variable empty; `"env"` leaves them to the root .env, so the adapters it
  * configures run live. Restarts with the same `logName` append to the same log; call
- * resetRelayLog first to start it empty. `startup` holds this start's `[relay]` lines.
- * @param {{ port: number; databasePath: string; logName: string; adapters?: AdapterSource }} options
+ * resetRelayLog first to start it empty. `startup` holds this start's `[relay]` lines. `env`
+ * overrides single variables on top of either source.
+ * @param {{ port: number; databasePath: string; logName: string; adapters?: AdapterSource; env?: Record<string, string> }} options
  */
-export async function startRelay({ port, databasePath, logName, adapters = "fake" }) {
+export async function startRelay({ port, databasePath, logName, adapters = "fake", env = {} }) {
   const base = `http://127.0.0.1:${port}`;
   const logFile = path.join(SIM_DIR, `${logName}.log`);
   const logStart = existsSync(logFile) ? statSync(logFile).size : 0;
@@ -92,6 +93,7 @@ export async function startRelay({ port, databasePath, logName, adapters = "fake
     ["--import", "tsx", "src/main.ts"],
     {
       ...(adapters === "fake" ? FAKE_ADAPTERS : {}),
+      ...env,
       PORT: String(port),
       DATABASE_PATH: databasePath,
       DEV_ROUTES: "1",

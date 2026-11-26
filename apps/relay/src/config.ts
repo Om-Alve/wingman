@@ -29,6 +29,9 @@ export type NotionConfig = {
   peopleDbId: string | null;
   peopleDataSourceId: string | null;
   wearerName: string | null;
+  // Dev runs only: put in front of every title and name the live writes create, so a test
+  // run's pages and playbook lines can be found and removed.
+  testPrefix: string | null;
 };
 
 export type LiveConfig = {
@@ -202,6 +205,11 @@ const EnvSchema = z
     NOTION_PEOPLE_DB_ID: NotionIdSchema.optional(),
     NOTION_PEOPLE_DATA_SOURCE_ID: NotionIdSchema.optional(),
     X_BEARER_TOKEN: z.string().regex(/^\S+$/, { error: "must not contain whitespace" }).optional(),
+    NOTION_TEST_PREFIX: z
+      .string()
+      .regex(/^\S/, { error: "must start with a visible character, such as [test] " })
+      .max(40, { error: "must be at most 40 characters" })
+      .optional(),
     WEARER_NAME: z
       .string()
       .trim()
@@ -294,6 +302,13 @@ const EnvSchema = z
         message: "is required when NOTION_PROFILE_PAGE_ID is set",
       });
     }
+    if (env.NOTION_TEST_PREFIX !== undefined && !env.DEV_ROUTES) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["NOTION_TEST_PREFIX"],
+        message: "is only allowed when DEV_ROUTES is on",
+      });
+    }
   });
 
 function unlessBlank(value: string | undefined): string | undefined {
@@ -322,6 +337,7 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     NOTION_TOKEN: unlessBlank(env.NOTION_TOKEN),
     ...Object.fromEntries(NOTION_IDS.map((name) => [name, unlessBlank(env[name])])),
     WEARER_NAME: unlessBlank(env.WEARER_NAME),
+    NOTION_TEST_PREFIX: unlessBlank(env.NOTION_TEST_PREFIX),
     X_BEARER_TOKEN: unlessBlank(env.X_BEARER_TOKEN),
     PUBLIC_URL: unlessBlank(env.PUBLIC_URL),
     MINIAPP_DIST: unlessBlank(env.MINIAPP_DIST),
@@ -396,6 +412,7 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
               peopleDbId: parsed.data.NOTION_PEOPLE_DB_ID ?? null,
               peopleDataSourceId: parsed.data.NOTION_PEOPLE_DATA_SOURCE_ID ?? null,
               wearerName: parsed.data.WEARER_NAME ?? null,
+              testPrefix: parsed.data.NOTION_TEST_PREFIX ?? null,
             },
       x: xToken === undefined ? null : { bearerToken: xToken },
       publicUrl: parsed.data.PUBLIC_URL ?? null,

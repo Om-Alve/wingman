@@ -49,16 +49,12 @@ export function simArgs() {
 
 /** @type {Set<() => Promise<void>>} */
 const onSignal = new Set();
+/** @type {Set<() => Promise<void>>} */
+const beforeSignalStops = new Set();
 let stopping = false;
 let trapped = false;
 
-/**
- * Runs `stop` before the script exits on SIGINT, SIGTERM, or SIGHUP, together with every other
- * registered stop, so no process a script started outlives a Ctrl-C.
- * @param {() => Promise<void>} stop
- */
-export function stopOnSignal(stop) {
-  onSignal.add(stop);
+function trapSignals() {
   if (trapped) return;
   trapped = true;
   // pnpm forwards the terminal's Ctrl-C as a second signal, so the handler stays attached and
@@ -67,9 +63,33 @@ export function stopOnSignal(stop) {
     process.on(signal, () => {
       if (stopping) return;
       stopping = true;
-      void Promise.all([...onSignal].map((each) => each())).then(() => process.exit(130));
+      const each = (/** @type {Set<() => Promise<void>>} */ set) =>
+        Promise.all([...set].map((run) => run().catch(() => undefined)));
+      void each(beforeSignalStops)
+        .then(() => each(onSignal))
+        .then(() => process.exit(130));
     });
   }
+}
+
+/**
+ * Runs `stop` before the script exits on SIGINT, SIGTERM, or SIGHUP, together with every other
+ * registered stop, so no process a script started outlives a Ctrl-C.
+ * @param {() => Promise<void>} stop
+ */
+export function stopOnSignal(stop) {
+  onSignal.add(stop);
+  trapSignals();
+}
+
+/**
+ * Runs `work` on a signal while every process is still up, before any stop runs, such as a
+ * cleanup that needs the relay.
+ * @param {() => Promise<void>} work
+ */
+export function beforeStopOnSignal(work) {
+  beforeSignalStops.add(work);
+  trapSignals();
 }
 
 const SCREEN_LINE = /^\[backchannel\] screen (\w+) (\{.*\})$/;

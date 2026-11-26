@@ -294,6 +294,7 @@ describe("parseConfig Notion", () => {
       peopleDbId: "92466104-aee5-80a1-b9c1-e4c5d6f7a8b9",
       peopleDataSourceId: "a2466104-aee5-80a1-b9c1-e4c5d6f7a8b9",
       wearerName: "Om Alve",
+      testPrefix: null,
     });
   });
 
@@ -309,6 +310,7 @@ describe("parseConfig Notion", () => {
       peopleDbId: null,
       peopleDataSourceId: null,
       wearerName: null,
+      testPrefix: null,
     });
   });
 
@@ -317,6 +319,39 @@ describe("parseConfig Notion", () => {
     const parentOnly = parseConfig({ NOTION_PARENT_PAGE_ID: PROFILE });
     expect(blank.ok && blank.config.notion).toBe(null);
     expect(parentOnly.ok && parentOnly.config.notion).toBe(null);
+  });
+
+  test("a test prefix is kept as given, trailing space included, when dev routes are on", () => {
+    const parsed = parseConfig({
+      NOTION_TOKEN: TOKEN,
+      NOTION_PROFILE_PAGE_ID: PROFILE,
+      DEV_ROUTES: "1",
+      NOTION_TEST_PREFIX: "[test] ",
+    });
+    expect(parsed.ok && parsed.config.notion?.testPrefix).toBe("[test] ");
+    const blank = parseConfig({
+      NOTION_TOKEN: TOKEN,
+      NOTION_PROFILE_PAGE_ID: PROFILE,
+      NOTION_TEST_PREFIX: "",
+    });
+    expect(blank.ok && blank.config.notion?.testPrefix).toBe(null);
+  });
+
+  test("a test prefix without dev routes, or one that starts with a space, is a problem", () => {
+    expect(
+      parseConfig({
+        NOTION_TOKEN: TOKEN,
+        NOTION_PROFILE_PAGE_ID: PROFILE,
+        NOTION_TEST_PREFIX: "[t] ",
+      }),
+    ).toEqual({
+      ok: false,
+      problems: ["NOTION_TEST_PREFIX is only allowed when DEV_ROUTES is on"],
+    });
+    expect(parseConfig({ DEV_ROUTES: "1", NOTION_TEST_PREFIX: " [t]" })).toEqual({
+      ok: false,
+      problems: ["NOTION_TEST_PREFIX must start with a visible character, such as [test] "],
+    });
   });
 
   test("a token needs a profile page, and a profile page needs a token", () => {

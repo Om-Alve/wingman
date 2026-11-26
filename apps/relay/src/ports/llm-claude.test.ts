@@ -655,6 +655,31 @@ describe("Claude writeBrief", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  test("a lesson copied without the date and name the debrief wrote in front of it still counts", async () => {
+    const draft = await claude(
+      answering(
+        briefCall({
+          ...VALID,
+          lessons: [
+            "Back claims with evidence, not enthusiasm or speed.",
+            "Nov 26 ([test] Satya Nadella): Ask who decides.",
+            "Invented lesson.",
+          ],
+        }),
+      ),
+    ).writeBrief({
+      ...TIM_BRIEF_INPUT,
+      playbook: [
+        "Nov 26 ([test] Satya Nadella): Ask who decides.",
+        "Nov 26 ([test] Satya Nadella): Back claims with evidence, not enthusiasm or speed.",
+      ],
+    });
+    expect(draft.lessons).toEqual([
+      "Back claims with evidence, not enthusiasm or speed.",
+      "Nov 26 ([test] Satya Nadella): Ask who decides.",
+    ]);
+  });
+
   test("tells the model the 95-character lens limit and the one specific avoid line, and holds it to both", async () => {
     const client = answering(
       briefCall({

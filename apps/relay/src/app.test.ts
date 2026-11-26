@@ -167,6 +167,7 @@ describe("relay app", () => {
         peopleDbId: null,
         peopleDataSourceId: null,
         wearerName: null,
+        testPrefix: null,
       },
       x: null,
       publicUrl: null,
@@ -457,6 +458,43 @@ describe("relay app", () => {
       people: [],
       lessons: ["Nov 26 (Tim): Ask early."],
     });
+  });
+
+  test("POST /dev/notion/cleanup runs the Notion cleanup and drops the cached playbook", async () => {
+    let invalidated = 0;
+    services = {
+      ...services,
+      notionCleanup: async () => ({ conversations: 1, people: 1, lessons: 2 }),
+      profile: { ...services.profile, invalidatePlaybook: () => void invalidated++ },
+    };
+    const res = await appWith(true).request("/dev/notion/cleanup", { method: "POST" });
+    expect([res.status, await res.json(), invalidated]).toEqual([
+      200,
+      { ok: true, removed: { conversations: 1, people: 1, lessons: 2 } },
+      1,
+    ]);
+    const off = await appWith(false).request("/dev/notion/cleanup", { method: "POST" });
+    expect(off.status).toBe(404);
+  });
+
+  test("a failed Notion cleanup answers 502 with the Notion error", async () => {
+    services = {
+      ...services,
+      notionCleanup: async () => {
+        throw new Error("Notion: 429 rate_limited");
+      },
+    };
+    const res = await appWith(true).request("/dev/notion/cleanup", { method: "POST" });
+    expect([res.status, await res.json()]).toEqual([
+      502,
+      { ok: false, error: "Notion: 429 rate_limited" },
+    ]);
+  });
+
+  test("without a live, prefixed Notion CRM there is no cleanup route", async () => {
+    expect(services.notionCleanup).toBe(null);
+    const res = await appWith(true).request("/dev/notion/cleanup", { method: "POST" });
+    expect(res.status).toBe(404);
   });
 
   test("dev pairing code, then POST /pair, yields a token for the demo user", async () => {

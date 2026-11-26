@@ -9,6 +9,7 @@ import { createNotionCrm } from "./crm-notion";
 import { createRuleBasedLlm, type LlmPort } from "./llm";
 import { createClaudeLlm } from "./llm-claude";
 import { createOpenAiCompatCue } from "./llm-openai";
+import { createNotionCleanup, type NotionCleanup } from "./notion-cleanup";
 import { createNotionProfile } from "./profile-notion";
 import {
   createFakeProfile,
@@ -64,6 +65,7 @@ export type Adapters = {
   fakes: Fakes;
   telegramBot: TelegramBotControl | null;
   cueModel: string;
+  notionCleanup: NotionCleanup | null;
 };
 
 export type AdapterConfig = Pick<
@@ -171,7 +173,9 @@ function selectResearch(
       };
 }
 
-type CrmAdapter = { mode: "fake"; port: FakeCrm } | { mode: "live"; port: CrmPort };
+type CrmAdapter =
+  | { mode: "fake"; port: FakeCrm }
+  | { mode: "live"; port: CrmPort; cleanup: NotionCleanup | null };
 
 // Saving a follow-up contact has no Notion adapter, so it stays in memory beside the live writes.
 function selectCrm(config: AdapterConfig): CrmAdapter {
@@ -186,18 +190,18 @@ function selectCrm(config: AdapterConfig): CrmAdapter {
     return { mode: "fake", port: fake };
   }
   const { savePerson } = fake;
+  const options = {
+    token: notion.token,
+    fetchImpl: fetch,
+    conversationsDataSourceId: notion.conversationsDataSourceId,
+    peopleDataSourceId: notion.peopleDataSourceId,
+    playbookPageId: notion.playbookPageId,
+  };
+  const { testPrefix } = notion;
   return {
     mode: "live",
-    port: {
-      savePerson,
-      ...createNotionCrm({
-        token: notion.token,
-        fetchImpl: fetch,
-        conversationsDataSourceId: notion.conversationsDataSourceId,
-        peopleDataSourceId: notion.peopleDataSourceId,
-        playbookPageId: notion.playbookPageId,
-      }),
-    },
+    port: { savePerson, ...createNotionCrm({ ...options, testPrefix: testPrefix ?? "" }) },
+    cleanup: testPrefix === null ? null : createNotionCleanup({ ...options, testPrefix }),
   };
 }
 
@@ -293,5 +297,6 @@ export function createAdapters(
     },
     telegramBot: telegram.mode === "live" ? telegram.port : null,
     cueModel: cue.model,
+    notionCleanup: crm.mode === "live" ? crm.cleanup : null,
   };
 }

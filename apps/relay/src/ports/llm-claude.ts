@@ -498,8 +498,11 @@ function readBrief(response: MessagesResponse, input: BriefInput): Outcome<Brief
       (finding) => (finding === undefined ? [] : [finding.label]),
     ),
   );
+  // The model often copies a written line without the date and name the debrief put in front.
   const playbook = new Set(
-    input.playbook.map((lesson) => comparable(tidy(lesson, BRIEF_TEXT_LIMITS.lessons))),
+    input.playbook.flatMap((line) =>
+      [line, lessonText(line)].map((lesson) => comparable(tidy(lesson, BRIEF_TEXT_LIMITS.lessons))),
+    ),
   );
   const role = tidy(draft.person.role ?? "", BRIEF_TEXT_LIMITS.headline);
   return ok({

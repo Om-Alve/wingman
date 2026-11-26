@@ -49,6 +49,7 @@ const NOTION = {
   peopleDbId: null,
   peopleDataSourceId: "44444444-4444-4444-4444-444444444444",
   wearerName: null,
+  testPrefix: null,
 };
 
 describe("createAdapters crm", () => {
@@ -59,6 +60,16 @@ describe("createAdapters crm", () => {
     ).toBe("fake");
     const live = adaptersFor({ ...OFFLINE, notion: NOTION });
     expect([live.modes.crm, live.fakes.crm]).toEqual(["live", null]);
+  });
+
+  test("the Notion cleanup exists only for live Notion writes with a test prefix", () => {
+    expect(adaptersFor(OFFLINE).notionCleanup).toBe(null);
+    expect(adaptersFor({ ...OFFLINE, notion: NOTION }).notionCleanup).toBe(null);
+    const prefixed = { ...NOTION, testPrefix: "[test] " };
+    expect(adaptersFor({ ...OFFLINE, notion: prefixed }).notionCleanup).toBeTypeOf("function");
+    expect(
+      adaptersFor({ ...OFFLINE, notion: { ...prefixed, playbookPageId: null } }).notionCleanup,
+    ).toBe(null);
   });
 
   test("on fakes the playbook reads the lessons the CRM wrote, newest first, and the debrief adds scripted lessons", async () => {
