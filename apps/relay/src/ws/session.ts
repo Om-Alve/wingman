@@ -112,8 +112,6 @@ async function stopAudio(ctx: ReadyContext): Promise<Reply> {
   return intents.handleUtterance(uid, text, ctx);
 }
 
-const notYet = (): ServerMessage => error("bad_message", "Not available yet");
-
 // A live_start after a reconnect resumes the conversation, so it answers the same way.
 function startLive(ctx: ReadyContext, briefId: string | null): Reply {
   const { uid, ready, live } = ctx;
@@ -158,7 +156,8 @@ const READY_HANDLERS: ReadyHandlers = {
   },
   live_start: (ctx, { briefId }) => startLive(ctx, briefId),
   live_stop: stopLive,
-  cue_request: notYet,
+  cue_request: ({ uid, live }) =>
+    live.requestCue(uid) ? null : error("bad_message", "No conversation"),
   open_brief: ({ uid, briefs }, { briefId }) => {
     const brief = briefs.get(uid, briefId);
     return brief === null

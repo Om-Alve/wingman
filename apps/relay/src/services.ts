@@ -43,6 +43,7 @@ export type Services = {
   adapterModes: AdapterModes;
   fakes: Fakes;
   telegramBot: TelegramBotControl | null;
+  cueModel: string;
   timeZone: string;
 };
 
@@ -92,6 +93,7 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
     briefs,
     live: createLiveService({
       stt: adapters.ports.stt,
+      llm,
       profile,
       briefs,
       contacts,
@@ -109,6 +111,7 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
     adapterModes: adapters.modes,
     fakes: adapters.fakes,
     telegramBot: adapters.telegramBot,
+    cueModel: adapters.cueModel,
     timeZone: config.timeZone,
   };
 }

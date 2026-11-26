@@ -15,6 +15,7 @@ import {
 } from "../briefs/draft";
 import { tidy } from "../text";
 import { weekdayName, zonedIso } from "../time-zone";
+import { CUE_SYSTEM, type CueDraft, cueUserMessage, parseCueLine } from "./cue";
 import type { DraftInput, FollowUpDraft, FollowUpInput, KnownPerson, LlmPort } from "./llm";
 import type { Finding } from "./research";
 
@@ -38,6 +39,7 @@ export type ClaudeLlmOptions = {
   timeoutMs?: number;
   followUpTimeoutMs?: number;
   briefTimeoutMs?: number;
+  cueTimeoutMs?: number;
 };
 
 type Outcome<T> = { ok: true; value: T } | { ok: false; reason: string };
@@ -52,6 +54,8 @@ const DEFAULT_TIMEOUT_MS = 4_000;
 // Measured on the deployed model: follow-up plans took 3.3 to over 4 seconds at low effort.
 const DEFAULT_FOLLOW_UP_TIMEOUT_MS = 8_000;
 const DEFAULT_BRIEF_TIMEOUT_MS = 25_000;
+// Measured on the deployed model: a cue took 3.9 s at the median, with thinking always on.
+const DEFAULT_CUE_TIMEOUT_MS = 8_000;
 // Thinking is always on for the deployed model, and thinking tokens count toward max_tokens.
 const ROUTE_MAX_TOKENS = 1_000;
 const DRAFT_MAX_TOKENS = 1_000;
@@ -61,6 +65,7 @@ const FOLLOW_UP_MAX_TOKENS = 2_000;
 const FOLLOW_UP_MESSAGE_MAX_CHARS = 400;
 const FOLLOW_UP_NOTE_MAX_CHARS = 200;
 const BRIEF_MAX_TOKENS = 4_000;
+const CUE_MAX_TOKENS = 2_000;
 const FINDING_PROMPT_CHARS = 500;
 // A professional profile carries the person's experience after the headline and the about section.
 const PROFILE_PROMPT_CHARS = 1_200;
@@ -455,6 +460,16 @@ function readText(response: MessagesResponse, maxChars: number): Outcome<string>
   return text === "" ? fail("no text") : ok(text);
 }
 
+function readCue(response: MessagesResponse): Outcome<CueDraft | null> {
+  if (response.stop_reason !== "end_turn") return fail(`stop reason ${response.stop_reason}`);
+  const text = response.content
+    .flatMap((block) => (block.type === "text" && block.text !== undefined ? [block.text] : []))
+    .join("\n");
+  const parsed = parseCueLine(text);
+  if (parsed === null) return fail("unparseable answer");
+  return ok(parsed.type === "none" ? null : parsed.cue);
+}
+
 function readFollowUp(response: MessagesResponse, now: Date): Outcome<FollowUpDraft> {
   const call = toolInput(response, FOLLOW_UP_TOOL_NAME);
   if (!call.ok) return call;
@@ -487,15 +502,14 @@ export function createClaudeLlm(options: ClaudeLlmOptions): LlmPort {
     timeoutMs: defaultTimeoutMs = DEFAULT_TIMEOUT_MS,
     followUpTimeoutMs = DEFAULT_FOLLOW_UP_TIMEOUT_MS,
     briefTimeoutMs = DEFAULT_BRIEF_TIMEOUT_MS,
+    cueTimeoutMs = DEFAULT_CUE_TIMEOUT_MS,
   } = options;
 
-  async function guarded<T>(
-    method: Method,
+  async function attempt<T>(
     request: MessagesRequest,
     read: (response: MessagesResponse) => Outcome<T>,
-    useFallback: () => Promise<T>,
-    timeoutMs = defaultTimeoutMs,
-  ): Promise<T> {
+    timeoutMs: number,
+  ): Promise<Outcome<T>> {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timedOut = new Promise<Outcome<T>>((resolve) => {
@@ -509,6 +523,17 @@ export function createClaudeLlm(options: ClaudeLlmOptions): LlmPort {
       .then(read, (error: unknown) => fail(`request failed: ${describeError(error)}`));
     const outcome = await Promise.race([answered, timedOut]);
     clearTimeout(timer);
+    return outcome;
+  }
+
+  async function guarded<T>(
+    method: Method,
+    request: MessagesRequest,
+    read: (response: MessagesResponse) => Outcome<T>,
+    useFallback: () => Promise<T>,
+    timeoutMs = defaultTimeoutMs,
+  ): Promise<T> {
+    const outcome = await attempt(request, read, timeoutMs);
     if (outcome.ok) return outcome.value;
     console.warn(`[relay] llm ${method} fell back to rules: ${outcome.reason}`);
     return useFallback();
@@ -593,6 +618,24 @@ export function createClaudeLlm(options: ClaudeLlmOptions): LlmPort {
         () => fallback.writeBrief(input),
         briefTimeoutMs,
       );
+    },
+
+    // A cue that fails is no cue: an old one would arrive too late to use.
+    async cue(input) {
+      const outcome = await attempt(
+        {
+          model,
+          max_tokens: CUE_MAX_TOKENS,
+          output_config: { effort: "low" },
+          system: CUE_SYSTEM,
+          messages: [{ role: "user", content: cueUserMessage(input) }],
+        },
+        readCue,
+        cueTimeoutMs,
+      );
+      if (outcome.ok) return outcome.value;
+      console.warn(`[relay] llm cue failed: ${outcome.reason}`);
+      return null;
     },
   };
 }

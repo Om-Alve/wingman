@@ -1,5 +1,6 @@
 import type { ServerMessage } from "@backchannel/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { CueDraft, CueInput } from "../ports/cue";
 import type { WearerProfile } from "../ports/research";
 import type { LiveSegment, SttPort } from "../ports/stt";
 import { ELENA, TIM_BRIEF } from "../testing";
@@ -17,9 +18,12 @@ type StubStream = {
   fail(message: string): void;
 };
 
+type PendingCue = { input: CueInput; answer(draft: CueDraft | null): Promise<void> };
+
 let streams: StubStream[];
 let live: LiveService;
 let nextId: number;
+let pendingCues: PendingCue[];
 
 function stubStt(): SttPort {
   return {
@@ -70,15 +74,28 @@ beforeEach(() => {
   vi.useFakeTimers({ now: new Date("2026-11-26T10:00:00.000Z") });
   streams = [];
   nextId = 0;
+  pendingCues = [];
   live = createLiveService({
     stt: stubStt(),
+    llm: {
+      cue: (input) =>
+        new Promise((resolve) => {
+          pendingCues.push({
+            input,
+            answer: async (draft) => {
+              resolve(draft);
+              await vi.advanceTimersByTimeAsync(0);
+            },
+          });
+        }),
+    },
     profile: { wearerProfile: async () => WEARER, playbook: async () => [] },
     briefs: { get: (_uid, briefId) => (briefId === TIM_BRIEF.id ? TIM_BRIEF : null) },
     contacts: { listAll: () => [ELENA] },
     wearerName: () => "Om Alve",
     newId: () => `conv-${++nextId}`,
     nowMs: () => Date.now(),
-    config: { resumeGraceMs: GRACE_MS, maxMinutes: 30 },
+    config: { resumeGraceMs: GRACE_MS, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
   });
 });
 
@@ -295,7 +312,7 @@ describe("live conversation", () => {
     expect(live.takeEnded("u1", "conv-2")).toBeNull();
   });
 
-  test("no transcript text reaches the logs during a full conversation", () => {
+  test("no transcript or cue text reaches the logs during a full conversation", async () => {
     const logged: unknown[][] = [];
     for (const level of ["log", "warn", "error"] as const) {
       vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
@@ -303,7 +320,8 @@ describe("live conversation", () => {
       });
     }
     const SPOKEN = ["Zanzibar marmalade", "quokka telescope", "violet harmonica"];
-    const { sink } = recordingSink();
+    const CUE_TEXT = "Mention pangolin cartography";
+    const { sink, sent } = recordingSink();
     live.start("u1", TIM_BRIEF.id, sink);
     stream(0).segment({ speaker: 0, text: SPOKEN[0] ?? "", final: false, turnEnd: false });
     stream(0).segment(final(0, SPOKEN[0] ?? ""));
@@ -312,12 +330,196 @@ describe("live conversation", () => {
     live.detach("u1", sink);
     live.start("u1", TIM_BRIEF.id, sink);
     stream(1).segment(final(0, SPOKEN[2] ?? ""));
+    live.requestCue("u1");
+    await pendingCues[0]?.answer({ kind: "say", text: CUE_TEXT });
     live.stop("u1");
 
     const text = JSON.stringify(logged);
-    expect(logged.length).toBeGreaterThanOrEqual(4);
-    for (const words of SPOKEN) {
+    expect(logged.length).toBeGreaterThanOrEqual(5);
+    expect(sent.filter((message) => message.type === "cue")).toHaveLength(1);
+    for (const words of [...SPOKEN, CUE_TEXT]) {
       for (const word of words.split(" ")) expect(text).not.toContain(word);
     }
+  });
+});
+
+const them = (text: string): LiveSegment => final(1, text);
+
+function cues(sent: readonly ServerMessage[]) {
+  return sent.flatMap((message) => (message.type === "cue" ? [message.cue] : []));
+}
+
+async function talking() {
+  const recording = recordingSink();
+  live.start("u1", TIM_BRIEF.id, recording.sink);
+  await vi.advanceTimersByTimeAsync(0);
+  stream(0).segment(final(0, "Hi Tim, I'm Om."));
+  return recording;
+}
+
+describe("live cues", () => {
+  test("the other person's turn end asks for a cue after the debounce, with the conversation", async () => {
+    const { sent } = await talking();
+    stream(0).segment(them("What are you building?"));
+    await vi.advanceTimersByTimeAsync(249);
+    expect(pendingCues).toHaveLength(0);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(pendingCues.map(({ input }) => input)).toEqual([
+      {
+        goal: "an internship",
+        wearer: WEARER,
+        brief: TIM_BRIEF,
+        turns: [
+          { speaker: "me", text: "Hi Tim, I'm Om." },
+          { speaker: "them", text: "What are you building?" },
+        ],
+        cues: [],
+        trigger: "them_spoke",
+      },
+    ]);
+    await pendingCues[0]?.answer({ kind: "say", text: "I built StudyLoop." });
+    expect(cues(sent)).toEqual([{ id: "conv-2", kind: "say", text: "I built StudyLoop." }]);
+  });
+
+  test("a turn split across segments, or two turn ends close together, asks once", async () => {
+    await talking();
+    stream(0).segment(final(1, "So what", false));
+    stream(0).segment(final(1, "", true));
+    await vi.advanceTimersByTimeAsync(100);
+    stream(0).segment(them("brings you here?"));
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(pendingCues).toHaveLength(1);
+  });
+
+  test("my own turns and interims never ask for a cue", async () => {
+    await talking();
+    stream(0).segment({ speaker: 1, text: "So", final: false, turnEnd: false });
+    stream(0).segment(final(0, "I build apps."));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(pendingCues).toHaveLength(0);
+  });
+
+  test("a turn end inside the gap after a cue gets no cue, and one after the gap does", async () => {
+    const { sent } = await talking();
+    stream(0).segment(them("Nice to meet you."));
+    await vi.advanceTimersByTimeAsync(250);
+    await pendingCues[0]?.answer({ kind: "ask", text: "Ask about his interns." });
+    await vi.advanceTimersByTimeAsync(3_000);
+    stream(0).segment(them("We hire a few each year."));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(pendingCues).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(500);
+    stream(0).segment(them("Mostly engineers."));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(pendingCues).toHaveLength(2);
+    expect(cues(sent).map((cue) => cue.text)).toEqual(["Ask about his interns."]);
+  });
+
+  test("a request is answered at once, even inside the gap", async () => {
+    const { sent } = await talking();
+    live.requestCue("u1");
+    await pendingCues[0]?.answer({ kind: "say", text: "Tim, I build Swift apps." });
+    live.requestCue("u1");
+    expect(pendingCues.map(({ input }) => input.trigger)).toEqual(["requested", "requested"]);
+    expect(pendingCues[1]?.input.cues).toEqual([{ kind: "say", text: "Tim, I build Swift apps." }]);
+    await pendingCues[1]?.answer({ kind: "ask", text: "What makes an intern stand out?" });
+
+    expect(cues(sent).map((cue) => cue.text)).toEqual([
+      "Tim, I build Swift apps.",
+      "What makes an intern stand out?",
+    ]);
+  });
+
+  test("a request that gets no cue, or a repeat, is answered with nothing new", async () => {
+    const { sent } = await talking();
+    live.requestCue("u1");
+    await pendingCues[0]?.answer(null);
+    live.requestCue("u1");
+    await pendingCues[1]?.answer({ kind: "steer", text: "nothing new. keep going." });
+
+    expect(cues(sent)).toEqual([
+      { id: "conv-2", kind: "steer", text: "Nothing new. Keep going." },
+      { id: "conv-3", kind: "steer", text: "Nothing new. Keep going." },
+    ]);
+  });
+
+  test("a cue that repeats the previous one is not sent again", async () => {
+    const { sent } = await talking();
+    live.requestCue("u1");
+    await pendingCues[0]?.answer({ kind: "say", text: "I built StudyLoop." });
+    await vi.advanceTimersByTimeAsync(5_000);
+    stream(0).segment(them("Tell me more."));
+    await vi.advanceTimersByTimeAsync(250);
+    await pendingCues[1]?.answer({ kind: "say", text: "I BUILT STUDYLOOP." });
+
+    expect(cues(sent).map((cue) => cue.text)).toEqual(["I built StudyLoop."]);
+  });
+
+  test("one generation at a time: a trigger while generating reruns once with the newest transcript", async () => {
+    const { sent } = await talking();
+    live.requestCue("u1");
+    stream(0).segment(them("Sorry, what was your name?"));
+    await vi.advanceTimersByTimeAsync(250);
+    live.requestCue("u1");
+    expect(pendingCues).toHaveLength(1);
+
+    await pendingCues[0]?.answer({ kind: "say", text: "A stale line." });
+    expect(pendingCues).toHaveLength(2);
+    expect(pendingCues[1]?.input).toMatchObject({
+      trigger: "requested",
+      turns: [
+        { speaker: "me", text: "Hi Tim, I'm Om." },
+        { speaker: "them", text: "Sorry, what was your name?" },
+      ],
+    });
+    await pendingCues[1]?.answer({ kind: "say", text: "I'm Om." });
+    expect(pendingCues).toHaveLength(2);
+    expect(cues(sent).map((cue) => cue.text)).toEqual(["I'm Om."]);
+  });
+
+  test("a result is discarded when the other person spoke after it started", async () => {
+    const { sent } = await talking();
+    stream(0).segment(them("Hello."));
+    await vi.advanceTimersByTimeAsync(250);
+    stream(0).segment(final(1, "Where do you study?", false));
+    await pendingCues[0]?.answer({ kind: "say", text: "Hello, Tim." });
+    expect(cues(sent)).toEqual([]);
+    expect(pendingCues).toHaveLength(1);
+
+    stream(0).segment(final(1, "", true));
+    await vi.advanceTimersByTimeAsync(250);
+    await pendingCues[1]?.answer({ kind: "say", text: "At the University of Dubai." });
+    expect(cues(sent).map((cue) => cue.text)).toEqual(["At the University of Dubai."]);
+  });
+
+  test("no cue arrives after the conversation stops", async () => {
+    const { sent } = await talking();
+    live.requestCue("u1");
+    stream(0).segment(them("Bye."));
+    live.stop("u1");
+    await pendingCues[0]?.answer({ kind: "say", text: "Thanks, Tim." });
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(cues(sent)).toEqual([]);
+    expect(pendingCues).toHaveLength(1);
+    expect(live.requestCue("u1")).toBe(false);
+    expect(live.takeEnded("u1", "conv-1")?.cues).toEqual([]);
+  });
+
+  test("a cue is recorded in the conversation", async () => {
+    await talking();
+    live.requestCue("u1");
+    await pendingCues[0]?.answer({ kind: "fact", text: "He praised shipping over resumes." });
+    live.stop("u1");
+
+    expect(live.takeEnded("u1", "conv-1")?.cues).toEqual([
+      {
+        cue: { id: "conv-2", kind: "fact", text: "He praised shipping over resumes." },
+        atMs: Date.parse("2026-11-26T10:00:00.000Z"),
+      },
+    ]);
   });
 });

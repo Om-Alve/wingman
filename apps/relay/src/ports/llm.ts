@@ -9,6 +9,7 @@ import {
   zonedInstant,
   zonedIso,
 } from "../time-zone";
+import { type CueDraft, type CueInput, cueByRules } from "./cue";
 
 export type KnownPerson = { name: string; company: string };
 
@@ -34,6 +35,8 @@ export interface LlmPort {
   draftIntro(input: DraftInput): Promise<string>;
   planFollowUp(input: FollowUpInput): Promise<FollowUpDraft>;
   writeBrief(input: BriefInput): Promise<BriefDraft>;
+  // Null means no cue would help.
+  cue(input: CueInput): Promise<CueDraft | null>;
 }
 
 const DEFAULT_INTRO_CONTEXT = "a quick intro";
@@ -264,6 +267,9 @@ export function createRuleBasedLlm(): LlmPort {
     },
     async writeBrief(input) {
       return writeBriefByRules(input);
+    },
+    async cue(input) {
+      return cueByRules(input);
     },
   };
 }

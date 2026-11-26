@@ -8,6 +8,7 @@ const OFFLINE: AdapterConfig = {
   telegram: null,
   deepgram: null,
   anthropic: null,
+  openAiCompat: null,
   exa: null,
   notion: null,
   x: null,

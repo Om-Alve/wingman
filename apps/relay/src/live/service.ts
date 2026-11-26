@@ -1,5 +1,7 @@
 import type { Brief, ContactDossier, ServerMessage } from "@backchannel/shared";
 import type { LiveConfig } from "../config";
+import type { CueDraft, CueTrigger } from "../ports/cue";
+import type { LlmPort } from "../ports/llm";
 import type { ProfilePort } from "../ports/research";
 import type { LiveSegment, LiveStream, SttPort } from "../ports/stt";
 import {
@@ -9,11 +11,13 @@ import {
   liveHints,
   mapSpeaker,
 } from "./conversation";
+import { type CueEvent, type CueState, IDLE, stepCue } from "./cues";
 
 export type LiveSink = { send(message: ServerMessage): void };
 
 export type LiveDeps = {
   stt: SttPort;
+  llm: Pick<LlmPort, "cue">;
   profile: ProfilePort;
   briefs: { get(uid: string, briefId: string): Brief | null };
   contacts: { listAll(uid: string): ContactDossier[] };
@@ -32,6 +36,8 @@ export type LiveService = {
   write(uid: string, pcm: Uint8Array): void;
   stop(uid: string): string | null;
   detach(uid: string, sink: LiveSink): void;
+  // False when the wearer has no conversation to ask about.
+  requestCue(uid: string): boolean;
   takeEnded(uid: string, conversationId: string): Conversation | null;
 };
 
@@ -50,6 +56,9 @@ type Entry = {
   stt: SttState;
   maxTimer: Timer;
   graceTimer: Timer | null;
+  cue: CueState;
+  themVersion: number;
+  debounceTimer: Timer | null;
 };
 
 type EndReason = "stopped" | "max length" | "detached" | "replaced";
@@ -114,6 +123,67 @@ export function createLiveService(deps: LiveDeps): LiveService {
     );
     conversation.turns = next.turns;
     conversation.turnOpen = next.turnOpen;
+    if (speaker !== "them") return;
+    if (text !== "") entry.themVersion++;
+    if (segment.turnEnd) themSpoke(entry);
+  }
+
+  // A turn split across several segments ends once, after the last of them.
+  function themSpoke(entry: Entry): void {
+    if (entry.debounceTimer !== null) clearTimeout(entry.debounceTimer);
+    entry.debounceTimer = setTimeout(() => {
+      entry.debounceTimer = null;
+      dispatch(entry, { type: "trigger", trigger: "them_spoke" });
+    }, config.cueDebounceMs);
+  }
+
+  function dispatch(entry: Entry, event: CueEvent): void {
+    if (!isActive(entry)) return;
+    const last = entry.conversation.cues.at(-1);
+    const step = stepCue(entry.cue, event, {
+      nowMs: deps.nowMs(),
+      themVersion: entry.themVersion,
+      lastCueAtMs: last?.atMs ?? null,
+      previousText: last?.cue.text ?? null,
+      minGapMs: config.cueMinGapMs,
+    });
+    entry.cue = step.state;
+    for (const effect of step.effects) {
+      if (effect.type === "generate") generateCue(entry, effect.trigger);
+      else sendCue(entry, effect.draft);
+    }
+  }
+
+  function generateCue(entry: Entry, trigger: CueTrigger): void {
+    const { conversation } = entry;
+    const startedMs = deps.nowMs();
+    deps.llm
+      .cue({
+        goal: conversation.brief?.goal ?? "",
+        wearer: conversation.wearer,
+        brief: conversation.brief,
+        turns: conversation.turns.map(({ speaker, text }) => ({ speaker, text })),
+        cues: conversation.cues.map(({ cue }) => ({ kind: cue.kind, text: cue.text })),
+        trigger,
+      })
+      .catch((cause: unknown) => {
+        console.warn(
+          `[relay] live cue failed: ${cause instanceof Error ? cause.constructor.name : typeof cause}`,
+        );
+        return null;
+      })
+      .then((draft) => {
+        console.log(
+          `[relay] live cue (${trigger}) ${draft === null ? "none" : draft.kind} in ${deps.nowMs() - startedMs} ms`,
+        );
+        dispatch(entry, { type: "finished", draft });
+      });
+  }
+
+  function sendCue(entry: Entry, draft: CueDraft): void {
+    const cue = { id: deps.newId(), kind: draft.kind, text: draft.text };
+    entry.conversation.cues.push({ cue, atMs: deps.nowMs() });
+    entry.sink?.send({ type: "cue", cue });
   }
 
   function end(entry: Entry, reason: EndReason): void {
@@ -122,6 +192,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
     active.delete(conversation.uid);
     clearTimeout(entry.maxTimer);
     if (entry.graceTimer !== null) clearTimeout(entry.graceTimer);
+    if (entry.debounceTimer !== null) clearTimeout(entry.debounceTimer);
     if (entry.stt.kind === "open") void entry.stt.stream.close();
     entry.stt = { kind: "stopped" };
     conversation.state = "ended";
@@ -165,6 +236,9 @@ export function createLiveService(deps: LiveDeps): LiveService {
       stt: { kind: "stopped" },
       maxTimer: setTimeout(() => end(entry, "max length"), config.maxMinutes * 60_000),
       graceTimer: null,
+      cue: IDLE,
+      themVersion: 0,
+      debounceTimer: null,
     };
     active.set(uid, entry);
     openStream(entry, 0);
@@ -220,6 +294,13 @@ export function createLiveService(deps: LiveDeps): LiveService {
       entry.sink = null;
       const remainingMs = entry.conversation.lastActivityMs + config.resumeGraceMs - deps.nowMs();
       entry.graceTimer = setTimeout(() => end(entry, "detached"), Math.max(0, remainingMs));
+    },
+
+    requestCue(uid) {
+      const entry = active.get(uid);
+      if (entry === undefined) return false;
+      dispatch(entry, { type: "trigger", trigger: "requested" });
+      return true;
     },
 
     takeEnded(uid, conversationId) {

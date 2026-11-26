@@ -34,6 +34,7 @@ beforeEach(() => {
     telegram: null,
     deepgram: null,
     anthropic: null,
+    openAiCompat: null,
     exa: null,
     notion: null,
     x: null,
@@ -41,7 +42,7 @@ beforeEach(() => {
     timeZone: "Asia/Dubai",
     deckUrl: null,
     researchTimeoutMs: 8_000,
-    live: { resumeGraceMs: 120_000, maxMinutes: 30 },
+    live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
   });
 });
 
@@ -64,6 +65,7 @@ describe("relay app", () => {
         profile: "fake",
         research: "fake",
         social: "fake",
+        cue: "fake",
       },
     });
   });
@@ -73,6 +75,7 @@ describe("relay app", () => {
       telegram: { botToken: TEST_BOT_TOKEN, botUsername: TEST_BOT_USERNAME },
       deepgram: null,
       anthropic: null,
+      openAiCompat: null,
       exa: null,
       notion: null,
       x: null,
@@ -80,7 +83,7 @@ describe("relay app", () => {
       timeZone: "Asia/Dubai",
       deckUrl: null,
       researchTimeoutMs: 8_000,
-      live: { resumeGraceMs: 120_000, maxMinutes: 30 },
+      live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
     });
     const app = appWith(true);
     const health = await app.request("/health");
@@ -105,6 +108,7 @@ describe("relay app", () => {
       telegram: null,
       deepgram: { apiKey: "dg_test_key", model: "nova-3" },
       anthropic: null,
+      openAiCompat: null,
       exa: null,
       notion: null,
       x: null,
@@ -112,7 +116,7 @@ describe("relay app", () => {
       timeZone: "Asia/Dubai",
       deckUrl: null,
       researchTimeoutMs: 8_000,
-      live: { resumeGraceMs: 120_000, maxMinutes: 30 },
+      live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
     });
     const app = appWith(true);
     const health = await app.request("/health");
@@ -130,6 +134,7 @@ describe("relay app", () => {
       telegram: null,
       deepgram: null,
       anthropic: null,
+      openAiCompat: null,
       exa: { apiKey: "exa-test-key" },
       notion: null,
       x: null,
@@ -137,7 +142,7 @@ describe("relay app", () => {
       timeZone: "Asia/Dubai",
       deckUrl: null,
       researchTimeoutMs: 8_000,
-      live: { resumeGraceMs: 120_000, maxMinutes: 30 },
+      live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
     });
     const health = await appWith(false).request("/health");
     expect(await health.json()).toMatchObject({
@@ -150,6 +155,7 @@ describe("relay app", () => {
       telegram: null,
       deepgram: null,
       anthropic: null,
+      openAiCompat: null,
       exa: null,
       notion: {
         token: "ntn_test_token",
@@ -167,7 +173,7 @@ describe("relay app", () => {
       timeZone: "Asia/Dubai",
       deckUrl: null,
       researchTimeoutMs: 8_000,
-      live: { resumeGraceMs: 120_000, maxMinutes: 30 },
+      live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
     });
     const health = await appWith(false).request("/health");
     expect(await health.json()).toMatchObject({
@@ -180,6 +186,7 @@ describe("relay app", () => {
       telegram: null,
       deepgram: null,
       anthropic: null,
+      openAiCompat: null,
       exa: null,
       notion: null,
       x: { bearerToken: "x-test-token" },
@@ -187,7 +194,7 @@ describe("relay app", () => {
       timeZone: "Asia/Dubai",
       deckUrl: null,
       researchTimeoutMs: 8_000,
-      live: { resumeGraceMs: 120_000, maxMinutes: 30 },
+      live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
     });
     const health = await appWith(false).request("/health");
     expect(await health.json()).toMatchObject({
@@ -205,6 +212,7 @@ describe("relay app", () => {
         briefModel: "claude-haiku-5-5",
         baseUrl: null,
       },
+      openAiCompat: null,
       exa: null,
       notion: null,
       x: null,
@@ -212,12 +220,54 @@ describe("relay app", () => {
       timeZone: "Asia/Dubai",
       deckUrl: null,
       researchTimeoutMs: 8_000,
-      live: { resumeGraceMs: 120_000, maxMinutes: 30 },
+      live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
     });
     const health = await appWith(false).request("/health");
     expect(await health.json()).toMatchObject({
       adapters: { calendar: "fake", llm: "live", telegram: "fake", crm: "fake", stt: "fake" },
     });
+  });
+
+  test("/health reports live cues from the OpenAI-compatible endpoint, else from Claude", async () => {
+    const config = {
+      telegram: null,
+      deepgram: null,
+      anthropic: null,
+      openAiCompat: {
+        baseUrl: "https://res.example/openai/v1",
+        apiKey: "compat-test-key",
+        cueModel: "luna-hermes",
+        reasoningEffort: "none",
+      },
+      exa: null,
+      notion: null,
+      x: null,
+      publicUrl: null,
+      timeZone: "Asia/Dubai",
+      deckUrl: null,
+      researchTimeoutMs: 8_000,
+      live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
+    };
+    services = createServices(openDatabase(":memory:"), deps, config);
+    expect(await (await appWith(false).request("/health")).json()).toMatchObject({
+      adapters: { llm: "fake", cue: "live" },
+    });
+    expect(services.cueModel).toBe("luna-hermes");
+
+    services = createServices(openDatabase(":memory:"), deps, {
+      ...config,
+      openAiCompat: null,
+      anthropic: {
+        apiKey: "sk-ant-test-key",
+        model: "claude-opus-5-5",
+        briefModel: "claude-opus-5-5",
+        baseUrl: null,
+      },
+    });
+    expect(await (await appWith(false).request("/health")).json()).toMatchObject({
+      adapters: { llm: "live", cue: "live" },
+    });
+    expect(services.cueModel).toBe("claude-opus-5-5");
   });
 
   test("dev stt routes script the fake and report the last finished stream", async () => {

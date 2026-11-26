@@ -31,7 +31,19 @@ export type NotionConfig = {
   wearerName: string | null;
 };
 
-export type LiveConfig = { resumeGraceMs: number; maxMinutes: number };
+export type LiveConfig = {
+  resumeGraceMs: number;
+  maxMinutes: number;
+  cueDebounceMs: number;
+  cueMinGapMs: number;
+};
+
+export type OpenAiCompatConfig = {
+  baseUrl: string;
+  apiKey: string;
+  cueModel: string;
+  reasoningEffort: string;
+};
 
 export type Config = {
   port: number;
@@ -40,6 +52,7 @@ export type Config = {
   telegram: TelegramConfig | null;
   deepgram: DeepgramConfig | null;
   anthropic: AnthropicConfig | null;
+  openAiCompat: OpenAiCompatConfig | null;
   exa: ExaConfig | null;
   notion: NotionConfig | null;
   x: XConfig | null;
@@ -82,6 +95,9 @@ const PublicUrlSchema = z.string().transform((raw, ctx) => {
   }
   return url.href.replace(/\/$/, "");
 });
+
+// Measured on Nov 26: GPT-6 Luna with reasoning off wrote grounded cues in about 2 seconds.
+export const DEFAULT_CUE_MODEL = "luna-hermes";
 
 // The fastest current Claude model on the public API.
 export const DEFAULT_ANTHROPIC_MODEL = "claude-haiku-5-5";
@@ -159,6 +175,23 @@ const EnvSchema = z
     ANTHROPIC_BASE_URL: z
       .url({ protocol: /^https$/, error: "must be an absolute https URL" })
       .optional(),
+    OPENAI_COMPAT_BASE_URL: z
+      .url({ protocol: /^https$/, error: "must be an absolute https URL" })
+      .optional(),
+    OPENAI_COMPAT_API_KEY: z
+      .string()
+      .regex(/^\S+$/, { error: "must not contain whitespace" })
+      .optional(),
+    LLM_CUE_MODEL: z
+      .string()
+      .regex(/^[A-Za-z0-9._-]+$/, {
+        error: "must be a deployment or model name such as luna-hermes",
+      })
+      .default(DEFAULT_CUE_MODEL),
+    LLM_CUE_REASONING_EFFORT: z
+      .string()
+      .regex(/^[a-z]*$/, { error: "must be a reasoning effort such as none or low, or empty" })
+      .default("none"),
     EXA_API_KEY: z.string().regex(/^\S+$/, { error: "must not contain whitespace" }).optional(),
     NOTION_TOKEN: z.string().regex(/^\S+$/, { error: "must not contain whitespace" }).optional(),
     NOTION_PROFILE_PAGE_ID: NotionIdSchema.optional(),
@@ -201,6 +234,16 @@ const EnvSchema = z
       .int({ error: "must be an integer" })
       .min(1, { error: "must be a positive number of minutes" })
       .default(30),
+    CUE_DEBOUNCE_MS: z.coerce
+      .number({ error: "must be an integer" })
+      .int({ error: "must be an integer" })
+      .min(0, { error: "must be zero or a positive number of milliseconds" })
+      .default(250),
+    CUE_MIN_GAP_MS: z.coerce
+      .number({ error: "must be an integer" })
+      .int({ error: "must be an integer" })
+      .min(0, { error: "must be zero or a positive number of milliseconds" })
+      .default(4_000),
   })
   .superRefine((env, ctx) => {
     const token = env.TELEGRAM_BOT_TOKEN !== undefined;
@@ -217,6 +260,22 @@ const EnvSchema = z
         code: "custom",
         path: ["TELEGRAM_BOT_TOKEN"],
         message: "is required when TELEGRAM_BOT_USERNAME is set",
+      });
+    }
+    const compatUrl = env.OPENAI_COMPAT_BASE_URL !== undefined;
+    const compatKey = env.OPENAI_COMPAT_API_KEY !== undefined;
+    if (compatUrl && !compatKey) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["OPENAI_COMPAT_API_KEY"],
+        message: "is required when OPENAI_COMPAT_BASE_URL is set",
+      });
+    }
+    if (compatKey && !compatUrl) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["OPENAI_COMPAT_BASE_URL"],
+        message: "is required when OPENAI_COMPAT_API_KEY is set",
       });
     }
     const notionToken = env.NOTION_TOKEN !== undefined;
@@ -254,6 +313,11 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     ANTHROPIC_MODEL: unlessBlank(env.ANTHROPIC_MODEL),
     ANTHROPIC_BRIEF_MODEL: unlessBlank(env.ANTHROPIC_BRIEF_MODEL),
     ANTHROPIC_BASE_URL: unlessBlank(env.ANTHROPIC_BASE_URL),
+    OPENAI_COMPAT_BASE_URL: unlessBlank(env.OPENAI_COMPAT_BASE_URL),
+    OPENAI_COMPAT_API_KEY: unlessBlank(env.OPENAI_COMPAT_API_KEY),
+    LLM_CUE_MODEL: unlessBlank(env.LLM_CUE_MODEL),
+    // An empty effort is meaningful: it leaves the parameter out of the request.
+    LLM_CUE_REASONING_EFFORT: env.LLM_CUE_REASONING_EFFORT,
     EXA_API_KEY: unlessBlank(env.EXA_API_KEY),
     NOTION_TOKEN: unlessBlank(env.NOTION_TOKEN),
     ...Object.fromEntries(NOTION_IDS.map((name) => [name, unlessBlank(env[name])])),
@@ -266,6 +330,8 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     RESEARCH_TIMEOUT_MS: unlessBlank(env.RESEARCH_TIMEOUT_MS),
     LIVE_RESUME_GRACE_MS: unlessBlank(env.LIVE_RESUME_GRACE_MS),
     LIVE_MAX_MINUTES: unlessBlank(env.LIVE_MAX_MINUTES),
+    CUE_DEBOUNCE_MS: unlessBlank(env.CUE_DEBOUNCE_MS),
+    CUE_MIN_GAP_MS: unlessBlank(env.CUE_MIN_GAP_MS),
   });
   if (!parsed.success) {
     return {
@@ -282,6 +348,8 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     ANTHROPIC_MODEL: anthropicModel,
     ANTHROPIC_BRIEF_MODEL: briefModel = anthropicModel,
     ANTHROPIC_BASE_URL: anthropicBaseUrl,
+    OPENAI_COMPAT_BASE_URL: compatBaseUrl,
+    OPENAI_COMPAT_API_KEY: compatKey,
     EXA_API_KEY: exaKey,
     NOTION_TOKEN: notionToken,
     NOTION_PROFILE_PAGE_ID: profilePageId,
@@ -304,6 +372,15 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
               model: anthropicModel,
               briefModel,
               baseUrl: anthropicBaseUrl ?? null,
+            },
+      openAiCompat:
+        compatBaseUrl === undefined || compatKey === undefined
+          ? null
+          : {
+              baseUrl: compatBaseUrl,
+              apiKey: compatKey,
+              cueModel: parsed.data.LLM_CUE_MODEL,
+              reasoningEffort: parsed.data.LLM_CUE_REASONING_EFFORT,
             },
       exa: exaKey === undefined ? null : { apiKey: exaKey },
       notion:
@@ -329,6 +406,8 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
       live: {
         resumeGraceMs: parsed.data.LIVE_RESUME_GRACE_MS,
         maxMinutes: parsed.data.LIVE_MAX_MINUTES,
+        cueDebounceMs: parsed.data.CUE_DEBOUNCE_MS,
+        cueMinGapMs: parsed.data.CUE_MIN_GAP_MS,
       },
     },
   };

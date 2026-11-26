@@ -17,6 +17,7 @@ describe("parseConfig", () => {
         telegram: null,
         deepgram: null,
         anthropic: null,
+        openAiCompat: null,
         exa: null,
         notion: null,
         x: null,
@@ -25,7 +26,7 @@ describe("parseConfig", () => {
         timeZone: PROCESS_ZONE,
         deckUrl: null,
         researchTimeoutMs: 8000,
-        live: { resumeGraceMs: 120_000, maxMinutes: 30 },
+        live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
       },
     });
   });
@@ -41,6 +42,7 @@ describe("parseConfig", () => {
         telegram: null,
         deepgram: null,
         anthropic: null,
+        openAiCompat: null,
         exa: null,
         notion: null,
         x: null,
@@ -49,7 +51,7 @@ describe("parseConfig", () => {
         timeZone: PROCESS_ZONE,
         deckUrl: null,
         researchTimeoutMs: 8000,
-        live: { resumeGraceMs: 120_000, maxMinutes: 30 },
+        live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
       },
     });
   });
@@ -64,6 +66,7 @@ describe("parseConfig", () => {
         telegram: null,
         deepgram: null,
         anthropic: null,
+        openAiCompat: null,
         exa: null,
         notion: null,
         x: null,
@@ -72,7 +75,7 @@ describe("parseConfig", () => {
         timeZone: PROCESS_ZONE,
         deckUrl: null,
         researchTimeoutMs: 8000,
-        live: { resumeGraceMs: 120_000, maxMinutes: 30 },
+        live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
       },
     });
   });
@@ -87,6 +90,7 @@ describe("parseConfig", () => {
         telegram: null,
         deepgram: null,
         anthropic: null,
+        openAiCompat: null,
         exa: null,
         notion: null,
         x: null,
@@ -95,7 +99,7 @@ describe("parseConfig", () => {
         timeZone: PROCESS_ZONE,
         deckUrl: null,
         researchTimeoutMs: 8000,
-        live: { resumeGraceMs: 120_000, maxMinutes: 30 },
+        live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
       },
     });
   });
@@ -115,6 +119,7 @@ describe("parseConfig", () => {
         telegram: null,
         deepgram: null,
         anthropic: null,
+        openAiCompat: null,
         exa: null,
         notion: null,
         x: null,
@@ -123,7 +128,7 @@ describe("parseConfig", () => {
         timeZone: PROCESS_ZONE,
         deckUrl: null,
         researchTimeoutMs: 8000,
-        live: { resumeGraceMs: 120_000, maxMinutes: 30 },
+        live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
       },
     });
   });
@@ -471,7 +476,17 @@ describe("parseConfig RESEARCH_TIMEOUT_MS", () => {
 describe("parseConfig live conversation limits", () => {
   test("reads LIVE_RESUME_GRACE_MS and LIVE_MAX_MINUTES", () => {
     const parsed = parseConfig({ LIVE_RESUME_GRACE_MS: "5000", LIVE_MAX_MINUTES: "2" });
-    expect(parsed.ok && parsed.config.live).toEqual({ resumeGraceMs: 5000, maxMinutes: 2 });
+    expect(parsed.ok && parsed.config.live).toEqual({
+      resumeGraceMs: 5000,
+      maxMinutes: 2,
+      cueDebounceMs: 250,
+      cueMinGapMs: 4000,
+    });
+  });
+
+  test("reads CUE_DEBOUNCE_MS and CUE_MIN_GAP_MS", () => {
+    const parsed = parseConfig({ CUE_DEBOUNCE_MS: "0", CUE_MIN_GAP_MS: "2500" });
+    expect(parsed.ok && parsed.config.live).toMatchObject({ cueDebounceMs: 0, cueMinGapMs: 2500 });
   });
 
   test.each([
@@ -482,6 +497,70 @@ describe("parseConfig live conversation limits", () => {
     [{ LIVE_RESUME_GRACE_MS: "2.5" }, "LIVE_RESUME_GRACE_MS must be an integer"],
     [{ LIVE_MAX_MINUTES: "0" }, "LIVE_MAX_MINUTES must be a positive number of minutes"],
     [{ LIVE_MAX_MINUTES: "half" }, "LIVE_MAX_MINUTES must be an integer"],
+    [
+      { CUE_DEBOUNCE_MS: "-5" },
+      "CUE_DEBOUNCE_MS must be zero or a positive number of milliseconds",
+    ],
+    [{ CUE_MIN_GAP_MS: "soon" }, "CUE_MIN_GAP_MS must be an integer"],
+  ])("rejects %j", (env, problem) => {
+    expect(parseConfig(env)).toEqual({ ok: false, problems: [problem] });
+  });
+});
+
+describe("parseConfig OpenAI-compatible cue model", () => {
+  const ENDPOINT = {
+    OPENAI_COMPAT_BASE_URL: "https://res.example.services.ai.azure.com/openai/v1",
+    OPENAI_COMPAT_API_KEY: "compat-test-key",
+  };
+
+  test("with a base URL and key, cues use luna-hermes with reasoning off", () => {
+    const parsed = parseConfig(ENDPOINT);
+    expect(parsed.ok && parsed.config.openAiCompat).toEqual({
+      baseUrl: "https://res.example.services.ai.azure.com/openai/v1",
+      apiKey: "compat-test-key",
+      cueModel: "luna-hermes",
+      reasoningEffort: "none",
+    });
+  });
+
+  test("the model and effort can be set, and an empty effort means none is sent", () => {
+    const parsed = parseConfig({
+      ...ENDPOINT,
+      LLM_CUE_MODEL: "DeepSeek-V4.1-Flash",
+      LLM_CUE_REASONING_EFFORT: "",
+    });
+    expect(parsed.ok && parsed.config.openAiCompat).toMatchObject({
+      cueModel: "DeepSeek-V4.1-Flash",
+      reasoningEffort: "",
+    });
+  });
+
+  test("blank endpoint variables leave the cue model unconfigured", () => {
+    const parsed = parseConfig({ OPENAI_COMPAT_BASE_URL: "", OPENAI_COMPAT_API_KEY: "" });
+    expect(parsed.ok && parsed.config.openAiCompat).toBeNull();
+  });
+
+  test.each([
+    [
+      { OPENAI_COMPAT_BASE_URL: ENDPOINT.OPENAI_COMPAT_BASE_URL },
+      "OPENAI_COMPAT_API_KEY is required when OPENAI_COMPAT_BASE_URL is set",
+    ],
+    [
+      { OPENAI_COMPAT_API_KEY: "compat-test-key" },
+      "OPENAI_COMPAT_BASE_URL is required when OPENAI_COMPAT_API_KEY is set",
+    ],
+    [
+      { ...ENDPOINT, OPENAI_COMPAT_BASE_URL: "http://res.example/openai/v1" },
+      "OPENAI_COMPAT_BASE_URL must be an absolute https URL",
+    ],
+    [
+      { ...ENDPOINT, LLM_CUE_MODEL: "luna hermes" },
+      "LLM_CUE_MODEL must be a deployment or model name such as luna-hermes",
+    ],
+    [
+      { ...ENDPOINT, LLM_CUE_REASONING_EFFORT: "None!" },
+      "LLM_CUE_REASONING_EFFORT must be a reasoning effort such as none or low, or empty",
+    ],
   ])("rejects %j", (env, problem) => {
     expect(parseConfig(env)).toEqual({ ok: false, problems: [problem] });
   });

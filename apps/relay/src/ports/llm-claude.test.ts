@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, type MockInstance, test, vi } 
 import { type BriefDraft, writeBriefByRules } from "../briefs/draft";
 import { ALEX, ELENA, TIM_BRIEF_INPUT, TIM_POST, TIM_PROFILE_FINDING } from "../testing";
 import { tidy } from "../text";
+import { CUE_SYSTEM, type CueInput, cueUserMessage } from "./cue";
 import {
   createRuleBasedLlm,
   type FollowUpDraft,
@@ -906,5 +907,61 @@ describe("Claude planFollowUp timeout", () => {
     expect(warn.mock.calls).toEqual([
       ["[relay] llm planFollowUp fell back to rules: timed out after 8000 ms"],
     ]);
+  });
+});
+
+describe("Claude cue", () => {
+  const CUE_INPUT: CueInput = {
+    goal: "an internship",
+    wearer: { name: "Om Alve", summary: "Built StudyLoop with 1,200 weekly users." },
+    brief: null,
+    turns: [{ speaker: "them", text: "What do you build?" }],
+    cues: [],
+    trigger: "them_spoke",
+  };
+
+  test("sends the cue prompt on the fast model and parses the one line", async () => {
+    const client = answering(textReply("SAY: I built StudyLoop."));
+    expect(await claude(client).cue(CUE_INPUT)).toEqual({
+      kind: "say",
+      text: "I built StudyLoop.",
+    });
+
+    const request = client.calls[0]?.request;
+    expect(request?.model).toBe("claude-haiku-5-5");
+    expect(request?.system).toBe(CUE_SYSTEM);
+    expect(request?.tools).toBeUndefined();
+    expect(request?.messages).toEqual([{ role: "user", content: cueUserMessage(CUE_INPUT) }]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  test("NONE is no cue and no warning", async () => {
+    expect(await claude(answering(textReply("NONE"))).cue(CUE_INPUT)).toBeNull();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  test.each<[string, MessagesResponse, string]>([
+    ["a garbage answer", textReply("Tell him about StudyLoop"), "unparseable answer"],
+    [
+      "thinking that used every token",
+      { stop_reason: "max_tokens", content: [{ type: "thinking" }] },
+      "stop reason max_tokens",
+    ],
+  ])("%s is no cue, never the rules, with one warning", async (_label, response, reason) => {
+    expect(
+      await claude(answering(response)).cue({ ...CUE_INPUT, trigger: "requested" }),
+    ).toBeNull();
+    expect(warn.mock.calls).toEqual([[`[relay] llm cue failed: ${reason}`]]);
+  });
+
+  test("a cue that outlasts 8 seconds is aborted and is no cue", async () => {
+    vi.useFakeTimers();
+    const client = fakeClient(() => new Promise(() => undefined));
+    const answer = claude(client).cue(CUE_INPUT);
+    await vi.advanceTimersByTimeAsync(8_000);
+
+    expect(await answer).toBeNull();
+    expect(client.calls[0]?.signal.aborted).toBe(true);
+    expect(warn.mock.calls).toEqual([["[relay] llm cue failed: timed out after 8000 ms"]]);
   });
 });

@@ -65,6 +65,7 @@ beforeEach(() => {
       telegram: null,
       deepgram: null,
       anthropic: null,
+      openAiCompat: null,
       exa: null,
       notion: null,
       x: null,
@@ -72,7 +73,7 @@ beforeEach(() => {
       timeZone: "Asia/Dubai",
       deckUrl: null,
       researchTimeoutMs: 8_000,
-      live: { resumeGraceMs: 120_000, maxMinutes: 30 },
+      live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
     },
   );
   pairDevice("demo");
@@ -251,9 +252,9 @@ describe("session when ready", () => {
       [{ type: "error", code: "bad_message", message: "No conversation" }],
     ],
     [
-      "cue_request",
+      "cue_request with no conversation",
       { type: "cue_request" },
-      [{ type: "error", code: "bad_message", message: "Not available yet" }],
+      [{ type: "error", code: "bad_message", message: "No conversation" }],
     ],
     [
       "open_brief of an unknown brief",
@@ -770,6 +771,51 @@ describe("session live conversation", () => {
       LISTENING,
       { type: "heard", speaker: "me", text: "Still here.", final: true },
       ENDED,
+    ]);
+  });
+
+  test("cue_request during a conversation pushes a cue after its empty reply", async () => {
+    const client = await readySession();
+    await client.receive({ type: "live_start", briefId: null });
+    await client.receive({ type: "cue_request" });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(client.sent).toEqual([
+      LISTENING,
+      {
+        type: "cue",
+        cue: { id: "id_4", kind: "say", text: "Introduce yourself and say why you came over." },
+      },
+    ]);
+  });
+
+  test("the other person's question gets a cue from the brief after its heard", async () => {
+    const client = await readySession();
+    await client.receive({ type: "utterance", text: "Tim Cook from Apple, I want an internship" });
+    await vi.advanceTimersByTimeAsync(0);
+    const brief = client.sent.at(-1);
+    if (brief?.type !== "brief") throw new Error(`expected a brief, got ${brief?.type}`);
+    client.sent.length = 0;
+    scriptLive(
+      { afterFrames: 1, speaker: 0, text: "Hi Tim, I'm Om.", final: true, turnEnd: true },
+      { afterFrames: 2, speaker: 1, text: "What have you built?", final: true, turnEnd: true },
+    );
+    await client.receive({ type: "live_start", briefId: brief.brief.id });
+    await client.session.receiveAudio(FRAME);
+    await client.session.receiveAudio(FRAME);
+    await vi.advanceTimersByTimeAsync(250);
+
+    expect(client.sent.slice(1)).toEqual([
+      { type: "heard", speaker: "me", text: "Hi Tim, I'm Om.", final: true },
+      { type: "heard", speaker: "them", text: "What have you built?", final: true },
+      {
+        type: "cue",
+        cue: {
+          id: "id_5",
+          kind: "say",
+          text: "Computer science student at the University of Dubai, graduating in June 2027.",
+        },
+      },
     ]);
   });
 

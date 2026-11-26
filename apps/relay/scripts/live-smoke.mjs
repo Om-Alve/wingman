@@ -2,6 +2,12 @@ import { parseServerMessage } from "@backchannel/shared";
 import { check, helloSocket, pairDemo, postJson, request, runSmoke, startRelay } from "./lib.mjs";
 
 const FRAME = new Uint8Array(3200);
+const TIM = "Tim Cook from Apple, I want an internship";
+// The relay's defaults: a cue waits 250 ms after a turn end, and at least 4 s after the last one.
+const DEBOUNCE_MS = 250;
+const MIN_GAP_MS = 4_000;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function show(...values) {
   return values.map((value) => JSON.stringify(value)).join(" ");
@@ -21,6 +27,29 @@ async function collect(socket, count, label) {
   while (messages.length < count) messages.push(await socket.next(label));
   return messages;
 }
+
+// A lookup is answered at once, so everything that arrives before its dossier was already sent.
+async function drain(socket, waitMs) {
+  await sleep(waitMs);
+  socket.send({ type: "lookup", query: "Elena" });
+  const arrived = [];
+  for (;;) {
+    const message = await socket.next("lookup after waiting");
+    if (message.type === "dossier") return arrived;
+    arrived.push(message);
+  }
+}
+
+async function briefFor(socket, text) {
+  socket.send({ type: "utterance", text });
+  for (;;) {
+    const message = await socket.next("brief");
+    if (message.type === "brief") return message.brief;
+    if (message.type === "error") throw new Error(`brief failed: ${show(message)}`);
+  }
+}
+
+const types = (messages) => messages.map((message) => message.type);
 
 const segment = (afterFrames, speaker, text, final = true) => ({
   afterFrames,
@@ -129,10 +158,82 @@ async function liveChecks() {
         stopped.conversationId === second.conversationId,
       show(stopped),
     );
+
+    await cueChecks(relay, resumer);
   } finally {
     for (const socket of sockets) socket.close();
     await relay.stop();
   }
+}
+
+async function cueChecks(relay, socket) {
+  const brief = await briefFor(socket, TIM);
+  const angle = brief.angle[0].replace(/^You:\s*/, "");
+  const started = await request(socket, { type: "live_start", briefId: brief.id }, "live_start");
+
+  await scriptLive(relay, [
+    segment(1, 0, "Hi Tim, I'm Om."),
+    segment(2, 1, "What have you built?"),
+  ]);
+  sendFrames(socket, 2);
+  const question = await collect(socket, 3, "heard, heard, cue");
+  const cue = question[2];
+  check(
+    "a scripted question from them yields one cue after its heard, from the brief",
+    started.type === "live_state" &&
+      show(types(question)) === show(["heard", "heard", "cue"]) &&
+      question[1].speaker === "them" &&
+      cue.cue.kind === "say" &&
+      cue.cue.text === angle &&
+      parseServerMessage(JSON.stringify(cue)).ok,
+    show(question, angle),
+  );
+
+  const requested = await request(socket, { type: "cue_request" }, "cue_request");
+  check(
+    "cue_request inside the gap yields a cue at once",
+    requested.type === "cue" && requested.cue.id !== cue.cue.id,
+    show(requested),
+  );
+
+  await scriptLive(relay, [segment(1, 1, "And what else?")]);
+  sendFrames(socket, 1);
+  const insideGap = await drain(socket, DEBOUNCE_MS + 600);
+  check(
+    "a turn end from them inside the gap yields no cue",
+    show(types(insideGap)) === show(["heard"]),
+    show(insideGap),
+  );
+
+  await sleep(MIN_GAP_MS);
+  await scriptLive(relay, [segment(1, 1, "Who taught you Swift?"), segment(2, 1, "School?")]);
+  sendFrames(socket, 1);
+  await sleep(300);
+  sendFrames(socket, 1);
+  const twoTurns = await drain(socket, DEBOUNCE_MS + 800);
+  check(
+    "two turn ends from them 300 ms apart yield one cue, not two",
+    show(types(twoTurns)) === show(["heard", "cue", "heard"]),
+    show(twoTurns),
+  );
+
+  await sleep(MIN_GAP_MS);
+  await scriptLive(relay, [segment(1, 1, "Anything else?")]);
+  sendFrames(socket, 1);
+  const heard = await socket.next("heard before live_stop");
+  const stopped = await request(socket, { type: "live_stop" }, "live_stop");
+  const afterStop = await drain(socket, DEBOUNCE_MS + 600);
+  const noConversation = await request(socket, { type: "cue_request" }, "cue_request after stop");
+  check(
+    "no cue arrives after live_stop, and cue_request then has no conversation",
+    heard.type === "heard" &&
+      stopped.type === "live_state" &&
+      stopped.state === "ended" &&
+      afterStop.length === 0 &&
+      noConversation.type === "error" &&
+      noConversation.message === "No conversation",
+    show(heard, stopped, afterStop, noConversation),
+  );
 }
 
 await runSmoke(liveChecks);

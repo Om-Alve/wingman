@@ -60,6 +60,7 @@ beforeEach(() => {
     telegram: null,
     deepgram: null,
     anthropic: null,
+    openAiCompat: null,
     exa: null,
     notion: null,
     x: null,
@@ -67,7 +68,7 @@ beforeEach(() => {
     timeZone: "Asia/Dubai",
     deckUrl: null,
     researchTimeoutMs: 8_000,
-    live: { resumeGraceMs: 120_000, maxMinutes: 30 },
+    live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
   });
   app = createApp({
     services,
@@ -113,6 +114,7 @@ describe("mini app API", () => {
         profile: "fake",
         research: "fake",
         social: "fake",
+        cue: "fake",
       },
       devices: { count: 0, lastSeenAtIso: null },
       botUsername: "bc_demo_bot",

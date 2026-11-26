@@ -7,6 +7,7 @@ import { type CalendarPort, createFakeCalendar, type FakeCalendar } from "./cale
 import { type CrmPort, createFakeCrm, type FakeCrm } from "./crm";
 import { createRuleBasedLlm, type LlmPort } from "./llm";
 import { createClaudeLlm } from "./llm-claude";
+import { createOpenAiCompatCue } from "./llm-openai";
 import { createNotionProfile } from "./profile-notion";
 import {
   createFakeProfile,
@@ -42,7 +43,7 @@ export type Ports = {
   social: SocialPort;
 };
 
-export type AdapterModes = { [Port in keyof Ports]: AdapterMode };
+export type AdapterModes = { [Port in keyof Ports]: AdapterMode } & { cue: AdapterMode };
 
 export type Fakes = {
   telegram: FakeTelegram | null;
@@ -57,11 +58,12 @@ export type Adapters = {
   modes: AdapterModes;
   fakes: Fakes;
   telegramBot: TelegramBotControl | null;
+  cueModel: string;
 };
 
 export type AdapterConfig = Pick<
   Config,
-  "telegram" | "deepgram" | "anthropic" | "exa" | "notion" | "x" | "publicUrl"
+  "telegram" | "deepgram" | "anthropic" | "openAiCompat" | "exa" | "notion" | "x" | "publicUrl"
 >;
 
 export type AdapterStores = { telegramChats: TelegramChatStore };
@@ -114,6 +116,30 @@ function selectLlm(config: AdapterConfig): LlmAdapter {
     ...(baseUrl === null ? {} : { baseURL: baseUrl }),
   });
   return { mode: "live", port: createClaudeLlm({ client, model, briefModel, fallback: rules }) };
+}
+
+// Cues need the fastest model, so they may come from a different endpoint than the rest of
+// the LLM work.
+function selectCue(config: AdapterConfig, llm: LlmPort): LlmAdapter & { model: string } {
+  if (config.openAiCompat !== null) {
+    const { baseUrl, apiKey, cueModel, reasoningEffort } = config.openAiCompat;
+    return {
+      mode: "live",
+      model: cueModel,
+      port: {
+        ...llm,
+        cue: createOpenAiCompatCue({
+          baseUrl,
+          apiKey,
+          model: cueModel,
+          reasoningEffort,
+          fetchImpl: fetch,
+        }),
+      },
+    };
+  }
+  if (config.anthropic !== null) return { mode: "live", model: config.anthropic.model, port: llm };
+  return { mode: "fake", model: "rules", port: llm };
 }
 
 function selectResearch(
@@ -177,6 +203,7 @@ export function createAdapters(
   const telegram = selectTelegram(config, stores);
   const stt = selectStt(config);
   const llm = selectLlm(config);
+  const cue = selectCue(config, llm.port);
   const crm = createFakeCrm();
   const calendar = createFakeCalendar({ now });
   const researchScript = createResearchScript();
@@ -186,7 +213,7 @@ export function createAdapters(
   return {
     ports: {
       calendar,
-      llm: llm.port,
+      llm: cue.port,
       telegram: telegram.port,
       crm,
       stt: stt.port,
@@ -203,6 +230,7 @@ export function createAdapters(
       profile: profile.mode,
       research: research.mode,
       social: social.mode,
+      cue: cue.mode,
     },
     fakes: {
       telegram: telegram.mode === "fake" ? telegram.port : null,
@@ -212,5 +240,6 @@ export function createAdapters(
       research: researchScript,
     },
     telegramBot: telegram.mode === "live" ? telegram.port : null,
+    cueModel: cue.model,
   };
 }

@@ -21,6 +21,7 @@ const FAKE_ADAPTERS = {
   profile: "fake",
   research: "fake",
   social: "fake",
+  cue: "fake",
 };
 const UNAUTHORIZED = { ok: false, error: "unauthorized" };
 
@@ -35,6 +36,7 @@ beforeEach(() => {
     telegram: null,
     deepgram: null,
     anthropic: null,
+    openAiCompat: null,
     exa: null,
     notion: null,
     x: null,
@@ -42,7 +44,7 @@ beforeEach(() => {
     timeZone: "Asia/Dubai",
     deckUrl: null,
     researchTimeoutMs: 8_000,
-    live: { resumeGraceMs: 120_000, maxMinutes: 30 },
+    live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
   });
 });
 
