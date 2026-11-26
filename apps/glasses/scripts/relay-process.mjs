@@ -17,6 +17,7 @@ const FAKE_ADAPTERS = {
   NOTION_PROFILE_PAGE_ID: "",
   X_BEARER_TOKEN: "",
   OPENAI_COMPAT_API_KEY: "",
+  OPENAI_COMPAT_BASE_URL: "",
 };
 
 /** @typedef {"fake" | "env"} AdapterSource */
