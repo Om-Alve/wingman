@@ -33,7 +33,7 @@ The warm-intro flow (opt-in card, invite links, intro state machine, pending-int
 
 **The playbook closes the loop.** The debrief writes dated lessons to one Notion page. `ProfilePort` reads that page for every brief. This is the one feature the demo must show twice.
 
-**Models by job.** Cues use the fastest Claude model because latency decides whether a cue is useful. The brief and the debrief use a stronger model because quality matters more than a few seconds.
+**Models by job.** Cues use GPT-6 Luna with reasoning off through the OpenAI-compatible endpoint, because latency decides whether a cue is useful. The brief and the debrief use Claude Opus 5.5, because quality matters more than a few seconds. Both choices are config values, and the evidence is under "Prototype evidence".
 
 ## Units
 
@@ -114,3 +114,15 @@ Measured on Nov 26 on the same Azure resource, to pick the model for live cues. 
 Other facts from the same runs. Luna rejects function tools on chat completions unless `reasoning_effort` is `none`. DeepSeek accepted a required tool call in 1.8 s but routed the internship sentence to `FOLLOW_UP` with a bare tool description. The resource also has a `claude-fable-5-2` deployment.
 
 Decision. Cues use Luna with `reasoning_effort: none`, streamed, plain text out. Briefs and debriefs use Opus, where a few more seconds buy quality. The cue model is a config value, and unit C3r reruns this comparison on a scripted conversation before it is final. Cue text is reduced to ASCII before it reaches the lens.
+
+Measured on Nov 26 on `main` with the product's own code and real adapters.
+
+| What | How | Result |
+| --- | --- | --- |
+| Utterance to brief on the lens | `sim:brief-live`, Satya Nadella at Microsoft, real Exa, real Notion profile, Opus | 9.2 s. Research was done within 1.4 s. The rest is Opus writing. The same walk for Tim Cook took 13.2 s in the worker's run. |
+| Intent routing | `eval:llm`, 20 sentences, Opus | 20 of 20 correct. Median 1.3 s, worst 1.8 s. |
+| End of the other person's sentence to their line on the relay | `eval:live`, two synthetic voices, real Deepgram | Median 0.62 s. |
+| End of the other person's sentence to a cue | `eval:live`, real Deepgram, Luna | Median 2.8 s, worst 3.0 s, three of three turns cued. |
+| Speaker labels | same run | One of six utterances had a segment with the wrong label: the first word after a change of speaker went to the previous speaker. With two similar male voices in an earlier run, three of six were wrong. |
+| Names in speech | same run | "I'm Om" was heard as "I'm", "TurboML" as "Turbom", "smolGPT" as "small GPT". |
+| Cue fidelity over ten cues per model | `eval:cue`, worker's judgment against the real profile | Unsupported claims about the wearer: Luna 2 (both small talk), DeepSeek 3 (one a professional claim), Opus 0. Median latency: Luna 1.2 to 1.8 s, DeepSeek 1.3 s, Opus 2.7 to 3.8 s. |
