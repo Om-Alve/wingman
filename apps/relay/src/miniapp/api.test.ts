@@ -63,6 +63,7 @@ beforeEach(() => {
     publicUrl: null,
     timeZone: "Asia/Dubai",
     deckUrl: null,
+    researchTimeoutMs: 8_000,
   });
   app = createApp({
     services,
@@ -99,7 +100,16 @@ describe("mini app API", () => {
     expect(parsedWith(MeResponseSchema, res.json)).toEqual({
       ok: true,
       user: { uid: ADA_UID, name: ADA },
-      adapters: { calendar: "fake", llm: "fake", telegram: "fake", crm: "fake", stt: "fake" },
+      adapters: {
+        calendar: "fake",
+        llm: "fake",
+        telegram: "fake",
+        crm: "fake",
+        stt: "fake",
+        profile: "fake",
+        research: "fake",
+        social: "fake",
+      },
       devices: { count: 0, lastSeenAtIso: null },
       botUsername: "bc_demo_bot",
     });

@@ -11,7 +11,9 @@
     "smoke:flow-b": "node scripts/flow-b-smoke.mjs",
     "smoke:flow-c": "node scripts/flow-c-smoke.mjs",
     "smoke:miniapp": "tsx scripts/miniapp-smoke.mjs",
-    "eval:llm": "tsx scripts/llm-eval.mjs"
+    "smoke:brief": "tsx scripts/brief-smoke.mjs",
+    "eval:llm": "tsx scripts/llm-eval.mjs",
+    "eval:brief": "tsx scripts/brief-eval.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.13.0",

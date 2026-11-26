@@ -1,4 +1,5 @@
 import type { ContactDossier, Intent } from "@backchannel/shared";
+import { type BriefDraft, type BriefInput, writeBriefByRules } from "../briefs/draft";
 import {
   addDays,
   type LocalDate,
@@ -32,6 +33,7 @@ export interface LlmPort {
   draftOptIn(input: DraftInput): Promise<string>;
   draftIntro(input: DraftInput): Promise<string>;
   planFollowUp(input: FollowUpInput): Promise<FollowUpDraft>;
+  writeBrief(input: BriefInput): Promise<BriefDraft>;
 }
 
 const DEFAULT_INTRO_CONTEXT = "a quick intro";
@@ -54,6 +56,14 @@ const FOLLOW_UP_LEADS: readonly FollowUpLead[] = [
 ];
 
 const ASK_SEPARATOR = /\s+and\s+|,\s*then\s+/i;
+
+const GOAL_OPENER = String.raw`(?:i want|i['’]d like|i would like|i need|i['’]m trying to|i am trying to|my goal is|goal is|help me|prepare me)\b`;
+const BRIEF_WITH_COMPANY = new RegExp(
+  String.raw`^(.+?)\s+(?:from|at|of)\s+(.+?)[,.;:]?\s+(${GOAL_OPENER}.*)$`,
+  "i",
+);
+const BRIEF_WITHOUT_COMPANY = new RegExp(String.raw`^(.+?)[,.;:]\s*(${GOAL_OPENER}.*)$`, "i");
+const GOAL_LEAD = /^(?:i want|i['’]d like|i would like|i need|my goal is|goal is)(?:\s+to\b)?\s*/i;
 
 const MEETING_MINUTES = 30;
 const LAST_AFTERNOON_HOUR = 7;
@@ -124,6 +134,27 @@ function routeFollowUp(text: string): Intent | null {
   return null;
 }
 
+function briefOf(person: string, company: string, clause: string): Intent | null {
+  const name = person.trim().replace(/[,.;:]+$/, "");
+  const goal = clause.replace(GOAL_LEAD, "").trim();
+  if (name === "" || goal === "") return null;
+  return { kind: "BRIEF", person: name, company: company.trim(), goal };
+}
+
+function routeBrief(text: string): Intent | null {
+  const withCompany = BRIEF_WITH_COMPANY.exec(text);
+  if (withCompany !== null) {
+    const [, person = "", company = "", clause = ""] = withCompany;
+    return briefOf(person, company, clause);
+  }
+  const withoutCompany = BRIEF_WITHOUT_COMPANY.exec(text);
+  if (withoutCompany !== null) {
+    const [, person = "", clause = ""] = withoutCompany;
+    return briefOf(person, "", clause);
+  }
+  return null;
+}
+
 function routeByRules(transcript: string): Intent {
   const text = cleanTranscript(transcript);
   if (text === "") return { kind: "UNKNOWN", transcript: text };
@@ -134,7 +165,10 @@ function routeByRules(transcript: string): Intent {
     return { kind: "WARM_INTRO", personA, personB, context };
   }
 
-  return routeFollowUp(text) ?? { kind: "LOOKUP", query: text.replace(LOOKUP_PREFIX, "") };
+  return (
+    routeFollowUp(text) ??
+    routeBrief(text) ?? { kind: "LOOKUP", query: text.replace(LOOKUP_PREFIX, "") }
+  );
 }
 
 function hourOf(rawHour: number, meridiem: string | undefined): number | null {
@@ -226,6 +260,9 @@ export function createRuleBasedLlm(): LlmPort {
     },
     async planFollowUp(input) {
       return planFollowUpByRules(input);
+    },
+    async writeBrief(input) {
+      return writeBriefByRules(input);
     },
   };
 }

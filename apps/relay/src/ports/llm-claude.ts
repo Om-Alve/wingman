@@ -1,13 +1,22 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import {
+  BRIEF_LIMITS,
   type ContactDossier,
   type Intent,
   IntentSchema,
   IsoDateTimeSchema,
 } from "@backchannel/shared";
 import { z } from "zod";
+import {
+  BRIEF_TEXT_LIMITS,
+  type BriefDraft,
+  type BriefInput,
+  NO_PROFILE_ANGLE,
+} from "../briefs/draft";
+import { tidy } from "../text";
 import { weekdayName, zonedIso } from "../time-zone";
 import type { DraftInput, FollowUpDraft, FollowUpInput, KnownPerson, LlmPort } from "./llm";
+import type { Finding } from "./research";
 
 type ResponseBlock = { type: string; text?: string; name?: string; input?: unknown };
 
@@ -24,8 +33,11 @@ export type MessagesClient = {
 export type ClaudeLlmOptions = {
   client: MessagesClient;
   model: string;
+  briefModel: string;
   fallback: LlmPort;
   timeoutMs?: number;
+  followUpTimeoutMs?: number;
+  briefTimeoutMs?: number;
 };
 
 type Outcome<T> = { ok: true; value: T } | { ok: false; reason: string };
@@ -34,27 +46,41 @@ type Method = keyof LlmPort;
 
 export const ROUTE_TOOL_NAME = "route_intent";
 export const FOLLOW_UP_TOOL_NAME = "plan_follow_up";
+export const BRIEF_TOOL_NAME = "write_brief";
 
 const DEFAULT_TIMEOUT_MS = 4_000;
-const ROUTE_MAX_TOKENS = 300;
-// Drafts keep adaptive thinking, and thinking tokens count toward max_tokens.
+// Measured on the deployed model: follow-up plans took 3.3 to over 4 seconds at low effort.
+const DEFAULT_FOLLOW_UP_TIMEOUT_MS = 8_000;
+const DEFAULT_BRIEF_TIMEOUT_MS = 25_000;
+// Thinking is always on for the deployed model, and thinking tokens count toward max_tokens.
+const ROUTE_MAX_TOKENS = 1_000;
 const DRAFT_MAX_TOKENS = 1_000;
 const OPT_IN_MAX_CHARS = 140;
 const INTRO_MAX_CHARS = 400;
-const FOLLOW_UP_MAX_TOKENS = 600;
+const FOLLOW_UP_MAX_TOKENS = 2_000;
 const FOLLOW_UP_MESSAGE_MAX_CHARS = 400;
 const FOLLOW_UP_NOTE_MAX_CHARS = 200;
-const ELLIPSIS = "...";
+const BRIEF_MAX_TOKENS = 4_000;
+const FINDING_PROMPT_CHARS = 500;
+
+// The deployed model rejects a forced tool_choice, so each structured call asks for its tool in
+// the system prompt and treats a reply without that tool call as a failure.
+function callTheTool(toolName: string): string {
+  return `Always answer by calling the ${toolName} tool exactly once. Never answer in plain text.`;
+}
 
 const ROUTE_SYSTEM = [
   "You route one spoken command from someone wearing smart glasses at a networking event.",
-  "Pick LOOKUP when they name or describe one person.",
+  "Pick BRIEF when they name one person and say what they want from that person, such as 'Tim Cook from Apple, I want an internship'.",
+  "For BRIEF, person is the name, company is the company they named or empty, and goal is what they want in their own words without the leading 'I want to' or 'I'd like to'.",
+  "Pick LOOKUP when they name or describe one person and state no goal.",
   "Pick WARM_INTRO when they want two people connected.",
   "Pick FOLLOW_UP when they want something sent or scheduled after a conversation.",
   "Pick UNKNOWN when it is none of these.",
-  "Speech recognition mangles names. When a name or description plausibly means a known person, use that person's full name exactly as listed.",
-  "Keep context and asks short and in the wearer's words.",
+  "Speech recognition mangles names. When a name or description plausibly means a known person, use that person's full name exactly as listed, and their company.",
+  "Keep context, asks, and goals short and in the wearer's words.",
   "Never invent people.",
+  callTheTool(ROUTE_TOOL_NAME),
 ].join(" ");
 
 const ROUTE_TOOL: Anthropic.Tool = {
@@ -65,8 +91,17 @@ const ROUTE_TOOL: Anthropic.Tool = {
     properties: {
       kind: {
         type: "string",
-        enum: ["LOOKUP", "WARM_INTRO", "FOLLOW_UP", "UNKNOWN"],
+        enum: ["BRIEF", "LOOKUP", "WARM_INTRO", "FOLLOW_UP", "UNKNOWN"],
         description: "What the wearer asked for.",
+      },
+      company: {
+        type: "string",
+        description: "BRIEF only. The person's company as named, or empty when none was named.",
+      },
+      goal: {
+        type: "string",
+        description:
+          "BRIEF only. What the wearer wants from the person, such as 'an internship' or 'pitch our seed round'.",
       },
       query: {
         type: "string",
@@ -90,7 +125,7 @@ const ROUTE_TOOL: Anthropic.Tool = {
       },
       person: {
         type: "string",
-        description: "FOLLOW_UP only. The person to follow up with.",
+        description: "BRIEF and FOLLOW_UP only. The person to brief on or follow up with.",
       },
       asks: {
         type: "array",
@@ -128,6 +163,7 @@ const FOLLOW_UP_SYSTEM = [
   "Set meeting only when an ask names a day and a time: the next such time after now in the wearer's time zone, 30 minutes long, as ISO 8601 with that zone's offset.",
   "An hour from 1 to 7 with no am or pm means the afternoon.",
   "Title the meeting 'Coffee with <first name>' when the ask mentions coffee, else 'Meet <first name>'.",
+  callTheTool(FOLLOW_UP_TOOL_NAME),
 ].join(" ");
 
 const FOLLOW_UP_TOOL: Anthropic.Tool = {
@@ -161,28 +197,81 @@ const FollowUpToolInputSchema = z.object({
     .nullish(),
 });
 
-const WRAPPING_QUOTES: ReadonlyArray<readonly [string, string]> = [
-  ['"', '"'],
-  ["'", "'"],
-  ["\u201c", "\u201d"],
-  ["\u2018", "\u2019"],
-];
+const BRIEF_SYSTEM = [
+  "You write a brief for someone wearing smart glasses. They read it seconds before walking over to talk to a person, so every line must be short and usable at a glance.",
+  "The message gives the wearer's profile verbatim, their goal, what public research found about the person (each finding with a label and a date), the wearer's own record of the person, and the wearer's playbook of lessons from earlier conversations.",
+  "Nothing may be invented. Use only facts stated in the message. When research is thin, write a short brief and leave lists empty rather than pad them with generic advice.",
+  "Whenever a line mentions the wearer, in angle or opener, restate the profile with its own numbers and nouns. Do not add who their users are, why they built something, or any other detail the profile does not state.",
+  "headline: who the person is, in one plain factual line from the findings, with no praise words. role: their job title only when a finding states it.",
+  "hooks: things the person said or did recently, newest first, each taken from one finding and phrased so the wearer can mention it. source is that finding's label, copied exactly.",
+  "history: lines from the wearer's own record of the person. Empty when there is no record.",
+  "angle: each line connects one specific fact from the wearer's profile to one specific fact about the person or what they care about. Never state anything about the wearer that the profile does not say.",
+  `When there is no profile, angle is the one line '${NO_PROFILE_ANGLE}'.`,
+  "opener: what the wearer says first, in the first person, addressing the person by first name and referring to something specific about them.",
+  "ask: the concrete ask for the goal, one first-person question. Empty when there is no goal.",
+  "avoid: what not to do with this person, only when a finding, the record, or a playbook line supports it.",
+  "lessons: playbook lines that apply to this situation, copied exactly. Empty when none apply.",
+  `At most ${BRIEF_LIMITS.hooks} hooks, ${BRIEF_LIMITS.history} history lines, ${BRIEF_LIMITS.angle} angle lines, ${BRIEF_LIMITS.avoid} avoid lines, and ${BRIEF_LIMITS.lessons} lessons.`,
+  `Character limits: headline ${BRIEF_TEXT_LIMITS.headline}, each hook ${BRIEF_TEXT_LIMITS.hook}, each angle line ${BRIEF_TEXT_LIMITS.angle}, opener ${BRIEF_TEXT_LIMITS.opener}, ask ${BRIEF_TEXT_LIMITS.ask}, each avoid line ${BRIEF_TEXT_LIMITS.avoid}, each lesson ${BRIEF_TEXT_LIMITS.lessons}, each history line ${BRIEF_TEXT_LIMITS.history}.`,
+  "Plain sentences. No emojis, no markdown.",
+  callTheTool(BRIEF_TOOL_NAME),
+].join(" ");
 
-function stripWrappingQuotes(text: string): string {
-  if (text.length < 2) return text;
-  const wrapped = WRAPPING_QUOTES.some(
-    ([open, close]) => text.startsWith(open) && text.endsWith(close),
-  );
-  return wrapped ? text.slice(1, -1) : text;
-}
+const STRING_LIST = { type: "array", items: { type: "string" } } as const;
 
-export function tidy(text: string, maxChars: number): string {
-  const flat = stripWrappingQuotes(text.trim().replace(/\s+/g, " ")).trim();
-  if (flat.length <= maxChars) return flat;
-  const limit = maxChars - ELLIPSIS.length;
-  const lastSpace = flat.lastIndexOf(" ", limit);
-  return `${flat.slice(0, lastSpace > 0 ? lastSpace : limit).trimEnd()}${ELLIPSIS}`;
-}
+const BRIEF_TOOL: Anthropic.Tool = {
+  name: BRIEF_TOOL_NAME,
+  description: "Record the brief the wearer reads before the conversation.",
+  input_schema: {
+    type: "object",
+    properties: {
+      person: {
+        type: "object",
+        properties: {
+          name: { type: "string" },
+          company: { type: "string", description: "Empty when unknown." },
+          role: { type: "string", description: "Omit unless a finding states it." },
+          headline: { type: "string" },
+        },
+        required: ["name", "company", "headline"],
+      },
+      hooks: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            text: { type: "string" },
+            source: { type: "string", description: "The finding's label, copied exactly." },
+          },
+          required: ["text", "source"],
+        },
+      },
+      history: STRING_LIST,
+      angle: STRING_LIST,
+      opener: { type: "string" },
+      ask: { type: "string" },
+      avoid: STRING_LIST,
+      lessons: { ...STRING_LIST, description: "Playbook lines copied exactly." },
+    },
+    required: ["person", "hooks", "history", "angle", "opener", "ask", "avoid", "lessons"],
+  },
+};
+
+const BriefToolInputSchema = z.object({
+  person: z.object({
+    name: z.string(),
+    company: z.string().default(""),
+    role: z.string().nullish(),
+    headline: z.string(),
+  }),
+  hooks: z.array(z.object({ text: z.string(), source: z.string() })).default([]),
+  history: z.array(z.string()).default([]),
+  angle: z.array(z.string()).default([]),
+  opener: z.string(),
+  ask: z.string().default(""),
+  avoid: z.array(z.string()).default([]),
+  lessons: z.array(z.string()).default([]),
+});
 
 function routeMessage(transcript: string, knownPeople: readonly KnownPerson[]): string {
   const people = knownPeople.map(({ name, company }) => `- ${name}, ${company}`);
@@ -217,21 +306,140 @@ function followUpMessage({ person, asks, now, timeZone, deckUrl }: FollowUpInput
   ].join("\n");
 }
 
+function describeFinding(finding: Finding): string {
+  const date = finding.publishedAt === undefined ? "" : `, dated ${finding.publishedAt}`;
+  return `- Label "${finding.label}"${date}. ${finding.title}: ${tidy(finding.text, FINDING_PROMPT_CHARS)}`;
+}
+
+function findingLines(findings: readonly Finding[]): string[] {
+  return findings.length === 0 ? ["(none)"] : findings.map(describeFinding);
+}
+
+function recordLines(record: ContactDossier | null): string[] {
+  if (record === null) return ["(none)"];
+  return [
+    `- Last touchpoint: ${record.lastTouchpoint}`,
+    ...(record.note === undefined ? [] : [`- Note: ${record.note}`]),
+    ...record.touchpoints.map((touchpoint) => `- Earlier: ${touchpoint}`),
+    ...record.hooks.map((hook) => `- Open item: ${hook}`),
+  ];
+}
+
+function briefMessage(input: BriefInput): string {
+  const { profile, personFinding, playbook } = input;
+  return [
+    `Today: ${input.today}`,
+    "",
+    profile === null ? "Wearer profile: (none)" : `Wearer: ${profile.name}`,
+    ...(profile === null ? [] : ["Wearer profile:", profile.summary]),
+    "",
+    `Goal: ${input.goal === "" ? "(none stated)" : input.goal}`,
+    `Person: ${input.person}`,
+    `Company: ${input.company === "" ? "(not named)" : input.company}`,
+    "",
+    "Professional profile:",
+    personFinding === null
+      ? "(none)"
+      : `${personFinding.headline}\n${describeFinding(personFinding.finding)}`,
+    "",
+    "Recent posts:",
+    ...findingLines(input.posts),
+    "",
+    "Posts on X:",
+    ...findingLines(input.social),
+    "",
+    "Web pages:",
+    ...findingLines(input.web),
+    "",
+    "The wearer's own record of this person:",
+    ...recordLines(input.record),
+    "",
+    "Playbook:",
+    ...(playbook.length === 0 ? ["(none)"] : playbook.map((lesson) => `- ${lesson}`)),
+  ].join("\n");
+}
+
 const ok = <T>(value: T): Outcome<T> => ({ ok: true, value });
 const fail = (reason: string): Outcome<never> => ({ ok: false, reason });
 
-function readIntent(response: MessagesResponse, transcript: string): Outcome<Intent> {
+function toolInput(response: MessagesResponse, toolName: string): Outcome<unknown> {
   const call = response.content.find(
-    (block) => block.type === "tool_use" && block.name === ROUTE_TOOL_NAME,
+    (block) => block.type === "tool_use" && block.name === toolName,
   );
-  if (call === undefined) {
-    return fail(`no ${ROUTE_TOOL_NAME} tool call (stop reason ${response.stop_reason})`);
-  }
-  const { input } = call;
+  return call === undefined
+    ? fail(`no ${toolName} tool call (stop reason ${response.stop_reason})`)
+    : ok(call.input);
+}
+
+function readIntent(response: MessagesResponse, transcript: string): Outcome<Intent> {
+  const call = toolInput(response, ROUTE_TOOL_NAME);
+  if (!call.ok) return call;
+  const input = call.value;
   const parsed = IntentSchema.safeParse(
-    typeof input === "object" && input !== null ? { ...input, transcript } : input,
+    typeof input === "object" && input !== null ? { company: "", ...input, transcript } : input,
   );
   return parsed.success ? ok(parsed.data) : fail(`${ROUTE_TOOL_NAME} input failed the schema`);
+}
+
+function tidyAll(lines: readonly string[], maxChars: number, limit: number): string[] {
+  return lines
+    .map((line) => tidy(line, maxChars))
+    .filter((line) => line !== "")
+    .slice(0, limit);
+}
+
+const comparable = (line: string) => line.toLowerCase().replace(/[.!?\s]+$/, "");
+
+const sourceLabel = (source: string) =>
+  tidy(source.replace(/^\[(.*)\]$/, "$1"), BRIEF_TEXT_LIMITS.hook);
+
+function readBrief(response: MessagesResponse, input: BriefInput): Outcome<BriefDraft> {
+  const call = toolInput(response, BRIEF_TOOL_NAME);
+  if (!call.ok) return call;
+  const parsed = BriefToolInputSchema.safeParse(call.value);
+  if (!parsed.success) return fail(`${BRIEF_TOOL_NAME} input failed the schema`);
+  const draft = parsed.data;
+
+  const headline = tidy(draft.person.headline, BRIEF_TEXT_LIMITS.headline);
+  const opener = tidy(draft.opener, BRIEF_TEXT_LIMITS.opener);
+  if (headline === "" || opener === "") return fail("no headline or opener");
+
+  const labels = new Set(
+    [input.personFinding?.finding, ...input.posts, ...input.social, ...input.web].flatMap(
+      (finding) => (finding === undefined ? [] : [finding.label]),
+    ),
+  );
+  const playbook = new Set(
+    input.playbook.map((lesson) => comparable(tidy(lesson, BRIEF_TEXT_LIMITS.lessons))),
+  );
+  const role = tidy(draft.person.role ?? "", BRIEF_TEXT_LIMITS.headline);
+  return ok({
+    person: {
+      name: tidy(draft.person.name, BRIEF_TEXT_LIMITS.headline) || input.person,
+      company: tidy(draft.person.company, BRIEF_TEXT_LIMITS.headline) || input.company,
+      ...(role === "" ? {} : { role }),
+      headline,
+    },
+    hooks: draft.hooks
+      .map((hook) => ({
+        text: tidy(hook.text, BRIEF_TEXT_LIMITS.hook),
+        source: sourceLabel(hook.source),
+      }))
+      .filter((hook) => hook.text !== "" && labels.has(hook.source))
+      .slice(0, BRIEF_LIMITS.hooks),
+    history: tidyAll(draft.history, BRIEF_TEXT_LIMITS.history, BRIEF_LIMITS.history),
+    angle: tidyAll(draft.angle, BRIEF_TEXT_LIMITS.angle, BRIEF_LIMITS.angle),
+    opener,
+    ask: tidy(draft.ask, BRIEF_TEXT_LIMITS.ask),
+    avoid: tidyAll(draft.avoid, BRIEF_TEXT_LIMITS.avoid, BRIEF_LIMITS.avoid),
+    lessons: tidyAll(
+      draft.lessons.filter((lesson) =>
+        playbook.has(comparable(tidy(lesson, BRIEF_TEXT_LIMITS.lessons))),
+      ),
+      BRIEF_TEXT_LIMITS.lessons,
+      BRIEF_LIMITS.lessons,
+    ),
+  });
 }
 
 function readText(response: MessagesResponse, maxChars: number): Outcome<string> {
@@ -246,13 +454,9 @@ function readText(response: MessagesResponse, maxChars: number): Outcome<string>
 }
 
 function readFollowUp(response: MessagesResponse, now: Date): Outcome<FollowUpDraft> {
-  const call = response.content.find(
-    (block) => block.type === "tool_use" && block.name === FOLLOW_UP_TOOL_NAME,
-  );
-  if (call === undefined) {
-    return fail(`no ${FOLLOW_UP_TOOL_NAME} tool call (stop reason ${response.stop_reason})`);
-  }
-  const parsed = FollowUpToolInputSchema.safeParse(call.input);
+  const call = toolInput(response, FOLLOW_UP_TOOL_NAME);
+  if (!call.ok) return call;
+  const parsed = FollowUpToolInputSchema.safeParse(call.value);
   if (!parsed.success) return fail(`${FOLLOW_UP_TOOL_NAME} input failed the schema`);
   const message = tidy(parsed.data.message, FOLLOW_UP_MESSAGE_MAX_CHARS);
   const note = tidy(parsed.data.note, FOLLOW_UP_NOTE_MAX_CHARS);
@@ -273,13 +477,22 @@ function describeError(error: unknown): string {
 }
 
 export function createClaudeLlm(options: ClaudeLlmOptions): LlmPort {
-  const { client, model, fallback, timeoutMs = DEFAULT_TIMEOUT_MS } = options;
+  const {
+    client,
+    model,
+    briefModel,
+    fallback,
+    timeoutMs: defaultTimeoutMs = DEFAULT_TIMEOUT_MS,
+    followUpTimeoutMs = DEFAULT_FOLLOW_UP_TIMEOUT_MS,
+    briefTimeoutMs = DEFAULT_BRIEF_TIMEOUT_MS,
+  } = options;
 
   async function guarded<T>(
     method: Method,
     request: MessagesRequest,
     read: (response: MessagesResponse) => Outcome<T>,
     useFallback: () => Promise<T>,
+    timeoutMs = defaultTimeoutMs,
   ): Promise<T> {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -318,9 +531,9 @@ export function createClaudeLlm(options: ClaudeLlmOptions): LlmPort {
         {
           model,
           max_tokens: ROUTE_MAX_TOKENS,
+          output_config: { effort: "low" },
           system: ROUTE_SYSTEM,
           tools: [ROUTE_TOOL],
-          tool_choice: { type: "tool", name: ROUTE_TOOL_NAME },
           messages: [{ role: "user", content: routeMessage(transcript, knownPeople) }],
         },
         (response) => readIntent(response, transcript),
@@ -352,13 +565,31 @@ export function createClaudeLlm(options: ClaudeLlmOptions): LlmPort {
         {
           model,
           max_tokens: FOLLOW_UP_MAX_TOKENS,
+          output_config: { effort: "low" },
           system: FOLLOW_UP_SYSTEM,
           tools: [FOLLOW_UP_TOOL],
-          tool_choice: { type: "tool", name: FOLLOW_UP_TOOL_NAME },
           messages: [{ role: "user", content: followUpMessage(input) }],
         },
         (response) => readFollowUp(response, input.now),
         () => fallback.planFollowUp(input),
+        followUpTimeoutMs,
+      );
+    },
+
+    async writeBrief(input) {
+      return guarded(
+        "writeBrief",
+        {
+          model: briefModel,
+          max_tokens: BRIEF_MAX_TOKENS,
+          output_config: { effort: "low" },
+          system: BRIEF_SYSTEM,
+          tools: [BRIEF_TOOL],
+          messages: [{ role: "user", content: briefMessage(input) }],
+        },
+        (response) => readBrief(response, input),
+        () => fallback.writeBrief(input),
+        briefTimeoutMs,
       );
     },
   };

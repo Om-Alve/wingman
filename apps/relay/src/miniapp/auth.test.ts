@@ -12,7 +12,16 @@ import { signInitData, telegramUserJson } from "./testing";
 const NOW = "2026-11-25T10:00:00.000Z";
 const AUTH_DATE = String(Date.parse(NOW) / 1000 - 60);
 const BOT: TelegramConfig = { botToken: TEST_BOT_TOKEN, botUsername: TEST_BOT_USERNAME };
-const FAKE_ADAPTERS = { calendar: "fake", llm: "fake", telegram: "fake", crm: "fake", stt: "fake" };
+const FAKE_ADAPTERS = {
+  calendar: "fake",
+  llm: "fake",
+  telegram: "fake",
+  crm: "fake",
+  stt: "fake",
+  profile: "fake",
+  research: "fake",
+  social: "fake",
+};
 const UNAUTHORIZED = { ok: false, error: "unauthorized" };
 
 let db: Database;
@@ -29,6 +38,7 @@ beforeEach(() => {
     publicUrl: null,
     timeZone: "Asia/Dubai",
     deckUrl: null,
+    researchTimeoutMs: 8_000,
   });
 });
 

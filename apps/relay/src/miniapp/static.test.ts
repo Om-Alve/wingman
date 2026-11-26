@@ -24,6 +24,7 @@ function appFor(miniappDist: string) {
     publicUrl: null,
     timeZone: "Asia/Dubai",
     deckUrl: null,
+    researchTimeoutMs: 8_000,
   });
   return createApp({
     services,

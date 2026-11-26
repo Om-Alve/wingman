@@ -11,7 +11,7 @@ import { createRuleBasedLlm, type LlmPort, type RouteIntentInput } from "../port
 import { type ContactStore, createContactStore } from "../stores/contacts";
 import { createIntroStore, type IntroStore } from "../stores/intros";
 import { createPlanStore, type PlanStore } from "../stores/plans";
-import { ALEX, ELENA, fakeDeps } from "../testing";
+import { ALEX, ELENA, fakeDeps, recordingSession } from "../testing";
 import { createIntentService, type IntentService } from "./service";
 
 const UID = "u_wearer";
@@ -114,7 +114,7 @@ describe("intent service handleUtterance", () => {
     ],
     ["UNKNOWN", "   ", { type: "error", code: "bad_message", message: "Did not catch that" }],
   ])("%s", async (_label, transcript, expected) => {
-    expect(await service().handleUtterance(UID, transcript)).toEqual(expected);
+    expect(await service().handleUtterance(UID, transcript, recordingSession())).toEqual(expected);
     expect(intros.countByRequester(UID)).toBe(0);
   });
 
@@ -128,7 +128,7 @@ describe("intent service handleUtterance", () => {
         return { kind: "LOOKUP", query: "Maya" };
       },
     };
-    expect(await service(llm).handleUtterance(UID, "who is Myra?")).toEqual({
+    expect(await service(llm).handleUtterance(UID, "who is Myra?", recordingSession())).toEqual({
       type: "dossier",
       dossier: MAYA,
     });
@@ -156,25 +156,21 @@ describe("intent service handleUtterance", () => {
         return { kind: "UNKNOWN", transcript };
       },
     };
-    await service(llm).handleUtterance(UID, "hmm");
+    await service(llm).handleUtterance(UID, "hmm", recordingSession());
     expect(counts).toEqual([50]);
   });
 
-  test("BRIEF is not available yet and stores no plan", async () => {
-    const llm: LlmPort = {
-      ...createRuleBasedLlm(),
-      routeIntent: async () => ({
-        kind: "BRIEF",
-        person: "Tim Cook",
-        company: "Apple",
-        goal: "an internship",
-      }),
-    };
-    expect(await service(llm).handleUtterance(UID, "Tim Cook from Apple, internship")).toEqual({
-      type: "error",
-      code: "bad_message",
-      message: "Briefs are not available yet",
-    });
+  test("BRIEF starts a brief on the session, replies nothing, and stores no plan", async () => {
+    const session = recordingSession();
+    const reply = await service().handleUtterance(
+      UID,
+      "Tim Cook from Apple, I want an internship",
+      session,
+    );
+    expect(reply).toBeNull();
+    expect(session.started).toEqual([
+      { kind: "BRIEF", person: "Tim Cook", company: "Apple", goal: "an internship" },
+    ]);
     expect(plans.get(UID, "p_1")).toBeNull();
   });
 
@@ -182,6 +178,7 @@ describe("intent service handleUtterance", () => {
     const reply = await service().handleUtterance(
       UID,
       "Intro Elena from TonX to Alex about Even G2 distribution.",
+      recordingSession(),
     );
     expect(reply).toEqual({ type: "plan", plan: ELENA_TO_ALEX_PLAN });
 
@@ -208,9 +205,9 @@ describe("intent service handleUtterance", () => {
       ...createRuleBasedLlm(),
       draftOptIn: () => Promise.reject(new Error("model overloaded")),
     };
-    await expect(service(llm).handleUtterance(UID, "Intro Elena to Alex")).rejects.toThrow(
-      "model overloaded",
-    );
+    await expect(
+      service(llm).handleUtterance(UID, "Intro Elena to Alex", recordingSession()),
+    ).rejects.toThrow("model overloaded");
     expect(intros.countByRequester(UID)).toBe(0);
     expect(plans.get(UID, "p_1")).toBeNull();
   });
@@ -230,7 +227,7 @@ const SPEC_UTTERANCE = "Great chat with Elena, send her our deck and suggest cof
 
 describe("intent service FOLLOW_UP", () => {
   test("a person with a handle and a named time gets the message, the CRM save, and the hold", async () => {
-    const reply = await service().handleUtterance(UID, SPEC_UTTERANCE);
+    const reply = await service().handleUtterance(UID, SPEC_UTTERANCE, recordingSession());
     const plan: ActionPlan = {
       id: "p_1",
       kind: "FOLLOW_UP",
@@ -263,6 +260,7 @@ describe("intent service FOLLOW_UP", () => {
     const reply = await service().handleUtterance(
       UID,
       "Great chat with Maya, send her our deck and suggest coffee Thursday at 11",
+      recordingSession(),
     );
     expect(reply).toEqual({
       type: "plan",
@@ -288,7 +286,9 @@ describe("intent service FOLLOW_UP", () => {
   });
 
   test("asks without a time get no hold item", async () => {
-    expect(await service().handleUtterance(UID, "Tell Alex thanks for the intro")).toEqual({
+    expect(
+      await service().handleUtterance(UID, "Tell Alex thanks for the intro", recordingSession()),
+    ).toEqual({
       type: "plan",
       plan: {
         id: "p_1",
@@ -324,8 +324,8 @@ describe("intent service FOLLOW_UP", () => {
       startIso: "2026-11-26T07:15:00.000Z",
       endIso: "2026-11-26T08:00:00.000Z",
     });
-    const reply = await service().handleUtterance(UID, SPEC_UTTERANCE);
-    expect(reply.type === "plan" && reply.plan.items[2]).toEqual({
+    const reply = await service().handleUtterance(UID, SPEC_UTTERANCE, recordingSession());
+    expect(reply?.type === "plan" && reply.plan.items[2]).toEqual({
       id: "gcal_hold",
       enabled: false,
       action: { ...THURSDAY_HOLD, free: false },
@@ -333,7 +333,9 @@ describe("intent service FOLLOW_UP", () => {
   });
 
   test("an unknown person is not_found and stores no plan", async () => {
-    expect(await service().handleUtterance(UID, "Follow up with Zed, send the deck")).toEqual({
+    expect(
+      await service().handleUtterance(UID, "Follow up with Zed, send the deck", recordingSession()),
+    ).toEqual({
       type: "error",
       code: "not_found",
       message: 'No match for "Zed"',
@@ -347,7 +349,11 @@ describe("intent service discard", () => {
 
   beforeEach(async () => {
     intents = service();
-    await intents.handleUtterance(UID, "Intro Elena to Alex about Even G2 distribution");
+    await intents.handleUtterance(
+      UID,
+      "Intro Elena to Alex about Even G2 distribution",
+      recordingSession(),
+    );
   });
 
   test("removes the plan and its DRAFT intro", () => {

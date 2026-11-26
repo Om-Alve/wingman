@@ -6,7 +6,7 @@ import { FIXTURE_CONTACTS } from "@backchannel/shared";
 import { parseConfig, RELAY_DIR } from "../src/config.ts";
 import { createClaudeLlm } from "../src/ports/llm-claude.ts";
 
-const PASS_THRESHOLD = 12;
+const PASS_THRESHOLD = 16;
 const ELENA = "Elena Volkova";
 const ALEX = "Alex Chen";
 
@@ -26,6 +26,11 @@ const ROWS = [
   ["Send Elena the G2 one-pager tomorrow", "FOLLOW_UP", [ELENA]],
   ["uh what time does the keynote start", "UNKNOWN", []],
   ["testing testing one two three", "UNKNOWN", []],
+  ["Tim Cook from Apple, I want an internship", "BRIEF", ["Tim Cook", "Apple"]],
+  ["Tim Cook, I'd like to pitch our seed round", "BRIEF", ["Tim Cook", ""]],
+  ["Alina from tonics, I want a Demo Day slot", "BRIEF", [ELENA, "TonX"]],
+  ["Alex Chan at Sequoia, help me pitch our seed round", "BRIEF", [ALEX, "Sequoia"]],
+  ["Tim Cook from Apple", "LOOKUP", ["Tim Cook from Apple"]],
 ];
 
 const rootEnvFile = resolve(RELAY_DIR, "../../.env");
@@ -49,13 +54,19 @@ function fellBack() {
 }
 
 const llm = createClaudeLlm({
-  client: new Anthropic({ apiKey: anthropic.apiKey, maxRetries: 0 }),
+  client: new Anthropic({
+    apiKey: anthropic.apiKey,
+    maxRetries: 0,
+    ...(anthropic.baseUrl === null ? {} : { baseURL: anthropic.baseUrl }),
+  }),
   model: anthropic.model,
+  briefModel: anthropic.briefModel,
   fallback: {
     routeIntent: fellBack,
     draftOptIn: fellBack,
     draftIntro: fellBack,
     planFollowUp: fellBack,
+    writeBrief: fellBack,
   },
 });
 
@@ -63,6 +74,8 @@ const knownPeople = FIXTURE_CONTACTS.map(({ name, company }) => ({ name, company
 
 function peopleOf(intent) {
   switch (intent.kind) {
+    case "BRIEF":
+      return [intent.person, intent.company];
     case "LOOKUP":
       return [intent.query];
     case "WARM_INTRO":
@@ -90,6 +103,11 @@ function median(values) {
   return sorted.length % 2 === 0 ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle];
 }
 
+function p95(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.ceil(sorted.length * 0.95) - 1];
+}
+
 const list = (people) => (people.length === 0 ? "-" : people.join(" + "));
 
 console.log(`llm eval: ${anthropic.model}, ${ROWS.length} utterances\n`);
@@ -100,7 +118,9 @@ for (const [transcript, expectedKind, expectedPeople] of ROWS) {
   latencies.push(result.ms);
   const actualKind = result.error === undefined ? result.value.kind : "FALLBACK";
   const actualPeople = result.error === undefined ? peopleOf(result.value) : [];
-  const ok = actualKind === expectedKind && list(actualPeople) === list(expectedPeople);
+  const goal = result.value?.kind === "BRIEF" ? result.value.goal : null;
+  const ok =
+    actualKind === expectedKind && list(actualPeople) === list(expectedPeople) && goal !== "";
   if (ok) passed++;
   console.log(
     [
@@ -109,6 +129,7 @@ for (const [transcript, expectedKind, expectedPeople] of ROWS) {
       JSON.stringify(transcript).padEnd(70),
       `expected ${expectedKind.padEnd(10)} ${list(expectedPeople).padEnd(28)}`,
       `actual ${actualKind.padEnd(10)} ${list(actualPeople)}`,
+      ...(goal === null ? [] : [`goal ${JSON.stringify(goal)}`]),
     ].join("  "),
   );
 }
@@ -131,6 +152,6 @@ for (const [method, maxChars, run] of drafts) {
 
 console.log(
   `\n${passed}/${ROWS.length} routing rows passed. ` +
-    `Median ${median(latencies)} ms, worst ${Math.max(...latencies)} ms.`,
+    `Median ${median(latencies)} ms, p95 ${p95(latencies)} ms, worst ${Math.max(...latencies)} ms.`,
 );
 process.exit(passed >= PASS_THRESHOLD ? 0 : 1);

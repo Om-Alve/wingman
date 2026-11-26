@@ -8,7 +8,7 @@ import { createContactStore } from "../stores/contacts";
 import { createIntroStore } from "../stores/intros";
 import { createPlanStore } from "../stores/plans";
 import { createTelegramChatStore } from "../stores/telegram-chats";
-import { ALEX, ELENA, fakeDeps } from "../testing";
+import { ALEX, ELENA, fakeDeps, recordingSession } from "../testing";
 import { createFakeCalendar } from "./calendar";
 import { createFakeCrm } from "./crm";
 import {
@@ -79,8 +79,8 @@ test("a target who had not started the bot opens the invite, gets the card, and 
     now: deps.now,
     timeZone: "Asia/Dubai",
     deckUrl: null,
-  }).handleUtterance(UID, "Intro Elena to Alex about G2 distribution");
-  expect(planned.type).toBe("plan");
+  }).handleUtterance(UID, "Intro Elena to Alex about G2 distribution", recordingSession());
+  expect(planned?.type).toBe("plan");
   expect(await execution.execute(UID, "p_1", ["tg_opt_in", "notion_log"])).toEqual({
     type: "executed",
     planId: "p_1",

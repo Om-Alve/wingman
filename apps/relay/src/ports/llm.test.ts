@@ -113,6 +113,75 @@ describe("rule-based LLM routeIntent FOLLOW_UP", () => {
   });
 });
 
+describe("rule-based LLM routeIntent BRIEF", () => {
+  const brief = (person: string, company: string, goal: string): Intent => ({
+    kind: "BRIEF",
+    person,
+    company,
+    goal,
+  });
+
+  test.each<[string, Intent]>([
+    ["Tim Cook from Apple, I want an internship", brief("Tim Cook", "Apple", "an internship")],
+    [
+      "Tim Cook from Apple, I want to get an internship from him.",
+      brief("Tim Cook", "Apple", "get an internship from him"),
+    ],
+    [
+      "tim cook at apple i'd like to pitch our seed round",
+      brief("tim cook", "apple", "pitch our seed round"),
+    ],
+    ["Tim Cook of Apple; I’d like a coffee", brief("Tim Cook", "Apple", "a coffee")],
+    [
+      "Alex Chen at Sequoia: I would like to pitch our seed round",
+      brief("Alex Chen", "Sequoia", "pitch our seed round"),
+    ],
+    ["Elena from TonX. I need a Demo Day slot", brief("Elena", "TonX", "a Demo Day slot")],
+    [
+      "Elena from TonX, I'm trying to get a Demo Day slot",
+      brief("Elena", "TonX", "I'm trying to get a Demo Day slot"),
+    ],
+    [
+      "Elena from TonX, I am trying to get a Demo Day slot",
+      brief("Elena", "TonX", "I am trying to get a Demo Day slot"),
+    ],
+    [
+      "Alex Chen, my goal is to raise our seed round",
+      brief("Alex Chen", "", "raise our seed round"),
+    ],
+    [
+      "Alex Chen: goal is an intro to his partner",
+      brief("Alex Chen", "", "an intro to his partner"),
+    ],
+    [
+      "Satya Nadella from Microsoft help me ask about Copilot jobs",
+      brief("Satya Nadella", "Microsoft", "help me ask about Copilot jobs"),
+    ],
+    [
+      "Tim Cook, prepare me for a chat about hiring",
+      brief("Tim Cook", "", "prepare me for a chat about hiring"),
+    ],
+    ["Tim Cook, I want", { kind: "LOOKUP", query: "Tim Cook, I want" }],
+    ["Tim Cook from Apple", { kind: "LOOKUP", query: "Tim Cook from Apple" }],
+    ["Tim Cook I want an internship", { kind: "LOOKUP", query: "Tim Cook I want an internship" }],
+    [
+      "Intro Elena to Alex about I want a Demo Day slot",
+      {
+        kind: "WARM_INTRO",
+        personA: "Elena",
+        personB: "Alex",
+        context: "I want a Demo Day slot",
+      },
+    ],
+    [
+      "Follow up with Alex, I want to send the deck",
+      { kind: "FOLLOW_UP", person: "Alex", asks: ["I want to send the deck"] },
+    ],
+  ])("%j", async (transcript, expected) => {
+    expect(await llm.routeIntent({ transcript, knownPeople: [] })).toEqual(expected);
+  });
+});
+
 const MAYA: ContactDossier = {
   id: "maya-patel",
   name: "Maya Patel",

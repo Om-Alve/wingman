@@ -68,6 +68,7 @@ beforeEach(() => {
       publicUrl: null,
       timeZone: "Asia/Dubai",
       deckUrl: null,
+      researchTimeoutMs: 8_000,
     },
   );
   pairDevice("demo");
@@ -256,9 +257,9 @@ describe("session when ready", () => {
       [{ type: "error", code: "bad_message", message: "Not available yet" }],
     ],
     [
-      "open_brief",
+      "open_brief of an unknown brief",
       { type: "open_brief", briefId: "brief-elena-volkova" },
-      [{ type: "error", code: "bad_message", message: "Not available yet" }],
+      [{ type: "error", code: "not_found", message: 'No brief with id "brief-elena-volkova"' }],
     ],
   ])("%s", async (_label, message, expected) => {
     const client = await readySession();
@@ -380,6 +381,141 @@ describe("session intents", () => {
     await vi.advanceTimersByTimeAsync(100);
     await Promise.all([first, second]);
     expect(client.sent).toEqual([SLOW, FAST]);
+  });
+});
+
+const TIM_UTTERANCE = "Tim Cook from Apple, I want an internship";
+const ELENA_UTTERANCE = "Elena Volkova from TonX, I want a Demo Day slot";
+
+function kinds(sent: readonly ServerMessage[]): string[] {
+  return sent.map((message) => {
+    switch (message.type) {
+      case "research_progress":
+        return `${message.step} ${message.status}`;
+      case "brief":
+        return `brief ${message.brief.person.name}`;
+      case "dossier":
+        return `dossier ${message.dossier.name}`;
+      case "error":
+        return `error ${message.message}`;
+      default:
+        return message.type;
+    }
+  });
+}
+
+const SIX_STARTED = [
+  "profile started",
+  "playbook started",
+  "people started",
+  "posts started",
+  "web started",
+  "x started",
+];
+
+const SIX_DONE = [
+  "profile done",
+  "playbook done",
+  "people done",
+  "posts done",
+  "web done",
+  "x done",
+];
+
+function storedBriefs(): unknown {
+  return services.db.prepare("SELECT COUNT(*) AS count FROM briefs").get();
+}
+
+describe("session briefs", () => {
+  test("a brief utterance replies nothing itself, then streams progress and the brief", async () => {
+    const client = await readySession();
+    await client.receive({ type: "utterance", text: TIM_UTTERANCE });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(kinds(client.sent)).toEqual([
+      ...SIX_STARTED,
+      ...SIX_DONE,
+      "writing started",
+      "writing done",
+      "brief Tim Cook",
+    ]);
+  });
+
+  test("open_brief returns the stored brief", async () => {
+    const client = await readySession();
+    await client.receive({ type: "utterance", text: TIM_UTTERANCE });
+    await vi.advanceTimersByTimeAsync(0);
+    const sent = client.sent.at(-1);
+    if (sent?.type !== "brief") throw new Error(`expected a brief, got ${sent?.type}`);
+    client.sent.length = 0;
+
+    await client.receive({ type: "open_brief", briefId: sent.brief.id });
+    expect(client.sent).toEqual([sent]);
+  });
+
+  test("a lookup sent during research is answered before the brief", async () => {
+    services.fakes.research?.set({ delayMs: 500 });
+    const client = await readySession();
+    await client.receive({ type: "utterance", text: TIM_UTTERANCE });
+    await vi.advanceTimersByTimeAsync(100);
+    await client.receive({ type: "lookup", query: "Elena" });
+    expect(kinds(client.sent)).toEqual([...SIX_STARTED, "dossier Elena Volkova"]);
+
+    await vi.advanceTimersByTimeAsync(400);
+    expect(kinds(client.sent)).toEqual([
+      ...SIX_STARTED,
+      "dossier Elena Volkova",
+      ...SIX_DONE,
+      "writing started",
+      "writing done",
+      "brief Tim Cook",
+    ]);
+  });
+
+  test("a second brief aborts the first, so only the second brief arrives", async () => {
+    services.fakes.research?.set({ delayMs: 500 });
+    const client = await readySession();
+    await client.receive({ type: "utterance", text: TIM_UTTERANCE });
+    await vi.advanceTimersByTimeAsync(100);
+    await client.receive({ type: "utterance", text: ELENA_UTTERANCE });
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(kinds(client.sent)).toEqual([
+      ...SIX_STARTED,
+      ...SIX_STARTED,
+      ...SIX_DONE,
+      "writing started",
+      "writing done",
+      "brief Elena Volkova",
+    ]);
+    expect(storedBriefs()).toEqual({ count: 1 });
+  });
+
+  test("disposing the session aborts its research and stores nothing", async () => {
+    services.fakes.research?.set({ delayMs: 500 });
+    const client = await readySession();
+    await client.receive({ type: "utterance", text: TIM_UTTERANCE });
+    await vi.advanceTimersByTimeAsync(100);
+    hub.disconnect(client.session);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(kinds(client.sent)).toEqual(SIX_STARTED);
+    expect(storedBriefs()).toEqual({ count: 0 });
+  });
+
+  test("an unexpected failure in the job is logged and sent as Research failed", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    useDeps({
+      briefs: { run: () => Promise.reject(new Error("db locked")), get: () => null },
+    });
+    const client = await readySession();
+    await client.receive({ type: "utterance", text: TIM_UTTERANCE });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(client.sent).toEqual([
+      { type: "error", code: "upstream_failed", message: "Research failed" },
+    ]);
+    expect(logged).toHaveBeenCalledTimes(1);
+    logged.mockRestore();
   });
 });
 

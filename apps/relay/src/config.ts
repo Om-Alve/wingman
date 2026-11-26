@@ -8,7 +8,12 @@ export type TelegramConfig = { botToken: string; botUsername: string };
 
 export type DeepgramConfig = { apiKey: string; model: string };
 
-export type AnthropicConfig = { apiKey: string; model: string };
+export type AnthropicConfig = {
+  apiKey: string;
+  model: string;
+  briefModel: string;
+  baseUrl: string | null;
+};
 
 export type Config = {
   port: number;
@@ -21,6 +26,7 @@ export type Config = {
   miniappDist: string;
   timeZone: string;
   deckUrl: string | null;
+  researchTimeoutMs: number;
 };
 
 export function miniappUrl(publicUrl: string): string {
@@ -55,8 +61,12 @@ const PublicUrlSchema = z.string().transform((raw, ctx) => {
   return url.href.replace(/\/$/, "");
 });
 
-// The fastest current Claude model. It accepts the forced tool choice that intent routing sends.
+// The fastest current Claude model on the public API.
 export const DEFAULT_ANTHROPIC_MODEL = "claude-haiku-5-5";
+
+const ClaudeModelSchema = z.string().regex(/^claude-[a-z0-9.-]+$/, {
+  error: `must be a Claude model id such as ${DEFAULT_ANTHROPIC_MODEL}`,
+});
 
 const EnvSchema = z
   .object({
@@ -101,12 +111,11 @@ const EnvSchema = z
       .string()
       .regex(/^\S+$/, { error: "must not contain whitespace" })
       .optional(),
-    ANTHROPIC_MODEL: z
-      .string()
-      .regex(/^claude-[a-z0-9.-]+$/, {
-        error: `must be a Claude model id such as ${DEFAULT_ANTHROPIC_MODEL}`,
-      })
-      .default(DEFAULT_ANTHROPIC_MODEL),
+    ANTHROPIC_MODEL: ClaudeModelSchema.default(DEFAULT_ANTHROPIC_MODEL),
+    ANTHROPIC_BRIEF_MODEL: ClaudeModelSchema.optional(),
+    ANTHROPIC_BASE_URL: z
+      .url({ protocol: /^https$/, error: "must be an absolute https URL" })
+      .optional(),
     PUBLIC_URL: PublicUrlSchema.optional(),
     MINIAPP_DIST: z
       .string()
@@ -118,6 +127,11 @@ const EnvSchema = z
       .refine(isTimeZone, { error: "must be an IANA time zone such as Asia/Dubai" })
       .default(processTimeZone),
     DECK_URL: z.url({ protocol: /^https$/, error: "must be an absolute https URL" }).optional(),
+    RESEARCH_TIMEOUT_MS: z.coerce
+      .number({ error: "must be an integer" })
+      .int({ error: "must be an integer" })
+      .min(1, { error: "must be a positive number of milliseconds" })
+      .default(8_000),
   })
   .superRefine((env, ctx) => {
     const token = env.TELEGRAM_BOT_TOKEN !== undefined;
@@ -153,10 +167,13 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     DEEPGRAM_MODEL: unlessBlank(env.DEEPGRAM_MODEL),
     ANTHROPIC_API_KEY: unlessBlank(env.ANTHROPIC_API_KEY),
     ANTHROPIC_MODEL: unlessBlank(env.ANTHROPIC_MODEL),
+    ANTHROPIC_BRIEF_MODEL: unlessBlank(env.ANTHROPIC_BRIEF_MODEL),
+    ANTHROPIC_BASE_URL: unlessBlank(env.ANTHROPIC_BASE_URL),
     PUBLIC_URL: unlessBlank(env.PUBLIC_URL),
     MINIAPP_DIST: unlessBlank(env.MINIAPP_DIST),
     DEFAULT_TIME_ZONE: unlessBlank(env.DEFAULT_TIME_ZONE),
     DECK_URL: unlessBlank(env.DECK_URL),
+    RESEARCH_TIMEOUT_MS: unlessBlank(env.RESEARCH_TIMEOUT_MS),
   });
   if (!parsed.success) {
     return {
@@ -171,6 +188,8 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     DEEPGRAM_MODEL: deepgramModel,
     ANTHROPIC_API_KEY: anthropicKey,
     ANTHROPIC_MODEL: anthropicModel,
+    ANTHROPIC_BRIEF_MODEL: briefModel = anthropicModel,
+    ANTHROPIC_BASE_URL: anthropicBaseUrl,
   } = parsed.data;
   return {
     ok: true,
@@ -182,11 +201,19 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
         botToken === undefined || botUsername === undefined ? null : { botToken, botUsername },
       deepgram: deepgramKey === undefined ? null : { apiKey: deepgramKey, model: deepgramModel },
       anthropic:
-        anthropicKey === undefined ? null : { apiKey: anthropicKey, model: anthropicModel },
+        anthropicKey === undefined
+          ? null
+          : {
+              apiKey: anthropicKey,
+              model: anthropicModel,
+              briefModel,
+              baseUrl: anthropicBaseUrl ?? null,
+            },
       publicUrl: parsed.data.PUBLIC_URL ?? null,
       miniappDist: parsed.data.MINIAPP_DIST,
       timeZone: parsed.data.DEFAULT_TIME_ZONE,
       deckUrl: parsed.data.DECK_URL ?? null,
+      researchTimeoutMs: parsed.data.RESEARCH_TIMEOUT_MS,
     },
   };
 }

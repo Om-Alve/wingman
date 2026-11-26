@@ -75,7 +75,11 @@ server.listen(config.port, () => {
   }
   console.log(`[relay] stt adapter: ${services.adapterModes.stt}`);
   console.log(
-    `[relay] llm adapter: ${config.anthropic === null ? "fake" : `live (${config.anthropic.model})`}`,
+    `[relay] llm adapter: ${config.anthropic === null ? "fake" : `live (${config.anthropic.model}, briefs ${config.anthropic.briefModel})`}`,
+  );
+  const { profile, research, social } = services.adapterModes;
+  console.log(
+    `[relay] research adapters: profile ${profile}, research ${research}, social ${social}`,
   );
   startTelegram();
 });

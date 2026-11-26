@@ -95,4 +95,16 @@ export const MIGRATIONS: readonly Migration[] = [
     id: 6,
     sql: "ALTER TABLE plans ADD COLUMN contact_id TEXT;",
   },
+  {
+    id: 7,
+    sql: `
+      CREATE TABLE briefs (
+        id TEXT PRIMARY KEY,
+        uid TEXT NOT NULL,
+        brief_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX briefs_uid ON briefs (uid);
+    `,
+  },
 ];

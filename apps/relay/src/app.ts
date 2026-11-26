@@ -4,6 +4,7 @@ import { cors } from "hono/cors";
 import { z } from "zod";
 import type { TelegramConfig } from "./config";
 import { registerFollowUpDevRoutes } from "./dev/follow-up-routes";
+import { registerResearchDevRoutes } from "./dev/research-routes";
 import { seedDemo } from "./dev/seed";
 import { createMiniappApi } from "./miniapp/api";
 import { miniappStaticHandler } from "./miniapp/static";
@@ -102,6 +103,7 @@ export function createApp({
   }
 
   if (devRoutes) registerFollowUpDevRoutes(app, services);
+  if (devRoutes) registerResearchDevRoutes(app, services);
 
   app.route(
     "/",

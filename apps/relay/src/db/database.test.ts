@@ -35,6 +35,7 @@ describe("openDatabase", () => {
   test.each([":memory:", "file"])("migrates %s to the current schema", (kind) => {
     const db = open(kind === "file" ? tempDbPath() : ":memory:");
     expect(tableNames(db)).toEqual([
+      "briefs",
       "contacts",
       "devices",
       "intros",
@@ -44,7 +45,7 @@ describe("openDatabase", () => {
       "telegram_chats",
       "users",
     ]);
-    expect(appliedMigrationIds(db)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(appliedMigrationIds(db)).toEqual([1, 2, 3, 4, 5, 6, 7]);
   });
 
   test("enables foreign keys", () => {
@@ -68,9 +69,9 @@ describe("openDatabase", () => {
     first.close();
 
     const second = open(path);
-    expect(appliedMigrationIds(second)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(appliedMigrationIds(second)).toEqual([1, 2, 3, 4, 5, 6, 7]);
     expect(second.prepare("SELECT COUNT(*) AS count FROM schema_migrations").get()).toEqual({
-      count: 6,
+      count: 7,
     });
     expect(second.prepare("SELECT id FROM contacts").all()).toEqual([{ id: "c1" }]);
   });

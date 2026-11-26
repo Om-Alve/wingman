@@ -14,6 +14,7 @@ export function sessionDeps(
     intents: services.intents,
     execution,
     stt: services.stt,
+    briefs: services.briefs,
     radar: (uid) => buildRadar(services, uid, services.now()),
   };
 }

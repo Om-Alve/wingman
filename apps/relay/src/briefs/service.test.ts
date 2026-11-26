@@ -1,0 +1,381 @@
+import type { Brief, ResearchStep, ServerMessage } from "@backchannel/shared";
+import { afterEach, beforeEach, describe, expect, type MockInstance, test, vi } from "vitest";
+import { openDatabase } from "../db/database";
+import { createRuleBasedLlm, type LlmPort } from "../ports/llm";
+import {
+  createFakeProfile,
+  createFakeResearch,
+  createFakeSocial,
+  createResearchScript,
+  type Finding,
+  type ResearchScriptControl,
+} from "../ports/research";
+import { type BriefStore, createBriefStore } from "../stores/briefs";
+import { type ContactStore, createContactStore } from "../stores/contacts";
+import { ELENA, fakeDeps, TIM_PAGE, TIM_POST, TIM_PROFILE_FINDING, TIM_TWEET } from "../testing";
+import type { BriefDraft } from "./draft";
+import {
+  type BriefIntent,
+  type CoverageCounts,
+  coverageOf,
+  createBriefService,
+  sourcesOf,
+} from "./service";
+
+const UID = "u_wearer";
+const NOW = "2026-11-26T09:30:00.000Z";
+const TIMEOUT_MS = 700;
+const TIM: BriefIntent = {
+  kind: "BRIEF",
+  person: "Tim Cook",
+  company: "Apple",
+  goal: "an internship",
+};
+const SOURCE_STEPS = ["profile", "playbook", "people", "posts", "web", "x"] as const;
+
+const STARTED: ServerMessage[] = [
+  { type: "research_progress", step: "profile", status: "started", detail: "Reading your profile" },
+  {
+    type: "research_progress",
+    step: "playbook",
+    status: "started",
+    detail: "Reading your playbook",
+  },
+  { type: "research_progress", step: "people", status: "started", detail: "Finding their profile" },
+  { type: "research_progress", step: "posts", status: "started", detail: "Reading their posts" },
+  { type: "research_progress", step: "web", status: "started", detail: "Searching the web" },
+  { type: "research_progress", step: "x", status: "started", detail: "Checking X" },
+];
+
+const TIM_DONE: ServerMessage[] = [
+  { type: "research_progress", step: "profile", status: "done", detail: "Profile loaded" },
+  { type: "research_progress", step: "playbook", status: "done", detail: "2 lessons" },
+  { type: "research_progress", step: "people", status: "done", detail: "LinkedIn profile found" },
+  { type: "research_progress", step: "posts", status: "done", detail: "2 recent posts" },
+  { type: "research_progress", step: "web", status: "done", detail: "1 page" },
+  { type: "research_progress", step: "x", status: "done", detail: "2 posts on X" },
+];
+
+const WRITING: ServerMessage[] = [
+  { type: "research_progress", step: "writing", status: "started", detail: "Writing your brief" },
+  { type: "research_progress", step: "writing", status: "done", detail: "Brief ready" },
+];
+
+let script: ResearchScriptControl;
+let contacts: ContactStore;
+let store: BriefStore;
+let warn: MockInstance<typeof console.warn>;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  const db = openDatabase(":memory:");
+  const deps = fakeDeps(NOW);
+  script = createResearchScript();
+  contacts = createContactStore(db, deps);
+  contacts.upsert(UID, ELENA);
+  store = createBriefStore(db);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+function service(llm: LlmPort = createRuleBasedLlm()) {
+  return createBriefService({
+    profile: createFakeProfile(script),
+    research: createFakeResearch(script),
+    social: createFakeSocial(script),
+    llm,
+    contacts,
+    briefs: store,
+    now: () => new Date(NOW),
+    newId: () => "brief_1",
+    timeouts: { sourceMs: TIMEOUT_MS },
+  });
+}
+
+function start(intent: BriefIntent = TIM, llm?: LlmPort) {
+  const sent: ServerMessage[] = [];
+  const controller = new AbortController();
+  const briefs = service(llm);
+  const done = briefs.run(UID, intent, (message) => sent.push(message), controller.signal);
+  return { sent, done, controller, briefs };
+}
+
+function progressOf(sent: readonly ServerMessage[], step: ResearchStep) {
+  return sent.flatMap((message) =>
+    message.type === "research_progress" && message.step === step
+      ? [`${message.status}: ${message.detail}`]
+      : [],
+  );
+}
+
+function briefOf(sent: readonly ServerMessage[]): Brief | undefined {
+  const last = sent.at(-1);
+  return last?.type === "brief" ? last.brief : undefined;
+}
+
+describe("brief service run", () => {
+  test("starts all six sources at once, reports each, writes, then sends and stores the brief", async () => {
+    const { sent, done, briefs } = start();
+    expect(sent).toEqual(STARTED);
+    await done;
+
+    expect(sent.slice(0, -1)).toEqual([...STARTED, ...TIM_DONE, ...WRITING]);
+    const brief = briefOf(sent);
+    expect(brief).toMatchObject({
+      id: "brief_1",
+      person: { name: "Tim Cook", company: "Apple", headline: "CEO of Apple" },
+      goal: "an internship",
+      ask: "Could we talk about an internship?",
+      lessons: [
+        "Lead with something you built, not your resume.",
+        "Ask one specific question before you make the ask.",
+      ],
+      coverage: "rich",
+      createdAt: NOW,
+    });
+    expect(brief?.hooks.map((hook) => hook.source)).toEqual([
+      "X, Nov 21",
+      "LinkedIn, Nov 18",
+      "X, Nov 10",
+      "LinkedIn, Nov 4",
+    ]);
+    expect(brief?.sources.map((source) => source.url)).toEqual([
+      "https://www.linkedin.com/in/tim-cook-apple",
+      "https://x.com/tim_cook/status/1991000000000000001",
+      "https://www.linkedin.com/posts/tim-cook-apple_swift-student-challenge-activity-7401",
+      "https://x.com/tim_cook/status/1988000000000000002",
+      "https://www.linkedin.com/posts/tim-cook-apple_developer-academy-activity-7398",
+      "https://news.example.com/2026/10/tim-cook-early-career-engineers",
+    ]);
+    expect(briefs.get(UID, "brief_1")).toEqual(brief);
+    expect(briefs.get("u_other", "brief_1")).toBeNull();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  test("passes the wearer's own record of the person to the writer", async () => {
+    const { sent, done } = start({
+      kind: "BRIEF",
+      person: "Elena Volkova",
+      company: "TonX",
+      goal: "a Demo Day slot",
+    });
+    await done;
+    expect(briefOf(sent)?.history).toEqual([
+      'TG Nov 2: "Let\'s sync in Dubai on G2 apps"',
+      "Prefers Telegram over email",
+    ]);
+  });
+
+  test("failing sources report Unavailable and the brief is written from the rest", async () => {
+    script.set({ fail: ["posts", "x"] });
+    const { sent, done } = start();
+    await done;
+
+    expect([progressOf(sent, "posts"), progressOf(sent, "x")]).toEqual([
+      ["started: Reading their posts", "failed: Unavailable"],
+      ["started: Checking X", "failed: Unavailable"],
+    ]);
+    expect(briefOf(sent)).toMatchObject({
+      coverage: "partial",
+      hooks: [expect.objectContaining({ source: "Interview, Oct 2" })],
+    });
+    expect(warn.mock.calls).toEqual([
+      ["[relay] research source failed: Error"],
+      ["[relay] research source failed: Error"],
+    ]);
+  });
+
+  test("a hanging source reports Timed out after the source timeout and the brief still arrives", async () => {
+    script.set({ hang: ["people"] });
+    const { sent, done } = start();
+    await vi.advanceTimersByTimeAsync(TIMEOUT_MS - 1);
+    expect(progressOf(sent, "people")).toEqual(["started: Finding their profile"]);
+    expect(briefOf(sent)).toBeUndefined();
+
+    await vi.advanceTimersByTimeAsync(1);
+    await done;
+    expect(progressOf(sent, "people")).toEqual([
+      "started: Finding their profile",
+      "failed: Timed out",
+    ]);
+    expect(briefOf(sent)).toMatchObject({
+      person: { name: "Tim Cook", company: "Apple", headline: "Tim Cook at Apple" },
+      coverage: "partial",
+    });
+  });
+
+  test("a missing profile and playbook still yield a brief", async () => {
+    script.set({ fail: ["profile"], hang: ["playbook"] });
+    const { sent, done } = start();
+    await vi.advanceTimersByTimeAsync(TIMEOUT_MS);
+    await done;
+    expect([progressOf(sent, "profile"), progressOf(sent, "playbook")]).toEqual([
+      ["started: Reading your profile", "failed: Unavailable"],
+      ["started: Reading your playbook", "failed: Timed out"],
+    ]);
+    expect(briefOf(sent)).toMatchObject({
+      angle: ["Add your profile in Notion for a tailored angle"],
+      lessons: [],
+      coverage: "rich",
+    });
+  });
+
+  test("someone with no public footprint gets a thin brief with no hooks or sources", async () => {
+    const { sent, done } = start({
+      kind: "BRIEF",
+      person: "Zed Nobody",
+      company: "Nowhere",
+      goal: "to say hello",
+    });
+    await done;
+    expect(sent.filter((message) => message.type === "research_progress").slice(6, 12)).toEqual([
+      { type: "research_progress", step: "profile", status: "done", detail: "Profile loaded" },
+      { type: "research_progress", step: "playbook", status: "done", detail: "2 lessons" },
+      { type: "research_progress", step: "people", status: "done", detail: "No profile found" },
+      { type: "research_progress", step: "posts", status: "done", detail: "No posts found" },
+      { type: "research_progress", step: "web", status: "done", detail: "No pages found" },
+      { type: "research_progress", step: "x", status: "done", detail: "No posts on X" },
+    ]);
+    expect(briefOf(sent)).toMatchObject({
+      person: { headline: "Zed Nobody at Nowhere" },
+      hooks: [],
+      sources: [],
+      opener: "Hi Zed, I'm Demo.",
+      coverage: "thin",
+    });
+  });
+
+  test("an abort while sources run sends nothing more and stores nothing", async () => {
+    script.set({ delayMs: 300 });
+    const { sent, done, controller, briefs } = start();
+    await vi.advanceTimersByTimeAsync(100);
+    controller.abort();
+    await vi.advanceTimersByTimeAsync(5_000);
+    await done;
+    expect(sent).toEqual(STARTED);
+    expect(briefs.get(UID, "brief_1")).toBeNull();
+  });
+
+  test("an abort while the brief is written sends nothing more and stores nothing", async () => {
+    let finish: (draft: BriefDraft) => void = () => undefined;
+    const llm: LlmPort = {
+      ...createRuleBasedLlm(),
+      writeBrief: () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    };
+    const { sent, done, controller, briefs } = start(TIM, llm);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent.at(-1)).toEqual(WRITING[0]);
+
+    controller.abort();
+    finish(
+      await createRuleBasedLlm().writeBrief({
+        person: "Tim Cook",
+        company: "Apple",
+        goal: "",
+        today: "2026-11-26",
+        profile: null,
+        playbook: [],
+        record: null,
+        personFinding: null,
+        posts: [],
+        web: [],
+        social: [],
+      }),
+    );
+    await done;
+    expect(sent).toEqual([...STARTED, ...TIM_DONE, WRITING[0]]);
+    expect(briefs.get(UID, "brief_1")).toBeNull();
+  });
+
+  test("an already aborted signal starts nothing", async () => {
+    const sent: ServerMessage[] = [];
+    const controller = new AbortController();
+    controller.abort();
+    await service().run(UID, TIM, (message) => sent.push(message), controller.signal);
+    expect(sent).toEqual([]);
+  });
+
+  test.each(SOURCE_STEPS)("a failing %s source never rejects the pipeline", async (step) => {
+    script.set({ fail: [step] });
+    const { sent, done } = start();
+    await expect(done).resolves.toBeUndefined();
+    expect(progressOf(sent, step).at(-1)).toBe("failed: Unavailable");
+    expect(briefOf(sent)?.id).toBe("brief_1");
+  });
+});
+
+describe("coverageOf", () => {
+  test.each<[CoverageCounts, string]>([
+    [{ person: true, postsAndSocial: 2, web: 1 }, "rich"],
+    [{ person: true, postsAndSocial: 5, web: 3 }, "rich"],
+    [{ person: true, postsAndSocial: 1, web: 1 }, "partial"],
+    [{ person: true, postsAndSocial: 2, web: 0 }, "partial"],
+    [{ person: true, postsAndSocial: 0, web: 0 }, "partial"],
+    [{ person: false, postsAndSocial: 0, web: 0 }, "thin"],
+    [{ person: false, postsAndSocial: 1, web: 0 }, "thin"],
+    [{ person: false, postsAndSocial: 0, web: 1 }, "thin"],
+    [{ person: false, postsAndSocial: 1, web: 1 }, "partial"],
+    [{ person: false, postsAndSocial: 4, web: 2 }, "partial"],
+  ])("%j is %s", (counts, expected) => {
+    expect(coverageOf(counts)).toBe(expected);
+  });
+});
+
+describe("sourcesOf", () => {
+  const finding = (n: number, publishedAt?: string): Finding => ({
+    title: `Page ${n}`,
+    url: `https://example.com/${n}`,
+    text: "Text.",
+    label: `Label ${n}`,
+    ...(publishedAt === undefined ? {} : { publishedAt }),
+  });
+
+  test("puts the person first, then newest first, with undated pages last", () => {
+    expect(sourcesOf(TIM_PROFILE_FINDING, [TIM_PAGE, finding(1), TIM_POST, TIM_TWEET])).toEqual([
+      { title: "Tim Cook | LinkedIn", url: "https://www.linkedin.com/in/tim" },
+      { title: "Tim Cook on X", url: "https://x.com/tim_cook/status/1" },
+      {
+        title: "Tim Cook on LinkedIn: Swift Student Challenge",
+        url: "https://www.linkedin.com/posts/tim-1",
+      },
+      { title: "Tim Cook on early-career engineers", url: "https://news.example.com/tim" },
+      { title: "Page 1", url: "https://example.com/1" },
+    ]);
+  });
+
+  test("drops repeated urls, keeping the first, and keeps at most 8", () => {
+    const repeated = {
+      ...TIM_PROFILE_FINDING.finding,
+      title: "Tim again",
+      publishedAt: "2026-11-30",
+    };
+    const many = Array.from({ length: 10 }, (_, n) => finding(n, `2026-11-${10 + n}`));
+    expect(sourcesOf(TIM_PROFILE_FINDING, [repeated, finding(9, "2026-12-01"), ...many])).toEqual([
+      { title: "Tim Cook | LinkedIn", url: "https://www.linkedin.com/in/tim" },
+      { title: "Page 9", url: "https://example.com/9" },
+      { title: "Page 8", url: "https://example.com/8" },
+      { title: "Page 7", url: "https://example.com/7" },
+      { title: "Page 6", url: "https://example.com/6" },
+      { title: "Page 5", url: "https://example.com/5" },
+      { title: "Page 4", url: "https://example.com/4" },
+      { title: "Page 3", url: "https://example.com/3" },
+    ]);
+  });
+
+  test("without a person finding it starts with the newest page", () => {
+    expect(sourcesOf(null, [TIM_PAGE, TIM_POST])).toEqual([
+      {
+        title: "Tim Cook on LinkedIn: Swift Student Challenge",
+        url: "https://www.linkedin.com/posts/tim-1",
+      },
+      { title: "Tim Cook on early-career engineers", url: "https://news.example.com/tim" },
+    ]);
+  });
+});

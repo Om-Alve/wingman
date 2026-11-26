@@ -1,6 +1,8 @@
 import type { Intent } from "@backchannel/shared";
 import { afterEach, beforeEach, describe, expect, type MockInstance, test, vi } from "vitest";
-import { ALEX, ELENA } from "../testing";
+import { type BriefDraft, writeBriefByRules } from "../briefs/draft";
+import { ALEX, ELENA, TIM_BRIEF_INPUT } from "../testing";
+import { tidy } from "../text";
 import {
   createRuleBasedLlm,
   type FollowUpDraft,
@@ -12,10 +14,10 @@ import {
   type MessagesClient,
   type MessagesRequest,
   type MessagesResponse,
-  tidy,
 } from "./llm-claude";
 
 const MODEL = "claude-haiku-5-5";
+const BRIEF_MODEL = "claude-opus-5-5";
 
 const KNOWN: KnownPerson[] = [
   { name: "Alex Chen", company: "Sequoia" },
@@ -55,7 +57,12 @@ function textReply(text: string): MessagesResponse {
 }
 
 function claude(client: MessagesClient) {
-  return createClaudeLlm({ client, model: MODEL, fallback: createRuleBasedLlm() });
+  return createClaudeLlm({
+    client,
+    model: MODEL,
+    briefModel: BRIEF_MODEL,
+    fallback: createRuleBasedLlm(),
+  });
 }
 
 let warn: MockInstance<typeof console.warn>;
@@ -70,7 +77,7 @@ afterEach(() => {
 });
 
 describe("Claude routeIntent request", () => {
-  test("forces the route_intent tool and sends the known people and the transcript", async () => {
+  test("asks for the route_intent tool without forcing it and sends the known people and the transcript", async () => {
     const client = answering(toolCall({ kind: "LOOKUP", query: "Elena Volkova" }));
     await claude(client).routeIntent({ transcript: "Alina from tonics", knownPeople: KNOWN });
 
@@ -78,8 +85,12 @@ describe("Claude routeIntent request", () => {
     const [call] = client.calls;
     const request = call?.request;
     expect(request?.model).toBe("claude-haiku-5-5");
-    expect(request?.max_tokens).toBe(300);
-    expect(request?.tool_choice).toEqual({ type: "tool", name: "route_intent" });
+    expect(request?.max_tokens).toBe(1000);
+    expect(request?.output_config).toEqual({ effort: "low" });
+    expect(request?.tool_choice).toBeUndefined();
+    expect(request?.system).toContain(
+      "Always answer by calling the route_intent tool exactly once. Never answer in plain text.",
+    );
     expect(request?.tools).toEqual([expect.objectContaining({ name: "route_intent" })]);
     expect(request?.messages).toEqual([
       {
@@ -88,7 +99,9 @@ describe("Claude routeIntent request", () => {
           "Known people:\n- Alex Chen, Sequoia\n- Elena Volkova, TonX\n\nTranscript: Alina from tonics",
       },
     ]);
-    expect("temperature" in (request ?? {})).toBe(false);
+    expect(["temperature", "top_p", "thinking"].filter((key) => key in (request ?? {}))).toEqual(
+      [],
+    );
   });
 
   test("says so when the wearer has no known people", async () => {
@@ -99,14 +112,14 @@ describe("Claude routeIntent request", () => {
     ]);
   });
 
-  test("the tool schema names the four kinds", async () => {
+  test("the tool schema names the five kinds", async () => {
     const client = answering(toolCall({ kind: "LOOKUP", query: "Alex Chen" }));
     await claude(client).routeIntent({ transcript: "Check Alex", knownPeople: KNOWN });
     const tool = client.calls[0]?.request.tools?.[0];
     expect(tool !== undefined && "input_schema" in tool && tool.input_schema).toMatchObject({
       type: "object",
       required: ["kind"],
-      properties: { kind: { enum: ["LOOKUP", "WARM_INTRO", "FOLLOW_UP", "UNKNOWN"] } },
+      properties: { kind: { enum: ["BRIEF", "LOOKUP", "WARM_INTRO", "FOLLOW_UP", "UNKNOWN"] } },
     });
   });
 });
@@ -132,6 +145,16 @@ describe("Claude routeIntent parsing", () => {
       "UNKNOWN, with the original transcript",
       { kind: "UNKNOWN" },
       { kind: "UNKNOWN", transcript: "  what time is lunch  " },
+    ],
+    [
+      "BRIEF",
+      { kind: "BRIEF", person: "Tim Cook", company: "Apple", goal: "an internship" },
+      { kind: "BRIEF", person: "Tim Cook", company: "Apple", goal: "an internship" },
+    ],
+    [
+      "BRIEF without a company",
+      { kind: "BRIEF", person: "Tim Cook", goal: "pitch our seed round" },
+      { kind: "BRIEF", person: "Tim Cook", company: "", goal: "pitch our seed round" },
     ],
     [
       "LOOKUP, dropping fields of other kinds",
@@ -212,6 +235,7 @@ describe("Claude routeIntent fallback", () => {
     const llm = createClaudeLlm({
       client,
       model: MODEL,
+      briefModel: BRIEF_MODEL,
       fallback: createRuleBasedLlm(),
       timeoutMs: 1_500,
     });
@@ -414,15 +438,19 @@ describe("Claude planFollowUp", () => {
     };
   }
 
-  test("forces the plan_follow_up tool and sends the person, the asks, the deck, and local now", async () => {
+  test("asks for the plan_follow_up tool and sends the person, the asks, the deck, and local now", async () => {
     const client = answering(followUpCall({ message: "Hi Elena", note: "deck", meeting: MEETING }));
     await claude(client).planFollowUp(INPUT);
 
     expect(client.calls).toHaveLength(1);
     const request = client.calls[0]?.request;
     expect(request?.model).toBe("claude-haiku-5-5");
-    expect(request?.max_tokens).toBe(600);
-    expect(request?.tool_choice).toEqual({ type: "tool", name: "plan_follow_up" });
+    expect(request?.max_tokens).toBe(2000);
+    expect(request?.output_config).toEqual({ effort: "low" });
+    expect(request?.tool_choice).toBeUndefined();
+    expect(request?.system).toContain(
+      "Always answer by calling the plan_follow_up tool exactly once. Never answer in plain text.",
+    );
     const tool = request?.tools?.[0];
     expect(tool !== undefined && "input_schema" in tool && tool.input_schema).toMatchObject({
       type: "object",
@@ -556,5 +584,307 @@ describe("Claude planFollowUp", () => {
   ])("%s falls back to the rules", async (_label, client, warning) => {
     expect(await claude(client).planFollowUp(INPUT)).toEqual(RULES_DRAFT);
     expect(warn.mock.calls).toEqual([[warning]]);
+  });
+});
+
+describe("Claude writeBrief", () => {
+  const RULES_BRIEF = writeBriefByRules(TIM_BRIEF_INPUT);
+
+  function briefCall(input: unknown): MessagesResponse {
+    return {
+      stop_reason: "tool_use",
+      content: [
+        { type: "text", text: "Here is the brief." },
+        { type: "tool_use", name: "write_brief", input },
+      ],
+    };
+  }
+
+  const VALID = {
+    person: {
+      name: "Tim Cook",
+      company: "Apple",
+      role: "CEO",
+      headline: "CEO of Apple since 2011",
+    },
+    hooks: [{ text: "Said interns asked the hardest questions", source: "X, Nov 21" }],
+    history: ['Email Oct 1: "Thanks for the note"'],
+    angle: ["You built StudyLoop with 1,200 weekly users; he wants builders"],
+    opener: "Tim, your intern post stuck with me. I built StudyLoop.",
+    ask: "Could I apply for a software internship at Apple?",
+    avoid: ["Do not lead with your resume"],
+    lessons: ["Lead with something you built."],
+  };
+
+  test("sends one request to the brief model with the profile, every finding label, the record, and the playbook", async () => {
+    const client = answering(briefCall(VALID));
+    await claude(client).writeBrief(TIM_BRIEF_INPUT);
+
+    expect(client.calls).toHaveLength(1);
+    const request = client.calls[0]?.request;
+    expect(request?.model).toBe("claude-opus-5-5");
+    expect(request?.max_tokens).toBe(4000);
+    expect(request?.output_config).toEqual({ effort: "low" });
+    expect(request?.tool_choice).toBeUndefined();
+    expect(request?.tools).toEqual([expect.objectContaining({ name: "write_brief" })]);
+    expect(request?.system).toContain(
+      "Always answer by calling the write_brief tool exactly once. Never answer in plain text.",
+    );
+    expect(request?.system).toContain(
+      "Never state anything about the wearer that the profile does not say.",
+    );
+    expect(request?.system).toContain("Nothing may be invented.");
+    expect(request?.messages).toEqual([
+      {
+        role: "user",
+        content: [
+          "Today: 2026-11-26",
+          "",
+          "Wearer: Demo Wearer",
+          "Wearer profile:",
+          "Student who writes Swift. Built StudyLoop with 1,200 weekly users. Interned at Mintline.",
+          "",
+          "Goal: an internship",
+          "Person: Tim Cook",
+          "Company: Apple",
+          "",
+          "Professional profile:",
+          "CEO of Apple",
+          '- Label "LinkedIn profile". Tim Cook | LinkedIn: Tim Cook is the CEO of Apple.',
+          "",
+          "Recent posts:",
+          '- Label "LinkedIn, Nov 4", dated 2026-11-04. Tim Cook on LinkedIn: Detroit: Students in Detroit showed me apps for their neighborhoods.',
+          '- Label "LinkedIn, Nov 18", dated 2026-11-18. Tim Cook on LinkedIn: Swift Student Challenge: Congratulations to the Swift Student Challenge winners. Keep building.',
+          "",
+          "Posts on X:",
+          '- Label "X, Nov 21", dated 2026-11-21. Tim Cook on X: Our interns asked the hardest questions! That is what we hope for.',
+          "",
+          "Web pages:",
+          '- Label "Interview, Oct 2", dated 2026-10-02. Tim Cook on early-career engineers: Cook said shipping matters more than a perfect resume. He wants builders.',
+          "",
+          "The wearer's own record of this person:",
+          '- Last touchpoint: Email Oct 1: "Thanks for the note"',
+          "- Note: Met at WWDC",
+          "",
+          "Playbook:",
+          "- Lead with something you built.",
+          "- Ask one specific question first.",
+          "- Bring numbers.",
+        ].join("\n"),
+      },
+    ]);
+  });
+
+  test("says so when there is no profile, research, record, or playbook", async () => {
+    const client = answering(briefCall(VALID));
+    await claude(client).writeBrief({
+      ...TIM_BRIEF_INPUT,
+      company: "",
+      goal: "",
+      profile: null,
+      playbook: [],
+      record: null,
+      personFinding: null,
+      posts: [],
+      web: [],
+      social: [],
+    });
+    expect(client.calls[0]?.request.messages[0]?.content).toBe(
+      [
+        "Today: 2026-11-26",
+        "",
+        "Wearer profile: (none)",
+        "",
+        "Goal: (none stated)",
+        "Person: Tim Cook",
+        "Company: (not named)",
+        "",
+        "Professional profile:",
+        "(none)",
+        "",
+        "Recent posts:",
+        "(none)",
+        "",
+        "Posts on X:",
+        "(none)",
+        "",
+        "Web pages:",
+        "(none)",
+        "",
+        "The wearer's own record of this person:",
+        "(none)",
+        "",
+        "Playbook:",
+        "(none)",
+      ].join("\n"),
+    );
+  });
+
+  test("a valid tool call is tidied; hooks need a known label and lessons a playbook line", async () => {
+    const draft = await claude(
+      answering(
+        briefCall({
+          person: { name: " Tim  Cook ", company: "Apple", role: "  ", headline: '"CEO of Apple"' },
+          hooks: [
+            { text: "  Said interns asked\nthe hardest questions ", source: "[X, Nov 21]" },
+            { text: "Loves the iPhone", source: "Wikipedia" },
+            { text: "   ", source: "LinkedIn, Nov 18" },
+          ],
+          history: ["  ", "Emailed in October"],
+          angle: ["You built StudyLoop;\n\nhe wants builders"],
+          opener: "  Hi Tim.  ",
+          ask: "\u201cCould I apply?\u201d",
+          avoid: [],
+          lessons: ["Bring numbers", "Always smile."],
+        }),
+      ),
+    ).writeBrief(TIM_BRIEF_INPUT);
+
+    expect(draft).toEqual<BriefDraft>({
+      person: { name: "Tim Cook", company: "Apple", headline: "CEO of Apple" },
+      hooks: [{ text: "Said interns asked the hardest questions", source: "X, Nov 21" }],
+      history: ["Emailed in October"],
+      angle: ["You built StudyLoop; he wants builders"],
+      opener: "Hi Tim.",
+      ask: "Could I apply?",
+      avoid: [],
+      lessons: ["Bring numbers"],
+    });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  test("keeps the role when given and falls back to the input's name and company when blank", async () => {
+    const draft = await claude(
+      answering(briefCall({ ...VALID, person: { ...VALID.person, name: "", company: "" } })),
+    ).writeBrief(TIM_BRIEF_INPUT);
+    expect(draft.person).toEqual({
+      name: "Tim Cook",
+      company: "Apple",
+      role: "CEO",
+      headline: "CEO of Apple since 2011",
+    });
+  });
+
+  test("lists are cut to the lens limits and long lines to their character limits", async () => {
+    const hook = { text: "Said interns asked the hardest questions", source: "X, Nov 21" };
+    const draft = await claude(
+      answering(
+        briefCall({
+          ...VALID,
+          person: { ...VALID.person, headline: "word ".repeat(30) },
+          hooks: Array.from({ length: 6 }, () => hook),
+          history: ["a", "b", "c", "d"],
+          angle: ["one", "two", "three", "four", "five"],
+          opener: "word ".repeat(50),
+          avoid: ["x", "y", "z"],
+          lessons: [
+            "Lead with something you built.",
+            "Ask one specific question first.",
+            "Bring numbers.",
+          ],
+        }),
+      ),
+    ).writeBrief(TIM_BRIEF_INPUT);
+
+    expect({
+      hooks: draft.hooks.length,
+      history: draft.history,
+      angle: draft.angle,
+      avoid: draft.avoid,
+      lessons: draft.lessons,
+      headline: draft.person.headline.length,
+      opener: draft.opener.length,
+    }).toEqual({
+      hooks: 4,
+      history: ["a", "b", "c"],
+      angle: ["one", "two", "three"],
+      avoid: ["x", "y"],
+      lessons: ["Lead with something you built.", "Ask one specific question first."],
+      headline: 77,
+      opener: 157,
+    });
+  });
+
+  test.each<[string, MessagesClient, string]>([
+    [
+      "an API error",
+      fakeClient(() => Promise.reject(new Error("boom"))),
+      "[relay] llm writeBrief fell back to rules: request failed: Error",
+    ],
+    [
+      "no tool call",
+      answering(textReply("Tim Cook is the CEO of Apple.")),
+      "[relay] llm writeBrief fell back to rules: no write_brief tool call (stop reason end_turn)",
+    ],
+    [
+      "hooks of the wrong shape",
+      answering(briefCall({ ...VALID, hooks: ["Said interns asked hard questions"] })),
+      "[relay] llm writeBrief fell back to rules: write_brief input failed the schema",
+    ],
+    [
+      "a missing opener",
+      answering(briefCall({ ...VALID, opener: undefined })),
+      "[relay] llm writeBrief fell back to rules: write_brief input failed the schema",
+    ],
+    [
+      "a blank headline",
+      answering(briefCall({ ...VALID, person: { ...VALID.person, headline: " " } })),
+      "[relay] llm writeBrief fell back to rules: no headline or opener",
+    ],
+  ])("%s falls back to the rules", async (_label, client, warning) => {
+    expect(await claude(client).writeBrief(TIM_BRIEF_INPUT)).toEqual(RULES_BRIEF);
+    expect(warn.mock.calls).toEqual([[warning]]);
+  });
+
+  test("a brief gets 25 seconds by default, then falls back to the rules", async () => {
+    vi.useFakeTimers();
+    const client = fakeClient(() => new Promise<MessagesResponse>(() => undefined));
+    const written = claude(client).writeBrief(TIM_BRIEF_INPUT);
+    await vi.advanceTimersByTimeAsync(24_999);
+    expect(client.calls[0]?.signal.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await written).toEqual(RULES_BRIEF);
+    expect(client.calls[0]?.signal.aborted).toBe(true);
+    expect(warn.mock.calls).toEqual([
+      ["[relay] llm writeBrief fell back to rules: timed out after 25000 ms"],
+    ]);
+  });
+
+  test("a custom brief timeout applies", async () => {
+    vi.useFakeTimers();
+    const client = fakeClient(() => new Promise<MessagesResponse>(() => undefined));
+    const written = createClaudeLlm({
+      client,
+      model: MODEL,
+      briefModel: BRIEF_MODEL,
+      fallback: createRuleBasedLlm(),
+      briefTimeoutMs: 2_000,
+    }).writeBrief(TIM_BRIEF_INPUT);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(await written).toEqual(RULES_BRIEF);
+    expect(warn.mock.calls).toEqual([
+      ["[relay] llm writeBrief fell back to rules: timed out after 2000 ms"],
+    ]);
+  });
+});
+
+describe("Claude planFollowUp timeout", () => {
+  test("a follow-up plan gets 8 seconds before it falls back", async () => {
+    vi.useFakeTimers();
+    const client = fakeClient(() => new Promise<MessagesResponse>(() => undefined));
+    const planned = claude(client).planFollowUp({
+      person: ELENA,
+      asks: ["thanks"],
+      now: new Date("2026-11-25T10:00:00.000Z"),
+      timeZone: "Asia/Dubai",
+      deckUrl: null,
+    });
+    await vi.advanceTimersByTimeAsync(7_999);
+    expect(client.calls[0]?.signal.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect((await planned).message).toBe("Great meeting you, Elena. Thanks.");
+    expect(warn.mock.calls).toEqual([
+      ["[relay] llm planFollowUp fell back to rules: timed out after 8000 ms"],
+    ]);
   });
 });

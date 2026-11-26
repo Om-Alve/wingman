@@ -1,4 +1,9 @@
+import type { ContactDossier } from "@backchannel/shared";
+import type { BriefInput } from "./briefs/draft";
+import type { BriefIntent } from "./briefs/service";
 import { fixtureContact } from "./dev/seed";
+import type { UtteranceSession } from "./intents/service";
+import type { Finding, PersonFinding } from "./ports/research";
 import type { ServiceDeps } from "./services";
 
 export const ELENA = fixtureContact("elena-volkova");
@@ -31,3 +36,86 @@ export function fakeDeps(
     },
   };
 }
+
+export type RecordingSession = UtteranceSession & { started: BriefIntent[] };
+
+export function recordingSession(): RecordingSession {
+  const started: BriefIntent[] = [];
+  return { started, startBrief: (intent) => started.push(intent) };
+}
+
+export const TIM_PROFILE_FINDING: PersonFinding = {
+  headline: "CEO of Apple",
+  finding: {
+    title: "Tim Cook | LinkedIn",
+    url: "https://www.linkedin.com/in/tim",
+    text: "Tim Cook is the CEO of Apple.",
+    label: "LinkedIn profile",
+  },
+};
+
+export const TIM_POST: Finding = {
+  title: "Tim Cook on LinkedIn: Swift Student Challenge",
+  url: "https://www.linkedin.com/posts/tim-1",
+  text: "Congratulations to the Swift Student Challenge winners. Keep building.",
+  publishedAt: "2026-11-18",
+  label: "LinkedIn, Nov 18",
+};
+
+export const TIM_OLD_POST: Finding = {
+  title: "Tim Cook on LinkedIn: Detroit",
+  url: "https://www.linkedin.com/posts/tim-2",
+  text: "Students in Detroit showed me apps for their neighborhoods.",
+  publishedAt: "2026-11-04",
+  label: "LinkedIn, Nov 4",
+};
+
+export const TIM_TWEET: Finding = {
+  title: "Tim Cook on X",
+  url: "https://x.com/tim_cook/status/1",
+  text: "Our interns asked the hardest questions! That is what we hope for.",
+  publishedAt: "2026-11-21",
+  label: "X, Nov 21",
+};
+
+export const TIM_PAGE: Finding = {
+  title: "Tim Cook on early-career engineers",
+  url: "https://news.example.com/tim",
+  text: "Cook said shipping matters more than a perfect resume. He wants builders.",
+  publishedAt: "2026-10-02",
+  label: "Interview, Oct 2",
+};
+
+export const TIM_RECORD: ContactDossier = {
+  id: "tim-cook",
+  name: "Tim Cook",
+  company: "Apple",
+  note: "Met at WWDC",
+  lastTouchpoint: 'Email Oct 1: "Thanks for the note"',
+  mutuals: [],
+  hooks: [],
+  touchpoints: [],
+  sources: ["gmail"],
+};
+
+export const TIM_BRIEF_INPUT: BriefInput = {
+  person: "Tim Cook",
+  company: "Apple",
+  goal: "an internship",
+  today: "2026-11-26",
+  profile: {
+    name: "Demo Wearer",
+    summary:
+      "Student who writes Swift. Built StudyLoop with 1,200 weekly users. Interned at Mintline.",
+  },
+  playbook: [
+    "Lead with something you built.",
+    "Ask one specific question first.",
+    "Bring numbers.",
+  ],
+  record: TIM_RECORD,
+  personFinding: TIM_PROFILE_FINDING,
+  posts: [TIM_OLD_POST, TIM_POST],
+  web: [TIM_PAGE],
+  social: [TIM_TWEET],
+};

@@ -21,6 +21,7 @@ describe("parseConfig", () => {
         miniappDist: DEFAULT_MINIAPP_DIST,
         timeZone: PROCESS_ZONE,
         deckUrl: null,
+        researchTimeoutMs: 8000,
       },
     });
   });
@@ -40,6 +41,7 @@ describe("parseConfig", () => {
         miniappDist: DEFAULT_MINIAPP_DIST,
         timeZone: PROCESS_ZONE,
         deckUrl: null,
+        researchTimeoutMs: 8000,
       },
     });
   });
@@ -58,6 +60,7 @@ describe("parseConfig", () => {
         miniappDist: DEFAULT_MINIAPP_DIST,
         timeZone: PROCESS_ZONE,
         deckUrl: null,
+        researchTimeoutMs: 8000,
       },
     });
   });
@@ -76,6 +79,7 @@ describe("parseConfig", () => {
         miniappDist: DEFAULT_MINIAPP_DIST,
         timeZone: PROCESS_ZONE,
         deckUrl: null,
+        researchTimeoutMs: 8000,
       },
     });
   });
@@ -99,6 +103,7 @@ describe("parseConfig", () => {
         miniappDist: DEFAULT_MINIAPP_DIST,
         timeZone: PROCESS_ZONE,
         deckUrl: null,
+        researchTimeoutMs: 8000,
       },
     });
   });
@@ -228,10 +233,12 @@ describe("parseConfig Anthropic", () => {
     expect(parsed.ok && parsed.config.anthropic).toEqual({
       apiKey: "sk-ant-test-123",
       model: "claude-haiku-5-5",
+      briefModel: "claude-haiku-5-5",
+      baseUrl: null,
     });
   });
 
-  test("ANTHROPIC_MODEL overrides the model", () => {
+  test("ANTHROPIC_MODEL overrides the model and the brief model follows it", () => {
     const parsed = parseConfig({
       ANTHROPIC_API_KEY: "sk-ant-test-123",
       ANTHROPIC_MODEL: "claude-sonnet-5",
@@ -239,6 +246,56 @@ describe("parseConfig Anthropic", () => {
     expect(parsed.ok && parsed.config.anthropic).toEqual({
       apiKey: "sk-ant-test-123",
       model: "claude-sonnet-5",
+      briefModel: "claude-sonnet-5",
+      baseUrl: null,
+    });
+  });
+
+  test("ANTHROPIC_BRIEF_MODEL and ANTHROPIC_BASE_URL are read when set", () => {
+    const parsed = parseConfig({
+      ANTHROPIC_API_KEY: "sk-ant-test-123",
+      ANTHROPIC_MODEL: "claude-opus-5-5",
+      ANTHROPIC_BRIEF_MODEL: "claude-opus-5",
+      ANTHROPIC_BASE_URL: "https://example-resource.services.ai.azure.com/anthropic",
+    });
+    expect(parsed.ok && parsed.config.anthropic).toEqual({
+      apiKey: "sk-ant-test-123",
+      model: "claude-opus-5-5",
+      briefModel: "claude-opus-5",
+      baseUrl: "https://example-resource.services.ai.azure.com/anthropic",
+    });
+  });
+
+  test("blank brief model and base URL fall back to the defaults", () => {
+    const parsed = parseConfig({
+      ANTHROPIC_API_KEY: "sk-ant-test-123",
+      ANTHROPIC_BRIEF_MODEL: "",
+      ANTHROPIC_BASE_URL: "",
+    });
+    expect(parsed.ok && parsed.config.anthropic).toEqual({
+      apiKey: "sk-ant-test-123",
+      model: "claude-haiku-5-5",
+      briefModel: "claude-haiku-5-5",
+      baseUrl: null,
+    });
+  });
+
+  test.each([
+    [
+      "ANTHROPIC_BASE_URL",
+      "http://localhost:9000/anthropic",
+      "ANTHROPIC_BASE_URL must be an absolute https URL",
+    ],
+    ["ANTHROPIC_BASE_URL", "anthropic", "ANTHROPIC_BASE_URL must be an absolute https URL"],
+    [
+      "ANTHROPIC_BRIEF_MODEL",
+      "gpt-5",
+      "ANTHROPIC_BRIEF_MODEL must be a Claude model id such as claude-haiku-5-5",
+    ],
+  ])("rejects %s=%s", (name, value, problem) => {
+    expect(parseConfig({ ANTHROPIC_API_KEY: "sk-ant-test-123", [name]: value })).toEqual({
+      ok: false,
+      problems: [problem],
     });
   });
 
@@ -263,6 +320,25 @@ describe("parseConfig Anthropic", () => {
         problems: ["ANTHROPIC_MODEL must be a Claude model id such as claude-haiku-5-5"],
       },
     );
+  });
+});
+
+describe("parseConfig RESEARCH_TIMEOUT_MS", () => {
+  test.each([
+    [undefined, 8000],
+    ["", 8000],
+    ["700", 700],
+  ])("%j gives %d ms", (raw, expected) => {
+    const parsed = parseConfig({ RESEARCH_TIMEOUT_MS: raw });
+    expect(parsed.ok && parsed.config.researchTimeoutMs).toBe(expected);
+  });
+
+  test.each([
+    ["0", "RESEARCH_TIMEOUT_MS must be a positive number of milliseconds"],
+    ["1.5", "RESEARCH_TIMEOUT_MS must be an integer"],
+    ["soon", "RESEARCH_TIMEOUT_MS must be an integer"],
+  ])("rejects %s", (raw, problem) => {
+    expect(parseConfig({ RESEARCH_TIMEOUT_MS: raw })).toEqual({ ok: false, problems: [problem] });
   });
 });
 

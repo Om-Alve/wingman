@@ -1,3 +1,4 @@
+import { type BriefService, createBriefService } from "./briefs/service";
 import type { Config } from "./config";
 import type { Database } from "./db/database";
 import { createIntentService, type IntentService } from "./intents/service";
@@ -14,6 +15,7 @@ import type { LlmPort } from "./ports/llm";
 import type { SttPort } from "./ports/stt";
 import type { TelegramPort } from "./ports/telegram";
 import type { TelegramBotControl } from "./ports/telegram-grammy";
+import { createBriefStore } from "./stores/briefs";
 import { type ContactStore, createContactStore } from "./stores/contacts";
 import type { StoreDeps } from "./stores/deps";
 import { createIntroStore, type IntroStore } from "./stores/intros";
@@ -29,6 +31,7 @@ export type Services = {
   plans: PlanStore;
   telegramChats: TelegramChatStore;
   intents: IntentService;
+  briefs: BriefService;
   pairing: Pairing;
   calendar: CalendarPort;
   llm: LlmPort;
@@ -43,7 +46,8 @@ export type Services = {
 
 export type ServiceDeps = StoreDeps & PairingDeps;
 
-export type ServiceConfig = AdapterConfig & Pick<Config, "timeZone" | "deckUrl">;
+export type ServiceConfig = AdapterConfig &
+  Pick<Config, "timeZone" | "deckUrl" | "researchTimeoutMs">;
 
 export function createServices(db: Database, deps: ServiceDeps, config: ServiceConfig): Services {
   const telegramChats = createTelegramChatStore(db, deps);
@@ -51,6 +55,7 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
   const contacts = createContactStore(db, deps);
   const intros = createIntroStore(db, deps);
   const plans = createPlanStore(db, deps);
+  const { llm, profile, research, social } = adapters.ports;
   return {
     db,
     now: deps.now,
@@ -60,7 +65,7 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
     plans,
     telegramChats,
     intents: createIntentService({
-      llm: adapters.ports.llm,
+      llm,
       contacts,
       intros,
       plans,
@@ -70,9 +75,20 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
       timeZone: config.timeZone,
       deckUrl: config.deckUrl,
     }),
+    briefs: createBriefService({
+      profile,
+      research,
+      social,
+      llm,
+      contacts,
+      briefs: createBriefStore(db),
+      now: deps.now,
+      newId: deps.newId,
+      timeouts: { sourceMs: config.researchTimeoutMs },
+    }),
     pairing: createPairing(db, deps),
     calendar: adapters.ports.calendar,
-    llm: adapters.ports.llm,
+    llm,
     telegram: adapters.ports.telegram,
     crm: adapters.ports.crm,
     stt: adapters.ports.stt,

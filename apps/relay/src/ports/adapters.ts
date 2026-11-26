@@ -7,6 +7,16 @@ import { type CalendarPort, createFakeCalendar, type FakeCalendar } from "./cale
 import { type CrmPort, createFakeCrm, type FakeCrm } from "./crm";
 import { createRuleBasedLlm, type LlmPort } from "./llm";
 import { createClaudeLlm } from "./llm-claude";
+import {
+  createFakeProfile,
+  createFakeResearch,
+  createFakeSocial,
+  createResearchScript,
+  type ProfilePort,
+  type ResearchPort,
+  type ResearchScriptControl,
+  type SocialPort,
+} from "./research";
 import { createScriptedStt, type ScriptedStt, type SttPort } from "./stt";
 import { createDeepgramStt } from "./stt-deepgram";
 import { createFakeTelegram, type FakeTelegram, type TelegramPort } from "./telegram";
@@ -24,6 +34,9 @@ export type Ports = {
   telegram: TelegramPort;
   crm: CrmPort;
   stt: SttPort;
+  profile: ProfilePort;
+  research: ResearchPort;
+  social: SocialPort;
 };
 
 export type AdapterModes = { [Port in keyof Ports]: AdapterMode };
@@ -33,6 +46,7 @@ export type Fakes = {
   crm: FakeCrm | null;
   stt: ScriptedStt | null;
   calendar: FakeCalendar | null;
+  research: ResearchScriptControl | null;
 };
 
 export type Adapters = {
@@ -84,10 +98,14 @@ function selectStt(config: AdapterConfig): SttAdapter {
 function selectLlm(config: AdapterConfig): LlmAdapter {
   const rules = createRuleBasedLlm();
   if (config.anthropic === null) return { mode: "fake", port: rules };
-  const { apiKey, model } = config.anthropic;
+  const { apiKey, model, briefModel, baseUrl } = config.anthropic;
   // The adapter's own timeout bounds each call, and the rules answer when a call fails.
-  const client = new Anthropic({ apiKey, maxRetries: 0 });
-  return { mode: "live", port: createClaudeLlm({ client, model, fallback: rules }) };
+  const client = new Anthropic({
+    apiKey,
+    maxRetries: 0,
+    ...(baseUrl === null ? {} : { baseURL: baseUrl }),
+  });
+  return { mode: "live", port: createClaudeLlm({ client, model, briefModel, fallback: rules }) };
 }
 
 export function createAdapters(
@@ -100,6 +118,7 @@ export function createAdapters(
   const llm = selectLlm(config);
   const crm = createFakeCrm();
   const calendar = createFakeCalendar({ now });
+  const researchScript = createResearchScript();
   return {
     ports: {
       calendar,
@@ -107,13 +126,26 @@ export function createAdapters(
       telegram: telegram.port,
       crm,
       stt: stt.port,
+      profile: createFakeProfile(researchScript),
+      research: createFakeResearch(researchScript),
+      social: createFakeSocial(researchScript),
     },
-    modes: { calendar: "fake", llm: llm.mode, telegram: telegram.mode, crm: "fake", stt: stt.mode },
+    modes: {
+      calendar: "fake",
+      llm: llm.mode,
+      telegram: telegram.mode,
+      crm: "fake",
+      stt: stt.mode,
+      profile: "fake",
+      research: "fake",
+      social: "fake",
+    },
     fakes: {
       telegram: telegram.mode === "fake" ? telegram.port : null,
       crm,
       stt: stt.mode === "fake" ? stt.port : null,
       calendar,
+      research: researchScript,
     },
     telegramBot: telegram.mode === "live" ? telegram.port : null,
   };

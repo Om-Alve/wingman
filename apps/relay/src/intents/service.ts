@@ -6,6 +6,7 @@ import type {
   PlanItem,
   ServerMessage,
 } from "@backchannel/shared";
+import type { BriefIntent } from "../briefs/service";
 import type { CalendarPort } from "../ports/calendar";
 import { type FollowUpMeeting, firstName, type LlmPort } from "../ports/llm";
 import type { ContactStore } from "../stores/contacts";
@@ -24,15 +25,25 @@ export type IntentServiceDeps = {
   deckUrl: string | null;
 };
 
+export type UtteranceSession = { startBrief(intent: BriefIntent): void };
+
 export type IntentService = {
-  handleUtterance(uid: string, transcript: string): Promise<ServerMessage>;
+  handleUtterance(
+    uid: string,
+    transcript: string,
+    session: UtteranceSession,
+  ): Promise<ServerMessage | null>;
   discard(uid: string, planId: string): void;
 };
 
 type IntentOfKind = { [I in Intent as I["kind"]]: I };
 
 type IntentHandlers = {
-  [K in keyof IntentOfKind]: (uid: string, intent: IntentOfKind[K]) => Promise<ServerMessage>;
+  [K in keyof IntentOfKind]: (
+    uid: string,
+    intent: IntentOfKind[K],
+    session: UtteranceSession,
+  ) => Promise<ServerMessage | null>;
 };
 
 const error = (code: ErrorCode, message: string): ServerMessage => ({
@@ -134,7 +145,10 @@ export function createIntentService(deps: IntentServiceDeps): IntentService {
       return { type: "plan", plan };
     },
 
-    BRIEF: async () => error("bad_message", "Briefs are not available yet"),
+    BRIEF: async (_uid, intent, session) => {
+      session.startBrief(intent);
+      return null;
+    },
 
     UNKNOWN: async () => error("bad_message", "Did not catch that"),
   };
@@ -143,18 +157,19 @@ export function createIntentService(deps: IntentServiceDeps): IntentService {
     uid: string,
     kind: K,
     intent: IntentOfKind[K],
-  ): Promise<ServerMessage> {
-    return handlers[kind](uid, intent);
+    session: UtteranceSession,
+  ): Promise<ServerMessage | null> {
+    return handlers[kind](uid, intent, session);
   }
 
   return {
-    async handleUtterance(uid, transcript) {
+    async handleUtterance(uid, transcript, session) {
       const knownPeople = contacts
         .listAll(uid)
         .slice(0, KNOWN_PEOPLE_LIMIT)
         .map(({ name, company }) => ({ name, company }));
       const intent = await llm.routeIntent({ transcript, knownPeople });
-      return dispatch(uid, intent.kind, intent);
+      return dispatch(uid, intent.kind, intent, session);
     },
 
     discard(uid, planId) {

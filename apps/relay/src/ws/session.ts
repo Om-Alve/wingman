@@ -6,6 +6,7 @@ import type {
   RadarSnapshot,
   ServerMessage,
 } from "@backchannel/shared";
+import type { BriefIntent, BriefService } from "../briefs/service";
 import type { IntentService } from "../intents/service";
 import type { PlanExecution } from "../plans/execution";
 import type { SttPort, SttStream } from "../ports/stt";
@@ -19,6 +20,7 @@ export type SessionDeps = {
   intents: IntentService;
   execution: Pick<PlanExecution, "execute">;
   stt: SttPort;
+  briefs: BriefService;
   radar(uid: string): Promise<RadarSnapshot>;
 };
 
@@ -30,16 +32,22 @@ const HINT_LIMIT = 50;
 
 type AudioState = { kind: "idle" } | { kind: "streaming"; stream: SttStream; bytes: number };
 
-type ReadyState = { kind: "ready"; uid: string; audio: AudioState };
+type ReadyState = {
+  kind: "ready";
+  uid: string;
+  audio: AudioState;
+  research: AbortController | null;
+};
 
 type SessionState = { kind: "awaiting_hello" } | ReadyState | { kind: "closed" };
 
 type MessageOfType = { [M in ClientMessage as M["type"]]: M };
 
-type ReadyContext = Pick<SessionDeps, "contacts" | "intents" | "execution" | "stt"> & {
+type ReadyContext = Pick<SessionDeps, "contacts" | "intents" | "execution" | "stt" | "briefs"> & {
   uid: string;
   ready: ReadyState;
   send(message: ServerMessage): void;
+  startBrief(intent: BriefIntent): void;
 };
 
 type Reply = ServerMessage | null;
@@ -80,7 +88,8 @@ function startAudio({ uid, contacts, stt, ready, send }: ReadyContext): null {
   return null;
 }
 
-async function stopAudio({ uid, intents, ready, send }: ReadyContext): Promise<Reply> {
+async function stopAudio(ctx: ReadyContext): Promise<Reply> {
+  const { uid, intents, ready, send } = ctx;
   const { audio } = ready;
   if (audio.kind === "idle") return error("bad_message", "Not recording");
   ready.audio = { kind: "idle" };
@@ -90,7 +99,7 @@ async function stopAudio({ uid, intents, ready, send }: ReadyContext): Promise<R
   });
   if (text === null) return error("upstream_failed", "Speech recognition failed");
   send({ type: "transcript", text, final: true });
-  return intents.handleUtterance(uid, text);
+  return intents.handleUtterance(uid, text, ctx);
 }
 
 const notYet = (): ServerMessage => error("bad_message", "Not available yet");
@@ -105,7 +114,7 @@ function lookup({ uid, contacts }: ReadyContext, text: string): ServerMessage {
 const READY_HANDLERS: ReadyHandlers = {
   hello: () => null,
   lookup: (ctx, { query }) => lookup(ctx, query),
-  utterance: ({ uid, intents }, { text }) => intents.handleUtterance(uid, text),
+  utterance: (ctx, { text }) => ctx.intents.handleUtterance(ctx.uid, text, ctx),
   open_dossier: ({ uid, contacts }, { contactId }) => {
     const dossier = contacts.getById(uid, contactId);
     return dossier === null
@@ -122,7 +131,12 @@ const READY_HANDLERS: ReadyHandlers = {
   live_start: notYet,
   live_stop: notYet,
   cue_request: notYet,
-  open_brief: notYet,
+  open_brief: ({ uid, briefs }, { briefId }) => {
+    const brief = briefs.get(uid, briefId);
+    return brief === null
+      ? error("not_found", `No brief with id "${briefId}"`)
+      : { type: "brief", brief };
+  },
 };
 
 function handleReady<T extends keyof MessageOfType>(
@@ -190,10 +204,33 @@ export class Session {
 
   dispose(): void {
     clearTimeout(this.helloTimer);
-    if (this.state.kind === "ready" && this.state.audio.kind === "streaming") {
-      this.state.audio.stream.abort();
+    if (this.state.kind === "ready") {
+      if (this.state.audio.kind === "streaming") this.state.audio.stream.abort();
+      this.state.research?.abort();
     }
     this.state = { kind: "closed" };
+  }
+
+  // One research job per session. Its messages take the push path, so frames that arrive while
+  // it runs are answered at once.
+  private startBrief(ready: ReadyState, intent: BriefIntent): void {
+    if (this.state !== ready) return;
+    ready.research?.abort();
+    const controller = new AbortController();
+    ready.research = controller;
+    const { signal } = controller;
+    const emit = (message: ServerMessage) => {
+      if (!signal.aborted) this.deliver(message);
+    };
+    this.deps.briefs
+      .run(ready.uid, intent, emit, signal)
+      .catch((cause: unknown) => {
+        console.error("[relay] brief research failed", cause);
+        emit(error("upstream_failed", "Research failed"));
+      })
+      .finally(() => {
+        if (ready.research === controller) ready.research = null;
+      });
   }
 
   private enqueue(work: () => void | Promise<void>): Promise<void> {
@@ -221,12 +258,23 @@ export class Session {
           this.io.send(error("bad_message", frame.error));
           return;
         }
-        const { contacts, intents, execution, stt } = this.deps;
+        const { contacts, intents, execution, stt, briefs } = this.deps;
         const ready = this.state;
         const send = (message: ServerMessage) => {
           if (this.state === ready) this.io.send(message);
         };
-        const ctx = { uid: ready.uid, ready, contacts, intents, execution, stt, send };
+        const startBrief = (intent: BriefIntent) => this.startBrief(ready, intent);
+        const ctx = {
+          uid: ready.uid,
+          ready,
+          contacts,
+          intents,
+          execution,
+          stt,
+          briefs,
+          send,
+          startBrief,
+        };
         const reply = await replyTo(ctx, frame.message);
         if (reply !== null) send(reply);
         return;
@@ -256,7 +304,7 @@ export class Session {
     });
     if (this.state.kind === "closed") return;
     if (radar === null) return this.fail("upstream_failed", "Something went wrong");
-    this.state = { kind: "ready", uid: auth.uid, audio: { kind: "idle" } };
+    this.state = { kind: "ready", uid: auth.uid, audio: { kind: "idle" }, research: null };
     this.io.send({ type: "snapshot", radar });
   }
 }

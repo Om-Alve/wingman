@@ -4,7 +4,7 @@ import { openDatabase } from "./db/database";
 import { seedDemo } from "./dev/seed";
 import { TEST_BOT_TOKEN, TEST_BOT_USERNAME } from "./ports/intercepted-bot";
 import { createServices, type Services } from "./services";
-import { type FakeDeps, fakeDeps } from "./testing";
+import { type FakeDeps, fakeDeps, recordingSession } from "./testing";
 import { wireRelay } from "./wiring";
 
 let deps: FakeDeps;
@@ -37,6 +37,7 @@ beforeEach(() => {
     publicUrl: null,
     timeZone: "Asia/Dubai",
     deckUrl: null,
+    researchTimeoutMs: 8_000,
   });
 });
 
@@ -50,7 +51,16 @@ describe("relay app", () => {
       protocol: 1,
       database: "ok",
       uptimeSeconds: 90,
-      adapters: { calendar: "fake", llm: "fake", telegram: "fake", crm: "fake", stt: "fake" },
+      adapters: {
+        calendar: "fake",
+        llm: "fake",
+        telegram: "fake",
+        crm: "fake",
+        stt: "fake",
+        profile: "fake",
+        research: "fake",
+        social: "fake",
+      },
     });
   });
 
@@ -62,6 +72,7 @@ describe("relay app", () => {
       publicUrl: null,
       timeZone: "Asia/Dubai",
       deckUrl: null,
+      researchTimeoutMs: 8_000,
     });
     const app = appWith(true);
     const health = await app.request("/health");
@@ -89,6 +100,7 @@ describe("relay app", () => {
       publicUrl: null,
       timeZone: "Asia/Dubai",
       deckUrl: null,
+      researchTimeoutMs: 8_000,
     });
     const app = appWith(true);
     const health = await app.request("/health");
@@ -104,10 +116,16 @@ describe("relay app", () => {
     services = createServices(openDatabase(":memory:"), deps, {
       telegram: null,
       deepgram: null,
-      anthropic: { apiKey: "sk-ant-test-key", model: "claude-haiku-5-5" },
+      anthropic: {
+        apiKey: "sk-ant-test-key",
+        model: "claude-haiku-5-5",
+        briefModel: "claude-haiku-5-5",
+        baseUrl: null,
+      },
       publicUrl: null,
       timeZone: "Asia/Dubai",
       deckUrl: null,
+      researchTimeoutMs: 8_000,
     });
     const health = await appWith(false).request("/health");
     expect(await health.json()).toMatchObject({
@@ -135,6 +153,39 @@ describe("relay app", () => {
     const last = await app.request("/dev/stt/last");
     expect(last.status).toBe(200);
     expect(await last.json()).toEqual({ ok: true, frames: 2, bytes: 6400 });
+  });
+
+  test("POST /dev/research/script replaces the fake research script", async () => {
+    const app = appWith(true);
+    const scripted = await app.request(
+      "/dev/research/script",
+      postJson({ fail: ["posts", "x"], delayMs: 300 }),
+    );
+    expect(await scripted.json()).toEqual({
+      ok: true,
+      script: { fail: ["posts", "x"], hang: [], delayMs: 300 },
+    });
+
+    const reset = await app.request("/dev/research/script", postJson({ hang: ["people"] }));
+    expect(await reset.json()).toEqual({
+      ok: true,
+      script: { fail: [], hang: ["people"], delayMs: 0 },
+    });
+    expect(services.fakes.research?.current()).toEqual({ fail: [], hang: ["people"], delayMs: 0 });
+  });
+
+  test.each([{ fail: ["writing"] }, { hang: "people" }, { delayMs: -1 }, "nope"])(
+    "POST /dev/research/script rejects %j",
+    async (body) => {
+      const res = await appWith(true).request("/dev/research/script", postJson(body));
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ ok: false, error: "bad_request" });
+    },
+  );
+
+  test("without dev routes there is no research script route", async () => {
+    const res = await appWith(false).request("/dev/research/script", postJson({}));
+    expect(res.status).toBe(404);
   });
 
   test("POST /dev/stt/script rejects a body without a string array", async () => {
@@ -182,8 +233,12 @@ describe("relay app", () => {
   test("dev Telegram and CRM routes show the fakes and stand in for the target's tap", async () => {
     const { execution } = wireRelay(services);
     seedDemo(services, "demo");
-    const planned = await services.intents.handleUtterance("demo", "Intro Elena to Alex");
-    if (planned.type !== "plan") throw new Error(`expected a plan, got ${planned.type}`);
+    const planned = await services.intents.handleUtterance(
+      "demo",
+      "Intro Elena to Alex",
+      recordingSession(),
+    );
+    if (planned?.type !== "plan") throw new Error(`expected a plan, got ${planned?.type}`);
     await execution.execute("demo", planned.plan.id, ["tg_opt_in", "notion_log"]);
     const app = appWith(true);
 
