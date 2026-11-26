@@ -22,8 +22,8 @@ const SIMULATOR_BIN = path.join(
 
 /**
  * `--path` is the page path and query the simulator loads. `--relay-port` is 0 unless given;
- * only sim-relay reads it.
- * @returns {SimPorts & { path: string; relayPort: number }}
+ * only the walks that start a relay read it. `--say` is null unless given.
+ * @returns {SimPorts & { path: string; relayPort: number; say: string | null }}
  */
 export function simArgs() {
   const argv = process.argv.slice(2);
@@ -35,6 +35,7 @@ export function simArgs() {
       "automation-port": { type: "string", default: "9898" },
       "relay-port": { type: "string", default: "0" },
       path: { type: "string", default: "/" },
+      say: { type: "string" },
     },
   });
   return {
@@ -42,7 +43,33 @@ export function simArgs() {
     automationPort: Number(values["automation-port"]),
     relayPort: Number(values["relay-port"]),
     path: values.path,
+    say: values.say ?? null,
   };
+}
+
+/** @type {Set<() => Promise<void>>} */
+const onSignal = new Set();
+let stopping = false;
+let trapped = false;
+
+/**
+ * Runs `stop` before the script exits on SIGINT, SIGTERM, or SIGHUP, together with every other
+ * registered stop, so no process a script started outlives a Ctrl-C.
+ * @param {() => Promise<void>} stop
+ */
+export function stopOnSignal(stop) {
+  onSignal.add(stop);
+  if (trapped) return;
+  trapped = true;
+  // pnpm forwards the terminal's Ctrl-C as a second signal, so the handler stays attached and
+  // later signals wait for the first stop instead of killing the script part way through it.
+  for (const signal of /** @type {const} */ (["SIGINT", "SIGTERM", "SIGHUP"])) {
+    process.on(signal, () => {
+      if (stopping) return;
+      stopping = true;
+      void Promise.all([...onSignal].map((each) => each())).then(() => process.exit(130));
+    });
+  }
 }
 
 const SCREEN_LINE = /^\[backchannel\] screen (\w+) (\{.*\})$/;
@@ -168,9 +195,7 @@ export async function startSim({
   const stop = async () => {
     await Promise.all(groups.map((group) => killGroup(group.child.pid)));
   };
-  for (const signal of /** @type {const} */ (["SIGINT", "SIGTERM"])) {
-    process.once(signal, () => stop().then(() => process.exit(130)));
-  }
+  stopOnSignal(stop);
 
   /** @param {Promise<unknown>} work */
   const unlessExited = (work) =>

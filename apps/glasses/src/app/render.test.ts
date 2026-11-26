@@ -374,6 +374,44 @@ describe("brief", () => {
     expect(lens(stateOn(briefOf(brief, 3))).body?.at(-1)).toBe("Research: rich, 1 source");
   });
 
+  test("a hook too long for two lines is cut before its source, not after", () => {
+    const brief: Brief = {
+      ...FIXTURE_BRIEF,
+      goal: "",
+      hooks: [
+        {
+          text: "Opened the Ignite keynote on building a frontier ecosystem, turning AI into real-world impact for every developer",
+          source: "LinkedIn, Nov 18",
+        },
+      ],
+      history: [],
+    };
+    expect(lens(stateOn(briefOf(brief, 0))).body).toEqual([
+      "Runs ecosystem and Demo Day selection at TonX, the TON",
+      "accelerator",
+      "- Opened the Ignite keynote on building a frontier",
+      "  ecosystem, turning AI into... (LinkedIn, Nov 18)",
+    ]);
+  });
+
+  test("two long angle lines share the page instead of stopping at two lines each", () => {
+    const brief: Brief = {
+      ...FIXTURE_BRIEF,
+      angle: [
+        "You build computer use, search, and evaluation systems at TurboML, and he is building a stack for the agentic era.",
+        "Your harness engineering for agents fits his Build pitch for developers.",
+      ],
+    };
+    expect(lens(stateOn(briefOf(brief, 1))).body).toEqual([
+      "YOUR ANGLE",
+      "- You build computer use, search, and evaluation systems",
+      "  at TurboML, and he is building a stack for the agentic",
+      "  era.",
+      "- Your harness engineering for agents fits his Build",
+      "  pitch for developers.",
+    ]);
+  });
+
   test("a long name is cut so the page marker stays", () => {
     const brief: Brief = {
       ...FIXTURE_BRIEF,

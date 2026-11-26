@@ -1,6 +1,16 @@
 # Backchannel
 
-Backchannel is an Even Realities G2 plugin that puts your relationship context on the lens during a conversation. It looks up the person in front of you and drafts warm intros and follow-ups through Telegram, Notion, and Google Calendar, which you confirm before anything is sent.
+Backchannel is a goal-driven conversation coach for the Even Realities G2 glasses. Say who is in front of you and what you want from them, and it researches them, briefs you on the lens, cues you during the conversation, and writes down what to do better next time; `spec.md` describes it.
+
+## Try it
+
+1. Put your keys in `.env` at the repository root, using `.env.example` as the guide. A real brief needs `ANTHROPIC_API_KEY`, `EXA_API_KEY`, `NOTION_TOKEN`, and `NOTION_PROFILE_PAGE_ID`. Each one left out runs a fake instead.
+2. Run `pnpm install`.
+3. Run `pnpm demo`. It starts the relay, the plugin, and the glasses simulator already paired, and lists which adapters are live.
+4. In the simulator, press Long Press, say a person, a company, and a goal, such as "Tim Cook from Apple, I want an internship", and press Long Press Release.
+5. Scroll through the brief, then click to start a conversation. Press Ctrl-C to stop everything.
+
+To run it on real glasses with your phone, follow `docs/phone-setup.md`.
 
 ## Layout
 
@@ -16,4 +26,5 @@ Backchannel is an Even Realities G2 plugin that puts your relationship context o
 
 - `pnpm install` installs the workspace. Needs Node 22 and pnpm 11.
 - `pnpm check` runs lint, typecheck, and tests across every package.
+- `pnpm demo` starts the relay, the plugin, and the simulator, paired, for trying the product by voice.
 - The build plan lives in `docs/build-plan.md`; the product spec is `spec.md`.

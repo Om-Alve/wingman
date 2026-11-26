@@ -11,7 +11,8 @@
     "test": "pnpm -r --stream --if-present test",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "check": "pnpm lint && pnpm typecheck && pnpm test"
+    "check": "pnpm lint && pnpm typecheck && pnpm test",
+    "demo": "node apps/glasses/scripts/demo.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",

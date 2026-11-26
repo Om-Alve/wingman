@@ -205,9 +205,9 @@ const ITEM_LINES = 2;
 const OPENER_MIN_LINES = 3;
 const BULLET = "- ";
 
-function bullet(text: string, mark = BULLET): string[] {
+function bullet(text: string, mark = BULLET, maxLines = ITEM_LINES): string[] {
   const width = LINE_CHARS - mark.length;
-  return fitLines(wrap(text, width), ITEM_LINES, width).map(
+  return fitLines(wrap(text, width), maxLines, width).map(
     (line, index) => `${index === 0 ? mark : " ".repeat(mark.length)}${line}`,
   );
 }
@@ -231,18 +231,42 @@ function allot(sizes: readonly number[], budget: number): number[] {
   return given;
 }
 
+// A hook too long for its lines loses words from its text, not its source, so the wearer can
+// still tell where it came from.
+function sourcedHook({ text, source }: Brief["hooks"][number]): string {
+  const label = ` (${source})`;
+  const fits = (candidate: string) =>
+    wrap(`${candidate}${label}`, LINE_CHARS - BULLET.length).length <= ITEM_LINES;
+  if (fits(text)) return `${text}${label}`;
+  const words = lensAscii(text).trim().split(/\s+/);
+  for (let kept = words.length - 1; kept > 0; kept--) {
+    const cut = `${words
+      .slice(0, kept)
+      .join(" ")
+      .replace(/[,;:.-]+$/, "")}...`;
+    if (fits(cut)) return `${cut}${label}`;
+  }
+  return `${text}${label}`;
+}
+
 function whoPage(brief: Brief): string[] {
   const head = [
     ...fitLines(wrap(brief.person.headline), HEADLINE_LINES),
     ...(brief.goal === "" ? [] : fitLines(wrap(`Goal: ${brief.goal}`), GOAL_LINES)),
   ];
-  const hooks = brief.hooks.flatMap((hook) => bullet(`${hook.text} (${hook.source})`));
+  const hooks = brief.hooks.flatMap((hook) => bullet(sourcedHook(hook)));
   const history = brief.history.flatMap((line) => fitLines(wrap(`Before: ${line}`), ITEM_LINES));
   return [...head, ...fitLines([...hooks, ...history], BODY_LINES - head.length)];
 }
 
+// The angle is the page's only block, so its lines share the whole body instead of two each.
 function anglePage(brief: Brief): string[] {
-  return ["YOUR ANGLE", ...brief.angle.flatMap((line) => bullet(line))];
+  const sizes = brief.angle.map((line) => wrap(line, LINE_CHARS - BULLET.length).length);
+  const shares = allot(sizes, BODY_LINES - 1);
+  return [
+    "YOUR ANGLE",
+    ...brief.angle.flatMap((line, index) => bullet(line, BULLET, shares[index] ?? 0)),
+  ];
 }
 
 function sayPage(brief: Brief): string[] {

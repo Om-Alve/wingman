@@ -1,5 +1,6 @@
 import { type ClientMessage, PROTOCOL_VERSION } from "@backchannel/shared";
 import { waitForEvenAppBridge } from "@evenrealities/even_hub_sdk";
+import { devSay, sayOnLink } from "./app/dev-say";
 import { type AppEvent, type Effect, reduce } from "./app/reduce";
 import { render } from "./app/render";
 import { type AppState, initialState, type LinkStatus, shouldForwardAudio } from "./app/state";
@@ -117,6 +118,7 @@ async function main(): Promise<void> {
   let shown = render(state);
   let connection = NO_CONNECTION;
   let audioSent = { frames: 0, bytes: 0 };
+  let say = devSay(params, import.meta.env.DEV);
   // Set only while the dev image picker dispatches scan_start, so its scan reads the file.
   let devImage: Promise<ImageAsset | null> | null = null;
 
@@ -181,6 +183,14 @@ async function main(): Promise<void> {
     for (const effect of step.effects) perform(effect);
   };
 
+  const sendTyped = (text: string) => connection.send({ type: "utterance", text });
+
+  const sayWhenReady = (link: LinkStatus) => {
+    const step = sayOnLink(say, link);
+    say = step.say;
+    if (step.send !== null) sendTyped(step.send);
+  };
+
   const connectFixture = (): Connection => {
     const link = createFixtureLink({
       now: () => new Date(),
@@ -218,6 +228,7 @@ async function main(): Promise<void> {
           void forgetPairing(store);
         }
         dispatch({ type: "link", status });
+        sayWhenReady(status);
       },
     });
     link.onMessage((message) => {
@@ -276,7 +287,7 @@ async function main(): Promise<void> {
     typedForm.addEventListener("submit", (submit) => {
       submit.preventDefault();
       const text = typedField.value.trim();
-      if (text !== "") connection.send({ type: "utterance", text });
+      if (text !== "") sendTyped(text);
       typedField.value = "";
     });
   }
@@ -319,6 +330,7 @@ async function main(): Promise<void> {
   if (fixture) {
     connection = connectFixture();
     connection.send({ type: "hello", protocol: PROTOCOL_VERSION, deviceToken: "fixture" });
+    sayWhenReady(state.link);
   } else if (pairing !== null) {
     connection = connectRelay(pairing);
   }
