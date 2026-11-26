@@ -30,6 +30,7 @@ export const CUE_SYSTEM = [
   "Write a SAY cue in the wearer's own first-person voice, ready to speak.",
   "Every claim about the wearer must come from the profile, word for word where numbers and names are concerned.",
   "If the profile does not support an answer, the cue must say so honestly rather than bluff.",
+  "Never answer for the wearer about an experience the profile cannot know, such as whether they saw, attended, read, or enjoyed something. Give a STEER or NONE instead.",
   "Never repeat an earlier cue.",
   "Speaker labels can be wrong, so reason from content.",
   "Answer NONE when the wearer is doing fine or nothing new was said.",
@@ -109,6 +110,7 @@ export function cueUserMessage(input: CueInput): string {
 }
 
 const ASCII_REPLACEMENTS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\s*[\u2014\u2015]\s*/g, " - "],
   [/[\u2018\u2019\u201a\u201b\u2032]/g, "'"],
   [/[\u201c\u201d\u201e\u201f\u2033]/g, '"'],
   [/[\u2010-\u2015\u2212]/g, "-"],
@@ -179,10 +181,15 @@ export function cueByRules(input: CueInput): CueDraft | null {
   if (trigger === "requested" && lastThem === undefined) {
     return draft("say", brief?.opener ?? DEFAULT_OPENER);
   }
+  // A question gets the first angle line not cued yet, then the ask, since repeats are dropped.
   if (lastThem?.text.trim().endsWith("?")) {
-    const angle = brief?.angle[0]?.replace(ANGLE_PREFIX, "") ?? "";
-    const answer = angle !== "" ? angle : (brief?.ask ?? "");
-    if (answer !== "") return draft("say", answer);
+    const answer = [
+      ...(brief?.angle ?? []).map((line) => line.replace(ANGLE_PREFIX, "")),
+      brief?.ask ?? "",
+    ]
+      .filter((line) => line !== "")
+      .find((line) => !said(input.cues, cleanCueText(line)));
+    if (answer !== undefined) return draft("say", answer);
   }
   if (trigger === "them_spoke") return null;
   if (brief !== null && brief.ask !== "" && !said(input.cues, cleanCueText(brief.ask))) {

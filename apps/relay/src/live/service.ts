@@ -2,7 +2,7 @@ import type { Brief, ContactDossier, ServerMessage } from "@backchannel/shared";
 import type { LiveConfig } from "../config";
 import type { CueDraft, CueTrigger } from "../ports/cue";
 import type { LlmPort } from "../ports/llm";
-import type { ProfilePort } from "../ports/research";
+import type { ProfilePort, WearerProfile } from "../ports/research";
 import type { LiveSegment, LiveStream, SttPort } from "../ports/stt";
 import {
   addFinal,
@@ -42,12 +42,20 @@ export type LiveService = {
 };
 
 export const ENDED_KEEP_MS = 10 * 60_000;
+// The profile is usually cached by the brief; a cold Notion read takes about a second.
+export const HINT_WAIT_MS = 1_500;
+// 1.5 seconds of 16 kHz, 16-bit, mono PCM with room to spare.
+const OPENING_BUFFER_BYTES = 128 * 1024;
 
 type Timer = ReturnType<typeof setTimeout>;
 
 // failures counts errors since the stream last produced a segment, so a stream that recovered
-// may be reopened again later.
-type SttState = { kind: "open"; stream: LiveStream; failures: number } | { kind: "stopped" };
+// may be reopened again later. While the wearer's profile loads, audio waits in memory, so the
+// stream opens with the profile's names as hints.
+type SttState =
+  | { kind: "opening"; buffered: Uint8Array[]; bytes: number; timer: Timer }
+  | { kind: "open"; stream: LiveStream; failures: number }
+  | { kind: "stopped" };
 
 type Entry = {
   conversation: Conversation;
@@ -74,7 +82,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
 
   const isActive = (entry: Entry) => active.get(entry.conversation.uid) === entry;
 
-  function openStream(entry: Entry, failures: number): void {
+  function openStream(entry: Entry, failures: number): LiveStream {
     const isCurrent = () =>
       isActive(entry) && entry.stt.kind === "open" && entry.stt.stream === stream;
     const stream = deps.stt.openLive({
@@ -87,6 +95,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
       },
     });
     entry.stt = { kind: "open", stream, failures };
+    return stream;
   }
 
   function sttFailed(entry: Entry, error: Error): void {
@@ -144,7 +153,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
       nowMs: deps.nowMs(),
       themVersion: entry.themVersion,
       lastCueAtMs: last?.atMs ?? null,
-      previousText: last?.cue.text ?? null,
+      earlier: entry.conversation.cues.map(({ cue }) => cue.text),
       minGapMs: config.cueMinGapMs,
     });
     entry.cue = step.state;
@@ -194,6 +203,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
     if (entry.graceTimer !== null) clearTimeout(entry.graceTimer);
     if (entry.debounceTimer !== null) clearTimeout(entry.debounceTimer);
     if (entry.stt.kind === "open") void entry.stt.stream.close();
+    if (entry.stt.kind === "opening") clearTimeout(entry.stt.timer);
     entry.stt = { kind: "stopped" };
     conversation.state = "ended";
     const timer = setTimeout(() => ended.delete(conversation.id), ENDED_KEEP_MS);
@@ -212,6 +222,22 @@ export function createLiveService(deps: LiveDeps): LiveService {
     if (entry.graceTimer !== null) clearTimeout(entry.graceTimer);
     entry.graceTimer = null;
     entry.sink = sink;
+  }
+
+  function openWithHints(entry: Entry, wearer: WearerProfile | null): void {
+    if (!isActive(entry) || entry.stt.kind !== "opening") return;
+    const { conversation } = entry;
+    const { buffered, timer } = entry.stt;
+    clearTimeout(timer);
+    entry.hints = liveHints(
+      conversation.brief,
+      wearer,
+      deps.wearerName(conversation.uid),
+      deps.contacts.listAll(conversation.uid),
+    );
+    const stream = openStream(entry, 0);
+    for (const pcm of buffered) stream.write(pcm);
+    console.log(`[relay] live speech recognition opened with ${entry.hints.length} hints`);
   }
 
   function create(uid: string, briefId: string | null, sink: LiveSink, nowMs: number): Entry {
@@ -233,8 +259,13 @@ export function createLiveService(deps: LiveDeps): LiveService {
     const entry: Entry = {
       conversation,
       sink,
-      hints: liveHints(brief, deps.wearerName(uid), deps.contacts.listAll(uid)),
-      stt: { kind: "stopped" },
+      hints: [],
+      stt: {
+        kind: "opening",
+        buffered: [],
+        bytes: 0,
+        timer: setTimeout(() => openWithHints(entry, conversation.wearer), HINT_WAIT_MS),
+      },
       maxTimer: setTimeout(() => end(entry, "max length"), config.maxMinutes * 60_000),
       graceTimer: null,
       cue: IDLE,
@@ -242,16 +273,18 @@ export function createLiveService(deps: LiveDeps): LiveService {
       debounceTimer: null,
     };
     active.set(uid, entry);
-    openStream(entry, 0);
     deps.profile.wearerProfile(uid).then(
       (wearer) => {
         conversation.wearer = wearer;
+        openWithHints(entry, wearer);
       },
-      (cause: unknown) =>
-        console.warn(`[relay] live wearer profile unavailable: ${describe(cause)}`),
+      (cause: unknown) => {
+        console.warn(`[relay] live wearer profile unavailable: ${describe(cause)}`);
+        openWithHints(entry, null);
+      },
     );
     console.log(
-      `[relay] live conversation started (${brief === null ? "no brief" : "with brief"}, ${entry.hints.length} hints)`,
+      `[relay] live conversation started (${brief === null ? "no brief" : "with brief"})`,
     );
     return entry;
   }
@@ -275,9 +308,15 @@ export function createLiveService(deps: LiveDeps): LiveService {
 
     write(uid, pcm) {
       const entry = active.get(uid);
-      if (entry === undefined || entry.stt.kind !== "open") return;
+      if (entry === undefined || entry.stt.kind === "stopped") return;
       entry.conversation.lastActivityMs = deps.nowMs();
-      entry.stt.stream.write(pcm);
+      if (entry.stt.kind === "open") {
+        entry.stt.stream.write(pcm);
+        return;
+      }
+      if (entry.stt.bytes + pcm.byteLength > OPENING_BUFFER_BYTES) return;
+      entry.stt.buffered.push(pcm);
+      entry.stt.bytes += pcm.byteLength;
     },
 
     stop(uid) {

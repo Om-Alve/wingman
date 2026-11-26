@@ -45,3 +45,16 @@ export function shortDate(dateIso: string): string {
 export function formatPlaybookLine(dateIso: string, about: string, lesson: string): string {
   return `${shortDate(dateIso)} (${about}): ${lesson}`;
 }
+
+export type PlaybookLesson = { text: string; atIso: string | null };
+
+// A written line carries no year, so it is the latest such date that is not after now.
+export function playbookLesson(line: string, now: Date): PlaybookLesson {
+  const parsed = parsePlaybookLine(line);
+  if (parsed === null) return { text: line.trim(), atIso: null };
+  const { month, day, about, lesson } = parsed;
+  const thisYear = now.getUTCFullYear();
+  const year = Date.UTC(thisYear, month - 1, day) > now.getTime() ? thisYear - 1 : thisYear;
+  const atIso = new Date(Date.UTC(year, month - 1, day)).toISOString();
+  return { text: about === "" ? lesson : `${lesson} (${about})`, atIso };
+}

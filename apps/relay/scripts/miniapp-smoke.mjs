@@ -7,12 +7,17 @@ import {
   ApiErrorSchema,
   ContactResponseSchema,
   ContactsResponseSchema,
+  ConversationResponseSchema,
+  ConversationsResponseSchema,
   IntrosResponseSchema,
   MeResponseSchema,
   MINIAPP_PATHS,
   miniappContactPath,
+  miniappConversationPath,
   OkResponseSchema,
   PairingCodeResponseSchema,
+  PlaybookResponseSchema,
+  ProfileResponseSchema,
 } from "@backchannel/shared";
 import { check, helloSocket, postJson, request, runSmoke, startRelay } from "./lib.mjs";
 
@@ -287,6 +292,110 @@ async function socketChecks(relay, deviceToken) {
   }
 }
 
+const LESSON = "Name the person who decides before you ask.";
+const SPOKEN = [
+  [0, "Hi Tim, I'm Om. I built StudyLoop, a study planner with 1,200 weekly users."],
+  [1, "Nice to meet you, Om. Our interns ship real features from week one."],
+  [0, "That is what I want. I'll send you the App Store link tonight."],
+];
+
+async function nextOfType(socket, type, label) {
+  for (;;) {
+    const message = await socket.next(label);
+    if (message.type === type) return message;
+    if (message.type === "error") throw new Error(`${label} failed: ${show(message)}`);
+  }
+}
+
+// A brief, a scripted conversation, its debrief, and every write executed, on fakes.
+async function debriefOnce(relay, deviceToken) {
+  const { socket } = await helloSocket(relay, deviceToken);
+  try {
+    await postJson(`${relay.base}/dev/debrief/lessons`, { lessons: [LESSON] });
+    socket.send({ type: "utterance", text: "Tim Cook from Apple, I want an internship" });
+    const { brief } = await nextOfType(socket, "brief", "brief");
+    await postJson(`${relay.base}/dev/stt/live-script`, {
+      segments: SPOKEN.map(([speaker, text], index) => ({
+        afterFrames: index + 1,
+        speaker,
+        text,
+        final: true,
+        turnEnd: true,
+      })),
+    });
+    const started = await request(socket, { type: "live_start", briefId: brief.id }, "live_start");
+    for (let frame = 0; frame < SPOKEN.length; frame++) socket.sendBinary(new Uint8Array(3200));
+    for (let heard = 0; heard < SPOKEN.length; heard++) await nextOfType(socket, "heard", "heard");
+    socket.send({ type: "live_stop" });
+    const { plan } = await nextOfType(socket, "debrief", "debrief");
+    socket.send({ type: "execute", planId: plan.id, itemIds: plan.items.map((item) => item.id) });
+    const executed = await nextOfType(socket, "executed", "executed");
+    return { conversationId: started.conversationId, executed };
+  } finally {
+    socket.close();
+  }
+}
+
+async function coachChecks(relay, deviceToken) {
+  const profile = await api(relay, "GET", MINIAPP_PATHS.profile);
+  check(
+    "profile returns the fake wearer's name and a preview of at most 400 characters",
+    profile.status === 200 &&
+      schemaOk(ProfileResponseSchema, profile.json) &&
+      profile.json.profile.name === "Demo Wearer" &&
+      profile.json.profile.preview.length <= 400 &&
+      profile.json.profile.preview.startsWith("Computer science student") &&
+      profile.json.profile.notionUrl === null,
+    show(profile),
+  );
+
+  const before = await api(relay, "GET", MINIAPP_PATHS.playbook);
+  const empty = await api(relay, "GET", MINIAPP_PATHS.conversations);
+  check(
+    "playbook lists the fake lessons undated, and conversations starts empty",
+    before.status === 200 &&
+      schemaOk(PlaybookResponseSchema, before.json) &&
+      before.json.lessons.length === 2 &&
+      before.json.lessons.every((lesson) => lesson.atIso === null) &&
+      empty.status === 200 &&
+      schemaOk(ConversationsResponseSchema, empty.json) &&
+      empty.json.conversations.length === 0,
+    show(before, empty),
+  );
+
+  const { conversationId, executed } = await debriefOnce(relay, deviceToken);
+  const listed = await api(relay, "GET", MINIAPP_PATHS.conversations);
+  const detail = await api(relay, "GET", miniappConversationPath(conversationId));
+  check(
+    "after a debrief is saved, conversations lists it and conversation returns its debrief",
+    executed.results.every((result) => result.ok) &&
+      schemaOk(ConversationsResponseSchema, listed.json) &&
+      listed.json.conversations.length === 1 &&
+      listed.json.conversations[0].conversationId === conversationId &&
+      listed.json.conversations[0].personName === "Tim Cook" &&
+      detail.status === 200 &&
+      schemaOk(ConversationResponseSchema, detail.json) &&
+      detail.json.conversation.debrief.lessons[0] === LESSON &&
+      !JSON.stringify(detail.json).includes("1,200 weekly users"),
+    show(executed, listed, detail),
+  );
+
+  const stranger = await api(relay, "GET", miniappConversationPath(conversationId), {
+    as: SECOND_USER,
+  });
+  const after = await api(relay, "GET", MINIAPP_PATHS.playbook);
+  check(
+    "another user gets 404 for that conversation, and the playbook now starts with the dated lesson",
+    stranger.status === 404 &&
+      schemaOk(ApiErrorSchema, stranger.json) &&
+      schemaOk(PlaybookResponseSchema, after.json) &&
+      after.json.lessons.length === 3 &&
+      after.json.lessons[0].text === `${LESSON} (Tim Cook)` &&
+      after.json.lessons[0].atIso !== null,
+    show(stranger, after),
+  );
+}
+
 async function miniappSmoke() {
   ensureBuilt();
   const relay = await startRelay(true, { MINIAPP_DIST });
@@ -296,6 +405,7 @@ async function miniappSmoke() {
     const deviceToken = await pairingChecks(relay);
     await contactChecks(relay);
     await socketChecks(relay, deviceToken);
+    await coachChecks(relay, deviceToken);
   } finally {
     await relay.stop();
   }

@@ -178,3 +178,33 @@ describe("privacy", () => {
     expect(leaks).toEqual([]);
   });
 });
+
+describe("playbook loop", () => {
+  test("a lesson saved from one conversation is in the next brief, for a different person", async () => {
+    const sent = await fullRun();
+    const executed = sent.find((message) => message.type === "executed");
+    expect(
+      executed?.type === "executed" && executed.results.map((result) => result.itemId),
+    ).toEqual(["save_conversation", "update_person", "add_lessons", "tg_recap"]);
+
+    const next: ServerMessage[] = [];
+    const session = hub.connect({ send: (message) => next.push(message), close: () => undefined });
+    await session.receive(
+      parseClientMessage(encodeMessage({ type: "hello", protocol: 1, deviceToken: TOKEN })),
+    );
+    await session.receive(
+      parseClientMessage(
+        encodeMessage({
+          type: "utterance",
+          text: "Elena Volkova from TonX, I want a Demo Day slot",
+        }),
+      ),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    const brief = next.find((message) => message.type === "brief");
+    expect(brief?.type === "brief" && brief.brief.lessons).toEqual([
+      `Nov 26 (Tim Cook): ${LESSON}`,
+      "Lead with something you built, not your resume.",
+    ]);
+  });
+});

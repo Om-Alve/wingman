@@ -1,7 +1,14 @@
 import type { Speaker } from "@backchannel/shared";
 import { describe, expect, test } from "vitest";
 import { ALEX, ELENA, TIM_BRIEF } from "../testing";
-import { addFinal, EMPTY_SPEAKER_MAP, liveHints, mapSpeaker, type Turn } from "./conversation";
+import {
+  addFinal,
+  EMPTY_SPEAKER_MAP,
+  liveHints,
+  mapSpeaker,
+  profileTerms,
+  type Turn,
+} from "./conversation";
 
 describe("mapSpeaker", () => {
   test("the first id heard is the wearer, every other id is them, and null is unknown", () => {
@@ -72,15 +79,37 @@ describe("addFinal", () => {
   });
 });
 
+const OM = {
+  name: "Om Alve",
+  summary: [
+    "Om Alve. AI Engineer at TurboML, building inference systems.",
+    "Built smolGPT, a minimal GPT in PyTorch, and wrote about it in March.",
+    "- Python, TypeScript, and Swift. Om ships every week.",
+  ].join("\n"),
+};
+
 describe("liveHints", () => {
-  test("lists the person, their company, the wearer, then contact names, without duplicates", () => {
+  test("lists the person, their company, the profile's name and names, then contact names, without duplicates", () => {
     expect(
-      liveHints(TIM_BRIEF, "Om Alve", [ELENA, ALEX, { ...ALEX, id: "tim", name: "Tim Cook" }]),
-    ).toEqual(["Tim Cook", "Apple", "Om Alve", "Elena Volkova", "Alex Chen"]);
+      liveHints(TIM_BRIEF, OM, "Om", [ELENA, ALEX, { ...ALEX, id: "tim", name: "Tim Cook" }]),
+    ).toEqual([
+      "Tim Cook",
+      "Apple",
+      "Om Alve",
+      "TurboML",
+      "smolGPT",
+      "PyTorch",
+      "TypeScript",
+      "Engineer",
+      "Swift",
+      "Elena Volkova",
+      "Alex Chen",
+    ]);
   });
 
-  test("with no brief and no wearer name, only contact names", () => {
-    expect(liveHints(null, null, [ALEX])).toEqual(["Alex Chen"]);
+  test("without a profile the account name stands in, and with neither only contact names", () => {
+    expect(liveHints(null, null, "Om", [ALEX])).toEqual(["Om", "Alex Chen"]);
+    expect(liveHints(null, null, null, [ALEX])).toEqual(["Alex Chen"]);
   });
 
   test("keeps at most 50 hints", () => {
@@ -89,8 +118,46 @@ describe("liveHints", () => {
       id: `p${n}`,
       name: `Person ${n}`,
     }));
-    const hints = liveHints(TIM_BRIEF, "Om", many);
+    const hints = liveHints(TIM_BRIEF, null, "Om", many);
     expect(hints).toHaveLength(50);
     expect(hints.at(-1)).toBe("Person 46");
+  });
+});
+
+describe("profileTerms", () => {
+  test.each<[string, string, string[]]>([
+    [
+      "mixed case first, then capitalised words mid-sentence",
+      OM.summary,
+      ["TurboML", "smolGPT", "PyTorch", "TypeScript", "Engineer", "Swift"],
+    ],
+    [
+      "no sentence openers, months, or the wearer's own name",
+      "Built it. Om Alve wrote Kite in March at Acme.",
+      ["Kite", "Acme"],
+    ],
+    ["all caps and short words are left out", "Uses AI and GPT on AWS at MIT, via Go.", []],
+    [
+      "at most ten",
+      Array.from({ length: 12 }, (_, n) => `uses Tool${String.fromCharCode(65 + n)}x`).join(" "),
+      [
+        "ToolAx",
+        "ToolBx",
+        "ToolCx",
+        "ToolDx",
+        "ToolEx",
+        "ToolFx",
+        "ToolGx",
+        "ToolHx",
+        "ToolIx",
+        "ToolJx",
+      ],
+    ],
+  ])("%s", (_label, summary, terms) => {
+    expect(profileTerms(summary, "Om Alve")).toEqual(terms);
+  });
+
+  test("reads only the first 1500 characters", () => {
+    expect(profileTerms(`${"word ".repeat(300)}uses TurboML`, "Om")).toEqual([]);
   });
 });

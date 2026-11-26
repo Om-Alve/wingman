@@ -482,15 +482,56 @@ describe("createExaResearch posts", () => {
 });
 
 describe("createExaResearch web", () => {
-  test("sends one search for the goal query with LinkedIn and the Exa people library excluded", async () => {
-    const { exa, calls } = exaWith(results());
+  test("sends the goal query twice, for the last year and for any date, with LinkedIn and the Exa people library excluded", async () => {
+    const { exa, calls } = exaWith(results(), results());
     await exa.web({ name: "Tim Cook", company: "Apple", goal: "get an internship" });
-    expect(bodyOf(calls[0])).toEqual({
+    const body = {
       query: '"Tim Cook" Apple internship',
       excludeDomains: ["linkedin.com", "exa.ai"],
       numResults: 8,
       contents: { text: { maxCharacters: 2000 } },
-    });
+    };
+    expect(calls.map(bodyOf)).toEqual([
+      { ...body, startPublishedDate: "2025-11-26T09:00:00.000Z" },
+      body,
+    ]);
+  });
+
+  const dated = (slug: string, date: string) => ({
+    title: `Tim Cook at Apple: ${slug}`,
+    url: `https://news.example/${slug}`,
+    publishedDate: `${date}T00:00:00.000Z`,
+    text: "Tim Cook spoke about Apple.",
+  });
+
+  test("two recent pages that survive the filters are all the brief gets, with no older page", async () => {
+    const { exa } = exaWith(
+      results(dated("recent-1", "2026-10-01"), dated("recent-2", "2026-03-01")),
+      results(dated("old-1", "2015-09-23"), dated("recent-1", "2026-10-01")),
+    );
+    const found = await exa.web({ name: "Tim Cook", company: "Apple", goal: "an internship" });
+    expect(found.map((finding) => finding.url)).toEqual([
+      "https://news.example/recent-1",
+      "https://news.example/recent-2",
+    ]);
+  });
+
+  test("fewer than two recent pages are topped up with older ones, recent first and without repeats", async () => {
+    const offTopic = { ...dated("bake-off", "2026-09-01"), title: "Pie", text: "A pecan pie won." };
+    const { exa } = exaWith(
+      results(dated("recent-1", "2026-10-01"), offTopic),
+      results(
+        dated("recent-1", "2026-10-01"),
+        dated("old-1", "2015-09-23"),
+        dated("old-2", "2013-06-11"),
+      ),
+    );
+    const found = await exa.web({ name: "Tim Cook", company: "Apple", goal: "an internship" });
+    expect(found.map((finding) => finding.label)).toEqual([
+      "news.example, Oct 2026",
+      "news.example, Sep 2015",
+      "news.example, Jun 2013",
+    ]);
   });
 
   test("keeps pages that mention the person and the company, at most four, labelled by site and month", async () => {
@@ -501,6 +542,7 @@ describe("createExaResearch web", () => {
       text,
     });
     const { exa } = exaWith(
+      results(),
       results(
         page(
           "Apple's Tim Cook started out with a $1.10-an-hour job | Fortune",
@@ -598,14 +640,20 @@ describe("createExaResearch errors", () => {
   });
 
   test("a server error without a JSON body throws Exa: with the status", async () => {
-    const { exa } = exaWith(new Response("upstream down", { status: 503 }));
+    const { exa } = exaWith(
+      new Response("upstream down", { status: 503 }),
+      new Response("upstream down", { status: 503 }),
+    );
     await expect(exa.web({ name: "Tim Cook", company: "Apple", goal: "" })).rejects.toThrow(
       /^Exa: 503$/,
     );
   });
 
   test("a 200 without a results list throws", async () => {
-    const { exa } = exaWith(new Response(JSON.stringify({ nope: true }), { status: 200 }));
+    const { exa } = exaWith(
+      new Response(JSON.stringify({ nope: true }), { status: 200 }),
+      new Response(JSON.stringify({ nope: true }), { status: 200 }),
+    );
     await expect(exa.web({ name: "Tim Cook", company: "Apple", goal: "" })).rejects.toThrow(
       "Exa: 200 with an unexpected body",
     );

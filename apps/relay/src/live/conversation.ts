@@ -58,13 +58,72 @@ export function addFinal(
   return { turns: [...turns, { speaker: segment.speaker, text, atMs }], turnOpen: turnOpenAfter };
 }
 
+const PROFILE_TERMS_CHARS = 1_500;
+const PROFILE_TERMS_MAX = 10;
+const MIXED_CASE =
+  /^[A-Za-z]*[a-z][A-Za-z]*[A-Z][A-Za-z0-9]*$|^[A-Z][A-Z0-9]*[a-z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*$/;
+const CAPITALISED = /^[A-Z][a-z]{2,}$/;
+const SENTENCE_END = /[.!?:]$/;
+const COMMON_CAPITALISED = new Set([
+  "January",
+  "February",
+  "March",
+  "April",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+  "Sunday",
+  "The",
+  "This",
+  "That",
+  "And",
+  "But",
+]);
+
+// Names speech recognition mangles: mixed-case words such as TurboML and smolGPT first, then
+// capitalised words that do not start a sentence or a line.
+export function profileTerms(summary: string, wearerName: string): string[] {
+  const own = new Set(wearerName.split(/\s+/));
+  const mixed: string[] = [];
+  const capitalised: string[] = [];
+  for (const line of summary.slice(0, PROFILE_TERMS_CHARS).split("\n")) {
+    const tokens = line.split(/\s+/).filter((token) => token !== "");
+    tokens.forEach((raw, index) => {
+      const token = raw.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "");
+      if (token === "" || own.has(token) || COMMON_CAPITALISED.has(token)) return;
+      if (MIXED_CASE.test(token)) {
+        mixed.push(token);
+        return;
+      }
+      const previous = tokens[index - 1];
+      const startsSentence =
+        index === 0 || (previous !== undefined && SENTENCE_END.test(previous)) || previous === "-";
+      if (!startsSentence && CAPITALISED.test(token)) capitalised.push(token);
+    });
+  }
+  return [...new Set([...mixed, ...capitalised])].slice(0, PROFILE_TERMS_MAX);
+}
+
 export function liveHints(
   brief: Brief | null,
-  wearerName: string | null,
+  wearer: WearerProfile | null,
+  accountName: string | null,
   contacts: readonly ContactDossier[],
 ): string[] {
-  const leading = [brief?.person.name ?? "", brief?.person.company ?? "", wearerName ?? ""];
-  const hints = [...leading, ...contacts.map((contact) => contact.name)]
+  const name = wearer?.name ?? accountName ?? "";
+  const leading = [brief?.person.name ?? "", brief?.person.company ?? "", name];
+  const terms = wearer === null ? [] : profileTerms(wearer.summary, wearer.name);
+  const hints = [...leading, ...terms, ...contacts.map((contact) => contact.name)]
     .map((hint) => hint.trim())
     .filter((hint) => hint !== "");
   return [...new Set(hints)].slice(0, HINT_LIMIT);

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { TIM_BRIEF } from "../testing";
 import {
+  CUE_SYSTEM,
   type CueInput,
   cueByRules,
   cueUserMessage,
@@ -64,10 +65,21 @@ describe("parseCueLine", () => {
   });
 });
 
+describe("CUE_SYSTEM", () => {
+  test("forbids answering for the wearer about an experience the profile cannot know", () => {
+    expect(CUE_SYSTEM).toContain(
+      "Never answer for the wearer about an experience the profile cannot know, such as whether they saw, attended, read, or enjoyed something. Give a STEER or NONE instead.",
+    );
+  });
+});
+
 describe("toPrintableAscii", () => {
   test.each([
     ["\u2018single\u2019 \u201cdouble\u201d", "'single' \"double\""],
-    ["en\u2013dash em\u2014dash minus\u22121", "en-dash em-dash minus-1"],
+    ["en\u2013dash 2020\u20132021 minus\u22121", "en-dash 2020-2021 minus-1"],
+    ["did\u2014I'd", "did - I'd"],
+    ["Swift \u2014 and TypeScript", "Swift - and TypeScript"],
+    ["\u2014 opening dash", "- opening dash"],
     ["wait\u2026", "wait..."],
     ["caf\u00e9 \u2764\ufe0f ok", "caf ok"],
     ["tab\there\nnew  line", "tab here new line"],
@@ -122,6 +134,26 @@ describe("cueByRules", () => {
         trigger: "them_spoke",
       },
       { kind: "say", text: "Could I apply for a software engineering internship next summer?" },
+    ],
+    [
+      "a question after the angle line was cued says the next answer not cued yet",
+      {
+        brief: { ...TIM_BRIEF, angle: ["You: First angle.", "Second angle."] },
+        turns: [{ speaker: "them", text: "And?" }],
+        cues: [{ kind: "say", text: "First angle." }],
+        trigger: "them_spoke",
+      },
+      { kind: "say", text: "Second angle." },
+    ],
+    [
+      "a question after every answer was cued gets no cue",
+      {
+        brief: { ...TIM_BRIEF, angle: ["First angle."], ask: "" },
+        turns: [{ speaker: "them", text: "And?" }],
+        cues: [{ kind: "say", text: "First angle." }],
+        trigger: "them_spoke",
+      },
+      null,
     ],
     [
       "a statement from them gets no cue",

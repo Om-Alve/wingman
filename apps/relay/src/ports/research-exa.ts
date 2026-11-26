@@ -39,6 +39,11 @@ const WEB_EXCLUDED_DOMAINS = ["linkedin.com", "exa.ai"] as const;
 
 const NO_GOAL_TOPIC = "interview profile background";
 
+// Famous people have years of coverage, so the web search asks for the last year first.
+const WEB_RECENT_DAYS = 365;
+const MIN_RECENT_PAGES = 2;
+const DAY_MS = 24 * 60 * 60_000;
+
 const LINKEDIN_PROFILE_URL = /^https?:\/\/(?:[a-z]{2,3}\.|www\.)?linkedin\.com\/in\/([^/?#]+)/i;
 const LINKEDIN_POST_URL = /^https?:\/\/(?:[a-z]{2,3}\.|www\.)?linkedin\.com\/posts\/([^/?#_]+)_/i;
 const PROFILE_MEMO_MS = 5 * 60_000;
@@ -309,6 +314,15 @@ function isoDay(publishedDate: string | undefined): { publishedAt?: string } {
 const byNewest = (a: ExaResult, b: ExaResult) =>
   (b.publishedDate ?? "").localeCompare(a.publishedDate ?? "");
 
+export function recentFirst<T extends { url: string }>(
+  recent: readonly T[],
+  anyDate: readonly T[],
+): T[] {
+  if (recent.length >= MIN_RECENT_PAGES) return [...recent];
+  const seen = new Set(recent.map((result) => result.url));
+  return [...recent, ...anyDate.filter((result) => !seen.has(result.url))];
+}
+
 type ExaClient = { apiKey: string; fetchImpl: Fetch };
 
 async function exaSearch(
@@ -438,17 +452,22 @@ export function createExaResearch({ apiKey, fetchImpl, now }: ExaResearchOptions
     },
 
     async web(query) {
-      const results = await search({
+      const body: ExaSearchBody = {
         query: webQuery(query),
         excludeDomains: [...WEB_EXCLUDED_DOMAINS],
         numResults: WEB_RESULTS,
         contents: { text: { maxCharacters: PAGE_TEXT_CHARS } },
-      });
-      return results
-        .filter((result) => {
-          const page = `${result.title}\n${result.text}`;
-          return mentions(page, query.name) && mentions(page, query.company);
-        })
+      };
+      const sinceIso = new Date(now().getTime() - WEB_RECENT_DAYS * DAY_MS).toISOString();
+      const [recent, anyDate] = await Promise.all([
+        search({ ...body, startPublishedDate: sinceIso }),
+        search(body),
+      ]);
+      const about = (result: ExaResult) => {
+        const page = `${result.title}\n${result.text}`;
+        return mentions(page, query.name) && mentions(page, query.company);
+      };
+      return recentFirst(recent.filter(about), anyDate.filter(about))
         .slice(0, EXA_LIMITS.pages)
         .map(
           (result): Finding => ({

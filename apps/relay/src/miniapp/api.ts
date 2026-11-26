@@ -2,6 +2,8 @@ import {
   type ApiError,
   type ContactResponse,
   type ContactsResponse,
+  type ConversationResponse,
+  type ConversationsResponse,
   FIXTURE_CONTACTS,
   type IntrosResponse,
   type MeResponse,
@@ -9,14 +11,29 @@ import {
   NewContactInputSchema,
   type OkResponse,
   type PairingCodeResponse,
+  type PlaybookResponse,
+  type ProfileResponse,
 } from "@backchannel/shared";
 import { Hono } from "hono";
+import { playbookLesson } from "../playbook";
 import type { Services } from "../services";
+import { cutOnLines } from "../text";
 import { type MiniappAuthConfig, type MiniappCaller, resolveCaller } from "./auth";
 import { newContactDossier } from "./contacts";
 
 export type MiniappApiDeps = {
-  services: Pick<Services, "pairing" | "contacts" | "intros" | "adapterModes" | "now" | "newId">;
+  services: Pick<
+    Services,
+    | "pairing"
+    | "contacts"
+    | "intros"
+    | "conversations"
+    | "profile"
+    | "notionUrls"
+    | "adapterModes"
+    | "now"
+    | "newId"
+  >;
   auth: MiniappAuthConfig;
   botUsername: string | null;
 };
@@ -24,6 +41,12 @@ export type MiniappApiDeps = {
 type MiniappEnv = { Variables: { caller: MiniappCaller } };
 
 const error = (code: string): ApiError => ({ ok: false, error: code });
+
+export const PROFILE_PREVIEW_CHARS = 400;
+
+function describe(cause: unknown): string {
+  return cause instanceof Error ? cause.message : typeof cause;
+}
 
 export function createMiniappApi({
   services,
@@ -101,6 +124,60 @@ export function createMiniappApi({
 
   api.get(MINIAPP_PATHS.intros, (c) => {
     const body: IntrosResponse = { ok: true, intros: intros.listByRequester(c.get("caller").uid) };
+    return c.json(body);
+  });
+
+  api.get(MINIAPP_PATHS.conversations, (c) => {
+    const body: ConversationsResponse = {
+      ok: true,
+      conversations: services.conversations.list(c.get("caller").uid),
+    };
+    return c.json(body);
+  });
+
+  api.get(MINIAPP_PATHS.conversation, (c) => {
+    const conversation = services.conversations.get(c.get("caller").uid, c.req.param("id"));
+    if (conversation === null) return c.json(error("not_found"), 404);
+    const body: ConversationResponse = { ok: true, conversation };
+    return c.json(body);
+  });
+
+  api.get(MINIAPP_PATHS.playbook, async (c) => {
+    const lines = await services.profile.playbook(c.get("caller").uid).catch((cause: unknown) => {
+      console.warn(`[relay] mini app playbook unavailable: ${describe(cause)}`);
+      return null;
+    });
+    if (lines === null) return c.json(error("upstream_failed"), 502);
+    const now = services.now();
+    const body: PlaybookResponse = {
+      ok: true,
+      lessons: lines.map((line) => playbookLesson(line, now)),
+      notionUrl: services.notionUrls.playbook,
+    };
+    return c.json(body);
+  });
+
+  api.get(MINIAPP_PATHS.profile, async (c) => {
+    const wearer = await services.profile
+      .wearerProfile(c.get("caller").uid)
+      .then((found) => ({ found }))
+      .catch((cause: unknown) => {
+        console.warn(`[relay] mini app profile unavailable: ${describe(cause)}`);
+        return null;
+      });
+    if (wearer === null) return c.json(error("upstream_failed"), 502);
+    const { found } = wearer;
+    const body: ProfileResponse = {
+      ok: true,
+      profile:
+        found === null
+          ? null
+          : {
+              name: found.name,
+              preview: cutOnLines(found.summary, PROFILE_PREVIEW_CHARS),
+              notionUrl: services.notionUrls.profile,
+            },
+    };
     return c.json(body);
   });
 

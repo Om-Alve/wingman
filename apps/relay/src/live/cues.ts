@@ -21,7 +21,8 @@ export type CueContext = {
   nowMs: number;
   themVersion: number;
   lastCueAtMs: number | null;
-  previousText: string | null;
+  // The texts of the cues already sent, oldest first.
+  earlier: readonly string[];
   minGapMs: number;
 };
 
@@ -53,8 +54,91 @@ function tooSoon(trigger: CueTrigger, context: CueContext): boolean {
   );
 }
 
-function isRepeat(draft: CueDraft, previousText: string | null): boolean {
-  return previousText !== null && draft.text.toLowerCase() === previousText.toLowerCase();
+const SIMILAR_SHARE = 0.7;
+const SIMILAR_WINDOW = 3;
+
+const FILLER_WORDS = new Set([
+  "a",
+  "about",
+  "an",
+  "and",
+  "any",
+  "are",
+  "ask",
+  "at",
+  "be",
+  "can",
+  "could",
+  "do",
+  "does",
+  "for",
+  "from",
+  "has",
+  "have",
+  "he",
+  "her",
+  "him",
+  "his",
+  "how",
+  "i",
+  "if",
+  "in",
+  "is",
+  "it",
+  "me",
+  "my",
+  "of",
+  "on",
+  "or",
+  "our",
+  "she",
+  "so",
+  "that",
+  "the",
+  "their",
+  "them",
+  "they",
+  "this",
+  "to",
+  "was",
+  "we",
+  "what",
+  "which",
+  "who",
+  "why",
+  "will",
+  "with",
+  "would",
+  "you",
+  "your",
+]);
+
+export function contentWords(text: string): Set<string> {
+  return new Set(
+    text
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, " ")
+      .split(/\s+/)
+      .filter((word) => word !== "" && !FILLER_WORDS.has(word)),
+  );
+}
+
+// A cue that shares most of its content words with one of the last few cues asks the same thing.
+export function repeatsEarlier(text: string, earlier: readonly string[]): boolean {
+  const words = contentWords(text);
+  if (words.size === 0) return false;
+  return earlier.slice(-SIMILAR_WINDOW).some((previous) => {
+    const before = contentWords(previous);
+    const shared = [...words].filter((word) => before.has(word)).length;
+    return shared / words.size >= SIMILAR_SHARE;
+  });
+}
+
+// A requested cue is only refused when it is word for word the last one.
+function isRepeat(draft: CueDraft, earlier: readonly string[], requested: boolean): boolean {
+  const last = earlier.at(-1);
+  if (last !== undefined && draft.text.toLowerCase() === last.toLowerCase()) return true;
+  return !requested && repeatsEarlier(draft.text, earlier);
 }
 
 function onTrigger(state: CueState, trigger: CueTrigger, context: CueContext): CueStep {
@@ -79,7 +163,7 @@ function onFinished(state: CueState, draft: CueDraft | null, context: CueContext
     if (!dirty && !requested) return stay(IDLE);
     return generate(requested ? "requested" : "them_spoke", context.themVersion);
   }
-  const usable = draft !== null && !isRepeat(draft, context.previousText) ? draft : null;
+  const usable = draft !== null && !isRepeat(draft, context.earlier, requested) ? draft : null;
   const answer = usable ?? (requested ? NOTHING_NEW : null);
   return { state: IDLE, effects: answer === null ? [] : [{ type: "send", draft: answer }] };
 }

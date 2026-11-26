@@ -11,6 +11,7 @@ import {
 } from "@backchannel/shared";
 import { z } from "zod";
 import {
+  BRIEF_AVOID_MAX,
   BRIEF_TEXT_LIMITS,
   type BriefDraft,
   type BriefInput,
@@ -220,6 +221,11 @@ const FollowUpToolInputSchema = z.object({
     .nullish(),
 });
 
+// Measured on the brief model: told 95 characters, it wrote angle lines of 100 to 110, and
+// told 110 for debrief lines, it wrote up to 130.
+const BRIEF_LINE_TARGET_WORDS = 12;
+const DEBRIEF_LINE_TARGET_WORDS = 16;
+
 const BRIEF_SYSTEM = [
   "You write a brief for someone wearing smart glasses. They read it seconds before walking over to talk to a person, so every line must be short and usable at a glance.",
   "The message gives the wearer's profile verbatim, their goal, what public research found about the person (each finding with a label and a date), the wearer's own record of the person, and the wearer's playbook of lessons from earlier conversations.",
@@ -232,10 +238,11 @@ const BRIEF_SYSTEM = [
   `When there is no profile, angle is the one line '${NO_PROFILE_ANGLE}'.`,
   "opener: what the wearer says first, in the first person, addressing the person by first name and referring to one specific thing about them. One or two short sentences, at most 25 words, easy to say in one breath. Do not claim the wearer read, felt, or remembered anything.",
   "ask: the concrete ask for the goal, one first-person question. Empty when there is no goal.",
-  "avoid: what not to do with this person, only when a finding, the record, or a playbook line supports it.",
-  "lessons: playbook lines that apply to this situation, copied exactly. Empty when none apply.",
-  `At most ${BRIEF_LIMITS.hooks} hooks, ${BRIEF_LIMITS.history} history lines, ${BRIEF_LIMITS.angle} angle lines, ${BRIEF_LIMITS.avoid} avoid lines, and ${BRIEF_LIMITS.lessons} lessons.`,
+  `avoid: at most ${BRIEF_AVOID_MAX} line on what not to do with this person, when a finding, the goal, the record, or a playbook line supports a specific one, such as a topic the findings show is sensitive for them or a mistake this goal invites. A generic warning is worse than none, so leave avoid empty rather than write one.`,
+  "lessons: the playbook holds lessons about how this wearer talks, newest first, learned with other people and other goals. Copy exactly the lines whose advice could change what the wearer says in this conversation, newest first. A lesson about how to ask, answer, or back up a claim applies here even though it came from a different conversation. Empty only when no line could apply.",
+  `At most ${BRIEF_LIMITS.hooks} hooks, ${BRIEF_LIMITS.history} history lines, ${BRIEF_LIMITS.angle} angle lines, ${BRIEF_AVOID_MAX} avoid line, and ${BRIEF_LIMITS.lessons} lessons.`,
   `Character limits: headline ${BRIEF_TEXT_LIMITS.headline}, each hook ${BRIEF_TEXT_LIMITS.hook}, each angle line ${BRIEF_TEXT_LIMITS.angle}, opener ${BRIEF_TEXT_LIMITS.opener}, ask ${BRIEF_TEXT_LIMITS.ask}, each avoid line ${BRIEF_TEXT_LIMITS.avoid}, each lesson ${BRIEF_TEXT_LIMITS.lessons}, each history line ${BRIEF_TEXT_LIMITS.history}.`,
+  `The lens shows two lines of about 100 characters, so write each hook and each angle line in at most ${BRIEF_TEXT_LIMITS.angle} characters. Aim for ${BRIEF_LINE_TARGET_WORDS} words or fewer, because a longer line is cut off mid-sentence.`,
   "Plain sentences. No emojis, no markdown.",
   callTheTool(BRIEF_TOOL_NAME),
 ].join(" ");
@@ -301,14 +308,15 @@ const DEBRIEF_SYSTEM = [
   "The message gives the transcript of the conversation the wearer just had. Speaker labels come from speech recognition and can be wrong, so reason from content as well as labels.",
   "The wearer wanted the goal stated in the message. Judge the outcome honestly against it: achieved only when the other person agreed to the thing itself, progress when a concrete next step exists, missed when the ask was declined or never made, unclear otherwise.",
   "recap: one sentence on what happened.",
-  "wentWell and improve: specific to this conversation, each referring to something that was actually said. Phrase each improve line as what to do next time, not as what went wrong.",
-  "commitments: only things someone explicitly said they would do. owner is me for the wearer and them for the other person.",
-  "nextStep: the single most useful thing for the wearer to do within two days. Empty when there is nothing to do.",
-  `lessons: at most ${DEBRIEF_LIMITS.lessons}. Each is one sentence the wearer could apply in a different conversation with a different person, phrased as an instruction and grounded in something that happened here. Never restate a line that is already in the playbook.`,
+  "wentWell and improve: specific to this conversation, each referring to something that was actually said, written to the wearer as you. Phrase each improve line as what to do next time, not as what went wrong.",
+  "commitments: only things someone explicitly said they would do. A suggestion is not a commitment unless the other side said they would do it. owner is me for the wearer and them for the other person.",
+  "nextStep: the single most useful thing for the wearer to do within two days, in one short sentence. Empty when there is nothing to do.",
+  `lessons: at most ${DEBRIEF_LIMITS.lessons}. Each is one sentence about how the wearer talks, asks, or answers, that they could apply in a different conversation with a different person and a different goal. Phrase it as an instruction, ground it in something that happened here, and leave out this conversation's topic and product. Never restate a line that is already in the playbook.`,
   "If the transcript is too thin to judge, say so in the recap and return no lessons.",
   "Use only what the transcript, the brief, and the profile say. Never invent facts about the wearer or the other person.",
   `At most ${DEBRIEF_LIMITS.wentWell} wentWell lines, ${DEBRIEF_LIMITS.improve} improve lines, and ${DEBRIEF_LIMITS.commitments} commitments.`,
   `Character limits: recap ${DEBRIEF_TEXT_LIMITS.recap}, each wentWell line ${DEBRIEF_TEXT_LIMITS.wentWell}, each improve line ${DEBRIEF_TEXT_LIMITS.improve}, each commitment ${DEBRIEF_TEXT_LIMITS.commitment}, nextStep ${DEBRIEF_TEXT_LIMITS.nextStep}, each lesson ${DEBRIEF_TEXT_LIMITS.lesson}.`,
+  `Aim for ${DEBRIEF_LINE_TARGET_WORDS} words or fewer in each wentWell, improve, and commitment line, and ${BRIEF_LINE_TARGET_WORDS} or fewer in each lesson, because a longer line is cut off mid-sentence.`,
   "Plain sentences. No emojis, no markdown.",
   callTheTool(DEBRIEF_TOOL_NAME),
 ].join(" ");
@@ -559,7 +567,7 @@ function readBrief(response: MessagesResponse, input: BriefInput): Outcome<Brief
     angle: tidyAll(draft.angle, BRIEF_TEXT_LIMITS.angle, BRIEF_LIMITS.angle),
     opener,
     ask: tidy(draft.ask, BRIEF_TEXT_LIMITS.ask),
-    avoid: tidyAll(draft.avoid, BRIEF_TEXT_LIMITS.avoid, BRIEF_LIMITS.avoid),
+    avoid: tidyAll(draft.avoid, BRIEF_TEXT_LIMITS.avoid, BRIEF_AVOID_MAX),
     lessons: tidyAll(
       draft.lessons.filter((lesson) =>
         playbook.has(comparable(tidy(lesson, BRIEF_TEXT_LIMITS.lessons))),
@@ -591,11 +599,16 @@ function readDebrief(response: MessagesResponse, input: DebriefInput): Outcome<D
       .filter((commitment) => commitment.text !== "")
       .slice(0, DEBRIEF_LIMITS.commitments),
     nextStep: tidy(draft.nextStep, DEBRIEF_TEXT_LIMITS.nextStep),
-    lessons: tidyAll(
-      draft.lessons.filter((lesson) => !playbook.has(comparable(lesson))),
-      DEBRIEF_TEXT_LIMITS.lesson,
-      DEBRIEF_LIMITS.lessons,
-    ),
+    // A lesson stays in the playbook, so one that does not fit whole is dropped, never cut.
+    lessons: draft.lessons
+      .map((lesson) => tidy(lesson, Number.MAX_SAFE_INTEGER))
+      .filter(
+        (lesson) =>
+          lesson !== "" &&
+          lesson.length <= DEBRIEF_TEXT_LIMITS.lesson &&
+          !playbook.has(comparable(lesson)),
+      )
+      .slice(0, DEBRIEF_LIMITS.lessons),
   });
 }
 

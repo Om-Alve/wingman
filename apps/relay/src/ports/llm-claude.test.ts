@@ -637,6 +637,9 @@ describe("Claude writeBrief", () => {
       "Never state anything about the wearer that the profile does not say.",
     );
     expect(request?.system).toContain("Nothing may be invented.");
+    expect(request?.system).toContain(
+      "A lesson about how to ask, answer, or back up a claim applies here even though it came from a different conversation.",
+    );
     expect(request?.messages).toEqual([
       {
         role: "user",
@@ -776,6 +779,29 @@ describe("Claude writeBrief", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  test("tells the model the 95-character lens limit and the one specific avoid line, and holds it to both", async () => {
+    const client = answering(
+      briefCall({
+        ...VALID,
+        angle: [`You built StudyLoop; ${"and it has users ".repeat(6)}`],
+        hooks: [{ text: `Said interns ${"asked hard questions ".repeat(5)}`, source: "X, Nov 21" }],
+        avoid: ["Do not lead with your resume", "Do not be late"],
+      }),
+    );
+    const draft = await claude(client).writeBrief(TIM_BRIEF_INPUT);
+    const system = String(client.calls[0]?.request.system);
+    expect(system).toContain("each hook 95, each angle line 95");
+    expect(system).toContain(
+      "The lens shows two lines of about 100 characters, so write each hook and each angle line in at most 95 characters. Aim for 12 words or fewer, because a longer line is cut off mid-sentence.",
+    );
+    expect(system).toContain(
+      "avoid: at most 1 line on what not to do with this person, when a finding, the goal, the record, or a playbook line supports a specific one, such as a topic the findings show is sensitive for them or a mistake this goal invites. A generic warning is worse than none",
+    );
+    expect(draft.angle.map((line) => line.length)).toEqual([95]);
+    expect(draft.hooks.map((hook) => hook.text.length)).toEqual([89]);
+    expect(draft.avoid).toEqual(["Do not lead with your resume"]);
+  });
+
   test("keeps the role when given and falls back to the input's name and company when blank", async () => {
     const draft = await claude(
       answering(briefCall({ ...VALID, person: { ...VALID.person, name: "", company: "" } })),
@@ -821,7 +847,7 @@ describe("Claude writeBrief", () => {
       hooks: 4,
       history: ["a", "b", "c"],
       angle: ["one", "two", "three"],
-      avoid: ["x", "y"],
+      avoid: ["x"],
       lessons: ["Lead with something you built.", "Ask one specific question first."],
       headline: 77,
       opener: 157,
@@ -1021,10 +1047,12 @@ describe("Claude debrief", () => {
       "Speaker labels come from speech recognition and can be wrong",
       "achieved only when the other person agreed to the thing itself, progress when a concrete next step exists, missed when the ask was declined or never made, unclear otherwise.",
       "Phrase each improve line as what to do next time, not as what went wrong.",
-      "commitments: only things someone explicitly said they would do.",
+      "commitments: only things someone explicitly said they would do. A suggestion is not a commitment unless the other side said they would do it.",
       "the single most useful thing for the wearer to do within two days",
-      "phrased as an instruction and grounded in something that happened here. Never restate a line that is already in the playbook.",
+      "that they could apply in a different conversation with a different person and a different goal. Phrase it as an instruction, ground it in something that happened here",
+      "Never restate a line that is already in the playbook.",
       "If the transcript is too thin to judge, say so in the recap and return no lessons.",
+      "Aim for 16 words or fewer in each wentWell, improve, and commitment line, and 12 or fewer in each lesson, because a longer line is cut off mid-sentence.",
     ]) {
       expect(request?.system).toContain(rule);
     }
@@ -1128,7 +1156,7 @@ describe("Claude debrief", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  test("lists are cut to the contract limits, lines to their character limits, and playbook repeats dropped", async () => {
+  test("lists are cut to the contract limits, lines to their character limits, and long lessons and playbook repeats dropped", async () => {
     const debrief = await claude(
       answering(
         debriefCall({
@@ -1161,10 +1189,7 @@ describe("Claude debrief", () => {
       wentWell: ["a", "b", "c"],
       improve: ["e", "f", "g"],
       commitments: ["Do 0", "Do 1", "Do 2", "Do 3", "Do 4"],
-      lessons: [
-        "Ask very very very very very very very very very very very very very very...",
-        "Name the decider.",
-      ],
+      lessons: ["Name the decider.", "Third lesson."],
     });
   });
 

@@ -5,8 +5,10 @@ import {
   type CueEvent,
   type CueState,
   type CueStep,
+  contentWords,
   IDLE,
   NOTHING_NEW,
+  repeatsEarlier,
   stepCue,
 } from "./cues";
 
@@ -14,7 +16,7 @@ const CONTEXT: CueContext = {
   nowMs: 10_000,
   themVersion: 3,
   lastCueAtMs: null,
-  previousText: null,
+  earlier: [],
   minGapMs: 4_000,
 };
 
@@ -43,8 +45,8 @@ const THEM_SPOKE: CueEvent = { type: "trigger", trigger: "them_spoke" };
 const REQUESTED: CueEvent = { type: "trigger", trigger: "requested" };
 const finished = (draft: CueDraft | null): CueEvent => ({ type: "finished", draft });
 
-const RECENT_CUE: Partial<CueContext> = { lastCueAtMs: 7_000, previousText: "Earlier cue." };
-const OLD_CUE: Partial<CueContext> = { lastCueAtMs: 6_000, previousText: "Earlier cue." };
+const RECENT_CUE: Partial<CueContext> = { lastCueAtMs: 7_000, earlier: ["Earlier cue."] };
+const OLD_CUE: Partial<CueContext> = { lastCueAtMs: 6_000, earlier: ["Earlier cue."] };
 const THEM_SAID_MORE: Partial<CueContext> = { themVersion: 4 };
 
 describe("stepCue", () => {
@@ -148,6 +150,28 @@ describe("stepCue", () => {
       { state: IDLE, effects: [{ type: "send", draft: NOTHING_NEW }] },
     ],
     [
+      "generating, the same ask as a recent cue in new words: dropped",
+      GENERATING_THEM,
+      finished({ kind: "ask", text: "Ask what qualities his team looks for in interns?" }),
+      { earlier: ["Ask what his team looks for in interns."] },
+      { state: IDLE, effects: [] },
+    ],
+    [
+      "generating, the same ask in new words for a request: sent",
+      GENERATING_REQUEST,
+      finished({ kind: "ask", text: "Ask what qualities his team looks for in interns?" }),
+      { earlier: ["Ask what his team looks for in interns."] },
+      {
+        state: IDLE,
+        effects: [
+          {
+            type: "send",
+            draft: { kind: "ask", text: "Ask what qualities his team looks for in interns?" },
+          },
+        ],
+      },
+    ],
+    [
       "generating, stale result: discarded",
       GENERATING_THEM,
       finished(ASK),
@@ -208,5 +232,46 @@ describe("stepCue", () => {
     ["idle, a late result: ignored", IDLE, finished(ASK), {}, { state: IDLE, effects: [] }],
   ])("%s", (_label, state, event, context, expected) => {
     expect(stepCue(state, event, { ...CONTEXT, ...context })).toEqual(expected);
+  });
+});
+
+describe("repeatsEarlier", () => {
+  test.each<[string, string[], boolean]>([
+    ["Ask what his team looks for in interns.", ["Ask what his team looks for in interns."], true],
+    [
+      "What does his team look for in an intern?",
+      ["Ask what his team looks for in interns."],
+      false,
+    ],
+    [
+      "Ask which qualities his team looks for in interns.",
+      ["Ask what his team looks for in interns."],
+      true,
+    ],
+    ["Ask about the Swift Student Challenge.", ["Ask what his team looks for in interns."], false],
+    ["Mention StudyLoop's 1,200 weekly users.", ["Say StudyLoop has 1,200 weekly users."], true],
+    ["Mention StudyLoop's 1,200 weekly users.", ["Say StudyLoop has users."], false],
+    [
+      "Ask what his team looks for in interns.",
+      ["Ask what his team looks for in interns.", "a", "b", "c"],
+      false,
+    ],
+    [
+      "Ask what his team looks for in interns.",
+      ["x", "Ask what his team looks for in interns.", "b", "c"],
+      true,
+    ],
+    ["Ask him.", ["Ask her."], false],
+    ["Ask what his team looks for.", [], false],
+  ])("%j against %j is %s", (text, earlier, repeats) => {
+    expect(repeatsEarlier(text, earlier)).toBe(repeats);
+  });
+
+  test("content words drop filler and punctuation", () => {
+    expect([...contentWords("Ask him: what does YOUR team look for, in interns?")]).toEqual([
+      "team",
+      "look",
+      "interns",
+    ]);
   });
 });

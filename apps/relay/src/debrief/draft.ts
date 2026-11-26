@@ -26,7 +26,7 @@ export const DEBRIEF_TEXT_LIMITS = {
   wentWell: 110,
   improve: 110,
   commitment: 90,
-  nextStep: 120,
+  nextStep: 140,
   lesson: 80,
 } as const;
 

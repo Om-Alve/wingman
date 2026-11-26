@@ -47,8 +47,10 @@ export type BriefService = {
 
 export type CoverageCounts = { person: boolean; postsAndSocial: number; web: number };
 
+// A profile alone says who they are, not what they care about now.
 export function coverageOf({ person, postsAndSocial, web }: CoverageCounts): Coverage {
   if (person && postsAndSocial >= 2 && web >= 1) return "rich";
+  if (postsAndSocial + web === 0) return "thin";
   if (!person && postsAndSocial + web < 2) return "thin";
   return "partial";
 }

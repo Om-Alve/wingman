@@ -51,7 +51,13 @@ export type Services = {
   telegramBot: TelegramBotControl | null;
   cueModel: string;
   timeZone: string;
+  notionUrls: NotionUrls;
 };
+
+export type NotionUrls = { profile: string | null; playbook: string | null };
+
+const notionPageUrl = (id: string | null) =>
+  id === null ? null : `https://www.notion.so/${id.replaceAll("-", "")}`;
 
 export type ServiceDeps = StoreDeps & PairingDeps;
 
@@ -132,5 +138,9 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
     telegramBot: adapters.telegramBot,
     cueModel: adapters.cueModel,
     timeZone: config.timeZone,
+    notionUrls: {
+      profile: notionPageUrl(config.notion?.profilePageId ?? null),
+      playbook: notionPageUrl(config.notion?.playbookPageId ?? null),
+    },
   };
 }

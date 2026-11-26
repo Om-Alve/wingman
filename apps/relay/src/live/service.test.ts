@@ -4,7 +4,14 @@ import type { CueDraft, CueInput } from "../ports/cue";
 import type { WearerProfile } from "../ports/research";
 import type { LiveSegment, SttPort } from "../ports/stt";
 import { ELENA, TIM_BRIEF } from "../testing";
-import { createLiveService, ENDED_KEEP_MS, type LiveService, type LiveSink } from "./service";
+import {
+  createLiveService,
+  ENDED_KEEP_MS,
+  HINT_WAIT_MS,
+  type LiveDeps,
+  type LiveService,
+  type LiveSink,
+} from "./service";
 
 const GRACE_MS = 120_000;
 const FRAME = new Uint8Array(3200);
@@ -70,12 +77,11 @@ const final = (speaker: number | null, text: string, turnEnd = true): LiveSegmen
   turnEnd,
 });
 
-beforeEach(() => {
-  vi.useFakeTimers({ now: new Date("2026-11-26T10:00:00.000Z") });
-  streams = [];
-  nextId = 0;
-  pendingCues = [];
-  live = createLiveService({
+function serviceWith(
+  profile: LiveDeps["profile"] = { wearerProfile: async () => WEARER },
+  accountName = "Om Alve",
+): LiveService {
+  return createLiveService({
     stt: stubStt(),
     llm: {
       cue: (input) =>
@@ -89,14 +95,22 @@ beforeEach(() => {
           });
         }),
     },
-    profile: { wearerProfile: async () => WEARER },
+    profile,
     briefs: { get: (_uid, briefId) => (briefId === TIM_BRIEF.id ? TIM_BRIEF : null) },
     contacts: { listAll: () => [ELENA] },
-    wearerName: () => "Om Alve",
+    wearerName: () => accountName,
     newId: () => `conv-${++nextId}`,
     nowMs: () => Date.now(),
     config: { resumeGraceMs: GRACE_MS, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
   });
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: new Date("2026-11-26T10:00:00.000Z") });
+  streams = [];
+  nextId = 0;
+  pendingCues = [];
+  live = serviceWith();
 });
 
 afterEach(() => {
@@ -111,9 +125,64 @@ describe("live conversation", () => {
       conversationId: "conv-1",
       resumed: false,
     });
+    expect(streams).toEqual([]);
+    await vi.advanceTimersByTimeAsync(0);
     expect(streams.map((s) => s.hints)).toEqual([
-      ["Tim Cook", "Apple", "Om Alve", "Elena Volkova"],
+      ["Tim Cook", "Apple", "Om Alve", "StudyLoop", "Swift", "Elena Volkova"],
     ]);
+  });
+
+  test("audio that arrives while the profile loads reaches the stream once it opens", async () => {
+    let loaded: (wearer: WearerProfile) => void = () => undefined;
+    live = serviceWith({
+      wearerProfile: () =>
+        new Promise((resolve) => {
+          loaded = resolve;
+        }),
+    });
+    live.start("u1", null, recordingSink().sink);
+    live.write("u1", FRAME);
+    live.write("u1", FRAME);
+    expect(streams).toEqual([]);
+    loaded({ name: "Om Alve", summary: "Engineer at TurboML. Built smolGPT." });
+    await vi.advanceTimersByTimeAsync(0);
+    live.write("u1", FRAME);
+    expect(streams.map((s) => [s.hints, s.frames])).toEqual([
+      [["Om Alve", "TurboML", "smolGPT", "Elena Volkova"], 3],
+    ]);
+  });
+
+  test("the profile's name is the hint, not the account name, and the account name stands in without a profile", async () => {
+    live = serviceWith({ wearerProfile: async () => WEARER }, "Om");
+    live.start("u1", null, recordingSink().sink);
+    await vi.advanceTimersByTimeAsync(0);
+    live.stop("u1");
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    live = serviceWith({ wearerProfile: () => Promise.reject(new Error("Notion: 503")) }, "Om");
+    live.start("u2", null, recordingSink().sink);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(streams.map((s) => s.hints)).toEqual([
+      ["Om Alve", "StudyLoop", "Swift", "Elena Volkova"],
+      ["Om", "Elena Volkova"],
+    ]);
+  });
+
+  test("a profile that never loads opens the stream after 1.5 seconds with the account name", async () => {
+    live = serviceWith({ wearerProfile: () => new Promise(() => undefined) }, "Om");
+    live.start("u1", null, recordingSink().sink);
+    live.write("u1", FRAME);
+    await vi.advanceTimersByTimeAsync(HINT_WAIT_MS - 1);
+    expect(streams).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(streams.map((s) => [s.hints, s.frames])).toEqual([[["Om", "Elena Volkova"], 1]]);
+  });
+
+  test("a conversation stopped before its stream opens never opens one", async () => {
+    live.start("u1", null, recordingSink().sink);
+    live.write("u1", FRAME);
+    expect(live.stop("u1")).toBe("conv-1");
+    await vi.advanceTimersByTimeAsync(HINT_WAIT_MS);
+    expect(streams).toEqual([]);
   });
 
   test("segments become heard messages with mapped speakers, and finals become turns", async () => {
@@ -154,15 +223,17 @@ describe("live conversation", () => {
     });
   });
 
-  test("an unknown brief id proceeds without a brief", () => {
+  test("an unknown brief id proceeds without a brief", async () => {
     live.start("u1", "brief-missing", recordingSink().sink);
+    await vi.advanceTimersByTimeAsync(0);
     live.stop("u1");
     expect(live.takeEnded("u1", "conv-1")).toMatchObject({ briefId: "brief-missing", brief: null });
-    expect(stream(0).hints).toEqual(["Om Alve", "Elena Volkova"]);
+    expect(stream(0).hints).toEqual(["Om Alve", "StudyLoop", "Swift", "Elena Volkova"]);
   });
 
-  test("write feeds the open stream, and stop closes it and answers null after", () => {
+  test("write feeds the open stream, and stop closes it and answers null after", async () => {
     live.start("u1", null, recordingSink().sink);
+    await vi.advanceTimersByTimeAsync(0);
     live.write("u1", FRAME);
     live.write("u1", FRAME);
     live.write("u2", FRAME);
@@ -207,12 +278,13 @@ describe("live conversation", () => {
     expect(stream(0)).toMatchObject({ frames: 1, closed: false });
   });
 
-  test("a start after the grace period ends the old conversation and starts a new one", () => {
+  test("a start after the grace period ends the old conversation and starts a new one", async () => {
     const { sink } = recordingSink();
     live.start("u1", null, sink);
-    vi.advanceTimersByTime(GRACE_MS + 1);
+    await vi.advanceTimersByTimeAsync(GRACE_MS + 1);
 
     expect(live.start("u1", null, sink)).toEqual({ conversationId: "conv-2", resumed: false });
+    await vi.advanceTimersByTimeAsync(0);
     expect(streams.map((s) => s.closed)).toEqual([true, false]);
     expect(live.takeEnded("u1", "conv-1")?.state).toBe("ended");
   });
@@ -256,10 +328,11 @@ describe("live conversation", () => {
     expect(live.stop("u1")).toBeNull();
   });
 
-  test("a speech recognition error reopens the stream once, and the new stream carries on", () => {
+  test("a speech recognition error reopens the stream once, and the new stream carries on", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const { sink, sent } = recordingSink();
     live.start("u1", null, sink);
+    await vi.advanceTimersByTimeAsync(0);
     stream(0).fail("Deepgram: connection closed (1011)");
     stream(0).segment(final(0, "From the dead stream."));
     stream(1).segment(final(0, "Hello again."));
@@ -268,9 +341,9 @@ describe("live conversation", () => {
     live.write("u1", FRAME);
 
     expect(streams.map((s) => s.hints)).toEqual([
-      ["Om Alve", "Elena Volkova"],
-      ["Om Alve", "Elena Volkova"],
-      ["Om Alve", "Elena Volkova"],
+      ["Om Alve", "StudyLoop", "Swift", "Elena Volkova"],
+      ["Om Alve", "StudyLoop", "Swift", "Elena Volkova"],
+      ["Om Alve", "StudyLoop", "Swift", "Elena Volkova"],
     ]);
     expect(sent).toEqual([
       { type: "heard", speaker: "me", text: "Hello again.", final: true },
@@ -279,10 +352,11 @@ describe("live conversation", () => {
     expect(stream(2).frames).toBe(1);
   });
 
-  test("when the reopened stream fails too, the sink hears why and the conversation stays", () => {
+  test("when the reopened stream fails too, the sink hears why and the conversation stays", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const { sink, sent } = recordingSink();
     live.start("u1", null, sink);
+    await vi.advanceTimersByTimeAsync(0);
     stream(0).segment(final(0, "Hi."));
     stream(0).fail("Deepgram: Busy");
     stream(1).fail("Deepgram: Busy");
@@ -323,6 +397,7 @@ describe("live conversation", () => {
     const CUE_TEXT = "Mention pangolin cartography";
     const { sink, sent } = recordingSink();
     live.start("u1", TIM_BRIEF.id, sink);
+    await vi.advanceTimersByTimeAsync(0);
     stream(0).segment({ speaker: 0, text: SPOKEN[0] ?? "", final: false, turnEnd: false });
     stream(0).segment(final(0, SPOKEN[0] ?? ""));
     stream(0).fail("Deepgram: connection closed (1011)");

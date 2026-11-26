@@ -2,21 +2,28 @@ import {
   ApiErrorSchema,
   ContactResponseSchema,
   ContactsResponseSchema,
+  ConversationResponseSchema,
+  ConversationsResponseSchema,
   IntrosResponseSchema,
   MeResponseSchema,
   MINIAPP_PATHS,
   miniappContactPath,
+  miniappConversationPath,
   OkResponseSchema,
   PairingCodeResponseSchema,
+  PlaybookResponseSchema,
+  ProfileResponseSchema,
 } from "@backchannel/shared";
 import type { Hono } from "hono";
-import { beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { z } from "zod";
 import { createApp } from "../app";
 import { openDatabase } from "../db/database";
 import { TEST_BOT_TOKEN, TEST_BOT_USERNAME } from "../ports/intercepted-bot";
 import { createServices, type Services } from "../services";
 import { ALEX, ELENA, type FakeDeps, fakeDeps } from "../testing";
+import { cutOnLines } from "../text";
+import { PROFILE_PREVIEW_CHARS } from "./api";
 
 const ADA = "Ada Wearer";
 const ADA_UID = "dev:ada-wearer";
@@ -77,6 +84,10 @@ beforeEach(() => {
     telegram: { botToken: TEST_BOT_TOKEN, botUsername: TEST_BOT_USERNAME },
     miniappDist: "/nonexistent/miniapp/dist",
   });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 type Call = { as?: string | null; body?: unknown; rawBody?: string };
@@ -320,5 +331,146 @@ describe("mini app API", () => {
       status: 404,
       json: { ok: false, error: "not_found" },
     });
+  });
+});
+
+describe("mini app coach endpoints", () => {
+  const DEBRIEF = {
+    conversationId: "conv-1",
+    outcome: "progress" as const,
+    recap: "Tim asked for the StudyLoop link.",
+    wentWell: ["You led with StudyLoop"],
+    improve: ["Ask who decides"],
+    commitments: [{ owner: "me" as const, text: "Send the link" }],
+    nextStep: "Send the link today",
+    lessons: ["Name the decider early."],
+  };
+
+  function saveFor(uid: string, conversationId: string, atIso: string) {
+    services.conversations.save({
+      uid,
+      personName: "Tim Cook",
+      company: "Apple",
+      goal: "an internship",
+      atIso,
+      minutes: 4,
+      debrief: { ...DEBRIEF, conversationId },
+      notionUrl: conversationId === "conv-1" ? "https://www.notion.so/conv1" : null,
+    });
+  }
+
+  test("conversations lists the caller's conversations newest first, and no one else's", async () => {
+    saveFor(ADA_UID, "conv-1", "2026-11-25T09:00:00.000Z");
+    saveFor(ADA_UID, "conv-2", "2026-11-25T11:00:00.000Z");
+    saveFor("dev:bob-builder", "conv-3", "2026-11-25T12:00:00.000Z");
+    const res = await call("GET", MINIAPP_PATHS.conversations);
+    expect(res.status).toBe(200);
+    expect(parsedWith(ConversationsResponseSchema, res.json)).toEqual({
+      ok: true,
+      conversations: [
+        {
+          conversationId: "conv-2",
+          personName: "Tim Cook",
+          company: "Apple",
+          goal: "an internship",
+          outcome: "progress",
+          atIso: "2026-11-25T11:00:00.000Z",
+        },
+        {
+          conversationId: "conv-1",
+          personName: "Tim Cook",
+          company: "Apple",
+          goal: "an internship",
+          outcome: "progress",
+          atIso: "2026-11-25T09:00:00.000Z",
+        },
+      ],
+    });
+    expect(await call("GET", MINIAPP_PATHS.conversations, { as: "Nobody Yet" })).toEqual({
+      status: 200,
+      json: { ok: true, conversations: [] },
+    });
+  });
+
+  test("conversation returns the caller's debrief, and 404 for another user's or an unknown id", async () => {
+    saveFor(ADA_UID, "conv-1", "2026-11-25T09:00:00.000Z");
+    const res = await call("GET", miniappConversationPath("conv-1"));
+    expect(res.status).toBe(200);
+    expect(parsedWith(ConversationResponseSchema, res.json)).toEqual({
+      ok: true,
+      conversation: {
+        summary: {
+          conversationId: "conv-1",
+          personName: "Tim Cook",
+          company: "Apple",
+          goal: "an internship",
+          outcome: "progress",
+          atIso: "2026-11-25T09:00:00.000Z",
+        },
+        minutes: 4,
+        debrief: DEBRIEF,
+        notionUrl: "https://www.notion.so/conv1",
+      },
+    });
+    const notFound = { status: 404, json: { ok: false, error: "not_found" } };
+    expect(await call("GET", miniappConversationPath("conv-1"), { as: BOB })).toEqual(notFound);
+    expect(await call("GET", miniappConversationPath("conv-9"))).toEqual(notFound);
+    expect(await call("GET", miniappConversationPath("conv-1"), { as: null })).toEqual({
+      status: 401,
+      json: { ok: false, error: "unauthorized" },
+    });
+  });
+
+  test("playbook splits the dated lines the debrief wrote and keeps the others undated", async () => {
+    await services.crm.addLessons({
+      lessons: ["Name the decider early."],
+      dateIso: "2026-11-25T20:00:00+04:00",
+      about: "Tim Cook",
+    });
+    const res = await call("GET", MINIAPP_PATHS.playbook);
+    expect(res.status).toBe(200);
+    expect(parsedWith(PlaybookResponseSchema, res.json)).toEqual({
+      ok: true,
+      lessons: [
+        { text: "Name the decider early. (Tim Cook)", atIso: "2026-11-25T00:00:00.000Z" },
+        { text: "Lead with something you built, not your resume.", atIso: null },
+        { text: "Ask one specific question before you make the ask.", atIso: null },
+      ],
+      notionUrl: null,
+    });
+  });
+
+  test("profile returns the name and the summary cut on line boundaries", async () => {
+    const res = await call("GET", MINIAPP_PATHS.profile);
+    expect(res.status).toBe(200);
+    expect(parsedWith(ProfileResponseSchema, res.json)).toEqual({
+      ok: true,
+      profile: {
+        name: "Demo Wearer",
+        preview:
+          "Computer science student at the University of Dubai, graduating in June 2027. Writes Swift and TypeScript every day and ships small apps end to end. Built StudyLoop, an iOS study planner in SwiftUI with 1,200 weekly users on the App Store. Built Backchannel, an app for Even G2 smart glasses that briefs you before a conversation. Interned at Mintline, a Dubai payments startup, in summer 2026,...",
+        notionUrl: null,
+      },
+    });
+  });
+
+  test("a profile source that fails is a 502 upstream_failed for both profile and playbook", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    services.fakes.research?.set({ fail: ["profile", "playbook"] });
+    expect(await call("GET", MINIAPP_PATHS.profile)).toEqual({
+      status: 502,
+      json: { ok: false, error: "upstream_failed" },
+    });
+    expect(await call("GET", MINIAPP_PATHS.playbook)).toEqual({
+      status: 502,
+      json: { ok: false, error: "upstream_failed" },
+    });
+  });
+});
+
+describe("profile preview", () => {
+  test("keeps whole lines up to 400 characters", () => {
+    const lines = Array.from({ length: 10 }, (_, n) => `${n} ${"x".repeat(60)}`);
+    expect(cutOnLines(lines.join("\n"), PROFILE_PREVIEW_CHARS)).toBe(lines.slice(0, 6).join("\n"));
   });
 });

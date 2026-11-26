@@ -21,16 +21,20 @@ export type BriefDraft = Pick<
   "person" | "hooks" | "history" | "angle" | "opener" | "ask" | "avoid" | "lessons"
 >;
 
+// Two lens lines hold about 100 characters, so hooks and angle lines stop short of that.
 export const BRIEF_TEXT_LIMITS = {
   headline: 80,
-  hook: 110,
-  angle: 110,
+  hook: 95,
+  angle: 95,
   opener: 160,
   ask: 120,
   avoid: 80,
   lessons: 110,
   history: 90,
 } as const;
+
+// A generic warning is worse than none, so the model writes at most one.
+export const BRIEF_AVOID_MAX = 1;
 
 export const NO_PROFILE_ANGLE = "Add your profile in Notion for a tailored angle";
 

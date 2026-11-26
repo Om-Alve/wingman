@@ -19,7 +19,8 @@
     "notion:bootstrap": "tsx scripts/notion-bootstrap.mjs",
     "eval:profile": "tsx scripts/profile-eval.mjs",
     "eval:cue": "tsx scripts/cue-eval.mjs",
-    "eval:live": "tsx scripts/live-eval.mjs"
+    "eval:live": "tsx scripts/live-eval.mjs",
+    "eval:loop": "tsx scripts/loop-eval.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.13.0",

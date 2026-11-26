@@ -67,7 +67,7 @@ describe("writeBriefByRules", () => {
     expect(draft.person).toEqual({ name: "Tim Cook", company: "", headline: "Tim Cook" });
   });
 
-  test("hook text is the first sentence cut to 110 characters, and at most 4 hooks", () => {
+  test("hook text is the first sentence cut to 95 characters, and at most 4 hooks", () => {
     const long = {
       ...TIM_POST,
       text: `${"The Swift Student Challenge winners shipped real apps ".repeat(3)}today. Second sentence.`,
@@ -78,9 +78,9 @@ describe("writeBriefByRules", () => {
       social: [],
       web: [],
     });
-    expect(draft.hooks.map((hook) => hook.text.length)).toEqual([110, 55, 55, 55]);
+    expect(draft.hooks.map((hook) => hook.text.length)).toEqual([92, 55, 55, 55]);
     expect(draft.hooks[0]?.text).toBe(
-      "The Swift Student Challenge winners shipped real apps The Swift Student Challenge winners shipped real apps...",
+      "The Swift Student Challenge winners shipped real apps The Swift Student Challenge winners...",
     );
   });
 });
