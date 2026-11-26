@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
-import { TIM_BRIEF } from "../testing";
+import { writeBriefByRules } from "../briefs/draft";
+import { BRIEF_INSTRUCTIONS, BRIEF_JSON_SCHEMA, briefMessage } from "../briefs/prompt";
+import { TIM_BRIEF, TIM_BRIEF_INPUT } from "../testing";
 import type { CueInput } from "./cue";
-import { createOpenAiCompatCue } from "./llm-openai";
+import { createRuleBasedLlm } from "./llm";
+import { createOpenAiCompatBrief, createOpenAiCompatCue } from "./llm-openai";
 
 type Captured = { url: string; init: RequestInit };
 
@@ -172,6 +175,124 @@ describe("OpenAI-compatible cue", () => {
     expect(signal?.aborted).toBe(true);
     expect(warned.mock.calls).toEqual([
       ["[relay] cue model luna-hermes failed: timed out after 5000 ms"],
+    ]);
+  });
+});
+
+const BRIEF_ANSWER = {
+  person: { name: "Tim Cook", company: "Apple", role: "CEO", headline: "CEO of Apple" },
+  hooks: [
+    { text: "Praised the Swift Student Challenge winners", source: "LinkedIn, Nov 18" },
+    { text: "Said interns ask the hardest questions", source: "X, Nov 21" },
+    { text: "Wants every intern to ship an app", source: "Apple Newsroom" },
+  ],
+  history: [],
+  angle: ["You built StudyLoop with 1,200 weekly users, the kind of shipping he praises."],
+  opener: "Tim, I'm a student who ships Swift apps.",
+  ask: "Could I apply for a software engineering internship?",
+  avoid: [],
+  lessons: ["Lead with something you built.", "Always wear a tie."],
+};
+
+function briefWith(answer: () => Promise<Response>, timeoutMs?: number) {
+  const calls: Captured[] = [];
+  const fetchImpl: typeof fetch = async (url, init) => {
+    calls.push({ url: String(url), init: init ?? {} });
+    return answer();
+  };
+  const writeBrief = createOpenAiCompatBrief({
+    baseUrl: "https://res.example.services.ai.azure.com/openai/v1",
+    apiKey: "test-api-key",
+    model: "luna-hermes",
+    reasoningEffort: "low",
+    fetchImpl,
+    fallback: createRuleBasedLlm(),
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+  });
+  return { writeBrief, calls };
+}
+
+describe("OpenAI-compatible brief writer", () => {
+  test("asks with the shared prompt and the brief's JSON schema as the response format", async () => {
+    const { writeBrief, calls } = briefWith(async () => reply(JSON.stringify(BRIEF_ANSWER)));
+    await writeBrief(TIM_BRIEF_INPUT);
+
+    expect(calls.map((call) => call.url)).toEqual([
+      "https://res.example.services.ai.azure.com/openai/v1/chat/completions",
+    ]);
+    expect(body(calls[0])).toEqual({
+      model: "luna-hermes",
+      messages: [
+        { role: "system", content: BRIEF_INSTRUCTIONS },
+        { role: "user", content: briefMessage(TIM_BRIEF_INPUT) },
+      ],
+      response_format: {
+        type: "json_schema",
+        json_schema: { name: "brief", schema: BRIEF_JSON_SCHEMA },
+      },
+      max_completion_tokens: 4000,
+      reasoning_effort: "low",
+    });
+  });
+
+  test("the reader keeps only hooks whose source research returned and lessons from the playbook", async () => {
+    const { writeBrief } = briefWith(async () => reply(JSON.stringify(BRIEF_ANSWER)));
+    expect(await writeBrief(TIM_BRIEF_INPUT)).toEqual({
+      person: { name: "Tim Cook", company: "Apple", role: "CEO", headline: "CEO of Apple" },
+      hooks: [
+        { text: "Praised the Swift Student Challenge winners", source: "LinkedIn, Nov 18" },
+        { text: "Said interns ask the hardest questions", source: "X, Nov 21" },
+      ],
+      history: [],
+      angle: ["You built StudyLoop with 1,200 weekly users, the kind of shipping he praises."],
+      opener: "Tim, I'm a student who ships Swift apps.",
+      ask: "Could I apply for a software engineering internship?",
+      avoid: [],
+      lessons: ["Lead with something you built."],
+    });
+  });
+
+  test.each([
+    ["an HTTP error", async () => reply(null, 500), "HTTP 500"],
+    [
+      "an answer that is not JSON",
+      async () => reply("Here is your brief: ..."),
+      "the brief is not JSON",
+    ],
+    [
+      "an answer without an opener",
+      async () => reply(JSON.stringify({ ...BRIEF_ANSWER, opener: " " })),
+      "no headline or opener",
+    ],
+    [
+      "an answer of the wrong shape",
+      async () => reply(JSON.stringify({ hooks: "none" })),
+      "the brief failed the schema",
+    ],
+  ])("%s falls back to the rule-based brief", async (_label, answer, reason) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { writeBrief } = briefWith(answer);
+    expect(await writeBrief(TIM_BRIEF_INPUT)).toEqual(writeBriefByRules(TIM_BRIEF_INPUT));
+    expect(warn.mock.calls).toEqual([
+      [`[relay] brief model luna-hermes fell back to rules: ${reason}`],
+    ]);
+  });
+
+  test("a model that does not answer in time falls back to the rule-based brief", async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { writeBrief } = briefWith(
+      () =>
+        new Promise<Response>((_resolve, reject) => {
+          setTimeout(() => reject(new DOMException("aborted", "AbortError")), 1_000);
+        }),
+      500,
+    );
+    const written = writeBrief(TIM_BRIEF_INPUT);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await written).toEqual(writeBriefByRules(TIM_BRIEF_INPUT));
+    expect(warn.mock.calls).toEqual([
+      ["[relay] brief model luna-hermes fell back to rules: timed out after 500 ms"],
     ]);
   });
 });

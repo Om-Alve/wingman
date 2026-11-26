@@ -49,6 +49,7 @@ export type Services = {
   fakes: Fakes;
   telegramBot: TelegramBotControl | null;
   cueModel: string;
+  briefModel: string;
   timeZone: string;
   notionUrls: NotionUrls;
   notionCleanup: NotionCleanup | null;
@@ -134,6 +135,7 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
     fakes: adapters.fakes,
     telegramBot: adapters.telegramBot,
     cueModel: adapters.cueModel,
+    briefModel: adapters.briefModel,
     timeZone: config.timeZone,
     notionUrls: {
       profile: notionPageUrl(config.notion?.profilePageId ?? null),

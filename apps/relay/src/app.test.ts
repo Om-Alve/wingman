@@ -44,6 +44,7 @@ beforeEach(() => {
     researchTimeoutMs: 8_000,
     live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
     demoMeeting: true,
+    briefWriter: { provider: "claude" },
   });
 });
 
@@ -86,6 +87,7 @@ describe("relay app", () => {
       researchTimeoutMs: 8_000,
       live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
       demoMeeting: true,
+      briefWriter: { provider: "claude" },
     });
     const app = appWith(true);
     const health = await app.request("/health");
@@ -120,6 +122,7 @@ describe("relay app", () => {
       researchTimeoutMs: 8_000,
       live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
       demoMeeting: true,
+      briefWriter: { provider: "claude" },
     });
     const app = appWith(true);
     const health = await app.request("/health");
@@ -147,6 +150,7 @@ describe("relay app", () => {
       researchTimeoutMs: 8_000,
       live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
       demoMeeting: true,
+      briefWriter: { provider: "claude" },
     });
     const health = await appWith(false).request("/health");
     expect(await health.json()).toMatchObject({
@@ -180,6 +184,7 @@ describe("relay app", () => {
       researchTimeoutMs: 8_000,
       live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
       demoMeeting: true,
+      briefWriter: { provider: "claude" },
     });
     const health = await appWith(false).request("/health");
     expect(await health.json()).toMatchObject({
@@ -202,6 +207,7 @@ describe("relay app", () => {
       researchTimeoutMs: 8_000,
       live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
       demoMeeting: true,
+      briefWriter: { provider: "claude" },
     });
     const health = await appWith(false).request("/health");
     expect(await health.json()).toMatchObject({
@@ -229,6 +235,7 @@ describe("relay app", () => {
       researchTimeoutMs: 8_000,
       live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
       demoMeeting: true,
+      briefWriter: { provider: "claude" },
     });
     const health = await appWith(false).request("/health");
     expect(await health.json()).toMatchObject({
@@ -256,6 +263,7 @@ describe("relay app", () => {
       researchTimeoutMs: 8_000,
       live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
       demoMeeting: true,
+      briefWriter: { provider: "claude" } as const,
     };
     services = createServices(openDatabase(":memory:"), deps, config);
     expect(await (await appWith(false).request("/health")).json()).toMatchObject({

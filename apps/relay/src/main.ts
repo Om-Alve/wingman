@@ -75,8 +75,9 @@ server.listen(config.port, () => {
   }
   console.log(`[relay] stt adapter: ${services.adapterModes.stt}`);
   console.log(
-    `[relay] llm adapter: ${config.anthropic === null ? "fake" : `live (${config.anthropic.model}, briefs ${config.anthropic.briefModel})`}`,
+    `[relay] llm adapter: ${config.anthropic === null ? "fake" : `live (${config.anthropic.model})`}`,
   );
+  console.log(`[relay] brief writer: ${services.briefModel}`);
   console.log(`[relay] cue adapter: ${services.adapterModes.cue} (${services.cueModel})`);
   const { profile, research, social } = services.adapterModes;
   console.log(

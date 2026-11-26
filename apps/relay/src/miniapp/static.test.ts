@@ -31,6 +31,7 @@ function appFor(miniappDist: string) {
     researchTimeoutMs: 8_000,
     live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
     demoMeeting: true,
+    briefWriter: { provider: "claude" },
   });
   return createApp({
     services,

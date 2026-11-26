@@ -48,6 +48,11 @@ export type OpenAiCompatConfig = {
   reasoningEffort: string;
 };
 
+// Which model writes briefs. Claude is the default; openai uses the OpenAI-compatible endpoint.
+export type BriefWriterConfig =
+  | { provider: "claude" }
+  | { provider: "openai"; model: string; reasoningEffort: string };
+
 export type Config = {
   port: number;
   databasePath: string;
@@ -67,6 +72,7 @@ export type Config = {
   live: LiveConfig;
   // The fake calendar invents a meeting with Alex Chen. Meaningless with a real calendar.
   demoMeeting: boolean;
+  briefWriter: BriefWriterConfig;
 };
 
 export function miniappUrl(publicUrl: string): string {
@@ -103,6 +109,8 @@ const PublicUrlSchema = z.string().transform((raw, ctx) => {
 
 // Measured on Nov 26: GPT-6 Luna with reasoning off wrote grounded cues in about 2 seconds.
 export const DEFAULT_CUE_MODEL = "luna-hermes";
+
+export const DEFAULT_BRIEF_OPENAI_MODEL = "luna-hermes";
 
 // The fastest current Claude model on the public API.
 export const DEFAULT_ANTHROPIC_MODEL = "claude-haiku-5-5";
@@ -258,6 +266,19 @@ const EnvSchema = z
       .enum(["1", "0", "true", "false"], { error: "must be 1, 0, true, or false" })
       .default("false")
       .transform((flag) => flag === "1" || flag === "true"),
+    LLM_BRIEF_PROVIDER: z
+      .enum(["claude", "openai"], { error: "must be claude or openai" })
+      .default("claude"),
+    LLM_BRIEF_MODEL: z
+      .string()
+      .regex(/^[A-Za-z0-9._-]+$/, {
+        error: "must be a deployment or model name such as luna-hermes",
+      })
+      .default(DEFAULT_BRIEF_OPENAI_MODEL),
+    LLM_BRIEF_REASONING_EFFORT: z
+      .string()
+      .regex(/^[a-z]*$/, { error: "must be a reasoning effort such as none or low, or empty" })
+      .default("low"),
   })
   .superRefine((env, ctx) => {
     const token = env.TELEGRAM_BOT_TOKEN !== undefined;
@@ -308,6 +329,13 @@ const EnvSchema = z
         message: "is required when NOTION_PROFILE_PAGE_ID is set",
       });
     }
+    if (env.LLM_BRIEF_PROVIDER === "openai" && !compatUrl) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["LLM_BRIEF_PROVIDER"],
+        message: "openai needs OPENAI_COMPAT_BASE_URL and OPENAI_COMPAT_API_KEY",
+      });
+    }
     if (env.NOTION_TEST_PREFIX !== undefined && !env.DEV_ROUTES) {
       ctx.addIssue({
         code: "custom",
@@ -355,6 +383,10 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     CUE_DEBOUNCE_MS: unlessBlank(env.CUE_DEBOUNCE_MS),
     CUE_MIN_GAP_MS: unlessBlank(env.CUE_MIN_GAP_MS),
     DEMO_MEETING: unlessBlank(env.DEMO_MEETING),
+    LLM_BRIEF_PROVIDER: unlessBlank(env.LLM_BRIEF_PROVIDER),
+    LLM_BRIEF_MODEL: unlessBlank(env.LLM_BRIEF_MODEL),
+    // An empty effort is meaningful: it leaves the parameter out of the request.
+    LLM_BRIEF_REASONING_EFFORT: env.LLM_BRIEF_REASONING_EFFORT,
   });
   if (!parsed.success) {
     return {
@@ -434,6 +466,14 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
         cueMinGapMs: parsed.data.CUE_MIN_GAP_MS,
       },
       demoMeeting: parsed.data.DEMO_MEETING,
+      briefWriter:
+        parsed.data.LLM_BRIEF_PROVIDER === "claude"
+          ? { provider: "claude" }
+          : {
+              provider: "openai",
+              model: parsed.data.LLM_BRIEF_MODEL,
+              reasoningEffort: parsed.data.LLM_BRIEF_REASONING_EFFORT,
+            },
     },
   };
 }

@@ -28,6 +28,7 @@ describe("parseConfig", () => {
         researchTimeoutMs: 8000,
         live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
         demoMeeting: false,
+        briefWriter: { provider: "claude" },
       },
     });
   });
@@ -54,6 +55,7 @@ describe("parseConfig", () => {
         researchTimeoutMs: 8000,
         live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
         demoMeeting: false,
+        briefWriter: { provider: "claude" },
       },
     });
   });
@@ -79,6 +81,7 @@ describe("parseConfig", () => {
         researchTimeoutMs: 8000,
         live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
         demoMeeting: false,
+        briefWriter: { provider: "claude" },
       },
     });
   });
@@ -104,6 +107,7 @@ describe("parseConfig", () => {
         researchTimeoutMs: 8000,
         live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
         demoMeeting: false,
+        briefWriter: { provider: "claude" },
       },
     });
   });
@@ -134,6 +138,7 @@ describe("parseConfig", () => {
         researchTimeoutMs: 8000,
         live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
         demoMeeting: false,
+        briefWriter: { provider: "claude" },
       },
     });
   });
@@ -564,6 +569,51 @@ describe("parseConfig DEMO_MEETING", () => {
       ok: false,
       problems: ["DEMO_MEETING must be 1, 0, true, or false"],
     });
+  });
+});
+
+describe("parseConfig brief writer", () => {
+  const ENDPOINT = {
+    OPENAI_COMPAT_BASE_URL: "https://res.example.services.ai.azure.com/openai/v1",
+    OPENAI_COMPAT_API_KEY: "compat-test-key",
+  };
+
+  test("Claude writes briefs unless LLM_BRIEF_PROVIDER says openai", () => {
+    const parsed = parseConfig(ENDPOINT);
+    expect(parsed.ok && parsed.config.briefWriter).toEqual({ provider: "claude" });
+  });
+
+  test("openai defaults to luna-hermes at low reasoning effort", () => {
+    const parsed = parseConfig({ ...ENDPOINT, LLM_BRIEF_PROVIDER: "openai" });
+    expect(parsed.ok && parsed.config.briefWriter).toEqual({
+      provider: "openai",
+      model: "luna-hermes",
+      reasoningEffort: "low",
+    });
+  });
+
+  test("the model and effort can be set, and an empty effort means none is sent", () => {
+    const parsed = parseConfig({
+      ...ENDPOINT,
+      LLM_BRIEF_PROVIDER: "openai",
+      LLM_BRIEF_MODEL: "DeepSeek-V4.1-Flash",
+      LLM_BRIEF_REASONING_EFFORT: "",
+    });
+    expect(parsed.ok && parsed.config.briefWriter).toEqual({
+      provider: "openai",
+      model: "DeepSeek-V4.1-Flash",
+      reasoningEffort: "",
+    });
+  });
+
+  test.each([
+    [{ LLM_BRIEF_PROVIDER: "gpt" }, "LLM_BRIEF_PROVIDER must be claude or openai"],
+    [
+      { LLM_BRIEF_PROVIDER: "openai" },
+      "LLM_BRIEF_PROVIDER openai needs OPENAI_COMPAT_BASE_URL and OPENAI_COMPAT_API_KEY",
+    ],
+  ])("rejects %j", (env, problem) => {
+    expect(parseConfig(env)).toEqual({ ok: false, problems: [problem] });
   });
 });
 

@@ -14,6 +14,7 @@ const OFFLINE: AdapterConfig = {
   x: null,
   publicUrl: null,
   demoMeeting: false,
+  briefWriter: { provider: "claude" },
 };
 
 function socialFor(config: AdapterConfig) {
@@ -111,5 +112,24 @@ describe("createAdapters demo defaults", () => {
     expect(await ports.telegram.canReachWearer("demo")).toBe(false);
     fakes.telegram?.reachWearer("demo");
     expect(await ports.telegram.canReachWearer("demo")).toBe(true);
+  });
+});
+
+describe("createAdapters brief writer", () => {
+  const ENDPOINT = {
+    baseUrl: "https://res.example/openai/v1",
+    apiKey: "compat-test-key",
+    cueModel: "luna-hermes",
+    reasoningEffort: "none",
+  };
+
+  test("the rules write briefs on fakes, and LLM_BRIEF_PROVIDER=openai moves them to the endpoint", () => {
+    expect(adaptersFor(OFFLINE).briefModel).toBe("rules");
+    const openai = adaptersFor({
+      ...OFFLINE,
+      openAiCompat: ENDPOINT,
+      briefWriter: { provider: "openai", model: "luna-hermes", reasoningEffort: "low" },
+    });
+    expect([openai.briefModel, openai.modes.llm]).toEqual(["luna-hermes (reasoning low)", "fake"]);
   });
 });

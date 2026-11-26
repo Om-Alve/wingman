@@ -23,6 +23,15 @@ export function tidy(text: string, maxChars: number): string {
   return `${flat.slice(0, lastSpace > 0 ? lastSpace : limit).trimEnd()}${ELLIPSIS}`;
 }
 
+export function tidyAll(lines: readonly string[], maxChars: number, limit: number): string[] {
+  return lines
+    .map((line) => tidy(line, maxChars))
+    .filter((line) => line !== "")
+    .slice(0, limit);
+}
+
+export const comparable = (line: string) => line.toLowerCase().replace(/[.!?\s]+$/, "");
+
 export function sentences(text: string): string[] {
   return text
     .trim()

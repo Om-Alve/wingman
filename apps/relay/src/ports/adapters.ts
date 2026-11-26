@@ -8,7 +8,7 @@ import { type CrmPort, createFakeCrm, type FakeCrm } from "./crm";
 import { createNotionCrm } from "./crm-notion";
 import { createRuleBasedLlm, type LlmPort } from "./llm";
 import { createClaudeLlm } from "./llm-claude";
-import { createOpenAiCompatCue } from "./llm-openai";
+import { createOpenAiCompatBrief, createOpenAiCompatCue } from "./llm-openai";
 import { createNotionCleanup, type NotionCleanup } from "./notion-cleanup";
 import { createNotionProfile } from "./profile-notion";
 import {
@@ -65,6 +65,7 @@ export type Adapters = {
   fakes: Fakes;
   telegramBot: TelegramBotControl | null;
   cueModel: string;
+  briefModel: string;
   notionCleanup: NotionCleanup | null;
 };
 
@@ -79,6 +80,7 @@ export type AdapterConfig = Pick<
   | "x"
   | "publicUrl"
   | "demoMeeting"
+  | "briefWriter"
 >;
 
 export type AdapterStores = { telegramChats: TelegramChatStore };
@@ -89,7 +91,7 @@ type TelegramAdapter =
 
 type SttAdapter = { mode: "fake"; port: ScriptedStt } | { mode: "live"; port: SttPort };
 
-type LlmAdapter = { mode: AdapterMode; port: LlmPort };
+type LlmAdapter = { mode: AdapterMode; port: LlmPort; briefModel: string };
 
 type PortAdapter<Port> = { mode: AdapterMode; port: Port };
 
@@ -125,6 +127,7 @@ function selectLlm(config: AdapterConfig, script: DebriefScript): LlmAdapter {
   if (config.anthropic === null) {
     return {
       mode: "fake",
+      briefModel: "rules",
       port: {
         ...rules,
         debrief: async (input) => ({
@@ -141,12 +144,38 @@ function selectLlm(config: AdapterConfig, script: DebriefScript): LlmAdapter {
     maxRetries: 0,
     ...(baseUrl === null ? {} : { baseURL: baseUrl }),
   });
-  return { mode: "live", port: createClaudeLlm({ client, model, briefModel, fallback: rules }) };
+  return {
+    mode: "live",
+    briefModel,
+    port: createClaudeLlm({ client, model, briefModel, fallback: rules }),
+  };
+}
+
+// An experiment: the OpenAI-compatible endpoint writes briefs, with the rules behind it.
+function selectBriefWriter(config: AdapterConfig, llm: LlmAdapter): LlmAdapter {
+  const { briefWriter, openAiCompat } = config;
+  if (briefWriter.provider === "claude" || openAiCompat === null) return llm;
+  const { model, reasoningEffort } = briefWriter;
+  return {
+    mode: llm.mode,
+    briefModel: `${model} (reasoning ${reasoningEffort || "unset"})`,
+    port: {
+      ...llm.port,
+      writeBrief: createOpenAiCompatBrief({
+        baseUrl: openAiCompat.baseUrl,
+        apiKey: openAiCompat.apiKey,
+        model,
+        reasoningEffort,
+        fetchImpl: fetch,
+        fallback: createRuleBasedLlm(),
+      }),
+    },
+  };
 }
 
 // Cues need the fastest model, so they may come from a different endpoint than the rest of
 // the LLM work.
-function selectCue(config: AdapterConfig, llm: LlmPort): LlmAdapter & { model: string } {
+function selectCue(config: AdapterConfig, llm: LlmPort): PortAdapter<LlmPort> & { model: string } {
   if (config.openAiCompat !== null) {
     const { baseUrl, apiKey, cueModel, reasoningEffort } = config.openAiCompat;
     return {
@@ -265,7 +294,7 @@ export function createAdapters(
   const telegram = selectTelegram(config, stores);
   const stt = selectStt(config);
   const debriefScript: DebriefScript = { lessons: [] };
-  const llm = selectLlm(config, debriefScript);
+  const llm = selectBriefWriter(config, selectLlm(config, debriefScript));
   const cue = selectCue(config, llm.port);
   const crm = selectCrm(config);
   const calendar = createFakeCalendar({ now, demoMeeting: config.demoMeeting });
@@ -305,6 +334,7 @@ export function createAdapters(
     },
     telegramBot: telegram.mode === "live" ? telegram.port : null,
     cueModel: cue.model,
+    briefModel: llm.briefModel,
     notionCleanup: crm.mode === "live" ? crm.cleanup : null,
   };
 }

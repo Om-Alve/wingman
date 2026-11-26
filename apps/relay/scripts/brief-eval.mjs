@@ -22,6 +22,15 @@ const UID = "demo";
 const rootEnvFile = resolve(RELAY_DIR, "../../.env");
 if (existsSync(rootEnvFile)) process.loadEnvFile(rootEnvFile);
 
+const argv = process.argv.slice(2).filter((arg) => arg !== "--");
+// --provider claude|openai picks the brief writer for this run, as LLM_BRIEF_PROVIDER would.
+const providerAt = argv.indexOf("--provider");
+const args =
+  providerAt < 0
+    ? argv
+    : argv.filter((_, index) => index !== providerAt && index !== providerAt + 1);
+if (providerAt >= 0) process.env.LLM_BRIEF_PROVIDER = argv[providerAt + 1] ?? "";
+
 const parsed = parseConfig(process.env);
 if (!parsed.ok) {
   for (const problem of parsed.problems) console.error(`brief eval: config: ${problem}`);
@@ -65,7 +74,9 @@ function errorText(error) {
 // Runs the relay's own brief service with whatever live adapters the .env enables.
 async function liveBrief([person = "", company = "", goal = ""]) {
   if (person.trim() === "") {
-    console.error('brief eval: usage: eval:brief -- --live "<person>" "<company>" "<goal>"');
+    console.error(
+      'brief eval: usage: eval:brief -- --live [--provider claude|openai] "<person>" "<company>" "<goal>"',
+    );
     process.exit(2);
   }
   const db = openDatabase(":memory:");
@@ -76,14 +87,18 @@ async function liveBrief([person = "", company = "", goal = ""]) {
   );
   const { profile, research, social, llm } = services.adapterModes;
   console.log(
-    `brief eval (live): profile ${profile}, research ${research}, social ${social}, llm ${llm} (${anthropic.briefModel})`,
+    `brief eval (live): profile ${profile}, research ${research}, social ${social}, llm ${llm}, brief writer ${services.briefModel}`,
   );
   console.log(`${person}${company === "" ? "" : ` at ${company}`}, goal "${goal}"\n`);
 
   const started = performance.now();
   const elapsed = () => String(Math.round(performance.now() - started)).padStart(6);
   let brief = null;
+  let writingFrom = null;
   const emit = (message) => {
+    if (message.type === "research_progress" && message.step === "writing") {
+      writingFrom ??= performance.now();
+    }
     if (message.type === "research_progress") {
       console.log(
         `${elapsed()} ms  ${message.step.padEnd(8)} ${message.status.padEnd(7)} ${message.detail}`,
@@ -106,6 +121,7 @@ async function liveBrief([person = "", company = "", goal = ""]) {
     db.close();
   }
   const total = Math.round(performance.now() - started);
+  const writing = writingFrom === null ? null : Math.round(performance.now() - writingFrom);
   if (brief === null) {
     console.error("brief eval: no brief arrived");
     process.exit(1);
@@ -114,7 +130,7 @@ async function liveBrief([person = "", company = "", goal = ""]) {
   console.log("\nSources");
   for (const source of brief.sources) console.log(`  ${source.title}\n    ${source.url}`);
   console.log(`\nCoverage: ${brief.coverage}`);
-  console.log(`Total: ${total} ms.`);
+  console.log(`Total: ${total} ms. Writing: ${writing ?? "?"} ms.`);
 }
 
 function fellBack() {
@@ -174,7 +190,6 @@ async function fixtureBrief() {
   console.log(`\nWritten in ${ms} ms.`);
 }
 
-const args = process.argv.slice(2).filter((arg) => arg !== "--");
 if (args[0] === "--live") {
   await liveBrief(args.slice(1));
 } else {
