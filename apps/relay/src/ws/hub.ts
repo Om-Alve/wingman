@@ -16,6 +16,7 @@ export function sessionDeps(
     stt: services.stt,
     briefs: services.briefs,
     live: services.live,
+    debriefs: services.debriefs,
     radar: (uid) => buildRadar(services, uid, services.now()),
   };
 }

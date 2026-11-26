@@ -14,6 +14,8 @@ export type TelegramChatStore = {
   upsert(chat: TelegramChat): void;
   findByHandle(handle: string): TelegramChat | null;
   findByUserId(telegramUserId: number): TelegramChat | null;
+  // The chat of the Telegram account linked to this relay user.
+  findByUid(uid: string): TelegramChat | null;
 };
 
 const ChatRowSchema = z.object({
@@ -54,6 +56,10 @@ export function createTelegramChatStore(
   const selectByUserId = db.prepare(
     `SELECT ${columns} FROM telegram_chats WHERE telegram_user_id = ?`,
   );
+  const selectByUid = db.prepare(
+    `SELECT c.telegram_user_id, c.chat_id, c.handle, c.first_name FROM telegram_chats c
+     JOIN users u ON u.telegram_user_id = c.telegram_user_id WHERE u.uid = ?`,
+  );
 
   return {
     upsert({ telegramUserId, chatId, handle, firstName }) {
@@ -72,6 +78,11 @@ export function createTelegramChatStore(
 
     findByUserId(telegramUserId) {
       const row = selectByUserId.get(telegramUserId);
+      return row === undefined ? null : parseChatRow(row);
+    },
+
+    findByUid(uid) {
+      const row = selectByUid.get(uid);
       return row === undefined ? null : parseChatRow(row);
     },
   };

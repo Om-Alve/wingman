@@ -196,11 +196,12 @@ export function createLiveService(deps: LiveDeps): LiveService {
     if (entry.stt.kind === "open") void entry.stt.stream.close();
     entry.stt = { kind: "stopped" };
     conversation.state = "ended";
+    const timer = setTimeout(() => ended.delete(conversation.id), ENDED_KEEP_MS);
+    ended.set(conversation.id, { conversation, timer });
+    // The session debriefs on this message, so the conversation must be ready to take.
     if (reason === "max length") {
       entry.sink?.send({ type: "live_state", state: "ended", conversationId: conversation.id });
     }
-    const timer = setTimeout(() => ended.delete(conversation.id), ENDED_KEEP_MS);
-    ended.set(conversation.id, { conversation, timer });
     const seconds = Math.round((deps.nowMs() - conversation.startedAtMs) / 1000);
     console.log(
       `[relay] live conversation ended (${reason}) after ${seconds} s: ${conversation.turns.length} turns, ${conversation.cues.length} cues`,

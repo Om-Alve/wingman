@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { openDatabase } from "../db/database";
+import { type Database, openDatabase } from "../db/database";
+import { createPairing } from "../pairing/pairing";
 import { createTelegramChatStore, type TelegramChatStore } from "../stores/telegram-chats";
 import { fakeDeps } from "../testing";
 import {
@@ -26,13 +27,15 @@ const MINIAPP_URL = "https://bc.trycloudflare.com/miniapp/";
 
 let intercepted: InterceptedBot;
 let calls: RecordedCall[];
+let db: Database;
 let chats: TelegramChatStore;
 let telegram: GrammyTelegram;
 
 beforeEach(() => {
   intercepted = interceptedBot();
   calls = intercepted.calls;
-  chats = createTelegramChatStore(openDatabase(":memory:"), fakeDeps("2026-11-25T10:00:00.000Z"));
+  db = openDatabase(":memory:");
+  chats = createTelegramChatStore(db, fakeDeps("2026-11-25T10:00:00.000Z"));
   telegram = createGrammyTelegram({
     bot: intercepted.bot,
     botUsername: TEST_BOT_USERNAME,
@@ -75,6 +78,25 @@ describe("grammY Telegram adapter", () => {
     expect(await telegram.canReach("@AlexChen")).toBe(false);
     await started();
     expect(await telegram.canReach("@AlexChen")).toBe(true);
+  });
+
+  test("canReachWearer follows the wearer's linked Telegram account to its chat", async () => {
+    const pairing = createPairing(db, {
+      ...fakeDeps("2026-11-25T10:00:00.000Z"),
+      randomCode: () => "123456",
+      randomToken: () => "token",
+    });
+    pairing.upsertUser({
+      uid: "tg:501",
+      name: "Alex",
+      telegram: { userId: 501, handle: "AlexChen" },
+    });
+    pairing.ensureUser("dev:ada", "Ada");
+    expect(await telegram.canReachWearer("tg:501")).toBe(false);
+    await started();
+    expect(await telegram.canReachWearer("tg:501")).toBe(true);
+    expect(await telegram.canReachWearer("dev:ada")).toBe(false);
+    expect(await telegram.canReachWearer("nobody")).toBe(false);
   });
 
   test("sendOptIn sends one card with Accept and Not now buttons in one row", async () => {

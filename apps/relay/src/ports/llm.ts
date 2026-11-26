@@ -1,5 +1,6 @@
 import type { ContactDossier, Intent } from "@backchannel/shared";
 import { type BriefDraft, type BriefInput, writeBriefByRules } from "../briefs/draft";
+import { type DebriefDraft, type DebriefInput, debriefByRules } from "../debrief/draft";
 import {
   addDays,
   type LocalDate,
@@ -37,6 +38,7 @@ export interface LlmPort {
   writeBrief(input: BriefInput): Promise<BriefDraft>;
   // Null means no cue would help.
   cue(input: CueInput): Promise<CueDraft | null>;
+  debrief(input: DebriefInput): Promise<DebriefDraft>;
 }
 
 const DEFAULT_INTRO_CONTEXT = "a quick intro";
@@ -270,6 +272,9 @@ export function createRuleBasedLlm(): LlmPort {
     },
     async cue(input) {
       return cueByRules(input);
+    },
+    async debrief(input) {
+      return debriefByRules(input);
     },
   };
 }

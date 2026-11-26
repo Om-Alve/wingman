@@ -1,7 +1,8 @@
 import type { Intent } from "@backchannel/shared";
 import { afterEach, beforeEach, describe, expect, type MockInstance, test, vi } from "vitest";
 import { type BriefDraft, writeBriefByRules } from "../briefs/draft";
-import { ALEX, ELENA, TIM_BRIEF_INPUT, TIM_POST, TIM_PROFILE_FINDING } from "../testing";
+import { type DebriefDraft, type DebriefInput, debriefByRules } from "../debrief/draft";
+import { ALEX, ELENA, TIM_BRIEF, TIM_BRIEF_INPUT, TIM_POST, TIM_PROFILE_FINDING } from "../testing";
 import { tidy } from "../text";
 import { CUE_SYSTEM, type CueInput, cueUserMessage } from "./cue";
 import {
@@ -12,6 +13,7 @@ import {
 } from "./llm";
 import {
   createClaudeLlm,
+  debriefTranscript,
   type MessagesClient,
   type MessagesRequest,
   type MessagesResponse,
@@ -963,5 +965,251 @@ describe("Claude cue", () => {
     expect(await answer).toBeNull();
     expect(client.calls[0]?.signal.aborted).toBe(true);
     expect(warn.mock.calls).toEqual([["[relay] llm cue failed: timed out after 8000 ms"]]);
+  });
+});
+
+describe("Claude debrief", () => {
+  const INPUT: DebriefInput = {
+    goal: "an internship",
+    wearer: { name: "Om Alve", summary: "Built StudyLoop with 1,200 weekly users." },
+    brief: TIM_BRIEF,
+    playbook: ["Nov 20 (Alex Chen): Lead with something you built.", "Bring numbers."],
+    turns: [
+      { speaker: "me", text: "Hi Tim, I built StudyLoop." },
+      { speaker: "them", text: "Send me the link and I'll pass it on." },
+      { speaker: "unknown", text: "Sure." },
+    ],
+    cues: [{ id: "c1", kind: "say", text: "Mention the 1,200 weekly users." }],
+    minutes: 3,
+  };
+
+  const RULES_DEBRIEF = debriefByRules(INPUT);
+
+  function debriefCall(input: unknown): MessagesResponse {
+    return {
+      stop_reason: "tool_use",
+      content: [{ type: "tool_use", name: "write_debrief", input }],
+    };
+  }
+
+  const VALID = {
+    outcome: "progress",
+    recap: "Tim asked for the StudyLoop link and offered to pass it on.",
+    wentWell: ["You led with StudyLoop and he asked for the link"],
+    improve: ["Ask who will read it before you hand it over"],
+    commitments: [
+      { owner: "them", text: "Pass the link on" },
+      { owner: "me", text: "Send the StudyLoop link" },
+    ],
+    nextStep: "Send Tim the StudyLoop link today",
+    lessons: ["Name the person who decides before you make the ask."],
+  };
+
+  test("sends one request to the brief model with the goal, profile, brief, playbook, cues, and transcript", async () => {
+    const client = answering(debriefCall(VALID));
+    await claude(client).debrief(INPUT);
+
+    expect(client.calls).toHaveLength(1);
+    const request = client.calls[0]?.request;
+    expect(request?.model).toBe("claude-opus-5-5");
+    expect(request?.max_tokens).toBe(4000);
+    expect(request?.output_config).toEqual({ effort: "low" });
+    expect(request?.tool_choice).toBeUndefined();
+    expect(request?.tools).toEqual([expect.objectContaining({ name: "write_debrief" })]);
+    for (const rule of [
+      "Always answer by calling the write_debrief tool exactly once. Never answer in plain text.",
+      "Speaker labels come from speech recognition and can be wrong",
+      "achieved only when the other person agreed to the thing itself, progress when a concrete next step exists, missed when the ask was declined or never made, unclear otherwise.",
+      "Phrase each improve line as what to do next time, not as what went wrong.",
+      "commitments: only things someone explicitly said they would do.",
+      "the single most useful thing for the wearer to do within two days",
+      "phrased as an instruction and grounded in something that happened here. Never restate a line that is already in the playbook.",
+      "If the transcript is too thin to judge, say so in the recap and return no lessons.",
+    ]) {
+      expect(request?.system).toContain(rule);
+    }
+    expect(request?.messages).toEqual([
+      {
+        role: "user",
+        content: [
+          "Goal: an internship",
+          "Length: 3 minutes",
+          "",
+          "Wearer: Om Alve",
+          "Wearer profile:",
+          "Built StudyLoop with 1,200 weekly users.",
+          "",
+          "Brief on Tim Cook, Apple:",
+          "Headline: CEO of Apple",
+          "Planned ask: Could I apply for a software engineering internship next summer?",
+          "",
+          "Playbook:",
+          "- Nov 20 (Alex Chen): Lead with something you built.",
+          "- Bring numbers.",
+          "",
+          "Cues shown to the wearer, oldest first:",
+          "- SAY: Mention the 1,200 weekly users.",
+          "",
+          "Transcript, oldest first:",
+          "Wearer: Hi Tim, I built StudyLoop.",
+          "Them: Send me the link and I'll pass it on.",
+          "Unknown: Sure.",
+        ].join("\n"),
+      },
+    ]);
+  });
+
+  test("says so when there is no goal, profile, brief, playbook, or cue", async () => {
+    const client = answering(debriefCall(VALID));
+    await claude(client).debrief({
+      ...INPUT,
+      goal: "",
+      wearer: null,
+      brief: null,
+      playbook: [],
+      cues: [],
+      minutes: 1,
+    });
+    expect(client.calls[0]?.request.messages[0]?.content).toBe(
+      [
+        "Goal: (none stated)",
+        "Length: 1 minute",
+        "",
+        "Wearer profile: (none)",
+        "",
+        "Brief: (none)",
+        "",
+        "Playbook:",
+        "(none)",
+        "",
+        "Cues shown to the wearer, oldest first:",
+        "(none)",
+        "",
+        "Transcript, oldest first:",
+        "Wearer: Hi Tim, I built StudyLoop.",
+        "Them: Send me the link and I'll pass it on.",
+        "Unknown: Sure.",
+      ].join("\n"),
+    );
+  });
+
+  test("a long transcript keeps the newest turns that fit and says how many were left out", () => {
+    const turns = Array.from({ length: 300 }, (_, index) => ({
+      speaker: "them" as const,
+      text: `${"word ".repeat(18)}${index}`,
+    }));
+    const lines = debriefTranscript(turns);
+    expect(lines[0]).toBe("(139 earlier turns omitted)");
+    expect(lines).toHaveLength(162);
+    expect(lines[1]).toBe(`Them: ${"word ".repeat(18)}139`);
+    expect(lines.at(-1)).toBe(`Them: ${"word ".repeat(18)}299`);
+  });
+
+  test("a valid tool call is parsed and tidied", async () => {
+    const debrief = await claude(
+      answering(
+        debriefCall({
+          ...VALID,
+          recap: "  Tim asked for\nthe link.  ",
+          wentWell: ["  ", "You led with StudyLoop"],
+          commitments: [{ owner: "me", text: " Send the link " }],
+        }),
+      ),
+    ).debrief(INPUT);
+    expect(debrief).toEqual<DebriefDraft>({
+      outcome: "progress",
+      recap: "Tim asked for the link.",
+      wentWell: ["You led with StudyLoop"],
+      improve: ["Ask who will read it before you hand it over"],
+      commitments: [{ owner: "me", text: "Send the link" }],
+      nextStep: "Send Tim the StudyLoop link today",
+      lessons: ["Name the person who decides before you make the ask."],
+    });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  test("lists are cut to the contract limits, lines to their character limits, and playbook repeats dropped", async () => {
+    const debrief = await claude(
+      answering(
+        debriefCall({
+          ...VALID,
+          recap: "word ".repeat(60),
+          wentWell: ["a", "b", "c", "d"],
+          improve: ["e", "f", "g", "h"],
+          commitments: Array.from({ length: 7 }, (_, index) => ({
+            owner: "me",
+            text: `Do ${index}`,
+          })),
+          lessons: [
+            "Lead with something you built.",
+            "bring numbers",
+            `Ask ${"very ".repeat(30)}early.`,
+            "Name the decider.",
+            "Third lesson.",
+          ],
+        }),
+      ),
+    ).debrief(INPUT);
+    expect({
+      recap: debrief.recap.length,
+      wentWell: debrief.wentWell,
+      improve: debrief.improve,
+      commitments: debrief.commitments.map((commitment) => commitment.text),
+      lessons: debrief.lessons,
+    }).toEqual({
+      recap: 197,
+      wentWell: ["a", "b", "c"],
+      improve: ["e", "f", "g"],
+      commitments: ["Do 0", "Do 1", "Do 2", "Do 3", "Do 4"],
+      lessons: [
+        "Ask very very very very very very very very very very very very very very...",
+        "Name the decider.",
+      ],
+    });
+  });
+
+  test.each<[string, MessagesClient, string]>([
+    [
+      "an API error",
+      fakeClient(() => Promise.reject(new Error("boom"))),
+      "[relay] llm debrief fell back to rules: request failed: Error",
+    ],
+    [
+      "no tool call",
+      answering(textReply("It went well.")),
+      "[relay] llm debrief fell back to rules: no write_debrief tool call (stop reason end_turn)",
+    ],
+    [
+      "an outcome outside the four",
+      answering(debriefCall({ ...VALID, outcome: "great" })),
+      "[relay] llm debrief fell back to rules: write_debrief input failed the schema",
+    ],
+    [
+      "commitments of the wrong shape",
+      answering(debriefCall({ ...VALID, commitments: ["Send the link"] })),
+      "[relay] llm debrief fell back to rules: write_debrief input failed the schema",
+    ],
+    [
+      "a blank recap",
+      answering(debriefCall({ ...VALID, recap: "  " })),
+      "[relay] llm debrief fell back to rules: no recap",
+    ],
+  ])("%s falls back to the rules", async (_label, client, warning) => {
+    expect(await claude(client).debrief(INPUT)).toEqual(RULES_DEBRIEF);
+    expect(warn.mock.calls).toEqual([[warning]]);
+  });
+
+  test("a debrief gets 40 seconds, then falls back to the rules", async () => {
+    vi.useFakeTimers();
+    const client = fakeClient(() => new Promise<MessagesResponse>(() => undefined));
+    const written = claude(client).debrief(INPUT);
+    await vi.advanceTimersByTimeAsync(39_999);
+    expect(client.calls[0]?.signal.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await written).toEqual(RULES_DEBRIEF);
+    expect(client.calls[0]?.signal.aborted).toBe(true);
+    expect(warn.mock.calls).toEqual([
+      ["[relay] llm debrief fell back to rules: timed out after 40000 ms"],
+    ]);
   });
 });

@@ -2,9 +2,12 @@ import type Anthropic from "@anthropic-ai/sdk";
 import {
   BRIEF_LIMITS,
   type ContactDossier,
+  DEBRIEF_LIMITS,
   type Intent,
   IntentSchema,
   IsoDateTimeSchema,
+  OutcomeSchema,
+  type Speaker,
 } from "@backchannel/shared";
 import { z } from "zod";
 import {
@@ -13,6 +16,13 @@ import {
   type BriefInput,
   NO_PROFILE_ANGLE,
 } from "../briefs/draft";
+import {
+  DEBRIEF_TEXT_LIMITS,
+  type DebriefDraft,
+  type DebriefInput,
+  minutesLabel,
+} from "../debrief/draft";
+import { lessonText } from "../playbook";
 import { tidy } from "../text";
 import { weekdayName, zonedIso } from "../time-zone";
 import { CUE_SYSTEM, type CueDraft, cueUserMessage, parseCueLine } from "./cue";
@@ -40,6 +50,7 @@ export type ClaudeLlmOptions = {
   followUpTimeoutMs?: number;
   briefTimeoutMs?: number;
   cueTimeoutMs?: number;
+  debriefTimeoutMs?: number;
 };
 
 type Outcome<T> = { ok: true; value: T } | { ok: false; reason: string };
@@ -49,6 +60,7 @@ type Method = keyof LlmPort;
 export const ROUTE_TOOL_NAME = "route_intent";
 export const FOLLOW_UP_TOOL_NAME = "plan_follow_up";
 export const BRIEF_TOOL_NAME = "write_brief";
+export const DEBRIEF_TOOL_NAME = "write_debrief";
 
 const DEFAULT_TIMEOUT_MS = 4_000;
 // Measured on the deployed model: follow-up plans took 3.3 to over 4 seconds at low effort.
@@ -56,6 +68,7 @@ const DEFAULT_FOLLOW_UP_TIMEOUT_MS = 8_000;
 const DEFAULT_BRIEF_TIMEOUT_MS = 25_000;
 // Measured on the deployed model: a cue took 3.9 s at the median, with thinking always on.
 const DEFAULT_CUE_TIMEOUT_MS = 8_000;
+const DEFAULT_DEBRIEF_TIMEOUT_MS = 40_000;
 // Thinking is always on for the deployed model, and thinking tokens count toward max_tokens.
 const ROUTE_MAX_TOKENS = 1_000;
 const DRAFT_MAX_TOKENS = 1_000;
@@ -66,6 +79,9 @@ const FOLLOW_UP_MESSAGE_MAX_CHARS = 400;
 const FOLLOW_UP_NOTE_MAX_CHARS = 200;
 const BRIEF_MAX_TOKENS = 4_000;
 const CUE_MAX_TOKENS = 2_000;
+const DEBRIEF_MAX_TOKENS = 4_000;
+const DEBRIEF_PROFILE_CHARS = 1_500;
+const DEBRIEF_TRANSCRIPT_CHARS = 16_000;
 const FINDING_PROMPT_CHARS = 500;
 // A professional profile carries the person's experience after the headline and the about section.
 const PROFILE_PROMPT_CHARS = 1_200;
@@ -280,6 +296,111 @@ const BriefToolInputSchema = z.object({
   lessons: z.array(z.string()).default([]),
 });
 
+const DEBRIEF_SYSTEM = [
+  "You write the debrief for someone wearing smart glasses, right after a face-to-face conversation.",
+  "The message gives the transcript of the conversation the wearer just had. Speaker labels come from speech recognition and can be wrong, so reason from content as well as labels.",
+  "The wearer wanted the goal stated in the message. Judge the outcome honestly against it: achieved only when the other person agreed to the thing itself, progress when a concrete next step exists, missed when the ask was declined or never made, unclear otherwise.",
+  "recap: one sentence on what happened.",
+  "wentWell and improve: specific to this conversation, each referring to something that was actually said. Phrase each improve line as what to do next time, not as what went wrong.",
+  "commitments: only things someone explicitly said they would do. owner is me for the wearer and them for the other person.",
+  "nextStep: the single most useful thing for the wearer to do within two days. Empty when there is nothing to do.",
+  `lessons: at most ${DEBRIEF_LIMITS.lessons}. Each is one sentence the wearer could apply in a different conversation with a different person, phrased as an instruction and grounded in something that happened here. Never restate a line that is already in the playbook.`,
+  "If the transcript is too thin to judge, say so in the recap and return no lessons.",
+  "Use only what the transcript, the brief, and the profile say. Never invent facts about the wearer or the other person.",
+  `At most ${DEBRIEF_LIMITS.wentWell} wentWell lines, ${DEBRIEF_LIMITS.improve} improve lines, and ${DEBRIEF_LIMITS.commitments} commitments.`,
+  `Character limits: recap ${DEBRIEF_TEXT_LIMITS.recap}, each wentWell line ${DEBRIEF_TEXT_LIMITS.wentWell}, each improve line ${DEBRIEF_TEXT_LIMITS.improve}, each commitment ${DEBRIEF_TEXT_LIMITS.commitment}, nextStep ${DEBRIEF_TEXT_LIMITS.nextStep}, each lesson ${DEBRIEF_TEXT_LIMITS.lesson}.`,
+  "Plain sentences. No emojis, no markdown.",
+  callTheTool(DEBRIEF_TOOL_NAME),
+].join(" ");
+
+const DEBRIEF_TOOL: Anthropic.Tool = {
+  name: DEBRIEF_TOOL_NAME,
+  description: "Record the debrief of the conversation.",
+  input_schema: {
+    type: "object",
+    properties: {
+      outcome: { type: "string", enum: ["achieved", "progress", "missed", "unclear"] },
+      recap: { type: "string" },
+      wentWell: STRING_LIST,
+      improve: STRING_LIST,
+      commitments: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            owner: { type: "string", enum: ["me", "them"] },
+            text: { type: "string" },
+          },
+          required: ["owner", "text"],
+        },
+      },
+      nextStep: { type: "string" },
+      lessons: STRING_LIST,
+    },
+    required: ["outcome", "recap", "wentWell", "improve", "commitments", "nextStep", "lessons"],
+  },
+};
+
+const DebriefToolInputSchema = z.object({
+  outcome: OutcomeSchema,
+  recap: z.string(),
+  wentWell: z.array(z.string()).default([]),
+  improve: z.array(z.string()).default([]),
+  commitments: z.array(z.object({ owner: z.enum(["me", "them"]), text: z.string() })).default([]),
+  nextStep: z.string().default(""),
+  lessons: z.array(z.string()).default([]),
+});
+
+const SPEAKER_LABELS: Record<Speaker, string> = { me: "Wearer", them: "Them", unknown: "Unknown" };
+
+// The newest turns that fit, oldest first, because the end of a conversation decides its outcome.
+export function debriefTranscript(turns: DebriefInput["turns"]): string[] {
+  const lines: string[] = [];
+  let chars = 0;
+  for (const turn of [...turns].reverse()) {
+    const line = `${SPEAKER_LABELS[turn.speaker]}: ${turn.text}`;
+    if (chars + line.length > DEBRIEF_TRANSCRIPT_CHARS) break;
+    lines.push(line);
+    chars += line.length;
+  }
+  const omitted = turns.length - lines.length;
+  return [...(omitted === 0 ? [] : [`(${omitted} earlier turns omitted)`]), ...lines.reverse()];
+}
+
+function debriefBriefLines(brief: DebriefInput["brief"]): string[] {
+  if (brief === null) return ["Brief: (none)"];
+  const { person } = brief;
+  return [
+    `Brief on ${person.name}${person.company === "" ? "" : `, ${person.company}`}:`,
+    `Headline: ${person.headline}`,
+    ...(brief.ask === "" ? [] : [`Planned ask: ${brief.ask}`]),
+  ];
+}
+
+export function debriefMessage(input: DebriefInput): string {
+  const { wearer, playbook, cues } = input;
+  return [
+    `Goal: ${input.goal === "" ? "(none stated)" : input.goal}`,
+    `Length: ${minutesLabel(input.minutes)}`,
+    "",
+    wearer === null ? "Wearer profile: (none)" : `Wearer: ${wearer.name}`,
+    ...(wearer === null ? [] : ["Wearer profile:", tidy(wearer.summary, DEBRIEF_PROFILE_CHARS)]),
+    "",
+    ...debriefBriefLines(input.brief),
+    "",
+    "Playbook:",
+    ...(playbook.length === 0 ? ["(none)"] : playbook.map((lesson) => `- ${lesson}`)),
+    "",
+    "Cues shown to the wearer, oldest first:",
+    ...(cues.length === 0
+      ? ["(none)"]
+      : cues.map((cue) => `- ${cue.kind.toUpperCase()}: ${cue.text}`)),
+    "",
+    "Transcript, oldest first:",
+    ...debriefTranscript(input.turns),
+  ].join("\n");
+}
+
 function routeMessage(transcript: string, knownPeople: readonly KnownPerson[]): string {
   const people = knownPeople.map(({ name, company }) => `- ${name}, ${company}`);
   return [
@@ -449,6 +570,35 @@ function readBrief(response: MessagesResponse, input: BriefInput): Outcome<Brief
   });
 }
 
+function readDebrief(response: MessagesResponse, input: DebriefInput): Outcome<DebriefDraft> {
+  const call = toolInput(response, DEBRIEF_TOOL_NAME);
+  if (!call.ok) return call;
+  const parsed = DebriefToolInputSchema.safeParse(call.value);
+  if (!parsed.success) return fail(`${DEBRIEF_TOOL_NAME} input failed the schema`);
+  const draft = parsed.data;
+  const recap = tidy(draft.recap, DEBRIEF_TEXT_LIMITS.recap);
+  if (recap === "") return fail("no recap");
+  const playbook = new Set(
+    input.playbook.flatMap((line) => [comparable(line), comparable(lessonText(line))]),
+  );
+  return ok({
+    outcome: draft.outcome,
+    recap,
+    wentWell: tidyAll(draft.wentWell, DEBRIEF_TEXT_LIMITS.wentWell, DEBRIEF_LIMITS.wentWell),
+    improve: tidyAll(draft.improve, DEBRIEF_TEXT_LIMITS.improve, DEBRIEF_LIMITS.improve),
+    commitments: draft.commitments
+      .map(({ owner, text }) => ({ owner, text: tidy(text, DEBRIEF_TEXT_LIMITS.commitment) }))
+      .filter((commitment) => commitment.text !== "")
+      .slice(0, DEBRIEF_LIMITS.commitments),
+    nextStep: tidy(draft.nextStep, DEBRIEF_TEXT_LIMITS.nextStep),
+    lessons: tidyAll(
+      draft.lessons.filter((lesson) => !playbook.has(comparable(lesson))),
+      DEBRIEF_TEXT_LIMITS.lesson,
+      DEBRIEF_LIMITS.lessons,
+    ),
+  });
+}
+
 function readText(response: MessagesResponse, maxChars: number): Outcome<string> {
   if (response.stop_reason !== "end_turn") return fail(`stop reason ${response.stop_reason}`);
   const text = tidy(
@@ -503,6 +653,7 @@ export function createClaudeLlm(options: ClaudeLlmOptions): LlmPort {
     followUpTimeoutMs = DEFAULT_FOLLOW_UP_TIMEOUT_MS,
     briefTimeoutMs = DEFAULT_BRIEF_TIMEOUT_MS,
     cueTimeoutMs = DEFAULT_CUE_TIMEOUT_MS,
+    debriefTimeoutMs = DEFAULT_DEBRIEF_TIMEOUT_MS,
   } = options;
 
   async function attempt<T>(
@@ -636,6 +787,23 @@ export function createClaudeLlm(options: ClaudeLlmOptions): LlmPort {
       if (outcome.ok) return outcome.value;
       console.warn(`[relay] llm cue failed: ${outcome.reason}`);
       return null;
+    },
+
+    async debrief(input) {
+      return guarded(
+        "debrief",
+        {
+          model: briefModel,
+          max_tokens: DEBRIEF_MAX_TOKENS,
+          output_config: { effort: "low" },
+          system: DEBRIEF_SYSTEM,
+          tools: [DEBRIEF_TOOL],
+          messages: [{ role: "user", content: debriefMessage(input) }],
+        },
+        (response) => readDebrief(response, input),
+        () => fallback.debrief(input),
+        debriefTimeoutMs,
+      );
     },
   };
 }

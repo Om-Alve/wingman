@@ -678,6 +678,11 @@ describe("session live conversation", () => {
     conversationId: "id_3",
   };
   const ENDED: ServerMessage = { type: "live_state", state: "ended", conversationId: "id_3" };
+  const TOO_SHORT: ServerMessage = {
+    type: "error",
+    code: "bad_message",
+    message: "Too short to debrief",
+  };
 
   function scriptLive(...segments: ScriptedSegment[]) {
     services.fakes.stt?.scriptLive(segments);
@@ -701,6 +706,7 @@ describe("session live conversation", () => {
       { type: "heard", speaker: "me", text: "Hi Tim, I'm Om.", final: true },
       { type: "heard", speaker: "them", text: "Hello.", final: true },
       ENDED,
+      TOO_SHORT,
       { type: "error", code: "bad_message", message: "No conversation" },
     ]);
   });
@@ -771,6 +777,7 @@ describe("session live conversation", () => {
       LISTENING,
       { type: "heard", speaker: "me", text: "Still here.", final: true },
       ENDED,
+      TOO_SHORT,
     ]);
   });
 
@@ -829,7 +836,154 @@ describe("session live conversation", () => {
     expect(client.sent).toEqual([
       LISTENING,
       ENDED,
+      TOO_SHORT,
       { type: "error", code: "bad_message", message: "No conversation" },
+    ]);
+  });
+});
+
+describe("session debrief", () => {
+  const CONVERSATION: ScriptedSegment[] = [
+    {
+      afterFrames: 1,
+      speaker: 0,
+      text: "Hi Tim, I'm Om. I built StudyLoop, a study planner with 1,200 weekly users today.",
+      final: true,
+      turnEnd: true,
+    },
+    {
+      afterFrames: 2,
+      speaker: 1,
+      text: "Nice to meet you. Send me the App Store link and I'll pass it to our team.",
+      final: true,
+      turnEnd: true,
+    },
+  ];
+
+  async function briefed(client: Awaited<ReturnType<typeof readySession>>) {
+    await client.receive({ type: "utterance", text: "Tim Cook from Apple, I want an internship" });
+    await vi.advanceTimersByTimeAsync(0);
+    const brief = client.sent.at(-1);
+    if (brief?.type !== "brief") throw new Error(`expected a brief, got ${brief?.type}`);
+    client.sent.length = 0;
+    return brief.brief;
+  }
+
+  async function talk(client: Awaited<ReturnType<typeof readySession>>, briefId: string | null) {
+    services.fakes.stt?.scriptLive(CONVERSATION);
+    await client.receive({ type: "live_start", briefId });
+    await client.session.receiveAudio(FRAME);
+    await client.session.receiveAudio(FRAME);
+    const started = client.sent[0];
+    if (started?.type !== "live_state") throw new Error("no live_state");
+    client.sent.length = 0;
+    return started.conversationId;
+  }
+
+  test("live_stop replies ended, then the debrief and its plan arrive", async () => {
+    const client = await readySession();
+    const brief = await briefed(client);
+    const conversationId = await talk(client, brief.id);
+    await client.receive({ type: "live_stop" });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(client.sent).toEqual([
+      { type: "live_state", state: "ended", conversationId },
+      {
+        type: "debrief",
+        debrief: {
+          conversationId,
+          outcome: "unclear",
+          recap: "Talked with Tim Cook for 1 minute about an internship.",
+          wentWell: [],
+          improve: [],
+          commitments: [
+            { owner: "them", text: "Send me the App Store link and I'll pass it to our team." },
+          ],
+          nextStep: "",
+          lessons: [],
+        },
+        plan: {
+          id: "id_5",
+          kind: "DEBRIEF",
+          title: "Debrief: Tim",
+          items: [
+            {
+              id: "save_conversation",
+              enabled: true,
+              action: { kind: "NOTION_SAVE_CONVERSATION", title: "Tim Cook - an internship" },
+            },
+            {
+              id: "update_person",
+              enabled: true,
+              action: { kind: "NOTION_UPDATE_PERSON", name: "Tim Cook" },
+            },
+            {
+              id: "tg_recap",
+              enabled: true,
+              action: {
+                kind: "TG_SELF_MESSAGE",
+                text: [
+                  "Debrief: Tim Cook",
+                  "Outcome: Unclear",
+                  "Talked with Tim Cook for 1 minute about an internship.",
+                  "Promised:",
+                  "- Them: Send me the App Store link and I'll pass it to our team.",
+                ].join("\n"),
+              },
+            },
+          ],
+        },
+      },
+    ]);
+  });
+
+  test("a conversation that ends by itself is debriefed after its ended state", async () => {
+    const client = await readySession();
+    const conversationId = await talk(client, null);
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+
+    expect(client.sent.map((message) => message.type)).toEqual(["live_state", "debrief"]);
+    const debrief = client.sent[1];
+    expect(debrief?.type === "debrief" && debrief.debrief.recap).toBe(
+      "Talked with them for 1 minute about no stated goal.",
+    );
+    expect(client.sent[0]).toEqual({ type: "live_state", state: "ended", conversationId });
+  });
+
+  test("a debrief that lands after the socket closed arrives once, on the next hello after its snapshot", async () => {
+    const client = await readySession();
+    await talk(client, null);
+    services.fakes.research?.set({ delayMs: 1_000 });
+    await client.receive({ type: "live_stop" });
+    hub.disconnect(client.session);
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    const next = connect();
+    await next.receive({ type: "hello", protocol: 1, deviceToken: DEMO_TOKEN });
+    expect(next.sent.map((message) => message.type)).toEqual(["snapshot", "debrief"]);
+    const again = connect();
+    await again.receive({ type: "hello", protocol: 1, deviceToken: DEMO_TOKEN });
+    expect(again.sent.map((message) => message.type)).toEqual(["snapshot"]);
+    expect(client.sent.map((message) => message.type)).toEqual(["live_state"]);
+  });
+
+  test("discard drops the debrief plan, so a later execute is not_found", async () => {
+    const client = await readySession();
+    await talk(client, null);
+    await client.receive({ type: "live_stop" });
+    await vi.advanceTimersByTimeAsync(0);
+    const debrief = client.sent.at(-1);
+    if (debrief?.type !== "debrief") throw new Error("no debrief");
+    const planId = debrief.plan.id;
+    expect(services.debriefs.pending("demo", planId)).not.toBeNull();
+    client.sent.length = 0;
+
+    await client.receive({ type: "discard", planId });
+    await client.receive({ type: "execute", planId, itemIds: ["save_conversation"] });
+    expect(services.debriefs.pending("demo", planId)).toBeNull();
+    expect(client.sent).toEqual([
+      { type: "error", code: "not_found", message: `No plan "${planId}"` },
     ]);
   });
 });

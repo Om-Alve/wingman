@@ -1,6 +1,7 @@
 import { type BriefService, createBriefService } from "./briefs/service";
 import type { Config } from "./config";
 import type { Database } from "./db/database";
+import { createDebriefService, type DebriefService } from "./debrief/service";
 import { createIntentService, type IntentService } from "./intents/service";
 import { createLiveService, type LiveService } from "./live/service";
 import { createPairing, type Pairing, type PairingDeps } from "./pairing/pairing";
@@ -34,6 +35,7 @@ export type Services = {
   intents: IntentService;
   briefs: BriefService;
   live: LiveService;
+  debriefs: DebriefService;
   pairing: Pairing;
   calendar: CalendarPort;
   llm: LlmPort;
@@ -71,6 +73,17 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
     timeouts: { sourceMs: config.researchTimeoutMs },
   });
   const pairing = createPairing(db, deps);
+  const live = createLiveService({
+    stt: adapters.ports.stt,
+    llm,
+    profile,
+    briefs,
+    contacts,
+    wearerName: (uid) => pairing.userName(uid),
+    newId: deps.newId,
+    nowMs: () => deps.now().getTime(),
+    config: config.live,
+  });
   return {
     db,
     now: deps.now,
@@ -91,16 +104,16 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
       deckUrl: config.deckUrl,
     }),
     briefs,
-    live: createLiveService({
-      stt: adapters.ports.stt,
+    live,
+    debriefs: createDebriefService({
+      live,
       llm,
       profile,
-      briefs,
-      contacts,
-      wearerName: (uid) => pairing.userName(uid),
+      plans,
+      telegram: adapters.ports.telegram,
       newId: deps.newId,
-      nowMs: () => deps.now().getTime(),
-      config: config.live,
+      now: deps.now,
+      timeZone: config.timeZone,
     }),
     pairing,
     calendar: adapters.ports.calendar,

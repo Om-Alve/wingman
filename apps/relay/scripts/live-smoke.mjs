@@ -109,6 +109,15 @@ async function liveChecks() {
       show(ended),
     );
 
+    const tooShort = await first.next("debrief of a short conversation");
+    check(
+      "a conversation under 150 characters yields Too short to debrief after its ended state",
+      tooShort.type === "error" &&
+        tooShort.code === "bad_message" &&
+        tooShort.message === "Too short to debrief",
+      show(tooShort),
+    );
+
     const noConversation = await request(first, { type: "live_stop" }, "second live_stop");
     check(
       "live_stop with no conversation is a bad_message",
@@ -151,15 +160,19 @@ async function liveChecks() {
     );
 
     const stopped = await request(resumer, { type: "live_stop" }, "live_stop after resume");
+    const resumedDebrief = await resumer.next("debrief after resume");
     check(
-      "live_stop on the resuming socket ends that conversation",
+      "live_stop on the resuming socket ends that conversation, and its debrief answers there",
       stopped.type === "live_state" &&
         stopped.state === "ended" &&
-        stopped.conversationId === second.conversationId,
-      show(stopped),
+        stopped.conversationId === second.conversationId &&
+        resumedDebrief.type === "error" &&
+        resumedDebrief.message === "Too short to debrief",
+      show(stopped, resumedDebrief),
     );
 
     await cueChecks(relay, resumer);
+    await debriefChecks(relay, resumer);
   } finally {
     for (const socket of sockets) socket.close();
     await relay.stop();
@@ -225,14 +238,94 @@ async function cueChecks(relay, socket) {
   const afterStop = await drain(socket, DEBOUNCE_MS + 600);
   const noConversation = await request(socket, { type: "cue_request" }, "cue_request after stop");
   check(
-    "no cue arrives after live_stop, and cue_request then has no conversation",
+    "no cue arrives after live_stop, only the debrief's answer, and cue_request then has no conversation",
     heard.type === "heard" &&
       stopped.type === "live_state" &&
       stopped.state === "ended" &&
-      afterStop.length === 0 &&
+      show(afterStop) ===
+        show([{ type: "error", code: "bad_message", message: "Too short to debrief" }]) &&
       noConversation.type === "error" &&
       noConversation.message === "No conversation",
     show(heard, stopped, afterStop, noConversation),
+  );
+}
+
+// Everything up to and including the first message that matches.
+async function until(socket, label, matches) {
+  const arrived = [];
+  for (;;) {
+    const message = await socket.next(label);
+    arrived.push(message);
+    if (matches(message)) return arrived;
+  }
+}
+
+const CONVERSATION = [
+  segment(1, 0, "Hi Tim, I'm Om. I built StudyLoop, a study planner with 1,200 weekly users."),
+  segment(2, 1, "Nice to meet you, Om. Our interns ship real features from week one."),
+  segment(3, 0, "That is what I want. I'll send you the App Store link tonight."),
+  segment(4, 1, "Good. Send it and I'll pass it to the recruiting team."),
+];
+
+async function debriefChecks(relay, socket) {
+  const brief = await briefFor(socket, TIM);
+  const started = await request(socket, { type: "live_start", briefId: brief.id }, "live_start");
+  await scriptLive(relay, CONVERSATION);
+  sendFrames(socket, CONVERSATION.length);
+  await until(
+    socket,
+    "the last heard",
+    (message) => message.type === "heard" && message.text.startsWith("Good."),
+  );
+  socket.send({ type: "live_stop" });
+  const afterStop = await until(
+    socket,
+    "debrief",
+    (message) => message.type === "debrief" || message.type === "error",
+  );
+  const debrief = afterStop.at(-1);
+  check(
+    "after live_stop a debrief arrives behind live_state ended, and its plan saves the conversation first",
+    started.type === "live_state" &&
+      show(types(afterStop)) === show(["live_state", "debrief"]) &&
+      afterStop[0].state === "ended" &&
+      afterStop[0].conversationId === started.conversationId &&
+      debrief.debrief.conversationId === started.conversationId &&
+      debrief.plan.kind === "DEBRIEF" &&
+      debrief.plan.items[0].id === "save_conversation" &&
+      show(debrief.plan.items.map((item) => item.id)) ===
+        show(["save_conversation", "update_person", "tg_recap"]) &&
+      parseServerMessage(JSON.stringify(debrief)).ok,
+    show(afterStop),
+  );
+
+  await request(socket, { type: "live_start", briefId: null }, "short live_start");
+  await scriptLive(relay, [segment(1, 0, "Hi there.")]);
+  sendFrames(socket, 1);
+  await socket.next("heard of the short conversation");
+  socket.send({ type: "live_stop" });
+  const shortStop = await until(socket, "short debrief", (message) => message.type === "error");
+  check(
+    "a conversation of one short turn yields Too short to debrief",
+    show(types(shortStop)) === show(["live_state", "error"]) &&
+      shortStop[1].code === "bad_message" &&
+      shortStop[1].message === "Too short to debrief",
+    show(shortStop),
+  );
+
+  const planId = debrief.plan.id;
+  socket.send({ type: "discard", planId });
+  const executed = await request(
+    socket,
+    { type: "execute", planId, itemIds: ["save_conversation"] },
+    "execute after discard",
+  );
+  check(
+    "discard drops the debrief plan, so a later execute is not_found",
+    executed.type === "error" &&
+      executed.code === "not_found" &&
+      executed.message === `No plan "${planId}"`,
+    show(executed),
   );
 }
 

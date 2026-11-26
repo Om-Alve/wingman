@@ -29,6 +29,13 @@ describe("fake Telegram", () => {
     expect(await telegram.canReach("elena_tonx")).toBe(false);
   });
 
+  test("canReachWearer reaches every wearer by default, else only the listed ones", async () => {
+    expect(await createFakeTelegram({ reachable: [] }).canReachWearer("demo")).toBe(true);
+    const listed = createFakeTelegram({ reachable: [], wearers: ["demo"] });
+    expect(await listed.canReachWearer("demo")).toBe(true);
+    expect(await listed.canReachWearer("u_other")).toBe(false);
+  });
+
   test("inviteLink is a deep link to the demo bot", () => {
     expect(createFakeTelegram({ reachable: [] }).inviteLink("i_7")).toBe(
       "https://t.me/backchannel_demo_bot?start=intro_i_7",

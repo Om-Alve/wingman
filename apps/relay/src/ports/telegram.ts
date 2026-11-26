@@ -11,6 +11,8 @@ export type InviteHandler = (event: InviteOpened) => Promise<{ reply: string | n
 
 export interface TelegramPort {
   canReach(handle: string): Promise<boolean>;
+  // Whether the bot has a private chat with the wearer behind this uid.
+  canReachWearer(uid: string): Promise<boolean>;
   sendOptIn(input: {
     introId: string;
     toHandle: string;
@@ -34,8 +36,17 @@ export type FakeTelegram = TelegramPort & {
 
 export const FAKE_BOT_USERNAME = "backchannel_demo_bot";
 
-export function createFakeTelegram({ reachable }: { reachable: readonly string[] }): FakeTelegram {
+export type FakeTelegramOptions = {
+  reachable: readonly string[];
+  wearers?: "every" | readonly string[];
+};
+
+export function createFakeTelegram({
+  reachable,
+  wearers = "every",
+}: FakeTelegramOptions): FakeTelegram {
   const reachableHandles = new Set(reachable.map(normalizeHandle));
+  const reachesWearer = (uid: string) => wearers === "every" || wearers.includes(uid);
   const outbox: OutboxEntry[] = [];
   let handler: OptInHandler | null = null;
   let inviteHandler: InviteHandler | null = null;
@@ -45,6 +56,10 @@ export function createFakeTelegram({ reachable }: { reachable: readonly string[]
 
     async canReach(handle) {
       return reachableHandles.has(normalizeHandle(handle));
+    },
+
+    async canReachWearer(uid) {
+      return reachesWearer(uid);
     },
 
     async sendOptIn({ introId, toHandle, text }) {

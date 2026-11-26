@@ -159,6 +159,10 @@ export function createGrammyTelegram({
       return chats.findByHandle(handle) !== null;
     },
 
+    async canReachWearer(uid) {
+      return chats.findByUid(uid) !== null;
+    },
+
     async sendOptIn({ introId, toHandle, text }) {
       const inline_keyboard = [
         [

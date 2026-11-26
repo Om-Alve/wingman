@@ -7,6 +7,7 @@ import type {
   ServerMessage,
 } from "@backchannel/shared";
 import type { BriefIntent, BriefService } from "../briefs/service";
+import type { DebriefService } from "../debrief/service";
 import type { IntentService } from "../intents/service";
 import type { LiveService, LiveSink } from "../live/service";
 import type { PlanExecution } from "../plans/execution";
@@ -23,6 +24,7 @@ export type SessionDeps = {
   stt: SttPort;
   briefs: BriefService;
   live: LiveService;
+  debriefs: DebriefService;
   radar(uid: string): Promise<RadarSnapshot>;
 };
 
@@ -42,6 +44,8 @@ type ReadyState = {
   uid: string;
   audio: AudioState;
   research: AbortController | null;
+  // Every debrief this session started. Aborting it leaves their results for the next hello.
+  debriefs: AbortController;
 };
 
 type SessionState = { kind: "awaiting_hello" } | ReadyState | { kind: "closed" };
@@ -50,12 +54,13 @@ type MessageOfType = { [M in ClientMessage as M["type"]]: M };
 
 type ReadyContext = Pick<
   SessionDeps,
-  "contacts" | "intents" | "execution" | "stt" | "briefs" | "live"
+  "contacts" | "intents" | "execution" | "stt" | "briefs" | "live" | "debriefs"
 > & {
   uid: string;
   ready: ReadyState;
   send(message: ServerMessage): void;
   startBrief(intent: BriefIntent): void;
+  startDebrief(conversationId: string): void;
   liveSink(): LiveSink;
 };
 
@@ -122,12 +127,13 @@ function startLive(ctx: ReadyContext, briefId: string | null): Reply {
   return { type: "live_state", state: "listening", conversationId };
 }
 
-function stopLive({ uid, ready, live }: ReadyContext): Reply {
+// The debrief's messages queue behind this reply.
+function stopLive({ uid, ready, live, startDebrief }: ReadyContext): Reply {
   const conversationId = live.stop(uid);
   if (ready.audio.kind === "live") ready.audio = { kind: "idle" };
-  return conversationId === null
-    ? error("bad_message", "No conversation")
-    : { type: "live_state", state: "ended", conversationId };
+  if (conversationId === null) return error("bad_message", "No conversation");
+  startDebrief(conversationId);
+  return { type: "live_state", state: "ended", conversationId };
 }
 
 function lookup({ uid, contacts }: ReadyContext, text: string): ServerMessage {
@@ -150,8 +156,9 @@ const READY_HANDLERS: ReadyHandlers = {
   audio_start: startAudio,
   audio_stop: stopAudio,
   execute: ({ uid, execution }, { planId, itemIds }) => execution.execute(uid, planId, itemIds),
-  discard: ({ uid, intents }, { planId }) => {
+  discard: ({ uid, intents, debriefs }, { planId }) => {
     intents.discard(uid, planId);
+    debriefs.drop(uid, planId);
     return null;
   },
   live_start: (ctx, { briefId }) => startLive(ctx, briefId),
@@ -236,6 +243,7 @@ export class Session {
       if (audio.kind === "streaming") audio.stream.abort();
       if (audio.kind === "live") this.deps.live.detach(uid, audio.sink);
       this.state.research?.abort();
+      this.state.debriefs.abort();
     }
     this.state = { kind: "closed" };
   }
@@ -262,6 +270,20 @@ export class Session {
       });
   }
 
+  private startDebrief(ready: ReadyState, conversationId: string): void {
+    if (this.state !== ready) return;
+    const { signal } = ready.debriefs;
+    const emit = (message: ServerMessage) => {
+      if (!signal.aborted) this.deliver(message);
+    };
+    this.deps.debriefs.run(ready.uid, conversationId, emit, signal).catch((cause: unknown) => {
+      console.error(
+        `[relay] debrief failed: ${cause instanceof Error ? cause.constructor.name : typeof cause}`,
+      );
+      emit(error("upstream_failed", "Debrief failed"));
+    });
+  }
+
   // The conversation can end by itself, and then this session is no longer live.
   private liveSink(ready: ReadyState): LiveSink {
     const sink: LiveSink = {
@@ -271,6 +293,7 @@ export class Session {
           ready.audio = { kind: "idle" };
         }
         this.deliver(message);
+        if (ends) this.startDebrief(ready, message.conversationId);
       },
     };
     return sink;
@@ -301,7 +324,7 @@ export class Session {
           this.io.send(error("bad_message", frame.error));
           return;
         }
-        const { contacts, intents, execution, stt, briefs, live } = this.deps;
+        const { contacts, intents, execution, stt, briefs, live, debriefs } = this.deps;
         const ready = this.state;
         const send = (message: ServerMessage) => {
           if (this.state === ready) this.io.send(message);
@@ -316,8 +339,10 @@ export class Session {
           stt,
           briefs,
           live,
+          debriefs,
           send,
           startBrief,
+          startDebrief: (conversationId: string) => this.startDebrief(ready, conversationId),
           liveSink: () => this.liveSink(ready),
         };
         const reply = await replyTo(ctx, frame.message);
@@ -353,7 +378,15 @@ export class Session {
     });
     if (this.state.kind === "closed") return;
     if (radar === null) return this.fail("upstream_failed", "Something went wrong");
-    this.state = { kind: "ready", uid: auth.uid, audio: { kind: "idle" }, research: null };
+    this.state = {
+      kind: "ready",
+      uid: auth.uid,
+      audio: { kind: "idle" },
+      research: null,
+      debriefs: new AbortController(),
+    };
     this.io.send({ type: "snapshot", radar });
+    const debrief = this.deps.debriefs.unsent(auth.uid);
+    if (debrief !== null) this.io.send(debrief);
   }
 }
