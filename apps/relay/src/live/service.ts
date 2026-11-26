@@ -1,4 +1,10 @@
-import type { Brief, ContactDossier, ServerMessage, SpeakerRole } from "@backchannel/shared";
+import type {
+  Brief,
+  ContactDossier,
+  ServerMessage,
+  Speaker,
+  SpeakerRole,
+} from "@backchannel/shared";
 import type { LiveConfig } from "../config";
 import type { CueDraft, CueTrigger } from "../ports/cue";
 import type { LlmPort } from "../ports/llm";
@@ -10,9 +16,10 @@ import {
   EMPTY_SPEAKER_MAP,
   liveHints,
   resolveSpeaker,
+  type Signal,
   turnSoFar,
 } from "./conversation";
-import { type CueEvent, type CueState, IDLE, stepCue } from "./cues";
+import { type CueEvent, type CueState, type DropReason, IDLE, stepCue } from "./cues";
 import {
   afterFinal,
   countRoles,
@@ -84,7 +91,36 @@ type Entry = {
   gapTimer: Timer | null;
   // Frames per role over the whole conversation, logged when it ends.
   roleCounts: RoleCounts;
+  tally: Tally;
 };
+
+// What happened over a conversation, logged when it ends. Counts only, never text.
+type Tally = {
+  decidedBy: Record<Signal, number>;
+  sent: number;
+  empty: number;
+  dropped: Record<DropReason, number>;
+};
+
+const EMPTY_TALLY: Tally = {
+  decidedBy: { role: 0, voice: 0, none: 0 },
+  sent: 0,
+  empty: 0,
+  dropped: { repeat: 0, stale: 0 },
+};
+
+function describeEnd(conversation: Conversation, tally: Tally, roles: RoleCounts): string {
+  const said = (speaker: Speaker) =>
+    conversation.turns.filter((turn) => turn.speaker === speaker).length;
+  const { decidedBy, dropped } = tally;
+  return [
+    `${conversation.turns.length} turns (me ${said("me")}, them ${said("them")}, unknown ${said("unknown")};`,
+    `decided by role ${decidedBy.role}, voice ${decidedBy.voice}, none ${decidedBy.none}),`,
+    `cues sent ${tally.sent}, none from the model ${tally.empty},`,
+    `dropped as repeats ${dropped.repeat}, dropped as stale ${dropped.stale};`,
+    `audio roles self ${roles.self}, other ${roles.other}, unknown ${roles.unknown}`,
+  ].join(" ");
+}
 
 type EndReason = "stopped" | "max length" | "detached" | "replaced";
 
@@ -148,7 +184,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
       if (segment.final && text !== "") entry.stt.roles = afterFinal(entry.stt.roles, span);
     }
     conversation.lastActivityMs = atMs;
-    const { speaker, map } = resolveSpeaker(conversation.speakerMap, segment.speaker, role);
+    const { speaker, map, by } = resolveSpeaker(conversation.speakerMap, segment.speaker, role);
     conversation.speakerMap = map;
     if (text !== "") {
       entry.sink?.send({
@@ -165,6 +201,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
       { speaker, text, turnEnd: segment.turnEnd },
       atMs,
     );
+    if (next.turns.length > conversation.turns.length) entry.tally.decidedBy[by] += 1;
     conversation.turns = next.turns;
     conversation.turnOpen = next.turnOpen;
     if (speaker !== "them") return;
@@ -206,6 +243,9 @@ export function createLiveService(deps: LiveDeps): LiveService {
         case "send":
           sendCue(entry, effect.draft);
           break;
+        case "drop":
+          entry.tally.dropped[effect.reason] += 1;
+          break;
       }
     }
   }
@@ -245,6 +285,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
         return null;
       })
       .then((draft) => {
+        if (draft === null) entry.tally.empty += 1;
         console.log(
           `[relay] live cue (${trigger}) ${draft === null ? "none" : draft.kind} in ${deps.nowMs() - startedMs} ms`,
         );
@@ -255,6 +296,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
   function sendCue(entry: Entry, draft: CueDraft): void {
     const cue = { id: deps.newId(), kind: draft.kind, text: draft.text };
     entry.conversation.cues.push({ cue, atMs: deps.nowMs() });
+    entry.tally.sent += 1;
     entry.sink?.send({ type: "cue", cue });
   }
 
@@ -277,9 +319,8 @@ export function createLiveService(deps: LiveDeps): LiveService {
       entry.sink?.send({ type: "live_state", state: "ended", conversationId: conversation.id });
     }
     const seconds = Math.round((deps.nowMs() - conversation.startedAtMs) / 1000);
-    const { self, other, unknown } = entry.roleCounts;
     console.log(
-      `[relay] live conversation ended (${reason}) after ${seconds} s: ${conversation.turns.length} turns, ${conversation.cues.length} cues; audio roles self ${self}, other ${other}, unknown ${unknown}`,
+      `[relay] live conversation ended (${reason}) after ${seconds} s: ${describeEnd(conversation, entry.tally, entry.roleCounts)}`,
     );
   }
 
@@ -338,6 +379,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
       debounceTimer: null,
       gapTimer: null,
       roleCounts: NO_ROLES,
+      tally: structuredClone(EMPTY_TALLY),
     };
     active.set(uid, entry);
     deps.profile.wearerProfile(uid).then(

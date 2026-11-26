@@ -17,11 +17,15 @@ export type CueEvent =
   | { type: "gap_ended" }
   | { type: "finished"; draft: CueDraft | null };
 
+// Why a cue the model wrote was not sent.
+export type DropReason = "repeat" | "stale";
+
 export type CueEffect =
   | { type: "generate"; trigger: CueTrigger }
   | { type: "wait"; untilMs: number }
   | { type: "cancel_wait" }
-  | { type: "send"; draft: CueDraft };
+  | { type: "send"; draft: CueDraft }
+  | { type: "drop"; reason: DropReason };
 
 export type CueContext = {
   nowMs: number;
@@ -177,12 +181,21 @@ function onFinished(state: CueState, draft: CueDraft | null, context: CueContext
   const dirty = state.kind === "generating_dirty";
   const requested = state.run.trigger === "requested" || (dirty && state.next === "requested");
   if (context.themVersion !== state.run.themVersion) {
-    if (!dirty && !requested) return stay(IDLE);
-    return startOrWait(requested ? "requested" : "them_spoke", context);
+    const dropped: CueEffect[] = draft === null ? [] : [{ type: "drop", reason: "stale" }];
+    if (!dirty && !requested) return { state: IDLE, effects: dropped };
+    const step = startOrWait(requested ? "requested" : "them_spoke", context);
+    return { state: step.state, effects: [...dropped, ...step.effects] };
   }
-  const usable = draft !== null && !isRepeat(draft, context.earlier, requested) ? draft : null;
+  const repeat = draft !== null && isRepeat(draft, context.earlier, requested);
+  const usable = repeat ? null : draft;
   const answer = usable ?? (requested ? NOTHING_NEW : null);
-  return { state: IDLE, effects: answer === null ? [] : [{ type: "send", draft: answer }] };
+  return {
+    state: IDLE,
+    effects: [
+      ...(repeat ? [{ type: "drop", reason: "repeat" } as const] : []),
+      ...(answer === null ? [] : [{ type: "send", draft: answer } as const]),
+    ],
+  };
 }
 
 export function stepCue(state: CueState, event: CueEvent, context: CueContext): CueStep {

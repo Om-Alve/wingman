@@ -19,6 +19,7 @@
     "eval:profile": "tsx scripts/profile-eval.mjs",
     "eval:cue": "tsx scripts/cue-eval.mjs",
     "eval:live": "tsx scripts/live-eval.mjs",
+    "eval:attribution": "tsx scripts/attribution-eval.mjs",
     "eval:loop": "tsx scripts/loop-eval.mjs"
   },
   "dependencies": {

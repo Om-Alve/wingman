@@ -292,7 +292,7 @@ describe("live conversation", () => {
     ]);
     expect(live.takeEnded("u1", "conv-1")?.speakerMap).toEqual({ wearer: 1 });
     expect(logged.mock.calls.flat().at(-1)).toBe(
-      "[relay] live conversation ended (stopped) after 0 s: 4 turns, 0 cues; audio roles self 5, other 3, unknown 2",
+      "[relay] live conversation ended (stopped) after 0 s: 4 turns (me 2, them 2, unknown 0; decided by role 3, voice 1, none 0), cues sent 0, none from the model 0, dropped as repeats 0, dropped as stale 0; audio roles self 5, other 3, unknown 2",
     );
   });
 
@@ -480,11 +480,14 @@ describe("live conversation", () => {
     stream(1).segment(final(0, SPOKEN[2] ?? ""));
     live.requestCue("u1");
     await pendingCues[0]?.answer({ kind: "say", text: CUE_TEXT });
+    live.requestCue("u1");
+    await pendingCues[1]?.answer({ kind: "say", text: CUE_TEXT });
     live.stop("u1");
 
     const text = JSON.stringify(logged);
     expect(logged.length).toBeGreaterThanOrEqual(5);
-    expect(sent.filter((message) => message.type === "cue")).toHaveLength(1);
+    expect(text).toContain("dropped as repeats 1");
+    expect(sent.filter((message) => message.type === "cue")).toHaveLength(2);
     for (const words of [...SPOKEN, CUE_TEXT]) {
       for (const word of words.split(" ")) expect(text).not.toContain(word);
     }

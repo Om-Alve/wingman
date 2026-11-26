@@ -185,21 +185,27 @@ describe("stepCue", () => {
       GENERATING_THEM,
       finished({ kind: "say", text: "EARLIER CUE." }),
       RECENT_CUE,
-      { state: IDLE, effects: [] },
+      { state: IDLE, effects: [{ type: "drop", reason: "repeat" }] },
     ],
     [
       "generating, a repeat for a request: nothing new",
       GENERATING_REQUEST,
       finished({ kind: "say", text: "earlier cue." }),
       RECENT_CUE,
-      { state: IDLE, effects: [{ type: "send", draft: NOTHING_NEW }] },
+      {
+        state: IDLE,
+        effects: [
+          { type: "drop", reason: "repeat" },
+          { type: "send", draft: NOTHING_NEW },
+        ],
+      },
     ],
     [
       "generating, the same ask as a recent cue in new words: dropped",
       GENERATING_THEM,
       finished({ kind: "ask", text: "Ask what qualities his team looks for in interns?" }),
       { earlier: ["Ask what his team looks for in interns."] },
-      { state: IDLE, effects: [] },
+      { state: IDLE, effects: [{ type: "drop", reason: "repeat" }] },
     ],
     [
       "generating, the same ask in new words for a request: sent",
@@ -221,7 +227,7 @@ describe("stepCue", () => {
       GENERATING_THEM,
       finished(ASK),
       THEM_SAID_MORE,
-      { state: IDLE, effects: [] },
+      { state: IDLE, effects: [{ type: "drop", reason: "stale" }] },
     ],
     [
       "generating, stale result for a request: generate again",
@@ -230,7 +236,10 @@ describe("stepCue", () => {
       THEM_SAID_MORE,
       {
         state: { kind: "generating", run: { trigger: "requested", themVersion: 4 } },
-        effects: [{ type: "generate", trigger: "requested" }],
+        effects: [
+          { type: "drop", reason: "stale" },
+          { type: "generate", trigger: "requested" },
+        ],
       },
     ],
     [
@@ -240,7 +249,10 @@ describe("stepCue", () => {
       THEM_SAID_MORE,
       {
         state: { kind: "generating", run: { trigger: "them_spoke", themVersion: 4 } },
-        effects: [{ type: "generate", trigger: "them_spoke" }],
+        effects: [
+          { type: "drop", reason: "stale" },
+          { type: "generate", trigger: "them_spoke" },
+        ],
       },
     ],
     [
@@ -248,7 +260,13 @@ describe("stepCue", () => {
       DIRTY_THEM,
       finished(ASK),
       { ...THEM_SAID_MORE, ...RECENT_CUE },
-      { state: WAITING, effects: [{ type: "wait", untilMs: 11_000 }] },
+      {
+        state: WAITING,
+        effects: [
+          { type: "drop", reason: "stale" },
+          { type: "wait", untilMs: 11_000 },
+        ],
+      },
     ],
     [
       "dirty with a request, stale result inside the gap: generate for the request at once",
@@ -257,7 +275,10 @@ describe("stepCue", () => {
       { ...THEM_SAID_MORE, ...RECENT_CUE },
       {
         state: { kind: "generating", run: { trigger: "requested", themVersion: 4 } },
-        effects: [{ type: "generate", trigger: "requested" }],
+        effects: [
+          { type: "drop", reason: "stale" },
+          { type: "generate", trigger: "requested" },
+        ],
       },
     ],
     [

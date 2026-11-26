@@ -37,20 +37,27 @@ export function mapSpeaker(
   return { speaker: id === map.wearer ? "me" : "them", map };
 }
 
+// What decided a speaker: the Even app's role, the recogniser's voice id, or nothing.
+export type Signal = "role" | "voice" | "none";
+
 // The Even app's role for the audio outranks the diarization label when it knows. A wearer
 // it recognises also names the wearer's label, so later segments it cannot place map right.
 export function resolveSpeaker(
   map: SpeakerMap,
   id: number | null,
   role: SpeakerRole,
-): { speaker: Speaker; map: SpeakerMap } {
+): { speaker: Speaker; map: SpeakerMap; by: Signal } {
   switch (role) {
     case "self":
-      return { speaker: "me", map: map.wearer === null && id !== null ? { wearer: id } : map };
+      return {
+        speaker: "me",
+        map: map.wearer === null && id !== null ? { wearer: id } : map,
+        by: "role",
+      };
     case "other":
-      return { speaker: "them", map };
+      return { speaker: "them", map, by: "role" };
     case "unknown":
-      return mapSpeaker(map, id);
+      return { ...mapSpeaker(map, id), by: id === null ? "none" : "voice" };
   }
 }
 
