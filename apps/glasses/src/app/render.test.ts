@@ -4,8 +4,11 @@ import {
   type Brief,
   type ContactDossier,
   CUE_MAX_CHARS,
+  DEBRIEF_LIMITS,
+  type Debrief,
   FIXTURE_BRIEF,
   FIXTURE_CUES,
+  FIXTURE_DEBRIEF,
   type ResearchStep,
   togglePlanItem,
 } from "@backchannel/shared";
@@ -17,6 +20,7 @@ import type {
   BaseScreen,
   BriefScreen,
   CountdownScreen,
+  DebriefScreen,
   LiveScreen,
   PreviewScreen,
   ResearchEntry,
@@ -591,6 +595,145 @@ describe("live", () => {
   });
 });
 
+const wrapping: Screen = { kind: "wrapping", sinceMs: NOW_MS, returnTo: briefOf(TIM_BRIEF, 0) };
+const debriefOf = (debrief: Debrief, page = 0): DebriefScreen => ({
+  kind: "debrief",
+  debrief,
+  plan: {
+    id: "plan-2",
+    kind: "DEBRIEF",
+    title: "Debrief with Tim Cook",
+    items: [
+      { id: "lessons", enabled: true, action: { kind: "NOTION_ADD_LESSONS", lessons: ["x"] } },
+    ],
+  },
+  page,
+  discardArmedAtMs: null,
+});
+const DEBRIEF_HINT = "Tap save  Scroll more  2xTap discard";
+
+describe("wrapping up", () => {
+  test("says the debrief is being written", () => {
+    expect(lens(stateOn(wrapping))).toEqual({
+      title: "WRAPPING UP",
+      body: ["Writing your debrief..."],
+      hint: "2xTap skip",
+    });
+  });
+});
+
+describe("debrief", () => {
+  test.each([
+    [
+      0,
+      "DEBRIEF - PROGRESS 1/3",
+      [
+        "Elena liked the G2 demo and wants traction numbers",
+        "before offering a Demo Day slot.",
+        "+ Opened with her own quote about wearables",
+        "- Had no weekly retention number ready",
+        "Next: Email Elena the traction numbers by Friday.",
+      ],
+    ],
+    [
+      1,
+      "DEBRIEF - PROGRESS 2/3",
+      [
+        "PROMISED",
+        "Me: Send weekly users and retention by Friday",
+        "Them: Share the Demo Day application form",
+      ],
+    ],
+    [
+      2,
+      "DEBRIEF - PROGRESS 3/3",
+      [
+        "FOR YOUR PLAYBOOK",
+        "- Bring retention numbers, not only user counts, to",
+        "  accelerator leads.",
+        "- Wait for the first question about users before making",
+        "  the ask.",
+        "+ Showed the demo on the glasses",
+        "- Made the ask before she asked about users",
+      ],
+    ],
+  ])("page %i of the fixture debrief", (page, title, body) => {
+    expect(lens(stateOn(debriefOf(FIXTURE_DEBRIEF, page)))).toEqual({
+      title,
+      body,
+      hint: DEBRIEF_HINT,
+    });
+  });
+
+  test("a debrief with only a recap has one page and no page marker", () => {
+    const bare: Debrief = {
+      ...FIXTURE_DEBRIEF,
+      outcome: "unclear",
+      recap: "Too noisy to tell.",
+      wentWell: [],
+      improve: [],
+      commitments: [],
+      nextStep: "",
+      lessons: [],
+    };
+    expect(lens(stateOn(debriefOf(bare)))).toEqual({
+      title: "DEBRIEF - UNCLEAR",
+      body: ["Too noisy to tell."],
+      hint: DEBRIEF_HINT,
+    });
+  });
+
+  test("an empty commitments page is left out, so the playbook is page 2 of 2", () => {
+    const debrief: Debrief = { ...FIXTURE_DEBRIEF, outcome: "achieved", commitments: [] };
+    expect(lens(stateOn(debriefOf(debrief, 1))).title).toBe("DEBRIEF - ACHIEVED 2/2");
+    expect(lens(stateOn(debriefOf(debrief, 1))).body?.[0]).toBe("FOR YOUR PLAYBOOK");
+  });
+
+  test("a second went-well line alone is enough for the playbook page", () => {
+    const debrief: Debrief = { ...FIXTURE_DEBRIEF, commitments: [], lessons: [], improve: [] };
+    expect(lens(stateOn(debriefOf(debrief, 1)))).toEqual({
+      title: "DEBRIEF - PROGRESS 2/2",
+      body: ["FOR YOUR PLAYBOOK", "+ Showed the demo on the glasses"],
+      hint: DEBRIEF_HINT,
+    });
+  });
+
+  test("maximum-length fields stay inside the body and the line on every page", () => {
+    const long = (word: string) => Array.from({ length: 40 }, () => word).join(" ");
+    const huge: Debrief = {
+      ...FIXTURE_DEBRIEF,
+      recap: long("recap"),
+      wentWell: Array.from({ length: DEBRIEF_LIMITS.wentWell }, () => long("well")),
+      improve: Array.from({ length: DEBRIEF_LIMITS.improve }, () => long("better")),
+      commitments: Array.from({ length: DEBRIEF_LIMITS.commitments }, (_, i) => ({
+        owner: i % 2 === 0 ? ("me" as const) : ("them" as const),
+        text: long("promise"),
+      })),
+      nextStep: long("next"),
+      lessons: Array.from({ length: DEBRIEF_LIMITS.lessons }, () => long("lesson")),
+    };
+    for (const page of [0, 1, 2]) {
+      const spec = render(stateOn(debriefOf(huge, page), { notice: long("notice") }));
+      const [title, body, hint] = spec.texts.map((box) => box.content.split("\n"));
+      expect(title).toEqual([`DEBRIEF - PROGRESS ${page + 1}/3`]);
+      expect(hint?.length).toBe(1);
+      expect(body?.length).toBe(BODY_LINES);
+      for (const line of [...(title ?? []), ...(body ?? []), ...(hint ?? [])]) {
+        expect(line.length).toBeLessThanOrEqual(LINE_CHARS);
+      }
+    }
+    expect(lens(stateOn(debriefOf(huge, 0))).body).toEqual([
+      "recap recap recap recap recap recap recap recap recap",
+      "recap recap recap recap recap recap recap recap recap...",
+      "+ well well well well well well well well well well well",
+      "  well well well well well well well well well well w...",
+      "- better better better better better better better",
+      "  better better better better better better better...",
+      "Next: next next next next next next next next next ne...",
+    ]);
+  });
+});
+
 const previewOf = (plan: ActionPlan, cursor = 0): PreviewScreen => ({
   kind: "preview",
   plan,
@@ -819,6 +962,9 @@ const EVERY_SCREEN: Screen[] = [
   liveOf({ cue: ASK_CUE, heard: THEM }),
   liveOf({ view: { kind: "brief", page: 2 } }),
   liveOf({ phase: "ending" }),
+  wrapping,
+  debriefOf(FIXTURE_DEBRIEF, 0),
+  debriefOf(FIXTURE_DEBRIEF, 2),
 ];
 
 test("every screen uses the same boxes, so any change between screens is a text upgrade", () => {

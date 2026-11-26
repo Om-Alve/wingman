@@ -33,6 +33,11 @@ const LIVE_TITLE = "LIVE - TIM COOK";
 const LIVE_HINT = "Tap cue  Scroll brief  2xTap end";
 const BRIEF_VIEW_HINT = "Scroll up for cue  2xTap end";
 const ARMED = "2xTap again to end";
+const DEBRIEF_HINT = "Tap save  Scroll more  2xTap discard";
+const COUNTDOWN_MS = 5000;
+// The countdown redraws every second, so its screenshot waits at most this long to settle.
+const COUNTDOWN_SHOT_MS = 1000;
+const SETTLE_MS = 800;
 const CUE_LABELS = ["SAY", "ASK", "FACT", "STEER"];
 const LAST_HEARD = "Hardware teams pitch in December.";
 const AUDIO_LINE = /^\[backchannel\] audio sent (\d+) frames (\d+) bytes$/;
@@ -210,14 +215,14 @@ try {
   const beforeEnd = disarmed.id;
   const ending = await gesture(live, beforeEnd, ["double_click", "double_click"]);
   lens = await waitForLens(live, ending.id, (line) => line.kind !== "live", ANSWER_MS);
-  await shoot(live, "live-06-ended.png");
-  const endTrail = lensLines((await live.consolePage(beforeEnd)).entries);
+  const endTrail = lensLines((await live.consolePage(beforeEnd)).entries).filter(
+    (line) => line.id <= lens.id,
+  );
   check(
     "06 two double_clicks end the conversation",
     endTrail.some((line) => line.hint === ARMED) &&
       endTrail.some((line) => line.kind === "live" && line.body[0] === "Ending...") &&
-      lens.kind === "brief" &&
-      lens.hint === "Conversation ended",
+      lens.kind !== "live",
     endTrail.map(describeLens).join(" -> "),
   );
   const stops = await logged(-1, "[backchannel] send live_stop");
@@ -238,13 +243,102 @@ try {
     audio === undefined ? "no audio sent line" : `${frames} frames, ${bytes} bytes`,
   );
 
-  // final
+  // 07
+  const wrapping = lens;
+  await shoot(live, "live-07-wrapping.png");
+  lens = await waitForLens(live, wrapping.id, (line) => line.kind === "debrief", ANSWER_MS);
+  await shoot(live, "live-07-debrief.png");
+  check(
+    "07 WRAPPING UP appears, then the debrief",
+    wrapping.kind === "wrapping" && wrapping.title === "WRAPPING UP",
+    `${describeLens(wrapping)} => ${describeLens(lens)}`,
+  );
+  check(
+    "07 debrief page 1 has the outcome in the title and the recap",
+    lens.title === "DEBRIEF - PROGRESS 1/3" &&
+      lens.body[0]?.startsWith("Elena liked the G2 demo") === true &&
+      lens.hint === DEBRIEF_HINT,
+    describeLens(lens),
+  );
+
+  // 08
+  lens = await gesture(live, lens.id, ["down"]);
+  await shoot(live, "live-08-promised.png");
+  check(
+    "08 down shows the commitments",
+    lens.title === "DEBRIEF - PROGRESS 2/3" &&
+      lens.body[0] === "PROMISED" &&
+      lens.body.slice(1).every((line) => /^(Me|Them): /.test(line)),
+    describeLens(lens),
+  );
+  lens = await gesture(live, lens.id, ["down"]);
+  await shoot(live, "live-08-playbook.png");
+  check(
+    "08 down again shows the playbook page",
+    lens.title === "DEBRIEF - PROGRESS 3/3" &&
+      lens.body[0] === "FOR YOUR PLAYBOOK" &&
+      lens.body[1]?.startsWith("- ") === true,
+    describeLens(lens),
+  );
+
+  // 09
+  lens = await gesture(live, lens.id, ["click"]);
+  await shoot(live, "live-09-preview.png");
+  const checked = lens.body.filter((line) => line.includes("[x]"));
+  check(
+    "09 click opens DEBRIEF - SAVE? with four checked items",
+    lens.kind === "preview" &&
+      lens.title === "DEBRIEF - SAVE?" &&
+      lens.body[0] === "> Send (5s undo)" &&
+      checked.length === 4,
+    describeLens(lens),
+  );
+  lens = await gesture(live, lens.id, ["down", "click"]);
+  await shoot(live, "live-09-unchecked.png");
+  check(
+    "09 down and click uncheck the item under the cursor",
+    lens.body[1]?.startsWith("> [ ] ") === true &&
+      lens.body.filter((line) => line.includes("[x]")).length === 3,
+    describeLens(lens),
+  );
+  lens = await gesture(live, lens.id, ["up", "click"]);
+  await shoot(live, "live-09-countdown.png", COUNTDOWN_SHOT_MS);
+  check(
+    "09 up and click on Send start the countdown",
+    lens.kind === "countdown" && lens.title === "SENDING IN 5s" && lens.body.length === 4,
+    describeLens(lens),
+  );
+
+  // 10
+  const counting = lens;
+  lens = await waitForLens(
+    live,
+    counting.id,
+    (line) => line.kind === "radar" && line.hint === "Saved 3/3",
+    COUNTDOWN_MS + ANSWER_MS,
+  );
+  await sleep(SETTLE_MS);
+  await shoot(live, "live-10-saved.png");
+  const executes = await logged(-1, "[backchannel] send execute");
+  const sendTrail = lensLines((await live.consolePage(counting.id)).entries);
+  check(
+    "10 the countdown ends in exactly one execute",
+    executes.length === 1 && sendTrail.some((line) => line.hint === "Sending..."),
+    `${executes.length} execute sends; ${sendTrail.map((line) => `${line.kind}: ${line.hint}`).join(" -> ")}`,
+  );
+  check(
+    "10 the lens says Saved 3/3 on the radar",
+    lens.title === "BACKCHANNEL - RADAR" && sendTrail.at(-1)?.hint === "Saved 3/3",
+    describeLens(lens),
+  );
+
+  // 11
   const all = await live.consoleEntries();
   writeFileSync(path.join(SIM_DIR, "live-console.json"), `${JSON.stringify(all, null, 2)}\n`);
   const ops = bridgeOps(all);
   const count = (/** @type {string} */ op) => ops.filter((seen) => seen === op).length;
   check(
-    "final: the bridge saw one page create and zero rebuilds",
+    "11 the bridge saw one page create and zero rebuilds",
     count("create") === 1 && count("rebuild") === 0,
     `${count("create")} create, ${count("upgrade")} upgrade, ${count("rebuild")} rebuild`,
   );
@@ -254,13 +348,13 @@ try {
   });
   const sent = live.inputsSent();
   check(
-    "final: the plugin received exactly the inputs the walk sent, in order",
+    "11 the plugin received exactly the inputs the walk sent, in order",
     received.join(",") === sent.join(","),
     `sent ${sent.join(",")}; received ${received.join(",")}`,
   );
   const errors = all.filter((entry) => entry.level === "error" || /uncaught/i.test(entry.message));
   check(
-    "final: the console has no error entries",
+    "11 the console has no error entries",
     errors.length === 0,
     errors.map((entry) => entry.message).join(" | ") || `${all.length} entries, none errors`,
   );
@@ -270,14 +364,14 @@ try {
   sim = null;
   const alive = pids.filter((pid) => groupAlive(pid));
   check(
-    "final: every process group the walk started is stopped",
+    "11 every process group the walk started is stopped",
     alive.length === 0,
     `stopped ${pids.join(", ")}; still running ${alive.join(", ") || "none"}`,
   );
   const hostLog = readFileSync(path.join(SIM_DIR, "simulator-live.log"), "utf8");
   const rebuilds = hostLog.match(/\bRebuildPageContainer\b/g)?.length ?? 0;
   check(
-    "final: the simulator log shows no RebuildPageContainer",
+    "11 the simulator log shows no RebuildPageContainer",
     rebuilds === 0,
     `${rebuilds} rebuilds`,
   );

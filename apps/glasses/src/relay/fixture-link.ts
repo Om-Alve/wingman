@@ -6,6 +6,7 @@ import {
   FIXTURE_BRIEF,
   FIXTURE_CONTACTS,
   FIXTURE_CUES,
+  FIXTURE_DEBRIEF,
   fixtureRadar,
   type IntroSummary,
   type ResearchStatus,
@@ -153,27 +154,34 @@ export function createFixtureLink(options: {
   // Which FIXTURE_AUDIO_SCRIPT line the first audio_stop plays.
   audioScriptStart?: number;
   liveStepMs?: number;
+  debriefMs?: number;
 }): FixtureLink {
   const acceptDelayMs = options.acceptDelayMs ?? 4000;
   const stepMs = options.researchStepMs ?? 250;
   const liveStepMs = options.liveStepMs ?? 1500;
+  const debriefMs = options.debriefMs ?? 1200;
   const failSteps = options.failSteps ?? [];
   const handlers: Array<(message: ServerMessage) => void> = [];
   const drafts = new Map<string, DraftIntro>();
+  const debriefPlans = new Set<string>();
   const liveTimers = new Set<ReturnType<typeof setTimeout>>();
   let audioStops = options.audioScriptStart ?? 0;
   let plansMade = 0;
   let lastBrief: Brief | null = null;
   let conversationsStarted = 0;
-  let conversation: { id: string; cuesRequested: number } | null = null;
+  let conversation: { id: string; brief: Brief | null; cuesRequested: number } | null = null;
   const audio: AudioTally = { frames: 0, bytes: 0 };
 
   // A second live_start, as after a reconnect, resumes the conversation without replaying it.
-  function liveStart(): Reply[] {
+  function liveStart(briefId: string | null): Reply[] {
     const resumed = conversation !== null;
     if (conversation === null) {
       conversationsStarted += 1;
-      conversation = { id: `conv-${conversationsStarted}`, cuesRequested: 0 };
+      conversation = {
+        id: `conv-${conversationsStarted}`,
+        brief: lastBrief !== null && lastBrief.id === briefId ? lastBrief : null,
+        cuesRequested: 0,
+      };
     }
     const listening = immediate({
       type: "live_state",
@@ -197,17 +205,54 @@ export function createFixtureLink(options: {
     return cue === undefined ? [] : [immediate({ type: "cue", cue })];
   }
 
+  function debriefPlan(brief: Brief | null): ActionPlan {
+    plansMade += 1;
+    const id = `plan-${plansMade}`;
+    const name = brief?.person.name ?? "your contact";
+    debriefPlans.add(id);
+    return {
+      id,
+      kind: "DEBRIEF",
+      title: `Debrief with ${name}`,
+      items: [
+        {
+          id: "conversation",
+          enabled: true,
+          action: { kind: "NOTION_SAVE_CONVERSATION", title: `Conversation with ${name}` },
+        },
+        { id: "person", enabled: true, action: { kind: "NOTION_UPDATE_PERSON", name } },
+        {
+          id: "lessons",
+          enabled: true,
+          action: { kind: "NOTION_ADD_LESSONS", lessons: FIXTURE_DEBRIEF.lessons },
+        },
+        {
+          id: "recap",
+          enabled: true,
+          action: { kind: "TG_SELF_MESSAGE", text: `Recap: ${FIXTURE_DEBRIEF.recap}` },
+        },
+      ],
+    };
+  }
+
+  // The debrief takes a moment to write, like the relay's model call.
   function liveStop(): Reply[] {
     if (conversation === null) return [];
     for (const timer of liveTimers) clearTimeout(timer);
     liveTimers.clear();
-    const ended = immediate({
-      type: "live_state",
-      state: "ended",
-      conversationId: conversation.id,
-    });
+    const { id, brief } = conversation;
     conversation = null;
-    return [ended];
+    return [
+      immediate({ type: "live_state", state: "ended", conversationId: id }),
+      {
+        message: {
+          type: "debrief",
+          debrief: { ...FIXTURE_DEBRIEF, conversationId: id },
+          plan: debriefPlan(brief),
+        },
+        afterMs: debriefMs,
+      },
+    ];
   }
 
   // Every source starts at once and reports back one step apart, then the brief is written.
@@ -285,6 +330,15 @@ export function createFixtureLink(options: {
   }
 
   function execute(planId: string, itemIds: string[], at: Date): Reply[] {
+    if (debriefPlans.delete(planId)) {
+      return [
+        immediate({
+          type: "executed",
+          planId,
+          results: itemIds.map((itemId) => ({ itemId, ok: true })),
+        }),
+      ];
+    }
     const draft = drafts.get(planId);
     if (draft === undefined) return [immediate(notFound(`No plan "${planId}"`))];
     drafts.delete(planId);
@@ -344,9 +398,10 @@ export function createFixtureLink(options: {
         return execute(message.planId, message.itemIds, at);
       case "discard":
         drafts.delete(message.planId);
+        debriefPlans.delete(message.planId);
         return [];
       case "live_start":
-        return liveStart();
+        return liveStart(message.briefId);
       case "cue_request":
         return cueRequest();
       case "live_stop":

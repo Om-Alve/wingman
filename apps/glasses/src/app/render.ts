@@ -4,6 +4,7 @@ import {
   type ContactDossier,
   type ContactSource,
   type Cue,
+  type Debrief,
   DISPLAY,
   type PlannedAction,
   type RadarSnapshot,
@@ -17,7 +18,10 @@ import {
   COUNTDOWN_MS,
   type CountdownScreen,
   canSend,
+  type DebriefPage,
+  type DebriefScreen,
   type DossierScreen,
+  debriefPages,
   dossierPageCount,
   firstName,
   type IntrosScreen,
@@ -201,10 +205,10 @@ const ITEM_LINES = 2;
 const OPENER_MIN_LINES = 3;
 const BULLET = "- ";
 
-function bullet(text: string): string[] {
-  const width = LINE_CHARS - BULLET.length;
+function bullet(text: string, mark = BULLET): string[] {
+  const width = LINE_CHARS - mark.length;
   return fitLines(wrap(text, width), ITEM_LINES, width).map(
-    (line, index) => `${index === 0 ? BULLET : " ".repeat(BULLET.length)}${line}`,
+    (line, index) => `${index === 0 ? mark : " ".repeat(mark.length)}${line}`,
   );
 }
 
@@ -238,7 +242,7 @@ function whoPage(brief: Brief): string[] {
 }
 
 function anglePage(brief: Brief): string[] {
-  return ["YOUR ANGLE", ...brief.angle.flatMap(bullet)];
+  return ["YOUR ANGLE", ...brief.angle.flatMap((line) => bullet(line))];
 }
 
 function sayPage(brief: Brief): string[] {
@@ -259,8 +263,10 @@ function sayPage(brief: Brief): string[] {
 
 function watchPage(brief: Brief): string[] {
   const blocks = [
-    brief.avoid.length === 0 ? [] : ["AVOID", ...brief.avoid.flatMap(bullet)],
-    brief.lessons.length === 0 ? [] : ["FROM YOUR PLAYBOOK", ...brief.lessons.flatMap(bullet)],
+    brief.avoid.length === 0 ? [] : ["AVOID", ...brief.avoid.flatMap((line) => bullet(line))],
+    brief.lessons.length === 0
+      ? []
+      : ["FROM YOUR PLAYBOOK", ...brief.lessons.flatMap((line) => bullet(line))],
   ];
   const shares = allot(
     blocks.map((block) => block.length),
@@ -344,6 +350,68 @@ function liveContent(nowMs: number, screen: LiveScreen): Content {
     body:
       view.kind === "brief" && brief !== null ? briefPage(brief, view.page) : liveCueBody(screen),
     hint: liveHint(screen),
+  };
+}
+
+const WRAPPING: Content = {
+  title: "WRAPPING UP",
+  body: ["Writing your debrief..."],
+  hint: "2xTap skip",
+};
+
+const RECAP_LINES = 2;
+const WENT_WELL = "+ ";
+
+function summaryPage(debrief: Debrief): string[] {
+  const [wentWell] = debrief.wentWell;
+  const [improve] = debrief.improve;
+  const recap = fitLines(wrap(debrief.recap), RECAP_LINES);
+  const blocks = [
+    wentWell === undefined ? [] : bullet(wentWell, WENT_WELL),
+    improve === undefined ? [] : bullet(improve),
+    debrief.nextStep === "" ? [] : fitLines(wrap(`Next: ${debrief.nextStep}`), ITEM_LINES),
+  ];
+  const shares = allot(
+    blocks.map((block) => block.length),
+    BODY_LINES - recap.length,
+  );
+  return [...recap, ...blocks.flatMap((block, index) => fitLines(block, shares[index] ?? 0))];
+}
+
+function promisedPage(debrief: Debrief): string[] {
+  const owners = { me: "Me", them: "Them" } as const;
+  return [
+    "PROMISED",
+    ...debrief.commitments.flatMap(({ owner, text }) =>
+      fitLines(wrap(`${owners[owner]}: ${text}`), ITEM_LINES),
+    ),
+  ];
+}
+
+function playbookPage(debrief: Debrief): string[] {
+  return [
+    "FOR YOUR PLAYBOOK",
+    ...debrief.lessons.flatMap((lesson) => bullet(lesson)),
+    ...debrief.wentWell.slice(1).flatMap((line) => bullet(line, WENT_WELL)),
+    ...debrief.improve.slice(1).flatMap((line) => bullet(line)),
+  ];
+}
+
+const DEBRIEF_PAGE_BODIES: Record<DebriefPage, (debrief: Debrief) => string[]> = {
+  summary: summaryPage,
+  promised: promisedPage,
+  playbook: playbookPage,
+};
+
+function debriefContent(screen: DebriefScreen): Content {
+  const { debrief, page } = screen;
+  const pages = debriefPages(debrief);
+  const shown = pages[page];
+  const marker = pages.length > 1 ? ` ${page + 1}/${pages.length}` : "";
+  return {
+    title: `DEBRIEF - ${debrief.outcome.toUpperCase()}${marker}`,
+    body: shown === undefined ? [] : fitLines(DEBRIEF_PAGE_BODIES[shown](debrief), BODY_LINES),
+    hint: "Tap save  Scroll more  2xTap discard",
   };
 }
 
@@ -465,6 +533,10 @@ function screenContent(state: AppState): Content {
       return SCANNING;
     case "live":
       return liveContent(state.nowMs, screen);
+    case "wrapping":
+      return WRAPPING;
+    case "debrief":
+      return debriefContent(screen);
   }
 }
 

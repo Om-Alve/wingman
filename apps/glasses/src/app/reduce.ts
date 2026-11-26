@@ -1,6 +1,8 @@
 import {
+  type ActionPlan,
   type Brief,
   type ClientMessage,
+  type Debrief,
   type ErrorCode,
   enabledItemIds,
   type IntroSummary,
@@ -22,7 +24,9 @@ import {
   CUE_STALE_MS,
   canSend,
   clampCursor,
+  type DebriefScreen,
   type DossierScreen,
+  debriefPages,
   dossierPageCount,
   END_CONFIRM_MS,
   firstName,
@@ -41,6 +45,8 @@ import {
   type ScanningScreen,
   type Screen,
   STALE_TICK_MS,
+  WRAPPING_TIMEOUT_MS,
+  type WrappingScreen,
 } from "./state";
 
 export type AppEvent =
@@ -97,8 +103,8 @@ const startScan: Gesture<RadarScreen> = (state, screen) =>
     ? goTo(state, { kind: "scanning", returnTo: screen }, [{ type: "scan" }])
     : stay(withNotice(state, "Offline"));
 
-const backToRadar = (state: AppState, cursor: number): Step =>
-  goTo(state, { kind: "radar", cursor });
+const backToRadar = (state: AppState, cursor: number, effects: Effect[] = []): Step =>
+  goTo(state, { kind: "radar", cursor }, effects);
 
 const moveRadarCursor =
   (delta: number): Gesture<RadarScreen> =>
@@ -205,10 +211,14 @@ const finishHold: Gesture<PreviewScreen> = (state, screen) =>
     ? startCountdown(state, screen)
     : goTo(withNotice(state, "Hold 2s to send"), { ...screen, holdStartedAtMs: null });
 
-const discardPlan: Gesture<PreviewScreen> = (state, screen) =>
-  goTo(state, screen.returnTo, [
-    { type: "send", message: { type: "discard", planId: screen.plan.id } },
-  ]);
+// A debrief's plan stays on the relay while its debrief is open, so cancelling its preview only
+// goes back. The debrief's own double tap discards it.
+const discardPlan: Gesture<PreviewScreen> = (state, screen) => {
+  const { returnTo, plan } = screen;
+  return returnTo.kind === "debrief" && returnTo.plan.id === plan.id
+    ? goTo(state, returnTo)
+    : goTo(state, returnTo, [{ type: "send", message: { type: "discard", planId: plan.id } }]);
+};
 
 const backToPreview = (state: AppState, screen: CountdownScreen, notice: string): Step =>
   goTo(withNotice(state, notice), {
@@ -301,6 +311,35 @@ const LIVE_COMMON: Gestures<LiveScreen> = {
   exit: closeMic,
 };
 
+const DISCARD_ARMED_NOTICE = "2xTap again to discard";
+
+const turnDebriefPage =
+  (delta: number): Gesture<DebriefScreen> =>
+  (state, screen) =>
+    goTo(state, {
+      ...screen,
+      page: clampCursor(screen.page + delta, debriefPages(screen.debrief).length),
+    });
+
+const previewDebrief: Gesture<DebriefScreen> = (state, screen) =>
+  goTo(state, {
+    kind: "preview",
+    plan: screen.plan,
+    cursor: 0,
+    holdStartedAtMs: null,
+    returnTo: screen,
+  });
+
+const discardDebrief: Gesture<DebriefScreen> = (state, screen) =>
+  armedWithin(screen.discardArmedAtMs, state.nowMs)
+    ? backToRadar(state, 0, [
+        { type: "send", message: { type: "discard", planId: screen.plan.id } },
+      ])
+    : goTo(withNotice(state, DISCARD_ARMED_NOTICE), {
+        ...screen,
+        discardArmedAtMs: state.nowMs,
+      });
+
 const PREVIEW: Gestures<PreviewScreen> = {
   scroll_up: movePreviewCursor(-1),
   scroll_down: movePreviewCursor(1),
@@ -324,6 +363,8 @@ const GESTURES: {
   live_cue: Gestures<LiveScreen>;
   live_brief: Gestures<LiveScreen>;
   ending: Gestures<LiveScreen>;
+  wrapping: Gestures<WrappingScreen>;
+  debrief: Gestures<DebriefScreen>;
 } = {
   radar: {
     scroll_up: moveRadarCursor(-1),
@@ -389,6 +430,15 @@ const GESTURES: {
   ending: {
     double_tap: (state, screen) => leaveLive(state, screen.returnTo),
   },
+  wrapping: {
+    double_tap: (state) => backToRadar(state, 0),
+  },
+  debrief: {
+    scroll_up: turnDebriefPage(-1),
+    scroll_down: turnDebriefPage(1),
+    tap: previewDebrief,
+    double_tap: discardDebrief,
+  },
 };
 
 function liveGestures(screen: LiveScreen): Gestures<LiveScreen> {
@@ -396,11 +446,16 @@ function liveGestures(screen: LiveScreen): Gestures<LiveScreen> {
   return screen.view.kind === "cue" ? GESTURES.live_cue : GESTURES.live_brief;
 }
 
-// Any input but a double tap disarms the end, even one the screen otherwise ignores.
-function onLiveGesture(state: AppState, screen: LiveScreen, input: InputType): Step {
-  const gesture = liveGestures(screen)[input];
-  if (input === "double_tap" || screen.endArmedAtMs === null) return run(gesture, state, screen);
-  const disarmed = { ...screen, endArmedAtMs: null };
+// Any input but a double tap disarms a pending confirmation, even one the screen otherwise
+// ignores. `disarmed` is null when nothing is armed.
+function runConfirmable<S extends LiveScreen | DebriefScreen>(
+  gesture: Gesture<S> | undefined,
+  state: AppState,
+  screen: S,
+  input: InputType,
+  disarmed: S | null,
+): Step {
+  if (input === "double_tap" || disarmed === null) return run(gesture, state, screen);
   return run(gesture, { ...state, notice: null, screen: disarmed }, disarmed);
 }
 
@@ -442,7 +497,23 @@ function onGesture(state: AppState, input: InputType): Step {
     case "scanning":
       return run(GESTURES.scanning[input], state, screen);
     case "live":
-      return onLiveGesture(state, screen, input);
+      return runConfirmable(
+        liveGestures(screen)[input],
+        state,
+        screen,
+        input,
+        screen.endArmedAtMs === null ? null : { ...screen, endArmedAtMs: null },
+      );
+    case "wrapping":
+      return run(GESTURES.wrapping[input], state, screen);
+    case "debrief":
+      return runConfirmable(
+        GESTURES.debrief[input],
+        state,
+        screen,
+        input,
+        screen.discardArmedAtMs === null ? null : { ...screen, discardArmedAtMs: null },
+      );
   }
 }
 
@@ -499,6 +570,17 @@ function tickLive(state: AppState, screen: LiveScreen): Step {
   );
 }
 
+function tickDebrief(state: AppState, screen: DebriefScreen): Step {
+  if (!olderThan(screen.discardArmedAtMs, state.nowMs, END_CONFIRM_MS)) return stay(state);
+  const notice = state.notice === DISCARD_ARMED_NOTICE ? null : state.notice;
+  return goTo({ ...state, notice }, { ...screen, discardArmedAtMs: null });
+}
+
+const tickWrapping = (state: AppState, screen: WrappingScreen): Step =>
+  olderThan(screen.sinceMs, state.nowMs, WRAPPING_TIMEOUT_MS)
+    ? backToRadar(withNotice(state, "No debrief"), 0)
+    : stay(state);
+
 function onTick(state: AppState, nowMs: number): Step {
   const ticked = { ...state, nowMs };
   const { screen } = ticked;
@@ -507,6 +589,10 @@ function onTick(state: AppState, nowMs: number): Step {
       return tickCountdown(state, ticked, screen);
     case "live":
       return tickLive(ticked, screen);
+    case "debrief":
+      return tickDebrief(ticked, screen);
+    case "wrapping":
+      return tickWrapping(ticked, screen);
     case "radar":
     case "intros":
     case "dossier":
@@ -531,6 +617,7 @@ function clampBase(screen: BaseScreen, radar: RadarSnapshot): BaseScreen {
     case "intros":
       return { ...screen, cursor: clampCursor(screen.cursor, radar.pendingIntros.length) };
     case "dossier":
+    case "debrief":
       return screen;
     case "brief":
       return { ...screen, returnTo: clampBase(screen.returnTo, radar) };
@@ -543,12 +630,14 @@ function clampScreen(screen: Screen, radar: RadarSnapshot): Screen {
     case "intros":
     case "dossier":
     case "brief":
+    case "debrief":
       return clampBase(screen, radar);
     case "listening":
     case "researching":
     case "preview":
     case "countdown":
     case "live":
+    case "wrapping":
       return { ...screen, returnTo: clampBase(screen.returnTo, radar) };
     case "scanning":
       return { ...screen, returnTo: clampRadar(screen.returnTo, radar) };
@@ -629,6 +718,8 @@ function onResearchProgress(state: AppState, entry: ResearchEntry): Step {
     case "countdown":
     case "scanning":
     case "live":
+    case "wrapping":
+    case "debrief":
       return stay(state);
   }
 }
@@ -656,7 +747,11 @@ function onLiveMessage(state: AppState, message: LiveMessage): Step {
   switch (message.type) {
     case "live_state":
       if (message.state === "ended") {
-        return leaveLive(withNotice(state, "Conversation ended"), screen.returnTo);
+        return leaveLive(state, {
+          kind: "wrapping",
+          sinceMs: state.nowMs,
+          returnTo: screen.returnTo,
+        });
       }
       return screen.phase === "starting"
         ? goTo(state, { ...screen, phase: "listening" })
@@ -689,6 +784,9 @@ function onError(state: AppState, code: ErrorCode, notice: string): Step {
       return leaveTo(noticed, screen.returnTo);
     case "live":
       return ENDS_LIVE.has(code) ? leaveLive(noticed, screen.returnTo) : stay(noticed);
+    // The relay could not write the debrief, so there is nothing left to wait for.
+    case "wrapping":
+      return backToRadar(noticed, 0);
     case "radar":
     case "intros":
     case "dossier":
@@ -696,14 +794,39 @@ function onError(state: AppState, code: ErrorCode, notice: string): Step {
     case "preview":
     case "countdown":
     case "scanning":
+    case "debrief":
       return stay(noticed);
   }
 }
 
+// Only a wearer waiting for this conversation's debrief gets it.
+function onDebrief(state: AppState, debrief: Debrief, plan: ActionPlan): Step {
+  const { screen } = state;
+  const next: DebriefScreen = { kind: "debrief", debrief, plan, page: 0, discardArmedAtMs: null };
+  if (screen.kind === "wrapping") return goTo(state, next);
+  if (screen.kind === "live" && screen.phase === "ending") return leaveLive(state, next);
+  return stay(state);
+}
+
+// A saved debrief is done with, so the wearer lands back on the radar.
+function onExecuted(state: AppState, planId: string, results: ExecuteResult[]): Step {
+  const { screen } = state;
+  const saved =
+    screen.kind === "debrief" &&
+    screen.plan.id === planId &&
+    screen.plan.kind === "DEBRIEF" &&
+    results.every((result) => result.ok);
+  return saved
+    ? backToRadar(withNotice(state, `Saved ${results.length}/${results.length}`), 0)
+    : stay(withNotice(state, resultNotice(results)));
+}
+
+const HOLDING: ReadonlySet<Screen["kind"]> = new Set(["countdown", "live", "wrapping", "debrief"]);
+
 function onServer(state: AppState, message: ServerMessage): Step {
-  // A running countdown is only ended by the wearer or by running out, and a live
-  // conversation only by its own messages.
-  const holding = state.screen.kind === "countdown" || state.screen.kind === "live";
+  // A running countdown is only ended by the wearer or by running out, and a conversation and
+  // its debrief only by their own messages.
+  const holding = HOLDING.has(state.screen.kind);
   switch (message.type) {
     case "snapshot":
       return stay(withRadar(state, message.radar));
@@ -730,7 +853,7 @@ function onServer(state: AppState, message: ServerMessage): Step {
     case "intro_update":
       return onIntroUpdate(state, message.intro);
     case "executed":
-      return stay(withNotice(state, resultNotice(message.results)));
+      return onExecuted(state, message.planId, message.results);
     case "research_progress":
       return onResearchProgress(state, {
         step: message.step,
@@ -744,7 +867,7 @@ function onServer(state: AppState, message: ServerMessage): Step {
     case "cue":
       return onLiveMessage(state, message);
     case "debrief":
-      return stay(state);
+      return onDebrief(state, message.debrief, message.plan);
   }
 }
 

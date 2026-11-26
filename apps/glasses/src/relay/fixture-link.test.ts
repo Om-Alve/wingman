@@ -8,6 +8,7 @@ import {
   FIXTURE_BRIEF,
   FIXTURE_CONTACTS,
   FIXTURE_CUES,
+  FIXTURE_DEBRIEF,
   fixtureRadar,
   PROTOCOL_VERSION,
   RadarSnapshotSchema,
@@ -28,6 +29,7 @@ type SessionOptions = {
   acceptDelayMs?: number;
   researchStepMs?: number;
   liveStepMs?: number;
+  debriefMs?: number;
   failSteps?: SourceStep[];
   audioScriptStart?: number;
 };
@@ -36,6 +38,7 @@ function session({
   acceptDelayMs = 0,
   researchStepMs = 0,
   liveStepMs = 0,
+  debriefMs = 0,
   ...rest
 }: SessionOptions = {}) {
   const link = createFixtureLink({
@@ -44,6 +47,7 @@ function session({
     acceptDelayMs,
     researchStepMs,
     liveStepMs,
+    debriefMs,
     ...rest,
   });
   let received: ServerMessage[] = [];
@@ -161,6 +165,35 @@ const CONVERSATION: ServerMessage[] = [
 ];
 const LIVE_START: ClientMessage = { type: "live_start", briefId: "brief-tim-cook" };
 
+function debriefPlan(id: string, name: string): ActionPlan {
+  return {
+    id,
+    kind: "DEBRIEF",
+    title: `Debrief with ${name}`,
+    items: [
+      {
+        id: "conversation",
+        enabled: true,
+        action: { kind: "NOTION_SAVE_CONVERSATION", title: `Conversation with ${name}` },
+      },
+      { id: "person", enabled: true, action: { kind: "NOTION_UPDATE_PERSON", name } },
+      {
+        id: "lessons",
+        enabled: true,
+        action: { kind: "NOTION_ADD_LESSONS", lessons: FIXTURE_DEBRIEF.lessons },
+      },
+      {
+        id: "recap",
+        enabled: true,
+        action: {
+          kind: "TG_SELF_MESSAGE",
+          text: "Recap: Elena liked the G2 demo and wants traction numbers before offering a Demo Day slot.",
+        },
+      },
+    ],
+  };
+}
+
 describe("fixture live conversation", () => {
   test("live_start answers listening, then the scripted conversation", async () => {
     expect(await session().exchange(LIVE_START)).toEqual([LISTENING_1, ...CONVERSATION]);
@@ -189,6 +222,11 @@ describe("fixture live conversation", () => {
     await link.exchange(LIVE_START);
     expect(await link.exchange({ type: "live_stop" })).toEqual([
       { type: "live_state", state: "ended", conversationId: "conv-1" },
+      {
+        type: "debrief",
+        debrief: { ...FIXTURE_DEBRIEF, conversationId: "conv-1" },
+        plan: debriefPlan("plan-1", "your contact"),
+      },
     ]);
     expect(await link.exchange({ type: "cue_request" })).toEqual([]);
     expect(await link.exchange({ type: "live_stop" })).toEqual([]);
@@ -214,7 +252,15 @@ describe("fixture live conversation", () => {
       ]);
       link.send({ type: "live_stop" });
       vi.advanceTimersByTime(60_000);
-      expect(received).toEqual([
+      expect(received.map((message) => message.type)).toEqual([
+        "live_state",
+        "heard",
+        "heard",
+        "cue",
+        "live_state",
+        "debrief",
+      ]);
+      expect(received.slice(0, 5)).toEqual([
         LISTENING_1,
         ...CONVERSATION.slice(0, 3),
         { type: "live_state", state: "ended", conversationId: "conv-1" },
@@ -222,6 +268,76 @@ describe("fixture live conversation", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  test("the debrief arrives debriefMs after the end", () => {
+    vi.useFakeTimers();
+    try {
+      const link = createFixtureLink({ now: () => NOW, delayMs: 0, debriefMs: 1200 });
+      const received: string[] = [];
+      link.onMessage((reply) => received.push(reply.type));
+      link.send(LIVE_START);
+      vi.advanceTimersByTime(0);
+      link.send({ type: "live_stop" });
+      const typesAt = (ms: number) => {
+        vi.advanceTimersByTime(ms);
+        return received.slice(1).join(",");
+      };
+      expect([typesAt(0), typesAt(1199), typesAt(1)]).toEqual([
+        "live_state",
+        "live_state",
+        "live_state,debrief",
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("after a brief, the debrief names its person and both messages parse", async () => {
+    const link = session();
+    await link.exchange({ type: "utterance", text: "Tim Cook from Apple, I want an internship" });
+    await link.exchange(LIVE_START);
+    const replies = await link.exchange({ type: "live_stop" });
+    expect(replies).toEqual([
+      { type: "live_state", state: "ended", conversationId: "conv-1" },
+      {
+        type: "debrief",
+        debrief: { ...FIXTURE_DEBRIEF, conversationId: "conv-1" },
+        plan: debriefPlan("plan-1", "Tim Cook"),
+      },
+    ]);
+    expect(replies.map((message) => ServerMessageSchema.parse(message))).toEqual(replies);
+  });
+
+  test("execute on the debrief plan answers every selected item ok, once", async () => {
+    const link = session();
+    await link.exchange(LIVE_START);
+    await link.exchange({ type: "live_stop" });
+    const itemIds = ["person", "lessons", "recap"];
+    expect(await link.exchange({ type: "execute", planId: "plan-1", itemIds })).toEqual([
+      {
+        type: "executed",
+        planId: "plan-1",
+        results: [
+          { itemId: "person", ok: true },
+          { itemId: "lessons", ok: true },
+          { itemId: "recap", ok: true },
+        ],
+      },
+    ]);
+    expect(await link.exchange({ type: "execute", planId: "plan-1", itemIds })).toEqual([
+      { type: "error", code: "not_found", message: 'No plan "plan-1"' },
+    ]);
+  });
+
+  test("a discarded debrief plan can no longer be executed", async () => {
+    const link = session();
+    await link.exchange(LIVE_START);
+    await link.exchange({ type: "live_stop" });
+    expect(await link.exchange({ type: "discard", planId: "plan-1" })).toEqual([]);
+    expect(await link.exchange({ type: "execute", planId: "plan-1", itemIds: ["recap"] })).toEqual([
+      { type: "error", code: "not_found", message: 'No plan "plan-1"' },
+    ]);
   });
 
   test("sendAudio keeps counting frames during a conversation", async () => {

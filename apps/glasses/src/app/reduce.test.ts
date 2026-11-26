@@ -18,6 +18,7 @@ import {
   type BriefScreen,
   COUNTDOWN_MS,
   type CountdownScreen,
+  type DebriefScreen,
   type IntrosScreen,
   type LinkStatus,
   type ListeningScreen,
@@ -32,6 +33,7 @@ import {
   type Screen,
   STALE_TICK_MS,
   shouldForwardAudio,
+  type WrappingScreen,
 } from "./state";
 import {
   ALEX,
@@ -828,6 +830,43 @@ const liveState = (state: "listening" | "ended"): ServerMessage => ({
   state,
   conversationId: "conv-1",
 });
+const wrappingOn = (sinceMs = NOW_MS): WrappingScreen => ({
+  kind: "wrapping",
+  sinceMs,
+  returnTo: TIM_PAGE,
+});
+const DEBRIEF_PLAN: ActionPlan = {
+  id: "plan-2",
+  kind: "DEBRIEF",
+  title: "Debrief with Tim Cook",
+  items: [
+    {
+      id: "conversation",
+      enabled: true,
+      action: { kind: "NOTION_SAVE_CONVERSATION", title: "Conversation with Tim Cook" },
+    },
+    { id: "person", enabled: true, action: { kind: "NOTION_UPDATE_PERSON", name: "Tim Cook" } },
+    {
+      id: "lessons",
+      enabled: true,
+      action: { kind: "NOTION_ADD_LESSONS", lessons: FIXTURE_DEBRIEF.lessons },
+    },
+    { id: "recap", enabled: true, action: { kind: "TG_SELF_MESSAGE", text: "Recap" } },
+  ],
+};
+const DEBRIEF_MESSAGE: ServerMessage = {
+  type: "debrief",
+  debrief: FIXTURE_DEBRIEF,
+  plan: DEBRIEF_PLAN,
+};
+const debriefOn = (overrides: Partial<DebriefScreen> = {}): DebriefScreen => ({
+  kind: "debrief",
+  debrief: FIXTURE_DEBRIEF,
+  plan: DEBRIEF_PLAN,
+  page: 0,
+  discardArmedAtMs: null,
+  ...overrides,
+});
 
 describe("starting a live conversation", () => {
   test("tap on a brief opens the mic, starts the conversation, and waits for the relay", () => {
@@ -868,12 +907,15 @@ describe("starting a live conversation", () => {
   });
 
   test.each(["starting", "listening", "ending"] as const)(
-    "live_state ended in phase %s returns to the brief and closes the mic",
+    "live_state ended in phase %s waits for the debrief and closes the mic",
     (phase) => {
       expect(
-        receive(stateOn(liveOn({ phase, cue: SAY_CUE, cueAtMs: NOW_MS })), liveState("ended")),
+        receive(
+          stateOn(liveOn({ phase, cue: SAY_CUE, cueAtMs: NOW_MS }), { nowMs: NOW_MS + 9000 }),
+          liveState("ended"),
+        ),
       ).toEqual({
-        state: stateOn(TIM_PAGE, { notice: "Conversation ended" }),
+        state: stateOn(wrappingOn(NOW_MS + 9000), { nowMs: NOW_MS + 9000 }),
         effects: [MIC_OFF],
       });
     },
@@ -1132,7 +1174,7 @@ describe("ending a live conversation", () => {
     expect(press(state, "foreground_enter")).toEqual({ state, effects: RECONNECT });
   });
 
-  test("a whole conversation from the brief and back", () => {
+  test("a whole conversation from the brief to its debrief", () => {
     const started = press(stateOn(TIM_PAGE), "tap").state;
     const listening = receive(started, liveState("listening")).state;
     const heard = receive(listening, heardOf("What are you building?")).state;
@@ -1140,10 +1182,14 @@ describe("ending a live conversation", () => {
     const armed = press(cued, "double_tap", NOW_MS + 1000).state;
     const ending = press(armed, "double_tap", NOW_MS + 1500);
     expect(ending.effects).toEqual([MIC_OFF, LIVE_STOP]);
-    expect(receive(ending.state, liveState("ended"))).toEqual({
-      state: stateOn(TIM_PAGE, { nowMs: NOW_MS + 1500, notice: "Conversation ended" }),
+    const ended = receive(ending.state, liveState("ended"));
+    expect(ended).toEqual({
+      state: stateOn(wrappingOn(NOW_MS + 1500), { nowMs: NOW_MS + 1500 }),
       effects: [MIC_OFF],
     });
+    expect(receive(ended.state, DEBRIEF_MESSAGE)).toEqual(
+      unchanged(stateOn(debriefOn(), { nowMs: NOW_MS + 1500 })),
+    );
   });
 });
 
@@ -1245,6 +1291,263 @@ describe("link status while live", () => {
       effects: [MIC_ON, { type: "reconnect" }],
     });
     expect(press(stateOn(cued), "exit")).toEqual({ state: stateOn(cued), effects: [MIC_OFF] });
+  });
+});
+
+describe("wrapping up", () => {
+  test("a debrief opens page 1 of the debrief", () => {
+    expect(receive(stateOn(wrappingOn()), DEBRIEF_MESSAGE)).toEqual(
+      unchanged(stateOn(debriefOn())),
+    );
+  });
+
+  test("a debrief that arrives while ending, before live_state ended, opens it too", () => {
+    expect(receive(stateOn(liveOn({ phase: "ending" })), DEBRIEF_MESSAGE)).toEqual({
+      state: stateOn(debriefOn()),
+      effects: [MIC_OFF],
+    });
+  });
+
+  test.each<[string, Screen]>([
+    ["radar", radarAt(1)],
+    ["a brief", TIM_PAGE],
+    ["live while starting", liveOn({ phase: "starting" })],
+    ["live while listening", liveOn()],
+    ["another debrief", debriefOn({ page: 2 })],
+    ["the preview", previewOf({ plan: DEBRIEF_PLAN, returnTo: debriefOn() })],
+    ["a countdown", countdown()],
+    ["scanning", { kind: "scanning", returnTo: radarAt(2) }],
+  ])("a debrief on %s is ignored", (_, screen) => {
+    expect(receive(stateOn(screen), DEBRIEF_MESSAGE)).toEqual(unchanged(stateOn(screen)));
+  });
+
+  test.each([
+    ["45000 ms keeps waiting", 45_000, wrappingOn(), null],
+    ["45001 ms gives up on the radar", 45_001, radarAt(0), "No debrief"],
+  ])("a tick after %s", (_, ageMs, screen, notice) => {
+    const state = stateOn(wrappingOn(), { nowMs: NOW_MS + ageMs - 250 });
+    expect(tick(state, NOW_MS + ageMs)).toEqual(
+      unchanged(stateOn(screen, { nowMs: NOW_MS + ageMs, notice })),
+    );
+  });
+
+  test("double_tap returns to the radar", () => {
+    expect(press(stateOn(wrappingOn()), "double_tap")).toEqual(unchanged(stateOn(radarAt(0))));
+  });
+
+  test.each(["tap", "scroll_up", "scroll_down", "hold_start", "hold_end", "exit"] as const)(
+    "%s does nothing",
+    (input) => {
+      expect(press(stateOn(wrappingOn()), input)).toEqual(unchanged(stateOn(wrappingOn())));
+    },
+  );
+
+  test("an error returns to the radar with its message", () => {
+    expect(
+      receive(stateOn(wrappingOn()), {
+        type: "error",
+        code: "upstream_failed",
+        message: "Debrief failed",
+      }),
+    ).toEqual(unchanged(stateOn(radarAt(0), { notice: "Debrief failed" })));
+  });
+
+  test("wrapping and the debrief forward no audio", () => {
+    expect(shouldForwardAudio(stateOn(wrappingOn()))).toBe(false);
+    expect(shouldForwardAudio(stateOn(debriefOn()))).toBe(false);
+  });
+});
+
+describe("messages a debrief does not take", () => {
+  test.each<[string, ServerMessage]>([
+    ["research_progress", progressOf(PEOPLE_STARTED)],
+    ["brief", BRIEF_MESSAGE],
+    ["dossier", { type: "dossier", dossier: ELENA }],
+    ["plan", { type: "plan", plan: INTRO_PLAN }],
+    ["live_state", liveState("listening")],
+    ["heard", heardOf("Thanks for your time.")],
+    ["cue", { type: "cue", cue: SAY_CUE }],
+  ])("%s is ignored while wrapping up and on the debrief", (_, message) => {
+    for (const screen of [wrappingOn(), debriefOn({ page: 1 })]) {
+      expect(receive(stateOn(screen), message)).toEqual(unchanged(stateOn(screen)));
+    }
+  });
+
+  test("an error on the debrief sets the notice and keeps it", () => {
+    expect(
+      receive(stateOn(debriefOn()), { type: "error", code: "upstream_failed", message: "Offline" }),
+    ).toEqual(unchanged(stateOn(debriefOn(), { notice: "Offline" })));
+  });
+});
+
+const DISCARD_ARMED = "2xTap again to discard";
+const DISCARD_DEBRIEF: Effect = { type: "send", message: { type: "discard", planId: "plan-2" } };
+
+describe("debrief gestures", () => {
+  test.each([
+    ["scroll_down turns to page 2", debriefOn(), "scroll_down", debriefOn({ page: 1 })],
+    ["scroll_down turns to page 3", debriefOn({ page: 1 }), "scroll_down", debriefOn({ page: 2 })],
+    ["scroll_down clamps at page 3", debriefOn({ page: 2 }), "scroll_down", debriefOn({ page: 2 })],
+    ["scroll_up turns back", debriefOn({ page: 2 }), "scroll_up", debriefOn({ page: 1 })],
+    ["scroll_up clamps at page 1", debriefOn(), "scroll_up", debriefOn()],
+  ] as const)("%s", (_, from, input, to) => {
+    expect(press(stateOn(from), input)).toEqual(unchanged(stateOn(to)));
+  });
+
+  test("scrolling a debrief with only its summary stays on page 1", () => {
+    const bare = debriefOn({
+      debrief: { ...FIXTURE_DEBRIEF, commitments: [], lessons: [], wentWell: [], improve: [] },
+    });
+    expect(press(stateOn(bare), "scroll_down")).toEqual(unchanged(stateOn(bare)));
+  });
+
+  test("tap opens the preview of its plan, which returns to the debrief", () => {
+    const from = debriefOn({ page: 1 });
+    expect(press(stateOn(from), "tap")).toEqual(
+      unchanged(stateOn(previewOf({ plan: DEBRIEF_PLAN, returnTo: from }))),
+    );
+  });
+
+  test("double_tap on that preview goes back to the debrief and discards nothing", () => {
+    const from = debriefOn({ page: 1 });
+    const preview = press(stateOn(from), "tap").state;
+    const unchecked = press(press(preview, "scroll_down").state, "tap").state;
+    expect(press(unchecked, "double_tap")).toEqual(unchanged(stateOn(from)));
+  });
+
+  test("double_tap on a preview of another plan over the debrief still discards it", () => {
+    expect(press(stateOn(previewOf({ returnTo: debriefOn() })), "double_tap")).toEqual({
+      state: stateOn(debriefOn()),
+      effects: DISCARD,
+    });
+  });
+
+  test("a cancelled countdown goes back to the preview, and its double_tap to the debrief", () => {
+    const counting = press(press(stateOn(debriefOn()), "tap").state, "tap").state;
+    expect(counting.screen).toEqual({
+      kind: "countdown",
+      plan: DEBRIEF_PLAN,
+      endsAtMs: NOW_MS + 5000,
+      returnTo: debriefOn(),
+    });
+    const cancelled = press(counting, "scroll_down").state;
+    expect(press(cancelled, "double_tap")).toEqual(unchanged(stateOn(debriefOn())));
+  });
+
+  test("the first double_tap arms the discard", () => {
+    expect(press(stateOn(debriefOn()), "double_tap", NOW_MS + 100)).toEqual(
+      unchanged(
+        stateOn(debriefOn({ discardArmedAtMs: NOW_MS + 100 }), {
+          nowMs: NOW_MS + 100,
+          notice: DISCARD_ARMED,
+        }),
+      ),
+    );
+  });
+
+  test("a second double_tap 3000 ms later discards the plan and returns to the radar", () => {
+    const armed = stateOn(debriefOn({ discardArmedAtMs: NOW_MS }), { notice: DISCARD_ARMED });
+    expect(press(armed, "double_tap", NOW_MS + 3000)).toEqual({
+      state: stateOn(radarAt(0), { nowMs: NOW_MS + 3000 }),
+      effects: [DISCARD_DEBRIEF],
+    });
+  });
+
+  test("a second double_tap 3001 ms later only arms again", () => {
+    const armed = stateOn(debriefOn({ discardArmedAtMs: NOW_MS }), { notice: DISCARD_ARMED });
+    expect(press(armed, "double_tap", NOW_MS + 3001)).toEqual(
+      unchanged(
+        stateOn(debriefOn({ discardArmedAtMs: NOW_MS + 3001 }), {
+          nowMs: NOW_MS + 3001,
+          notice: DISCARD_ARMED,
+        }),
+      ),
+    );
+  });
+
+  test.each([
+    ["3000 ms keeps the arm", 3000, debriefOn({ discardArmedAtMs: NOW_MS }), DISCARD_ARMED],
+    ["3001 ms expires it and clears its notice", 3001, debriefOn(), null],
+  ])("a tick after %s", (_, ageMs, screen, notice) => {
+    const armed = stateOn(debriefOn({ discardArmedAtMs: NOW_MS }), {
+      nowMs: NOW_MS + ageMs - 250,
+      notice: DISCARD_ARMED,
+    });
+    expect(tick(armed, NOW_MS + ageMs)).toEqual(
+      unchanged(stateOn(screen, { nowMs: NOW_MS + ageMs, notice })),
+    );
+  });
+
+  test.each<[InputType, Screen, Effect[]]>([
+    ["tap", previewOf({ plan: DEBRIEF_PLAN, returnTo: debriefOn() }), []],
+    ["scroll_down", debriefOn({ page: 1 }), []],
+    ["scroll_up", debriefOn(), []],
+    ["hold_start", debriefOn(), []],
+    ["foreground_enter", debriefOn(), [{ type: "reconnect" }]],
+    ["exit", debriefOn(), []],
+  ])("%s disarms the discard and clears its notice", (input, screen, effects) => {
+    const armed = stateOn(debriefOn({ discardArmedAtMs: NOW_MS }), { notice: DISCARD_ARMED });
+    expect(press(armed, input, NOW_MS + 500)).toEqual({
+      state: stateOn(screen, { nowMs: NOW_MS + 500 }),
+      effects,
+    });
+  });
+});
+
+describe("saving a debrief", () => {
+  const ALL_OK = DEBRIEF_PLAN.items.slice(1).map((item) => ({ itemId: item.id, ok: true }));
+  const executed = (results: Array<{ itemId: string; ok: boolean; detail?: string }>) =>
+    ({ type: "executed", planId: "plan-2", results }) as const;
+
+  test("the countdown sends execute and returns to the debrief", () => {
+    const counting = stateOn(
+      {
+        kind: "countdown",
+        plan: DEBRIEF_PLAN,
+        endsAtMs: NOW_MS + 5000,
+        returnTo: debriefOn({ page: 2 }),
+      },
+      { nowMs: NOW_MS + 4800 },
+    );
+    expect(tick(counting, NOW_MS + 5000)).toEqual({
+      state: stateOn(debriefOn({ page: 2 }), { nowMs: NOW_MS + 5000, notice: "Sending..." }),
+      effects: [
+        {
+          type: "send",
+          message: {
+            type: "execute",
+            planId: "plan-2",
+            itemIds: ["conversation", "person", "lessons", "recap"],
+          },
+        },
+      ],
+    });
+  });
+
+  test("every item ok says Saved and goes to the radar", () => {
+    expect(receive(stateOn(debriefOn(), { notice: "Sending..." }), executed(ALL_OK))).toEqual(
+      unchanged(stateOn(radarAt(0), { notice: "Saved 3/3" })),
+    );
+  });
+
+  test("a failed item keeps the debrief and names the failure", () => {
+    const results = [...ALL_OK.slice(0, 2), { itemId: "recap", ok: false, detail: "Bot down" }];
+    expect(receive(stateOn(debriefOn()), executed(results))).toEqual(
+      unchanged(stateOn(debriefOn(), { notice: "Failed: Bot down" })),
+    );
+  });
+
+  test("a result for another plan only sets the usual notice", () => {
+    expect(receive(stateOn(debriefOn()), { ...executed(ALL_OK), planId: "plan-1" })).toEqual(
+      unchanged(stateOn(debriefOn(), { notice: "Sent 3/3" })),
+    );
+  });
+
+  test("a result for a non-debrief plan with the same id only sets the usual notice", () => {
+    const screen = debriefOn({ plan: { ...DEBRIEF_PLAN, kind: "FOLLOW_UP" } });
+    expect(receive(stateOn(screen), executed(ALL_OK))).toEqual(
+      unchanged(stateOn(screen, { notice: "Sent 3/3" })),
+    );
   });
 });
 
@@ -1474,6 +1777,12 @@ describe("execute safety", () => {
     { type: "plan", plan: INTRO_PLAN },
     { type: "error", code: "upstream_failed", message: "Cue model down" },
     { type: "error", code: "not_found", message: "No conversation" },
+    DEBRIEF_MESSAGE,
+    {
+      type: "executed",
+      planId: "plan-2",
+      results: [{ itemId: "conversation", ok: true }],
+    },
   ];
   // Ticks are weighted up so that many sequences reach a countdown deadline.
   const EVENTS: ReadonlyArray<InputType | "link" | "server" | "tick"> = [
@@ -1501,14 +1810,31 @@ describe("execute safety", () => {
 
   test("execute appears only on a tick that ends a countdown, and on every such tick", () => {
     const next = generator(20261125);
-    const counts = { executes: 0, cancelled: 0, paused: 0, live: 0, ended: 0 };
+    const counts = {
+      executes: 0,
+      cancelled: 0,
+      paused: 0,
+      live: 0,
+      ended: 0,
+      debriefs: 0,
+      debriefCountdowns: 0,
+      debriefExecutes: 0,
+    };
     const starts = (plan: ActionPlan): Screen[] => [
       previewOf({ plan, cursor: next(3) }),
       plan === NOTHING_ON ? previewOf({ plan }) : countdown(NOW_MS + COUNTDOWN_MS, plan),
       TIM_PAGE,
-      liveOn({ phase: pick(next, ["starting", "listening"] as const) }),
+      liveOn({ phase: pick(next, ["starting", "listening", "ending"] as const) }),
+      wrappingOn(),
+      debriefOn({ page: next(3) }),
+      {
+        kind: "countdown",
+        plan: DEBRIEF_PLAN,
+        endsAtMs: NOW_MS + COUNTDOWN_MS,
+        returnTo: debriefOn(),
+      },
     ];
-    for (let sequence = 0; sequence < 40_000; sequence++) {
+    for (let sequence = 0; sequence < 60_000; sequence++) {
       let clock = NOW_MS;
       let state = stateOn(pick(next, starts(pick(next, PLANS))));
       const length = 1 + next(20);
@@ -1551,6 +1877,17 @@ describe("execute safety", () => {
         if (before.screen.kind === "countdown" && step.state.notice === PAUSED) counts.paused++;
         if (step.state.screen.kind === "live") counts.live++;
         if (before.screen.kind === "live" && step.state.screen.kind !== "live") counts.ended++;
+        if (step.state.screen.kind === "debrief") counts.debriefs++;
+        if (
+          before.screen.kind === "preview" &&
+          before.screen.returnTo.kind === "debrief" &&
+          step.state.screen.kind === "countdown"
+        ) {
+          counts.debriefCountdowns++;
+        }
+        if (before.screen.kind === "countdown" && before.screen.plan.kind === "DEBRIEF") {
+          counts.debriefExecutes += executes.length;
+        }
         counts.executes += executes.length;
         state = step.state;
       }
@@ -1560,6 +1897,9 @@ describe("execute safety", () => {
     expect(counts.paused).toBeGreaterThan(1000);
     expect(counts.live).toBeGreaterThan(10_000);
     expect(counts.ended).toBeGreaterThan(1000);
+    expect(counts.debriefs).toBeGreaterThan(10_000);
+    expect(counts.debriefCountdowns).toBeGreaterThan(500);
+    expect(counts.debriefExecutes).toBeGreaterThan(100);
   });
 });
 

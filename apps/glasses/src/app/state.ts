@@ -3,6 +3,7 @@ import type {
   Brief,
   ContactDossier,
   Cue,
+  Debrief,
   PlanItem,
   RadarSnapshot,
   ResearchStatus,
@@ -19,6 +20,7 @@ export const STALE_TICK_MS = 1500;
 export const CUE_STALE_MS = 25_000;
 export const CUE_REQUEST_TIMEOUT_MS = 8000;
 export const END_CONFIRM_MS = 3000;
+export const WRAPPING_TIMEOUT_MS = 45_000;
 
 export type LinkStatus = "fixture" | "unpaired" | "connecting" | "online" | "offline";
 
@@ -26,7 +28,15 @@ export type RadarScreen = { kind: "radar"; cursor: number };
 export type IntrosScreen = { kind: "intros"; cursor: number };
 export type DossierScreen = { kind: "dossier"; dossier: ContactDossier; page: number };
 export type BriefScreen = { kind: "brief"; brief: Brief; page: number; returnTo: BaseScreen };
-export type BaseScreen = RadarScreen | IntrosScreen | DossierScreen | BriefScreen;
+// The preview of its plan returns here, so a cancelled save is not a lost debrief.
+export type DebriefScreen = {
+  kind: "debrief";
+  debrief: Debrief;
+  plan: ActionPlan;
+  page: number;
+  discardArmedAtMs: number | null;
+};
+export type BaseScreen = RadarScreen | IntrosScreen | DossierScreen | BriefScreen | DebriefScreen;
 export type ResearchEntry = { step: ResearchStep; status: ResearchStatus; detail: string };
 export type ResearchingScreen = {
   kind: "researching";
@@ -70,6 +80,8 @@ export type LiveScreen = {
   endArmedAtMs: number | null;
   returnTo: BaseScreen;
 };
+// The conversation is over and its debrief is being written.
+export type WrappingScreen = { kind: "wrapping"; sinceMs: number; returnTo: BaseScreen };
 export type Screen =
   | BaseScreen
   | ListeningScreen
@@ -77,7 +89,10 @@ export type Screen =
   | PreviewScreen
   | CountdownScreen
   | ScanningScreen
-  | LiveScreen;
+  | LiveScreen
+  | WrappingScreen;
+
+export type DebriefPage = "summary" | "promised" | "playbook";
 
 export type AppState = {
   nowMs: number;
@@ -141,6 +156,8 @@ export function micOpen(screen: Screen): boolean {
     case "preview":
     case "countdown":
     case "scanning":
+    case "wrapping":
+    case "debrief":
       return false;
   }
 }
@@ -157,6 +174,7 @@ export function baseOf(screen: Screen): BaseScreen {
     case "intros":
     case "dossier":
     case "brief":
+    case "debrief":
       return screen;
     case "listening":
     case "researching":
@@ -164,8 +182,19 @@ export function baseOf(screen: Screen): BaseScreen {
     case "countdown":
     case "scanning":
     case "live":
+    case "wrapping":
       return screen.returnTo;
   }
+}
+
+// Pages with nothing to show are left out. The summary always has the recap.
+export function debriefPages(debrief: Debrief): DebriefPage[] {
+  const extras = debrief.wentWell.length > 1 || debrief.improve.length > 1;
+  return [
+    "summary",
+    ...(debrief.commitments.length > 0 ? (["promised"] as const) : []),
+    ...(debrief.lessons.length > 0 || extras ? (["playbook"] as const) : []),
+  ];
 }
 
 export function radarMenu(radar: RadarSnapshot): RadarItem[] {
