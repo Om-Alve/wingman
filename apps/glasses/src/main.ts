@@ -11,6 +11,7 @@ import {
   shouldForwardAudio,
 } from "./app/state";
 import { diffPage, type PageSpec } from "./display/page-spec";
+import { screenLogLine } from "./display/screen-log";
 import { createSdkDisplay } from "./display/sdk-display";
 import { toInput } from "./input/input";
 import {
@@ -66,7 +67,7 @@ function lensText(spec: PageSpec): Record<string, string> {
 }
 
 function logScreen(state: AppState, spec: PageSpec): void {
-  console.log(`[backchannel] screen ${state.screen.kind} ${JSON.stringify(lensText(spec))}`);
+  console.log(screenLogLine(state.screen.kind, lensText(spec), import.meta.env.DEV));
 }
 
 function mirror(spec: PageSpec, status: string): void {
@@ -110,7 +111,7 @@ async function main(): Promise<void> {
   mirror(render(initialState(Date.now(), "connecting")), "Waiting for the Even App bridge.");
 
   const bridge = await waitForEvenAppBridge();
-  const display = createSdkDisplay(bridge);
+  const display = createSdkDisplay(bridge, { logText: import.meta.env.DEV });
   const store = createBridgeStore(bridge, window.localStorage);
 
   if (!fixture && import.meta.env.DEV) await devPair(params, store);

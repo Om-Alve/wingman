@@ -120,7 +120,7 @@ Measured on Nov 26 on `main` with the product's own code and real adapters.
 | What | How | Result |
 | --- | --- | --- |
 | Utterance to brief on the lens | `sim:brief-live`, Satya Nadella at Microsoft, real Exa, real Notion profile, Opus | 9.2 s. Research was done within 1.4 s. The rest is Opus writing. The same walk for Tim Cook took 13.2 s in the worker's run. |
-| Intent routing | `eval:llm`, 20 sentences, Opus | 20 of 20 correct. Median 1.3 s, worst 1.8 s. |
+| Intent routing | `eval:llm`, Opus | 20 of 20 correct on the suite as it was before the warm-intro removal. Median 1.3 s, worst 1.8 s. The suite now has 17 sentences (briefs, follow-ups, junk). Rerun on `main` after the removal: 17 of 17, median 1.6 s, worst 3.0 s. |
 | End of the other person's sentence to their line on the relay | `eval:live`, two synthetic voices, real Deepgram | Median 0.62 s. |
 | End of the other person's sentence to a cue | `eval:live`, real Deepgram, Luna | Median 2.8 s, worst 3.0 s, three of three turns cued. |
 | Speaker labels | same run | One of six utterances had a segment with the wrong label: the first word after a change of speaker went to the previous speaker. With two similar male voices in an earlier run, three of six were wrong. |
@@ -158,3 +158,9 @@ Measured on Nov 26 after unit P1, which changed how cues are scheduled and how t
 | The scripted objection that used to get no cue | It now gets one. 3.4 s after the line appeared in the coordinator's run on `main`, and 2.8 to 3.6 s in the worker's four runs. |
 | Speaker tag from the Even app | The simulator sends `unknown` for every frame (266 to 268 frames per run), so the override never fires there. |
 | Brief written by Luna instead of Opus, same prompt and reader, real research and profile | At low reasoning effort Luna's writing time was 3.2 to 13.1 s against 5.8 to 6.4 s for Opus on the two well-known people, and its angle lines mostly restated the profile. Opus stays the brief writer. Luna with reasoning off wrote in about 5 s on fixture input, and its quality on real cases was not measured. |
+
+## What the coach loop proof does and does not cover
+
+`sim:loop` proves the lens, the relay, the models, and Notion work together, with speech scripted. `eval:live` proves real speech recognition and real cues at the relay, with synthetic voices and no lens. Nothing has yet run the lens, real speech recognition, and two human voices together. `pnpm demo` is the way to do that by hand.
+
+The privacy tests cover the relay's database and the relay's logs. The plugin logs lens text only in development builds, and the simulator's own debug log records it in `apps/glasses/.sim/`.

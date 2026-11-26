@@ -38,7 +38,7 @@ function toContainers(spec: PageSpec) {
   };
 }
 
-async function send(bridge: PageBridge, op: DisplayOp): Promise<string> {
+async function send(bridge: PageBridge, op: DisplayOp, logText: boolean): Promise<string> {
   switch (op.op) {
     case "create": {
       const result = await bridge.createStartUpPageContainer(
@@ -63,14 +63,18 @@ async function send(bridge: PageBridge, op: DisplayOp): Promise<string> {
         }),
       );
       if (!ok) throw new Error(`textContainerUpgrade returned false for box ${op.id}`);
-      return `upgrade id=${op.id} content=${JSON.stringify(op.content)}`;
+      return logText
+        ? `upgrade id=${op.id} content=${JSON.stringify(op.content)}`
+        : `upgrade id=${op.id} chars=${op.content.length}`;
     }
   }
 }
 
-export function createSdkDisplay(bridge: PageBridge): Display {
+// Lens text carries what the other person said and what the coach suggested, so it reaches the
+// console only when logText is set, which the shell does in dev builds.
+export function createSdkDisplay(bridge: PageBridge, options: { logText: boolean }): Display {
   return createDisplay(async (op) => {
-    const summary = await send(bridge, op);
+    const summary = await send(bridge, op, options.logText);
     console.log(`[backchannel] bridge ${summary}`);
   });
 }

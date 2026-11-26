@@ -38,10 +38,20 @@ function fakeBridge(createResult = StartUpPageCreateResult.success) {
 }
 
 describe("sdk display", () => {
+  test("without logText an upgrade logs the box and a length, never the text", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const { bridge } = fakeBridge();
+    const display = createSdkDisplay(bridge, { logText: false });
+    await display.show(page("Ready"));
+    await display.show(page("Them: What have you built?"));
+
+    expect(console.log).toHaveBeenLastCalledWith("[backchannel] bridge upgrade id=2 chars=26");
+  });
+
   test("creates the page, then sends a content change as a text upgrade", async () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     const { bridge, calls } = fakeBridge();
-    const display = createSdkDisplay(bridge);
+    const display = createSdkDisplay(bridge, { logText: true });
     await display.show(page("Ready"));
     await display.show(page("Last input: tap (#1)"));
 
@@ -64,7 +74,7 @@ describe("sdk display", () => {
 
   test("throws when the startup page is rejected", async () => {
     const { bridge } = fakeBridge(StartUpPageCreateResult.invalid);
-    await expect(createSdkDisplay(bridge).show(page("Ready"))).rejects.toThrow(
+    await expect(createSdkDisplay(bridge, { logText: true }).show(page("Ready"))).rejects.toThrow(
       "createStartUpPageContainer failed with result 1",
     );
   });

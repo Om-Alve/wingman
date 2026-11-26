@@ -17,7 +17,7 @@ A three-minute run that shows the whole loop: a brief, live coaching, a debrief,
 | 0:00 | Say what the product is in one sentence. Point at the profile page in Notion. | The wearer's real profile, which the coach reads. |
 | 0:15 | Press Long Press in the simulator. Say "Satya Nadella from Microsoft, I want to pitch a developer tool for agents." Press Long Press Release. | The lens lists each source as it reports: your profile, your playbook, LinkedIn, recent posts, the web. |
 | 0:25 | Wait. Scroll Down through the four pages. | A brief with his recent posts and their dates, an angle built from your profile, an opener, and an ask. Page four has no playbook lessons yet. Say so. |
-| 0:50 | Click. Start the conversation with your partner. Open with the line on the lens. | `LIVE - SATYA NADELLA`. After each thing your partner says, their line appears, then a cue about two to three seconds later. |
+| 0:50 | Click. Start the conversation with your partner. Open with the line on the lens. | `LIVE - SATYA NADELLA`. After your partner speaks, their line appears, then usually a cue two to four seconds later. Not every line gets one: the model may decide none is needed, and cues are spaced at least four seconds apart. |
 | 1:20 | Have your partner ask a hard question, such as why a large company would not build this itself. Answer it badly on purpose. | A cue that suggests a better answer. |
 | 1:40 | Click once to ask for a cue. | `Thinking...`, then a cue. |
 | 1:50 | Have your partner offer a next step. Promise something by a date. Double click twice to end. | `WRAPPING UP`, then the debrief: the outcome, what went well, what to do differently, what each side promised, and one or two lessons. |
@@ -28,16 +28,18 @@ A three-minute run that shows the whole loop: a brief, live coaching, a debrief,
 
 ## What to say about safety
 
-- No audio is stored. The transcript lives in memory during the conversation.
-- The transcript is written to exactly one place, the Notion conversation page, and only when the wearer leaves that item switched on.
+- No audio is stored.
+- The relay keeps the transcript in memory during the conversation. It writes it to exactly one place, the Notion conversation page, and only when the wearer leaves that item switched on. Tests scan the relay's database and logs for transcript text.
+- In a development build, such as the one `pnpm demo` runs, the plugin also prints the lens text to the browser console and the simulator writes it to a local log file under `apps/glasses/.sim/`. A packed build prints the screen name only. Say this if asked, and delete `.sim/` after a demo with real people.
 - Nothing is written or sent without the preview and the 5-second undo.
-- Every claim a cue makes about the wearer comes from the Notion profile.
+- The cue prompt requires every claim about the wearer to come from the Notion profile. It mostly holds. In a ten-cue test the cue model made two small-talk claims the profile does not support, such as having enjoyed a keynote. Do not promise that it never happens.
 
 ## Known limits
 
 - Speech recognition tells two speakers apart by voice. Two similar voices can be merged into one speaker, and then cues fire on the wearer's own lines. On glasses, the Even app tags each audio frame as the wearer or someone else, and the plugin forwards that tag to the relay, where it overrides the voice-based label. The simulator tags every frame as unknown, so this path has never run for real.
 - A brief takes 8 to 13 seconds. Research finishes in under 2 seconds. The rest is the model writing.
-- A cue arrives 2 to 3 seconds after the other person stops. Measured with synthetic voices and clean pauses. A real room is slower.
+- A cue arrives about 3 seconds after the other person stops: 0.6 seconds for their line to be recognised and 2.2 to 3.6 seconds more for the cue. Measured with synthetic voices and clean pauses, and in a scripted walk. A real room is slower.
+- This script has never been run start to finish with two people speaking. The automated walk scripts the speech, and the real-audio test runs at the relay without the lens.
 - The simulator cannot use the phone camera, so badge scanning cannot be shown there.
 - X posts are not included. The adapter exists and has never run against the X API.
 
