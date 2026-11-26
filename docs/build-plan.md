@@ -150,3 +150,11 @@ In every run the second brief, for a different person and goal, quoted a lesson 
 | Never run against the real service | The Telegram bot and Mini App, the X API. |
 | Never run on hardware | Everything. Badge scanning, real tap events, glyph coverage, and the speaker tag need a phone and glasses. |
 | Not built | The Gmail follow-up draft and the calendar hold in the debrief. |
+
+Measured on Nov 26 after unit P1, which changed how cues are scheduled and how the debrief is laid out.
+
+| What | Result |
+| --- | --- |
+| The scripted objection that used to get no cue | It now gets one. 3.4 s after the line appeared in the coordinator's run on `main`, and 2.8 to 3.6 s in the worker's four runs. |
+| Speaker tag from the Even app | The simulator sends `unknown` for every frame (266 to 268 frames per run), so the override never fires there. |
+| Brief written by Luna instead of Opus, same prompt and reader, real research and profile | At low reasoning effort Luna's writing time was 3.2 to 13.1 s against 5.8 to 6.4 s for Opus on the two well-known people, and its angle lines mostly restated the profile. Opus stays the brief writer. Luna with reasoning off wrote in about 5 s on fixture input, and its quality on real cases was not measured. |

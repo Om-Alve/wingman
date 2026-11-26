@@ -35,7 +35,7 @@ A three-minute run that shows the whole loop: a brief, live coaching, a debrief,
 
 ## Known limits
 
-- Speech recognition tells two speakers apart by voice. Two similar voices can be merged into one speaker, and then cues fire on the wearer's own lines. On glasses, the Even app tags each audio frame as the wearer or someone else. Using that tag is the intended fix. It has not been tested on hardware.
+- Speech recognition tells two speakers apart by voice. Two similar voices can be merged into one speaker, and then cues fire on the wearer's own lines. On glasses, the Even app tags each audio frame as the wearer or someone else, and the plugin forwards that tag to the relay, where it overrides the voice-based label. The simulator tags every frame as unknown, so this path has never run for real.
 - A brief takes 8 to 13 seconds. Research finishes in under 2 seconds. The rest is the model writing.
 - A cue arrives 2 to 3 seconds after the other person stops. Measured with synthetic voices and clean pauses. A real room is slower.
 - The simulator cannot use the phone camera, so badge scanning cannot be shown there.
@@ -47,6 +47,6 @@ A three-minute run that shows the whole loop: a brief, live coaching, a debrief,
 | --- | --- | --- |
 | The lens says `Offline. Reconnecting...` | The relay stopped. | Check the terminal that runs `pnpm demo`. Restart it. The plugin pairs again by itself. |
 | A source shows `Unavailable` or `Timed out` | That service failed. | Carry on. The brief is written from the sources that answered. |
-| No cue after your partner speaks | Their line was labelled as yours, or it came within four seconds of the last cue. | Click once to ask for a cue. |
+| No cue after your partner speaks | Their line was labelled as yours. A line that comes within four seconds of the last cue gets its cue when the four seconds are up. | Click once to ask for a cue. |
 | `Too short to debrief` | The conversation had fewer than two turns. | Talk longer before ending. |
 | The second brief shows no playbook lesson | The debrief produced no lessons, or the save was cancelled. | Check the Playbook page in Notion. |
