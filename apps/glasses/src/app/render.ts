@@ -178,6 +178,12 @@ const ACTION_LABELS: { [K in ActionKind]: (action: ActionOf<K>) => string } = {
   NOTION_SAVE_CONTACT: (action) => `Notion: save ${action.name}`,
   GCAL_HOLD: (action) =>
     `Cal hold ${utcSlot(action.startIso)} ${action.free ? "(free)" : "(busy)"}`,
+  NOTION_SAVE_CONVERSATION: () => "Notion: save conversation",
+  NOTION_UPDATE_PERSON: (action) => `Notion: update ${action.name}`,
+  NOTION_ADD_LESSONS: ({ lessons }) =>
+    `Playbook: ${lessons.length} ${lessons.length === 1 ? "lesson" : "lessons"}`,
+  TG_SELF_MESSAGE: () => "TG: recap to me",
+  GMAIL_DRAFT: ({ to }) => (to === "" ? "Gmail draft" : `Gmail draft -> ${to}`),
 };
 
 function actionLabel<K extends ActionKind>(action: ActionOf<K>): string {
@@ -188,6 +194,7 @@ function actionLabel<K extends ActionKind>(action: ActionOf<K>): string {
 const PREVIEW_TITLES: Record<ActionPlan["kind"], string> = {
   WARM_INTRO: "INTRO PREVIEW",
   FOLLOW_UP: "FOLLOW-UP PREVIEW",
+  DEBRIEF: "DEBRIEF - SAVE?",
 };
 
 function previewRowLabel(row: PreviewRow): string {

@@ -156,6 +156,7 @@ describe("session before hello", () => {
             },
           ],
           connectedToday: 0,
+          recent: [],
         },
       },
     ]);
@@ -239,6 +240,26 @@ describe("session when ready", () => {
     ],
     ["discard of an unknown plan", { type: "discard", planId: "p_1" }, []],
     ["hello again", { type: "hello", protocol: 1, deviceToken: DEMO_TOKEN }, []],
+    [
+      "live_start",
+      { type: "live_start", briefId: null },
+      [{ type: "error", code: "bad_message", message: "Not available yet" }],
+    ],
+    [
+      "live_stop",
+      { type: "live_stop" },
+      [{ type: "error", code: "bad_message", message: "Not available yet" }],
+    ],
+    [
+      "cue_request",
+      { type: "cue_request" },
+      [{ type: "error", code: "bad_message", message: "Not available yet" }],
+    ],
+    [
+      "open_brief",
+      { type: "open_brief", briefId: "brief-elena-volkova" },
+      [{ type: "error", code: "bad_message", message: "Not available yet" }],
+    ],
   ])("%s", async (_label, message, expected) => {
     const client = await readySession();
     await client.receive(message);
@@ -592,6 +613,7 @@ describe("session execute", () => {
           nextUp: { startsAtIso: "2026-11-25T10:08:00.000Z", dossier: ALEX },
           pendingIntros: [...SEEDED_PENDING, { ...NEW_INTRO, status: "PENDING_OPT_IN" }],
           connectedToday: 0,
+          recent: [],
         },
       },
     ]);
@@ -613,6 +635,7 @@ describe("session execute", () => {
           nextUp: { startsAtIso: "2026-11-25T10:08:00.000Z", dossier: ALEX },
           pendingIntros: [...SEEDED_PENDING],
           connectedToday: 1,
+          recent: [],
         },
       },
     ]);

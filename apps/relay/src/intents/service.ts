@@ -134,6 +134,8 @@ export function createIntentService(deps: IntentServiceDeps): IntentService {
       return { type: "plan", plan };
     },
 
+    BRIEF: async () => error("bad_message", "Briefs are not available yet"),
+
     UNKNOWN: async () => error("bad_message", "Did not catch that"),
   };
 

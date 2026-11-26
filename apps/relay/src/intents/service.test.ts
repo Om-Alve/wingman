@@ -160,6 +160,24 @@ describe("intent service handleUtterance", () => {
     expect(counts).toEqual([50]);
   });
 
+  test("BRIEF is not available yet and stores no plan", async () => {
+    const llm: LlmPort = {
+      ...createRuleBasedLlm(),
+      routeIntent: async () => ({
+        kind: "BRIEF",
+        person: "Tim Cook",
+        company: "Apple",
+        goal: "an internship",
+      }),
+    };
+    expect(await service(llm).handleUtterance(UID, "Tim Cook from Apple, internship")).toEqual({
+      type: "error",
+      code: "bad_message",
+      message: "Briefs are not available yet",
+    });
+    expect(plans.get(UID, "p_1")).toBeNull();
+  });
+
   test("WARM_INTRO returns the plan, stores it, and backs it with one DRAFT intro", async () => {
     const reply = await service().handleUtterance(
       UID,

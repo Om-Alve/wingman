@@ -93,6 +93,8 @@ async function stopAudio({ uid, intents, ready, send }: ReadyContext): Promise<R
   return intents.handleUtterance(uid, text);
 }
 
+const notYet = (): ServerMessage => error("bad_message", "Not available yet");
+
 function lookup({ uid, contacts }: ReadyContext, text: string): ServerMessage {
   const [first] = contacts.search(uid, text);
   return first === undefined
@@ -117,6 +119,10 @@ const READY_HANDLERS: ReadyHandlers = {
     intents.discard(uid, planId);
     return null;
   },
+  live_start: notYet,
+  live_stop: notYet,
+  cue_request: notYet,
+  open_brief: notYet,
 };
 
 function handleReady<T extends keyof MessageOfType>(

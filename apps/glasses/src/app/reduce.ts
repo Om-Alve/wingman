@@ -456,6 +456,13 @@ function onServer(state: AppState, message: ServerMessage): Step {
       return onIntroUpdate(state, message.intro);
     case "executed":
       return stay(withNotice(state, resultNotice(message.results)));
+    case "research_progress":
+    case "brief":
+    case "live_state":
+    case "heard":
+    case "cue":
+    case "debrief":
+      return stay(state);
   }
 }
 

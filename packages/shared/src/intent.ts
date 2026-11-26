@@ -1,6 +1,12 @@
 import { z } from "zod";
 
 export const IntentSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("BRIEF"),
+    person: z.string().trim().min(1),
+    company: z.string().trim(),
+    goal: z.string().trim(),
+  }),
   z.object({ kind: z.literal("LOOKUP"), query: z.string() }),
   z.object({
     kind: z.literal("WARM_INTRO"),

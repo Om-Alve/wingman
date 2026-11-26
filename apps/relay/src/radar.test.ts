@@ -61,6 +61,7 @@ describe("buildRadar", () => {
         },
       ],
       connectedToday: 1,
+      recent: [],
     });
   });
 
@@ -86,6 +87,7 @@ describe("buildRadar", () => {
       nextUp: null,
       pendingIntros: [],
       connectedToday: 0,
+      recent: [],
     });
   });
 });

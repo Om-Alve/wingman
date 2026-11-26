@@ -1,6 +1,9 @@
 import {
   type ActionPlan,
   enabledItemIds,
+  FIXTURE_BRIEF,
+  FIXTURE_CUES,
+  FIXTURE_DEBRIEF,
   type ServerMessage,
   togglePlanItem,
 } from "@backchannel/shared";
@@ -488,6 +491,46 @@ function countdown(endsAtMs = NOW_MS + COUNTDOWN_MS, plan: ActionPlan = INTRO_PL
   };
   return screen;
 }
+
+describe("coach messages are ignored until their screens exist", () => {
+  type CoachType = "research_progress" | "brief" | "live_state" | "heard" | "cue" | "debrief";
+  const messages: { [K in CoachType]: Extract<ServerMessage, { type: K }> } = {
+    research_progress: { type: "research_progress", step: "people", status: "done", detail: "" },
+    brief: { type: "brief", brief: FIXTURE_BRIEF },
+    live_state: { type: "live_state", state: "listening", conversationId: "conv-1" },
+    heard: { type: "heard", speaker: "them", text: "What are your weekly users?", final: true },
+    cue: { type: "cue", cue: FIXTURE_CUES[0] },
+    debrief: {
+      type: "debrief",
+      debrief: FIXTURE_DEBRIEF,
+      plan: {
+        id: "plan-debrief",
+        kind: "DEBRIEF",
+        title: "Debrief with Elena",
+        items: [
+          {
+            id: "lessons",
+            enabled: true,
+            action: { kind: "NOTION_ADD_LESSONS", lessons: FIXTURE_DEBRIEF.lessons },
+          },
+        ],
+      },
+    },
+  };
+  const states: Array<[string, AppState]> = [
+    ["radar", stateOn(radarAt(1))],
+    ["recording", stateOn(recording(radarAt(0), "Elena from"))],
+    ["countdown", stateOn(countdown())],
+  ];
+
+  test.each(
+    Object.values(messages).flatMap((message) =>
+      states.map(([label, state]) => [message.type, label, message, state] as const),
+    ),
+  )("%s on %s", (_type, _label, message, state) => {
+    expect(receive(state, message)).toEqual(unchanged(state));
+  });
+});
 
 const DISCARD: Effect[] = [{ type: "send", message: { type: "discard", planId: "plan-1" } }];
 const EXECUTE: Effect[] = [

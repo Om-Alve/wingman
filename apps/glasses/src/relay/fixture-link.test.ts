@@ -76,7 +76,14 @@ describe("demo dataset", () => {
   });
 });
 
-const SILENT: ClientMessage[] = [{ type: "audio_start" }, { type: "discard", planId: "plan-1" }];
+const SILENT: ClientMessage[] = [
+  { type: "audio_start" },
+  { type: "discard", planId: "plan-1" },
+  { type: "live_start", briefId: null },
+  { type: "live_stop" },
+  { type: "cue_request" },
+  { type: "open_brief", briefId: "brief-elena-volkova" },
+];
 
 describe("fixture link", () => {
   test("hello answers with the radar snapshot, asynchronously", async () => {

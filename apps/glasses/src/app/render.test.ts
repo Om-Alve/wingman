@@ -221,6 +221,47 @@ const FOLLOW_UP: ActionPlan = {
   ],
 };
 
+const DEBRIEF: ActionPlan = {
+  id: "plan-3",
+  kind: "DEBRIEF",
+  title: "Debrief with Elena",
+  items: [
+    {
+      id: "conversation",
+      enabled: true,
+      action: { kind: "NOTION_SAVE_CONVERSATION", title: "Elena Volkova, Demo Day slot" },
+    },
+    {
+      id: "person",
+      enabled: true,
+      action: { kind: "NOTION_UPDATE_PERSON", name: "Elena Volkova" },
+    },
+    {
+      id: "lessons",
+      enabled: true,
+      action: {
+        kind: "NOTION_ADD_LESSONS",
+        lessons: ["Bring retention numbers.", "Wait for the first question about users."],
+      },
+    },
+    {
+      id: "recap",
+      enabled: true,
+      action: { kind: "TG_SELF_MESSAGE", text: "Recap: progress with Elena" },
+    },
+    {
+      id: "draft",
+      enabled: true,
+      action: {
+        kind: "GMAIL_DRAFT",
+        to: "elena@tonx.example",
+        subject: "Traction numbers",
+        body: "Hi Elena, here are the numbers.",
+      },
+    },
+  ],
+};
+
 describe("preview", () => {
   test("an intro plan shows Send, both items, and the opt-in text", () => {
     expect(lens(stateOn(previewOf(INTRO_PLAN)))).toEqual({
@@ -261,6 +302,44 @@ describe("preview", () => {
 
   test("a notice replaces the hint", () => {
     expect(lens(stateOn(previewOf(INTRO_PLAN), { notice: "Cancelled" })).hint).toBe("Cancelled");
+  });
+
+  test("a debrief plan labels every coach action", () => {
+    expect(lens(stateOn(previewOf(DEBRIEF)))).toEqual({
+      title: "DEBRIEF - SAVE?",
+      body: [
+        "> Send (5s undo)",
+        "  [x] Notion: save conversation",
+        "  [x] Notion: update Elena Volkova",
+        "  [x] Playbook: 2 lessons",
+        "  [x] TG: recap to me",
+        "  [x] Gmail draft -> elena@tonx.example",
+      ],
+      hint: "Tap select  Hold 2s send  2xTap cancel",
+    });
+  });
+
+  test("one lesson is singular and a draft without a recipient names none", () => {
+    const plan: ActionPlan = {
+      ...DEBRIEF,
+      items: [
+        {
+          id: "lessons",
+          enabled: true,
+          action: { kind: "NOTION_ADD_LESSONS", lessons: ["Bring retention numbers."] },
+        },
+        {
+          id: "draft",
+          enabled: false,
+          action: { kind: "GMAIL_DRAFT", to: "", subject: "Traction", body: "Hi Elena," },
+        },
+      ],
+    };
+    expect(lens(stateOn(previewOf(plan))).body).toEqual([
+      "> Send (5s undo)",
+      "  [x] Playbook: 1 lesson",
+      "  [ ] Gmail draft",
+    ]);
   });
 });
 

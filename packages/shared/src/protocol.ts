@@ -1,10 +1,20 @@
 import { z } from "zod";
+import {
+  BriefSchema,
+  CueSchema,
+  DebriefSchema,
+  ResearchStatusSchema,
+  ResearchStepSchema,
+  SpeakerSchema,
+} from "./coach";
 import { ContactDossierSchema } from "./contact";
 import { IntroSummarySchema } from "./intro";
 import { ActionPlanSchema } from "./plan";
 import { RadarSnapshotSchema } from "./radar";
 
 export const PROTOCOL_VERSION = 1;
+
+const Text = z.string().trim().min(1);
 
 export const ClientMessageSchema = z.discriminatedUnion("type", [
   z.object({
@@ -19,6 +29,10 @@ export const ClientMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("open_dossier"), contactId: z.string() }),
   z.object({ type: z.literal("execute"), planId: z.string(), itemIds: z.array(z.string()) }),
   z.object({ type: z.literal("discard"), planId: z.string() }),
+  z.object({ type: z.literal("live_start"), briefId: Text.nullable() }),
+  z.object({ type: z.literal("live_stop") }),
+  z.object({ type: z.literal("cue_request") }),
+  z.object({ type: z.literal("open_brief"), briefId: Text }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 
@@ -44,6 +58,21 @@ export const ServerMessageSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("intro_update"), intro: IntroSummarySchema }),
   z.object({ type: z.literal("error"), code: ErrorCodeSchema, message: z.string() }),
+  z.object({
+    type: z.literal("research_progress"),
+    step: ResearchStepSchema,
+    status: ResearchStatusSchema,
+    detail: z.string().trim(),
+  }),
+  z.object({ type: z.literal("brief"), brief: BriefSchema }),
+  z.object({
+    type: z.literal("live_state"),
+    state: z.enum(["listening", "ended"]),
+    conversationId: Text,
+  }),
+  z.object({ type: z.literal("heard"), speaker: SpeakerSchema, text: Text, final: z.boolean() }),
+  z.object({ type: z.literal("cue"), cue: CueSchema }),
+  z.object({ type: z.literal("debrief"), debrief: DebriefSchema, plan: ActionPlanSchema }),
 ]);
 export type ServerMessage = z.infer<typeof ServerMessageSchema>;
 

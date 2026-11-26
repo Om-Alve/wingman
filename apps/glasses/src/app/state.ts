@@ -58,7 +58,12 @@ export type RadarItem =
   | { kind: "scan" }
   | { kind: "intros"; count: number };
 
-export const EMPTY_RADAR: RadarSnapshot = { nextUp: null, pendingIntros: [], connectedToday: 0 };
+export const EMPTY_RADAR: RadarSnapshot = {
+  nextUp: null,
+  pendingIntros: [],
+  connectedToday: 0,
+  recent: [],
+};
 
 export function initialState(nowMs: number, link: LinkStatus): AppState {
   return {

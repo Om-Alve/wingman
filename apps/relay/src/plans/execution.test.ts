@@ -303,3 +303,55 @@ describe("execute failures", () => {
     expect(logged).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("coach actions", () => {
+  test("a DEBRIEF plan reports each coach action as not available yet and writes nothing", async () => {
+    const debrief: ActionPlan = {
+      id: "p_debrief",
+      kind: "DEBRIEF",
+      title: "Debrief with Elena",
+      items: [
+        {
+          id: "conversation",
+          enabled: true,
+          action: { kind: "NOTION_SAVE_CONVERSATION", title: "Elena Volkova, Demo Day slot" },
+        },
+        {
+          id: "person",
+          enabled: true,
+          action: { kind: "NOTION_UPDATE_PERSON", name: "Elena Volkova" },
+        },
+        {
+          id: "lessons",
+          enabled: true,
+          action: { kind: "NOTION_ADD_LESSONS", lessons: ["Bring retention numbers."] },
+        },
+        {
+          id: "recap",
+          enabled: true,
+          action: { kind: "TG_SELF_MESSAGE", text: "Recap: progress with Elena" },
+        },
+        {
+          id: "draft",
+          enabled: true,
+          action: { kind: "GMAIL_DRAFT", to: "", subject: "Traction", body: "Hi Elena," },
+        },
+      ],
+    };
+    plans.save({ uid: UID, introId: null, plan: debrief });
+    const ids = ["conversation", "person", "lessons", "recap", "draft"];
+    expect(await execution().execute(UID, "p_debrief", ids)).toEqual({
+      type: "executed",
+      planId: "p_debrief",
+      results: [
+        { itemId: "conversation", ok: false, detail: "Not available yet" },
+        { itemId: "person", ok: false, detail: "Not available yet" },
+        { itemId: "lessons", ok: false, detail: "Not available yet" },
+        { itemId: "recap", ok: false, detail: "Not available yet" },
+        { itemId: "draft", ok: false, detail: "Not available yet" },
+      ],
+    });
+    expect([telegram.outbox.length, crm.people.length, calendar.events.length]).toEqual([0, 0, 0]);
+    expect(refreshed).toEqual([UID]);
+  });
+});

@@ -58,6 +58,7 @@ type AfterExecute = {
 type ExecutedResults = Extract<ServerMessage, { type: "executed" }>["results"];
 
 const OK: Outcome = { ok: true };
+const notYet = async (): Promise<Outcome> => ({ ok: false, detail: "Not available yet" });
 const TOUCHPOINT_QUOTE_CHARS = 40;
 
 function withSource(sources: readonly ContactSource[], source: ContactSource): ContactSource[] {
@@ -163,6 +164,12 @@ export function createPlanExecution(deps: PlanExecutionDeps): PlanExecution {
       await calendar.hold(uid, { title, startIso, endIso, ...attendee });
       return OK;
     },
+
+    NOTION_SAVE_CONVERSATION: notYet,
+    NOTION_UPDATE_PERSON: notYet,
+    NOTION_ADD_LESSONS: notYet,
+    TG_SELF_MESSAGE: notYet,
+    GMAIL_DRAFT: notYet,
   };
 
   function run<K extends PlannedAction["kind"]>(
@@ -206,6 +213,7 @@ export function createPlanExecution(deps: PlanExecutionDeps): PlanExecution {
       }
     },
     FOLLOW_UP: (uid) => refresh(uid),
+    DEBRIEF: (uid) => refresh(uid),
   };
 
   return {

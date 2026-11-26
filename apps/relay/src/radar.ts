@@ -28,5 +28,6 @@ export async function buildRadar(
         : { startsAtIso: meeting.startsAtIso, dossier },
     pendingIntros: pending,
     connectedToday,
+    recent: [],
   };
 }

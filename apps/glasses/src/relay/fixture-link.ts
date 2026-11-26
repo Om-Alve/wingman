@@ -178,6 +178,10 @@ export function createFixtureLink(options: {
         drafts.delete(message.planId);
         return [];
       case "audio_start":
+      case "live_start":
+      case "live_stop":
+      case "cue_request":
+      case "open_brief":
         return [];
     }
   }
