@@ -13,7 +13,8 @@
     "smoke:miniapp": "tsx scripts/miniapp-smoke.mjs",
     "smoke:brief": "tsx scripts/brief-smoke.mjs",
     "eval:llm": "tsx scripts/llm-eval.mjs",
-    "eval:brief": "tsx scripts/brief-eval.mjs"
+    "eval:brief": "tsx scripts/brief-eval.mjs",
+    "eval:research": "tsx scripts/research-eval.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.13.0",

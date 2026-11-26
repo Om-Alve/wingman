@@ -60,6 +60,7 @@ beforeEach(() => {
     telegram: null,
     deepgram: null,
     anthropic: null,
+    exa: null,
     publicUrl: null,
     timeZone: "Asia/Dubai",
     deckUrl: null,

@@ -17,6 +17,7 @@ import {
   type ResearchScriptControl,
   type SocialPort,
 } from "./research";
+import { createExaResearch } from "./research-exa";
 import { createScriptedStt, type ScriptedStt, type SttPort } from "./stt";
 import { createDeepgramStt } from "./stt-deepgram";
 import { createFakeTelegram, type FakeTelegram, type TelegramPort } from "./telegram";
@@ -56,7 +57,10 @@ export type Adapters = {
   telegramBot: TelegramBotControl | null;
 };
 
-export type AdapterConfig = Pick<Config, "telegram" | "deepgram" | "anthropic" | "publicUrl">;
+export type AdapterConfig = Pick<
+  Config,
+  "telegram" | "deepgram" | "anthropic" | "exa" | "publicUrl"
+>;
 
 export type AdapterStores = { telegramChats: TelegramChatStore };
 
@@ -67,6 +71,8 @@ type TelegramAdapter =
 type SttAdapter = { mode: "fake"; port: ScriptedStt } | { mode: "live"; port: SttPort };
 
 type LlmAdapter = { mode: AdapterMode; port: LlmPort };
+
+type PortAdapter<Port> = { mode: AdapterMode; port: Port };
 
 const FIXTURE_HANDLES = FIXTURE_CONTACTS.flatMap((contact) =>
   contact.telegramHandle === undefined ? [] : [contact.telegramHandle],
@@ -108,6 +114,19 @@ function selectLlm(config: AdapterConfig): LlmAdapter {
   return { mode: "live", port: createClaudeLlm({ client, model, briefModel, fallback: rules }) };
 }
 
+function selectResearch(
+  config: AdapterConfig,
+  script: ResearchScriptControl,
+  now: () => Date,
+): PortAdapter<ResearchPort> {
+  return config.exa === null
+    ? { mode: "fake", port: createFakeResearch(script) }
+    : {
+        mode: "live",
+        port: createExaResearch({ apiKey: config.exa.apiKey, fetchImpl: fetch, now }),
+      };
+}
+
 export function createAdapters(
   config: AdapterConfig,
   stores: AdapterStores,
@@ -119,6 +138,7 @@ export function createAdapters(
   const crm = createFakeCrm();
   const calendar = createFakeCalendar({ now });
   const researchScript = createResearchScript();
+  const research = selectResearch(config, researchScript, now);
   return {
     ports: {
       calendar,
@@ -127,7 +147,7 @@ export function createAdapters(
       crm,
       stt: stt.port,
       profile: createFakeProfile(researchScript),
-      research: createFakeResearch(researchScript),
+      research: research.port,
       social: createFakeSocial(researchScript),
     },
     modes: {
@@ -137,7 +157,7 @@ export function createAdapters(
       crm: "fake",
       stt: stt.mode,
       profile: "fake",
-      research: "fake",
+      research: research.mode,
       social: "fake",
     },
     fakes: {

@@ -15,6 +15,8 @@ export type AnthropicConfig = {
   baseUrl: string | null;
 };
 
+export type ExaConfig = { apiKey: string };
+
 export type Config = {
   port: number;
   databasePath: string;
@@ -22,6 +24,7 @@ export type Config = {
   telegram: TelegramConfig | null;
   deepgram: DeepgramConfig | null;
   anthropic: AnthropicConfig | null;
+  exa: ExaConfig | null;
   publicUrl: string | null;
   miniappDist: string;
   timeZone: string;
@@ -116,6 +119,7 @@ const EnvSchema = z
     ANTHROPIC_BASE_URL: z
       .url({ protocol: /^https$/, error: "must be an absolute https URL" })
       .optional(),
+    EXA_API_KEY: z.string().regex(/^\S+$/, { error: "must not contain whitespace" }).optional(),
     PUBLIC_URL: PublicUrlSchema.optional(),
     MINIAPP_DIST: z
       .string()
@@ -169,6 +173,7 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     ANTHROPIC_MODEL: unlessBlank(env.ANTHROPIC_MODEL),
     ANTHROPIC_BRIEF_MODEL: unlessBlank(env.ANTHROPIC_BRIEF_MODEL),
     ANTHROPIC_BASE_URL: unlessBlank(env.ANTHROPIC_BASE_URL),
+    EXA_API_KEY: unlessBlank(env.EXA_API_KEY),
     PUBLIC_URL: unlessBlank(env.PUBLIC_URL),
     MINIAPP_DIST: unlessBlank(env.MINIAPP_DIST),
     DEFAULT_TIME_ZONE: unlessBlank(env.DEFAULT_TIME_ZONE),
@@ -190,6 +195,7 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     ANTHROPIC_MODEL: anthropicModel,
     ANTHROPIC_BRIEF_MODEL: briefModel = anthropicModel,
     ANTHROPIC_BASE_URL: anthropicBaseUrl,
+    EXA_API_KEY: exaKey,
   } = parsed.data;
   return {
     ok: true,
@@ -209,6 +215,7 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
               briefModel,
               baseUrl: anthropicBaseUrl ?? null,
             },
+      exa: exaKey === undefined ? null : { apiKey: exaKey },
       publicUrl: parsed.data.PUBLIC_URL ?? null,
       miniappDist: parsed.data.MINIAPP_DIST,
       timeZone: parsed.data.DEFAULT_TIME_ZONE,

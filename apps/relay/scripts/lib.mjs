@@ -21,6 +21,7 @@ const OFFLINE_ENV = {
   TELEGRAM_BOT_USERNAME: "",
   DEEPGRAM_API_KEY: "",
   ANTHROPIC_API_KEY: "",
+  EXA_API_KEY: "",
   PUBLIC_URL: "",
 };
 

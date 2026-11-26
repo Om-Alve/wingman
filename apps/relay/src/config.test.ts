@@ -17,6 +17,7 @@ describe("parseConfig", () => {
         telegram: null,
         deepgram: null,
         anthropic: null,
+        exa: null,
         publicUrl: null,
         miniappDist: DEFAULT_MINIAPP_DIST,
         timeZone: PROCESS_ZONE,
@@ -37,6 +38,7 @@ describe("parseConfig", () => {
         telegram: null,
         deepgram: null,
         anthropic: null,
+        exa: null,
         publicUrl: null,
         miniappDist: DEFAULT_MINIAPP_DIST,
         timeZone: PROCESS_ZONE,
@@ -56,6 +58,7 @@ describe("parseConfig", () => {
         telegram: null,
         deepgram: null,
         anthropic: null,
+        exa: null,
         publicUrl: null,
         miniappDist: DEFAULT_MINIAPP_DIST,
         timeZone: PROCESS_ZONE,
@@ -75,6 +78,7 @@ describe("parseConfig", () => {
         telegram: null,
         deepgram: null,
         anthropic: null,
+        exa: null,
         publicUrl: null,
         miniappDist: DEFAULT_MINIAPP_DIST,
         timeZone: PROCESS_ZONE,
@@ -99,6 +103,7 @@ describe("parseConfig", () => {
         telegram: null,
         deepgram: null,
         anthropic: null,
+        exa: null,
         publicUrl: null,
         miniappDist: DEFAULT_MINIAPP_DIST,
         timeZone: PROCESS_ZONE,
@@ -223,6 +228,22 @@ describe("parseConfig Deepgram", () => {
     expect(parseConfig({ DEEPGRAM_API_KEY: "dg_key_123", DEEPGRAM_MODEL: "Nova 3" })).toEqual({
       ok: false,
       problems: ["DEEPGRAM_MODEL must be a Deepgram model name such as nova-3"],
+    });
+  });
+});
+
+describe("parseConfig Exa", () => {
+  test("a key selects Exa, and no key or a blank key leaves it off", () => {
+    const set = parseConfig({ EXA_API_KEY: "exa-test-key" });
+    const blank = parseConfig({ EXA_API_KEY: "" });
+    expect(set.ok && set.config.exa).toEqual({ apiKey: "exa-test-key" });
+    expect(blank.ok && blank.config.exa).toBe(null);
+  });
+
+  test("rejects a key with whitespace", () => {
+    expect(parseConfig({ EXA_API_KEY: "exa key" })).toEqual({
+      ok: false,
+      problems: ["EXA_API_KEY must not contain whitespace"],
     });
   });
 });

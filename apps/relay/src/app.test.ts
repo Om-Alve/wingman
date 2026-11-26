@@ -34,6 +34,7 @@ beforeEach(() => {
     telegram: null,
     deepgram: null,
     anthropic: null,
+    exa: null,
     publicUrl: null,
     timeZone: "Asia/Dubai",
     deckUrl: null,
@@ -69,6 +70,7 @@ describe("relay app", () => {
       telegram: { botToken: TEST_BOT_TOKEN, botUsername: TEST_BOT_USERNAME },
       deepgram: null,
       anthropic: null,
+      exa: null,
       publicUrl: null,
       timeZone: "Asia/Dubai",
       deckUrl: null,
@@ -97,6 +99,7 @@ describe("relay app", () => {
       telegram: null,
       deepgram: { apiKey: "dg_test_key", model: "nova-3" },
       anthropic: null,
+      exa: null,
       publicUrl: null,
       timeZone: "Asia/Dubai",
       deckUrl: null,
@@ -112,6 +115,23 @@ describe("relay app", () => {
     expect([script.status, last.status]).toEqual([404, 404]);
   });
 
+  test("with an Exa key, /health reports live research and the other sources stay fake", async () => {
+    services = createServices(openDatabase(":memory:"), deps, {
+      telegram: null,
+      deepgram: null,
+      anthropic: null,
+      exa: { apiKey: "exa-test-key" },
+      publicUrl: null,
+      timeZone: "Asia/Dubai",
+      deckUrl: null,
+      researchTimeoutMs: 8_000,
+    });
+    const health = await appWith(false).request("/health");
+    expect(await health.json()).toMatchObject({
+      adapters: { profile: "fake", research: "live", social: "fake" },
+    });
+  });
+
   test("with an Anthropic key, /health reports live llm", async () => {
     services = createServices(openDatabase(":memory:"), deps, {
       telegram: null,
@@ -122,6 +142,7 @@ describe("relay app", () => {
         briefModel: "claude-haiku-5-5",
         baseUrl: null,
       },
+      exa: null,
       publicUrl: null,
       timeZone: "Asia/Dubai",
       deckUrl: null,
