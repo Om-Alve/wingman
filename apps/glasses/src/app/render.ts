@@ -4,6 +4,8 @@ import {
   type Cue,
   type Debrief,
   DISPLAY,
+  IF_ASKED_LIMITS,
+  type IfAsked,
   type PlannedAction,
   type RadarSnapshot,
   type ResearchStep,
@@ -12,8 +14,9 @@ import type { PageSpec, TextBox } from "../display/page-spec";
 import { type Coach, coachState, hearing } from "./coach";
 import {
   type AppState,
-  BRIEF_PAGES,
+  type BriefPage,
   type BriefScreen,
+  briefPages,
   COUNTDOWN_MS,
   type CountdownScreen,
   canSend,
@@ -283,19 +286,45 @@ function watchPage(brief: Brief): string[] {
   ];
 }
 
-const BRIEF_PAGE_BODIES = [whoPage, anglePage, sayPage, watchPage] as const satisfies {
-  length: typeof BRIEF_PAGES;
-};
+// The limits on a prepared answer keep the question to one line and the answer to two, so two
+// items and the blank line between them fill the body and nothing is cut.
+function ifAskedPage(items: readonly IfAsked[]): string[] {
+  return items.flatMap(({ question, answer }, index) => [
+    ...(index === 0 ? [] : [""]),
+    `Q: ${question}`,
+    ...fitLines(wrap(answer), IF_ASKED_LIMITS.answerLines),
+  ]);
+}
 
+function briefPageBody(brief: Brief, page: BriefPage): string[] {
+  switch (page.kind) {
+    case "who":
+      return whoPage(brief);
+    case "angle":
+      return anglePage(brief);
+    case "say":
+      return sayPage(brief);
+    case "if_asked":
+      return ifAskedPage(page.items);
+    case "watch":
+      return watchPage(brief);
+  }
+}
+
+// The body has no room for a heading above two prepared answers, so the title carries it.
 function briefTitle(brief: Brief, page: number): string {
-  const marker = ` ${page + 1}/${BRIEF_PAGES}`;
+  const pages = briefPages(brief);
+  const marker = ` ${page + 1}/${pages.length}`;
   const { name, company } = brief.person;
-  const head = (company === "" ? name : `${name} - ${company}`).toUpperCase();
+  const who = company === "" ? name : `${name} - ${company}`;
+  const head = (pages[page]?.kind === "if_asked" ? `If asked - ${who}` : who).toUpperCase();
   return `${fitLine(head, LINE_CHARS - marker.length)}${marker}`;
 }
 
-const briefPage = (brief: Brief, page: number): string[] =>
-  fitLines(BRIEF_PAGE_BODIES[page]?.(brief) ?? [], BODY_LINES);
+function briefPage(brief: Brief, page: number): string[] {
+  const shown = briefPages(brief)[page];
+  return shown === undefined ? [] : fitLines(briefPageBody(brief, shown), BODY_LINES);
+}
 
 function briefContent(screen: BriefScreen): Content {
   const { brief, page } = screen;

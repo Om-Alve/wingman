@@ -25,7 +25,7 @@ const RESEARCH_MS = 15_000;
 const SETTLE_MS = 800;
 const HOME_TITLE = "BACKCHANNEL";
 const BRIEF_HINT = "Tap live  Scroll pages  Hold speak  2xTap back";
-const ELENA_TITLE = "ELENA VOLKOVA - TONX 1/4";
+const ELENA_TITLE = "ELENA VOLKOVA - TONX 1/5";
 const STEP_LABELS = [
   "Your profile",
   "Your playbook",
@@ -46,7 +46,7 @@ const bridgeOps = (entries) =>
 const trail = (lines) => lines.map((line) => `${line.title}: ${line.body[0] ?? ""}`).join(" -> ");
 
 /** @param {Lens} lens */
-const pageOf = (lens) => lens.title.match(/ (\d)\/4$/)?.[1] ?? "none";
+const pageOf = (lens) => lens.title.match(/ (\d)\/6$/)?.[1] ?? "none";
 
 /**
  * A researching body where every step has its result, not the "..." of a step still running.
@@ -136,8 +136,8 @@ try {
   // 2
   await shoot(live, "brief-02-page1.png");
   check(
-    "02 the brief opens on page 1 titled TIM COOK - APPLE",
-    lens.title === "TIM COOK - APPLE 1/4" && lens.hint === BRIEF_HINT,
+    "02 the brief opens on page 1 of 6 titled TIM COOK - APPLE",
+    lens.title === "TIM COOK - APPLE 1/6" && lens.hint === BRIEF_HINT,
     describeLens(lens),
   );
   check(
@@ -156,6 +156,23 @@ try {
     [
       "4",
       (page) =>
+        page.title === "IF ASKED - TIM COOK - APPLE 4/6" &&
+        page.body.length === 7 &&
+        page.body[0] === "Q: What retention do you have, not just users?" &&
+        page.body[3] === "" &&
+        page.body[4] === "Q: Why would TON care about glasses?" &&
+        !page.body.some((row) => row.endsWith("...")),
+    ],
+    [
+      "5",
+      (page) =>
+        page.title === "IF ASKED - TIM COOK - APPLE 5/6" &&
+        page.body[0] === "Q: Who else is on the team?" &&
+        page.body[4] === "Q: Is this a token project?",
+    ],
+    [
+      "6",
+      (page) =>
         (page.body[0] === "AVOID" || page.body.includes("FROM YOUR PLAYBOOK")) &&
         page.body.at(-1)?.startsWith("Research: ") === true,
     ],
@@ -169,24 +186,24 @@ try {
       describeLens(lens),
     );
   }
-  const onPage4 = lens;
-  const lastBefore = (await live.consoleEntries()).at(-1)?.id ?? onPage4.id;
+  const onPage6 = lens;
+  const lastBefore = (await live.consoleEntries()).at(-1)?.id ?? onPage6.id;
   await live.input("down");
   await sleep(SETTLE_MS);
   const afterExtra = (await live.consolePage(lastBefore)).entries;
   const extraEvents = afterExtra.filter((entry) => entry.message.startsWith("[backchannel] event"));
   const extraScreens = lensLines(afterExtra);
-  await shoot(live, "brief-03-page4-again.png");
+  await shoot(live, "brief-03-page6-again.png");
   check(
-    "03 a fourth down is received and stays on page 4",
+    "03 a sixth down is received and stays on page 6",
     extraEvents.length === 1 && extraScreens.length === 0,
     `${extraEvents.length} event lines; ${extraScreens.map(describeLens).join(" || ") || "no new screen line"}`,
   );
-  lens = await gesture(live, onPage4.id, ["up"]);
+  lens = await gesture(live, onPage6.id, ["up"]);
   await shoot(live, "brief-03-up.png");
   check(
-    "03 up returns to page 3",
-    lens.kind === "brief" && pageOf(lens) === "3" && lens.body[0] === "OPEN WITH",
+    "03 up returns to page 5, the second IF ASKED page",
+    lens.kind === "brief" && pageOf(lens) === "5" && lens.body[0] === "Q: Who else is on the team?",
     describeLens(lens),
   );
 

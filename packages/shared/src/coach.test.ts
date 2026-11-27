@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { Brief, ConversationSummary, Debrief } from "./index";
 import {
+  BRIEF_LIMITS,
   BriefSchema,
   ConversationSummarySchema,
   CueSchema,
@@ -8,6 +9,7 @@ import {
   FIXTURE_BRIEF,
   FIXTURE_CUES,
   FIXTURE_DEBRIEF,
+  IF_ASKED_LIMITS,
   ResearchStatusSchema,
   ResearchStepSchema,
   SpeakerSchema,
@@ -113,6 +115,31 @@ describe("Brief", () => {
   test.each(limits)("%s holds at most %i", (field, max, make) => {
     expect(ok(BriefSchema, { ...FIXTURE_BRIEF, [field]: times(max, make) })).toBe(true);
     expect(ok(BriefSchema, { ...FIXTURE_BRIEF, [field]: times(max + 1, make) })).toBe(false);
+  });
+
+  test("a brief without prepared answers parses with an empty list", () => {
+    const { ifAsked: _, ...before } = FIXTURE_BRIEF;
+    expect(before).not.toHaveProperty("ifAsked");
+    expect(BriefSchema.parse(before).ifAsked).toEqual([]);
+  });
+
+  test("ifAsked holds four items of a 53-character question and a 110-character answer", () => {
+    expect(BRIEF_LIMITS.ifAsked).toBe(4);
+    expect(IF_ASKED_LIMITS).toEqual({ question: 53, answer: 110, lineChars: 56, answerLines: 2 });
+    const item = (i: number) => ({ question: `${i}`.padEnd(53, "q"), answer: "a".repeat(110) });
+    const brief = { ...FIXTURE_BRIEF, ifAsked: times(4, item) };
+    expect(BriefSchema.parse(brief).ifAsked).toEqual(times(4, item));
+    expect(ok(BriefSchema, { ...FIXTURE_BRIEF, ifAsked: times(5, item) })).toBe(false);
+  });
+
+  test.each<[string, unknown]>([
+    ["a 54-character question", { question: "q".repeat(54), answer: "Yes." }],
+    ["a 111-character answer", { question: "Why?", answer: "a".repeat(111) }],
+    ["an empty question", { question: " ", answer: "Yes." }],
+    ["an empty answer", { question: "Why?", answer: "" }],
+    ["a missing answer", { question: "Why?" }],
+  ])("ifAsked rejects %s", (_label, item) => {
+    expect(ok(BriefSchema, { ...FIXTURE_BRIEF, ifAsked: [item] })).toBe(false);
   });
 });
 

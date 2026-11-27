@@ -51,7 +51,10 @@ const bridgeOps = (entries) =>
   entries.flatMap((entry) => entry.message.match(/^\[backchannel\] bridge (\w+)/)?.[1] ?? []);
 
 /** @param {Lens} lens */
-const pageOf = (lens) => lens.title.match(/ (\d)\/4$/)?.[1] ?? "none";
+const pageOf = (lens) => lens.title.match(/ (\d)\/\d$/)?.[1] ?? "none";
+
+/** @param {Lens} lens */
+const pageCountOf = (lens) => Number(lens.title.match(/ \d\/(\d)$/)?.[1] ?? 0);
 
 /** @param {string} line */
 const stepOf = (line) => {
@@ -194,13 +197,26 @@ try {
     );
 
     // 06
+    const pageCount = pageCountOf(lens);
+    for (let page = 4; page < pageCount; page++) {
+      lens = await gesture(live, lens.id, ["down"]);
+      await shoot(live, `brieflive-06-page${page}.png`);
+      pages.push(lens);
+      check(
+        `06 page ${page} is IF ASKED with each question and answer whole`,
+        lens.title.startsWith("IF ASKED - ") &&
+          lens.body[0]?.startsWith("Q: ") === true &&
+          !lens.body.some((line) => line.endsWith("...")),
+        lens.body.join(" / "),
+      );
+    }
     lens = await gesture(live, lens.id, ["down"]);
-    await shoot(live, "brieflive-06-page4.png");
+    await shoot(live, `brieflive-06-page${pageCount}.png`);
     pages.push(lens);
     const research = lens.body.at(-1) ?? "";
     check(
-      "06 page 4 ends with a Research: line",
-      pageOf(lens) === "4" && research.startsWith("Research: "),
+      `06 the last page, ${pageCount}, ends with a Research: line`,
+      pageCount >= 4 && pageOf(lens) === `${pageCount}` && research.startsWith("Research: "),
       research,
     );
 
@@ -211,7 +227,7 @@ try {
     const tooTall = pages.filter((page) => page.body.length > BODY_LINES);
     check(
       `07 no line is longer than ${LINE_CHARS} characters and no page has more than ${BODY_LINES} lines`,
-      pages.length === 4 && tooLong.length === 0 && tooTall.length === 0,
+      pages.length === pageCount && tooLong.length === 0 && tooTall.length === 0,
       `${pages.map((page) => page.body.length).join(", ")} body lines; longest ${Math.max(...pages.flatMap((page) => [page.title, ...page.body, page.hint].map((line) => line.length)))} characters${tooLong.length > 0 ? `; too long: ${tooLong.join(" | ")}` : ""}`,
     );
 

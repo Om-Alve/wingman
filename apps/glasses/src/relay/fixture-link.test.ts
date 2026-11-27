@@ -17,7 +17,8 @@ import {
   type Speaker,
 } from "@backchannel/shared";
 import { describe, expect, test, vi } from "vitest";
-import { createFixtureLink, type SourceStep } from "./fixture-link";
+import { wrap } from "../app/text";
+import { createFixtureLink, FIXTURE_IF_ASKED, type SourceStep } from "./fixture-link";
 
 const NOW = new Date("2026-11-25T10:00:00.000Z");
 
@@ -74,7 +75,9 @@ const TIM_BRIEF: Brief = {
   id: "brief-tim-cook",
   person: { ...FIXTURE_BRIEF.person, name: "Tim Cook", company: "Apple" },
   goal: "an internship",
+  ifAsked: [...FIXTURE_IF_ASKED],
 };
+const ONE_ANSWER = FIXTURE_IF_ASKED.slice(0, 1);
 
 function researchFor(brief: Brief, failed: readonly string[] = []): ServerMessage[] {
   const done = (step: SourceStep, detail: string): ServerMessage =>
@@ -101,7 +104,7 @@ function researchFor(brief: Brief, failed: readonly string[] = []): ServerMessag
 }
 
 const TIM_RESEARCH = researchFor(TIM_BRIEF);
-const ELENA_RESEARCH = researchFor({ ...FIXTURE_BRIEF, goal: "" });
+const ELENA_RESEARCH = researchFor({ ...FIXTURE_BRIEF, goal: "", ifAsked: ONE_ANSWER });
 
 describe("demo dataset", () => {
   test("contacts and radar parse with the shared schemas", () => {
@@ -113,6 +116,21 @@ describe("demo dataset", () => {
     expect(radar.nextUp?.startsAtIso).toBe("2026-11-25T10:08:00.000Z");
     expect(radar.nextUp?.dossier).toEqual(ALEX);
     expect(radar.recent).toEqual([]);
+  });
+
+  test("the four prepared answers parse and fit the lens: one question line, two answer lines", () => {
+    expect(BriefSchema.parse(TIM_BRIEF).ifAsked).toEqual(FIXTURE_IF_ASKED);
+    expect(
+      FIXTURE_IF_ASKED.map(({ question, answer }) => [
+        wrap(`Q: ${question}`).length,
+        wrap(answer).length,
+      ]),
+    ).toEqual([
+      [1, 2],
+      [1, 2],
+      [1, 2],
+      [1, 2],
+    ]);
   });
 
   test("every string is ASCII", () => {
@@ -500,8 +518,14 @@ describe("fixture link", () => {
   ])("%s briefs that person with no goal", async (_label, text, id, name, company) => {
     const brief =
       name === "Elena Volkova"
-        ? { ...FIXTURE_BRIEF, goal: "" }
-        : { ...FIXTURE_BRIEF, id, person: { ...FIXTURE_BRIEF.person, name, company }, goal: "" };
+        ? { ...FIXTURE_BRIEF, goal: "", ifAsked: ONE_ANSWER }
+        : {
+            ...FIXTURE_BRIEF,
+            id,
+            person: { ...FIXTURE_BRIEF.person, name, company },
+            goal: "",
+            ifAsked: ONE_ANSWER,
+          };
     expect((await exchange({ type: "utterance", text })).at(-1)).toEqual({ type: "brief", brief });
   });
 
@@ -587,7 +611,13 @@ describe("fixture link", () => {
   ])("%s names the person, company, and goal", async (text, id, name, company, goal) => {
     expect((await exchange({ type: "utterance", text })).at(-1)).toEqual({
       type: "brief",
-      brief: { ...FIXTURE_BRIEF, id, person: { ...FIXTURE_BRIEF.person, name, company }, goal },
+      brief: {
+        ...FIXTURE_BRIEF,
+        id,
+        person: { ...FIXTURE_BRIEF.person, name, company },
+        goal,
+        ifAsked: goal === "" ? ONE_ANSWER : [...FIXTURE_IF_ASKED],
+      },
     });
   });
 
@@ -596,7 +626,7 @@ describe("fixture link", () => {
       (await exchange({ type: "utterance", text: "Elena from TonX, I need a Demo Day slot" })).at(
         -1,
       ),
-    ).toEqual({ type: "brief", brief: FIXTURE_BRIEF });
+    ).toEqual({ type: "brief", brief: { ...FIXTURE_BRIEF, ifAsked: [...FIXTURE_IF_ASKED] } });
   });
 
   test("a goal with nobody before it is not_found", async () => {
@@ -646,7 +676,7 @@ describe("fixture link", () => {
       { type: "error", code: "not_found", message: 'No brief "brief-tim-cook"' },
     ]);
     expect(await link.exchange({ type: "open_brief", briefId: "brief-elena-volkova" })).toEqual([
-      { type: "brief", brief: FIXTURE_BRIEF },
+      { type: "brief", brief: { ...FIXTURE_BRIEF, ifAsked: [...FIXTURE_IF_ASKED] } },
     ]);
   });
 

@@ -151,6 +151,7 @@ In every run the second brief, for a different person and goal, quoted a lesson 
 | Never run on hardware | Everything. Badge scanning, real tap events, glyph coverage, and the speaker tag need a phone and glasses. |
 | Not built | The Gmail follow-up draft and the calendar hold in the debrief. |
 | D1 | On `main`. With `DECISION_*` set and a live cue model, `Microsoft-Decision-1.1` decides each finished turn before the cue model writes. Never run with real speech or on hardware. |
+| L3b1 | Built, not yet on `main`. A brief carries up to four prepared answers, shown as `IF ASKED` pages between the say page and the watch page. Nothing in the live conversation uses them yet. |
 | D2 | Built, not yet on `main`. A voice id the coach trusts overrules the decider's speaker. The relay sends `no_cue` when a turn or a tap gets nothing, and the lens leaves `ANALYZING...` at once. A line on a turn that has gone against the wearer shows as `RECOVER - SAY THIS`. `sim:loop` passes every check but one: the objection's cue is dropped as a repeat of the wearer's own words in most runs. |
 
 Measured on Nov 27 in unit D1. The decision model reads a finished turn and answers who spoke it, what kind of turn it is, and the probability that the wearer needs a line. `eval:decider` scores it on 96 simulated gym conversations with the gym judge's labels, split by scenario into a tuning half and a holdout half. A fragment is one piece of a turn as the gym's recogniser cut it, with its recognition errors. The coach acts on a decision when its speaker probability is at least 0.9, and writes a line when the need is at least 0.6.
@@ -205,6 +206,19 @@ The judge did not label recovery moments, so the threshold was set by reading tu
 | A stretch of `ANALYZING...` ended by the lens's 6 s timeout | None |
 | Notion transcript matches the script | 3 of 3 |
 | The objection gets a cue before the other person speaks again | 0 of 3. In-process replays show the drafted answer shares 58 to 69% of its words with the wearer's line "Three teams at TurboML run it in CI", so the repeat rule drops it. Two earlier runs that day passed with `RECOVER - SAY THIS`. |
+
+Measured on Nov 27 in unit L3b1. The brief gained up to four prepared answers: a question the person is likely to ask, at most 53 characters, and the line to say back, at most 110 characters on two lens lines. A second call to the brief model writes them beside the brief. The brief waits at most 2 s after it is written, then goes out without them. `eval:brief -- --panel 3 --ab` ran five people with the real profile, Exa, and Opus, each three times with the answers and three times without, interleaved so both arms met the endpoint at the same speed.
+
+| Person, goal | Time to brief without, with | Writing without, with |
+| --- | --- | --- |
+| Satya Nadella, pitch a developer tool for agents | 7.4 s, 7.9 s | 6.2 s, 6.9 s |
+| Tim Cook, an internship | 5.3 s, 8.1 s | 4.8 s, 7.6 s |
+| Jensen Huang, a job on the inference team | 10.1 s, 9.4 s | 9.3 s, 8.9 s |
+| Andrej Karpathy, feedback on smolGPT | 10.8 s, 10.6 s | 9.2 s, 10.2 s |
+| Patrick Collison, no goal | 5.6 s, 6.6 s | 5.1 s, 6.1 s |
+| All 15 briefs, median | 7.4 s, 8.6 s | 5.6 s, 7.4 s |
+
+The answers missed the 2 s wait in 3 of 15 briefs, twice for Tim Cook, and those briefs went out with none. The same answers asked for inside the brief's own call made writing 1.3 to 1.4 s slower at the median in two panels that were not interleaved. Reading the 45 answers that shipped against the profile found 2 that put a skill at TurboML that the profile lists only as a skill, 1 that said PyTorch where the profile says Python, and none with an invented number, name, or result. `sim:loop` showed two IF ASKED pages in both briefs, 11.6 s and 9.7 s after the release.
 
 Measured on Nov 26 after unit P1, which changed how cues are scheduled and how the debrief is laid out.
 

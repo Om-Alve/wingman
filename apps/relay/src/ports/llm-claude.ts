@@ -15,7 +15,10 @@ import {
   BRIEF_JSON_SCHEMA,
   BRIEF_LINE_TARGET_WORDS,
   briefMessage,
+  IF_ASKED_INSTRUCTIONS,
+  IF_ASKED_JSON_SCHEMA,
   readBriefAnswer,
+  readIfAskedAnswer,
 } from "../briefs/prompt";
 import {
   DEBRIEF_TEXT_LIMITS,
@@ -60,6 +63,7 @@ type Method = keyof LlmPort;
 export const ROUTE_TOOL_NAME = "route_intent";
 export const FOLLOW_UP_TOOL_NAME = "plan_follow_up";
 export const BRIEF_TOOL_NAME = "write_brief";
+export const IF_ASKED_TOOL_NAME = "prepare_answers";
 export const DEBRIEF_TOOL_NAME = "write_debrief";
 
 const DEFAULT_TIMEOUT_MS = 4_000;
@@ -185,6 +189,14 @@ const BRIEF_TOOL: Anthropic.Tool = {
   name: BRIEF_TOOL_NAME,
   description: "Record the brief the wearer reads before the conversation.",
   input_schema: BRIEF_JSON_SCHEMA,
+};
+
+const IF_ASKED_SYSTEM = `${IF_ASKED_INSTRUCTIONS} ${callTheTool(IF_ASKED_TOOL_NAME)}`;
+
+const IF_ASKED_TOOL: Anthropic.Tool = {
+  name: IF_ASKED_TOOL_NAME,
+  description: "Record what the person is likely to ask and the line the wearer says back.",
+  input_schema: IF_ASKED_JSON_SCHEMA,
 };
 
 const STRING_LIST = { type: "array", items: { type: "string" } } as const;
@@ -514,6 +526,28 @@ export function createClaudeLlm(options: ClaudeLlmOptions): LlmPort {
         () => fallback.writeBrief(input),
         briefTimeoutMs,
       );
+    },
+
+    // Answers that fail are none, and the brief goes out without them.
+    async prepareAnswers(input) {
+      const outcome = await attempt(
+        {
+          model: briefModel,
+          max_tokens: BRIEF_MAX_TOKENS,
+          output_config: { effort: "low" },
+          system: IF_ASKED_SYSTEM,
+          tools: [IF_ASKED_TOOL],
+          messages: [{ role: "user", content: briefMessage(input) }],
+        },
+        (response) => {
+          const call = toolInput(response, IF_ASKED_TOOL_NAME);
+          return call.ok ? readIfAskedAnswer(call.value, `${IF_ASKED_TOOL_NAME} input`) : call;
+        },
+        briefTimeoutMs,
+      );
+      if (outcome.ok) return outcome.value;
+      console.warn(`[relay] llm prepareAnswers failed: ${outcome.reason}`);
+      return [];
     },
 
     // A cue that fails is no cue: an old one would arrive too late to use.

@@ -16,9 +16,9 @@ import { cueStale, hearing, requestPending, turnAwaiting, usedOver } from "./coa
 import {
   type AppState,
   type BaseScreen,
-  BRIEF_PAGES,
   type BriefScreen,
   baseOf,
+  briefPages,
   COUNTDOWN_MS,
   type CountdownScreen,
   canSend,
@@ -142,7 +142,10 @@ const leaveRecent: Gesture<RecentScreen> = (state) =>
 const turnBriefPage =
   (delta: number): Gesture<BriefScreen> =>
   (state, screen) =>
-    goTo(state, { ...screen, page: clampCursor(screen.page + delta, BRIEF_PAGES) });
+    goTo(state, {
+      ...screen,
+      page: clampCursor(screen.page + delta, briefPages(screen.brief).length),
+    });
 
 // A brief asked for again from its own pages would otherwise go back to its older copy.
 const leaveBrief: Gesture<BriefScreen> = (state, screen) => {
@@ -291,7 +294,7 @@ const scrollLive =
   (state, screen) => {
     if (screen.brief === null) return stay(state);
     const at = screen.view.kind === "cue" ? -1 : screen.view.page;
-    const next = Math.max(-1, Math.min(at + delta, BRIEF_PAGES - 1));
+    const next = Math.max(-1, Math.min(at + delta, briefPages(screen.brief).length - 1));
     return goTo(state, {
       ...screen,
       view: next < 0 ? { kind: "cue" } : { kind: "brief", page: next },

@@ -175,7 +175,7 @@ try {
     );
     check(
       "04 Elena's brief opens on page 1 with no goal line",
-      stopped.lens.title === "ELENA VOLKOVA - TONX 1/4" &&
+      stopped.lens.title === "ELENA VOLKOVA - TONX 1/5" &&
         stopped.lens.body[0]?.startsWith("Runs ecosystem and Demo Day selection") === true &&
         !stopped.lens.body.some((line) => line.startsWith("Goal:")) &&
         stopped.lens.hint === "Tap live  Scroll pages  Hold speak  2xTap back",
@@ -187,20 +187,20 @@ try {
     const { lens } = await step("05a-page2.png", ["down"], () => true);
     check(
       "05 down turns to page 2",
-      lens.title === "ELENA VOLKOVA - TONX 2/4" && lens.body[0] === "YOUR ANGLE",
+      lens.title === "ELENA VOLKOVA - TONX 2/5" && lens.body[0] === "YOUR ANGLE",
       describe(lens),
     );
     const last = await step("05b-page4.png", ["down", "down"], () => true);
     check(
-      "05 two more downs reach page 4",
-      last.lens.title === "ELENA VOLKOVA - TONX 4/4" &&
-        last.lens.body.at(-1)?.startsWith("Research: ") === true,
+      "05 two more downs reach page 4, the brief's one prepared answer",
+      last.lens.title === "IF ASKED - ELENA VOLKOVA - TONX 4/5" &&
+        last.lens.body[0] === "Q: What retention do you have, not just users?",
       describe(last.lens),
     );
     const up = await step("05c-page3.png", ["up"], () => true);
     check(
       "05 up returns to page 3",
-      up.lens.title === "ELENA VOLKOVA - TONX 3/4" && up.lens.body[0] === "OPEN WITH",
+      up.lens.title === "ELENA VOLKOVA - TONX 3/5" && up.lens.body[0] === "OPEN WITH",
       describe(up.lens),
     );
   }

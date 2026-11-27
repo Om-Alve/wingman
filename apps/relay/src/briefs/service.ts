@@ -20,7 +20,7 @@ import type {
 } from "../ports/research";
 import type { BriefStore } from "../stores/briefs";
 import type { ContactStore } from "../stores/contacts";
-import { newestFirst } from "./draft";
+import { type BriefInput, keepIfAsked, newestFirst } from "./draft";
 
 export type BriefIntent = Extract<Intent, { kind: "BRIEF" }>;
 
@@ -94,6 +94,10 @@ type Settled<T> =
   | { ok: true; value: T }
   | { ok: false; reason: "failed" | "timed_out" | "aborted" };
 
+// Prepared answers are written beside the brief. The brief waits this long after it is written
+// for them, then goes out without them.
+const IF_ASKED_GRACE_MS = 2_000;
+
 const POSTS_WINDOW_DAYS = 90;
 export const LINKEDIN_PROFILE = /^https?:\/\/(?:[a-z]{2,3}\.|www\.)?linkedin\.com\/in\//i;
 const DAY_MS = 24 * 60 * 60_000;
@@ -125,6 +129,14 @@ function settle<T>(work: () => Promise<T>, timeoutMs: number, signal: AbortSigna
         },
       );
   });
+}
+
+function within<T>(work: Promise<T>, timeoutMs: number, late: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(late), timeoutMs);
+  });
+  return Promise.race([work, timedOut]).finally(() => clearTimeout(timer));
 }
 
 export function createBriefService(deps: BriefServiceDeps): BriefService {
@@ -200,7 +212,7 @@ export function createBriefService(deps: BriefServiceDeps): BriefService {
 
       progress("writing", "started", "Writing your brief");
       const [record = null] = contacts.search(uid, name);
-      const draft = await llm.writeBrief({
+      const input: BriefInput = {
         person: name,
         company,
         goal,
@@ -212,7 +224,10 @@ export function createBriefService(deps: BriefServiceDeps): BriefService {
         posts,
         web,
         social: x,
-      });
+      };
+      const answers = llm.prepareAnswers(input);
+      const draft = await llm.writeBrief(input);
+      const ifAsked = keepIfAsked(await within(answers, IF_ASKED_GRACE_MS, []), draft);
       if (signal.aborted) return;
       progress("writing", "done", "Brief ready");
 
@@ -234,6 +249,7 @@ export function createBriefService(deps: BriefServiceDeps): BriefService {
           web: web.length,
         }),
         createdAt: now().toISOString(),
+        ifAsked,
       };
       briefs.save(uid, brief);
       emit({ type: "brief", brief });

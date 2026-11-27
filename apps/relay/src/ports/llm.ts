@@ -1,5 +1,10 @@
-import type { ContactDossier, Intent } from "@backchannel/shared";
-import { type BriefDraft, type BriefInput, writeBriefByRules } from "../briefs/draft";
+import type { ContactDossier, IfAsked, Intent } from "@backchannel/shared";
+import {
+  type BriefDraft,
+  type BriefInput,
+  prepareAnswersByRules,
+  writeBriefByRules,
+} from "../briefs/draft";
 import { type DebriefDraft, type DebriefInput, debriefByRules } from "../debrief/draft";
 import {
   addDays,
@@ -32,6 +37,9 @@ export interface LlmPort {
   routeIntent(input: RouteIntentInput): Promise<Intent>;
   planFollowUp(input: FollowUpInput): Promise<FollowUpDraft>;
   writeBrief(input: BriefInput): Promise<BriefDraft>;
+  // The questions the person is likely to ask, each with a line to say back, written beside the
+  // brief. Empty when the model failed.
+  prepareAnswers(input: BriefInput): Promise<IfAsked[]>;
   // Who spoke the newest turn, and the cue if one would help. Null when the model failed.
   cue(input: CueInput): Promise<CueAnswer | null>;
   debrief(input: DebriefInput): Promise<DebriefDraft>;
@@ -261,6 +269,9 @@ export function createRuleBasedLlm(): LlmPort {
     },
     async writeBrief(input) {
       return writeBriefByRules(input);
+    },
+    async prepareAnswers(input) {
+      return prepareAnswersByRules(input);
     },
     async cue(input) {
       return cueByRules(input);

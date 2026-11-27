@@ -11,6 +11,16 @@ export const BRIEF_LIMITS = {
   avoid: 2,
   lessons: 2,
   sources: 8,
+  ifAsked: 4,
+} as const;
+
+// The lens shows "Q: " and the question on one line, and the answer on two lines of 56
+// characters, so neither is ever cut.
+export const IF_ASKED_LIMITS = {
+  question: 53,
+  answer: 110,
+  lineChars: 56,
+  answerLines: 2,
 } as const;
 
 export const CUE_MAX_CHARS = 140;
@@ -26,6 +36,13 @@ export const RECENT_CONVERSATIONS_MAX = 5;
 
 export const CoverageSchema = z.enum(["rich", "partial", "thin"]);
 export type Coverage = z.infer<typeof CoverageSchema>;
+
+// A question the other person is likely to ask, and the line the wearer can say back.
+export const IfAskedSchema = z.object({
+  question: Text.max(IF_ASKED_LIMITS.question),
+  answer: Text.max(IF_ASKED_LIMITS.answer),
+});
+export type IfAsked = z.infer<typeof IfAskedSchema>;
 
 export const BriefSchema = z.object({
   id: Text,
@@ -48,6 +65,9 @@ export const BriefSchema = z.object({
     .max(BRIEF_LIMITS.sources),
   coverage: CoverageSchema,
   createdAt: IsoDateTimeSchema,
+  // Parsing gives a brief stored before prepared answers existed an empty list. The type keeps
+  // the field optional so briefs built in code before it existed still compile.
+  ifAsked: z.array(IfAskedSchema).max(BRIEF_LIMITS.ifAsked).default([]).optional(),
 });
 export type Brief = z.infer<typeof BriefSchema>;
 

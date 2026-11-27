@@ -1,4 +1,4 @@
-import { BRIEF_LIMITS, type ContactDossier } from "@backchannel/shared";
+import { BRIEF_LIMITS, type ContactDossier, type IfAsked } from "@backchannel/shared";
 import { z } from "zod";
 import { lessonText } from "../playbook";
 import type { Finding } from "../ports/research";
@@ -211,4 +211,54 @@ export function readBriefAnswer(answer: unknown, input: BriefInput, label: strin
       ),
     },
   };
+}
+
+// Told the lens limits of 53 and 110, the model would overshoot them as it does the angle limit,
+// so it is told less.
+export const IF_ASKED_PROMPT_CHARS = { question: 45, answer: 90 } as const;
+
+// A second call writes these beside the brief, so the brief is no slower for them. As for live
+// cues, the wearer's profile is the only source of claims about the wearer.
+export const IF_ASKED_INSTRUCTIONS = [
+  "You prepare someone wearing smart glasses for a conversation they are about to walk into. They read your lines seconds before, so every line must be short and usable at a glance.",
+  "The message gives the wearer's profile verbatim, their goal, what public research found about the person, the wearer's own record of the person, and the wearer's playbook of lessons from earlier conversations.",
+  "ifAsked: what the person is likely to ask the wearer or object to, given who they are and what the wearer wants from them, each with the line the wearer says back.",
+  "Predict the hardest and likeliest. Prefer the objection the wearer would least like to hear over an easy opener, and include the question a sceptical person in their role would ask about the wearer's weakest point for this goal.",
+  "question: what the person would say, in their own words.",
+  "answer: one or two short spoken sentences in the first person that answer the question directly, first. Use only facts from the wearer's profile and playbook, restated with their own numbers and nouns, and invent no number, name, or result. Do not add how often, how closely, or how well the wearer does something, how they go about it, what they want beyond the goal, or how their work compares with anyone else's. Put each piece of work where the profile puts it: a skill is not a job duty. When the profile has no good answer, concede the point plainly and turn to what the wearer can offer, or ask a question back. Do not use an answer to introduce the wearer or to make the ask.",
+  "No two questions cover the same ground. With no goal, or with nothing known about the person, write fewer, down to none.",
+  `At most ${BRIEF_LIMITS.ifAsked} items. Each question at most ${IF_ASKED_PROMPT_CHARS.question} characters and each answer at most ${IF_ASKED_PROMPT_CHARS.answer} characters, about 15 words, because an item that is too long is dropped.`,
+  "Plain sentences. No emojis, no markdown.",
+].join(" ");
+
+export const IF_ASKED_JSON_SCHEMA: ObjectSchema = {
+  type: "object",
+  properties: {
+    ifAsked: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          question: { type: "string", description: "What the person would say." },
+          answer: { type: "string", description: "The wearer's line back, in the first person." },
+        },
+        required: ["question", "answer"],
+      },
+    },
+  },
+  required: ["ifAsked"],
+};
+
+const IfAskedAnswerSchema = z.object({
+  ifAsked: z.array(z.object({ question: z.string(), answer: z.string() })),
+});
+
+export type IfAskedReading = { ok: true; value: IfAsked[] } | { ok: false; reason: string };
+
+// The brief service checks the items against the brief's opener and ask once both have arrived.
+export function readIfAskedAnswer(answer: unknown, label: string): IfAskedReading {
+  const parsed = IfAskedAnswerSchema.safeParse(answer);
+  return parsed.success
+    ? { ok: true, value: parsed.data.ifAsked }
+    : { ok: false, reason: `${label} failed the schema` };
 }

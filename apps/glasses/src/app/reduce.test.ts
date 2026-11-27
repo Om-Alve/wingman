@@ -707,6 +707,45 @@ describe("brief gestures", () => {
     expect(press(stateOn(from), input)).toEqual(unchanged(stateOn(to)));
   });
 
+  const ITEM = { question: "Why you?", answer: "I built it." };
+  const withAnswers = (count: number) => ({
+    ...FIXTURE_BRIEF,
+    ifAsked: Array.from({ length: count }, () => ITEM),
+  });
+
+  test.each([
+    [0, [0, 1, 2, 3, 3, 3, 3]],
+    [1, [0, 1, 2, 3, 4, 4, 4]],
+    [2, [0, 1, 2, 3, 4, 4, 4]],
+    [3, [0, 1, 2, 3, 4, 5, 5]],
+    [4, [0, 1, 2, 3, 4, 5, 5]],
+  ])(
+    "with %i prepared answers scroll_down visits pages %j and stops at the last",
+    (count, pages) => {
+      let state = stateOn(briefOn(homeAt(1), 0, withAnswers(count)));
+      const seen = [0];
+      for (let step = 0; step < 6; step++) {
+        state = press(state, "scroll_down").state;
+        seen.push(state.screen.kind === "brief" ? state.screen.page : -1);
+      }
+      expect(seen).toEqual(pages);
+    },
+  );
+
+  test("a brief view during a conversation pages through the prepared answers too", () => {
+    const live = liveOn({ brief: withAnswers(4) });
+    let state = stateOn(live);
+    const seen: string[] = [];
+    for (let step = 0; step < 8; step++) {
+      state = press(state, "scroll_down").state;
+      const { screen } = state;
+      seen.push(
+        screen.kind === "live" && screen.view.kind === "brief" ? `${screen.view.page}` : "cue",
+      );
+    }
+    expect(seen).toEqual(["0", "1", "2", "3", "4", "5", "5", "5"]);
+  });
+
   test("hold_start starts listening from the current page", () => {
     expect(press(stateOn(briefOn(homeAt(1), 2)), "hold_start")).toEqual({
       state: stateOn(recording(briefOn(homeAt(1), 2))),

@@ -213,7 +213,7 @@ try {
   await shoot(live, "live-01-brief.png");
   check(
     "01 a hold opens the Tim Cook brief",
-    lens.title === "TIM COOK - APPLE 1/4",
+    lens.title === "TIM COOK - APPLE 1/6",
     describeLens(lens),
   );
   const briefPage1 = lens.body;

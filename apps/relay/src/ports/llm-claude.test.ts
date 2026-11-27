@@ -1,6 +1,7 @@
 import type { Intent } from "@backchannel/shared";
 import { afterEach, beforeEach, describe, expect, type MockInstance, test, vi } from "vitest";
 import { type BriefDraft, writeBriefByRules } from "../briefs/draft";
+import { briefMessage } from "../briefs/prompt";
 import { type DebriefDraft, type DebriefInput, debriefByRules } from "../debrief/draft";
 import { ELENA, TIM_BRIEF, TIM_BRIEF_INPUT, TIM_POST, TIM_PROFILE_FINDING } from "../testing";
 import { tidy } from "../text";
@@ -814,6 +815,89 @@ describe("Claude writeBrief", () => {
     expect(await written).toEqual(RULES_BRIEF);
     expect(warn.mock.calls).toEqual([
       ["[relay] llm writeBrief fell back to rules: timed out after 2000 ms"],
+    ]);
+  });
+});
+
+describe("Claude prepareAnswers", () => {
+  const ITEMS = [
+    { question: "Why an intern if you ship apps?", answer: "StudyLoop has 1,200 weekly users." },
+  ];
+
+  function answersCall(input: unknown): MessagesResponse {
+    return {
+      stop_reason: "tool_use",
+      content: [{ type: "tool_use", name: "prepare_answers", input }],
+    };
+  }
+
+  test("asks the brief model, beside the brief, with the brief's message and its own tool", async () => {
+    const client = answering(answersCall({ ifAsked: ITEMS }));
+    expect(await claude(client).prepareAnswers(TIM_BRIEF_INPUT)).toEqual(ITEMS);
+
+    expect(client.calls).toHaveLength(1);
+    const request = client.calls[0]?.request;
+    expect(request?.model).toBe("claude-opus-5-5");
+    expect(request?.output_config).toEqual({ effort: "low" });
+    expect(request?.tools).toEqual([
+      expect.objectContaining({
+        name: "prepare_answers",
+        input_schema: expect.objectContaining({ required: ["ifAsked"] }),
+      }),
+    ]);
+    const system = String(request?.system);
+    expect(system).toContain(
+      "Prefer the objection the wearer would least like to hear over an easy opener, and include the question a sceptical person in their role would ask about the wearer's weakest point for this goal.",
+    );
+    expect(system).toContain(
+      "Use only facts from the wearer's profile and playbook, restated with their own numbers and nouns, and invent no number, name, or result.",
+    );
+    expect(system).toContain(
+      "When the profile has no good answer, concede the point plainly and turn to what the wearer can offer, or ask a question back.",
+    );
+    expect(system).toContain(
+      "No two questions cover the same ground. With no goal, or with nothing known about the person, write fewer, down to none.",
+    );
+    expect(system).toContain(
+      "At most 4 items. Each question at most 45 characters and each answer at most 90 characters",
+    );
+    expect(system).toContain(
+      "Always answer by calling the prepare_answers tool exactly once. Never answer in plain text.",
+    );
+    expect(request?.messages).toEqual([{ role: "user", content: briefMessage(TIM_BRIEF_INPUT) }]);
+    expect(request?.messages[0]?.content).toContain("Goal: an internship");
+  });
+
+  test.each<[string, MessagesClient, string]>([
+    [
+      "an API error",
+      fakeClient(() => Promise.reject(new Error("boom"))),
+      "[relay] llm prepareAnswers failed: request failed: Error",
+    ],
+    [
+      "no tool call",
+      answering(textReply("Here are some questions.")),
+      "[relay] llm prepareAnswers failed: no prepare_answers tool call (stop reason end_turn)",
+    ],
+    [
+      "items of the wrong shape",
+      answering(answersCall({ ifAsked: ["Why you?"] })),
+      "[relay] llm prepareAnswers failed: prepare_answers input failed the schema",
+    ],
+  ])("%s gives no answers, not the rules' answers", async (_label, client, warning) => {
+    expect(await claude(client).prepareAnswers(TIM_BRIEF_INPUT)).toEqual([]);
+    expect(warn.mock.calls).toEqual([[warning]]);
+  });
+
+  test("answers that take longer than the brief's timeout are none", async () => {
+    vi.useFakeTimers();
+    const client = fakeClient(() => new Promise<MessagesResponse>(() => undefined));
+    const prepared = claude(client).prepareAnswers(TIM_BRIEF_INPUT);
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(await prepared).toEqual([]);
+    expect(client.calls[0]?.signal.aborted).toBe(true);
+    expect(warn.mock.calls).toEqual([
+      ["[relay] llm prepareAnswers failed: timed out after 25000 ms"],
     ]);
   });
 });

@@ -8,11 +8,13 @@ import {
   FIXTURE_BRIEF,
   FIXTURE_CUES,
   FIXTURE_DEBRIEF,
+  IF_ASKED_LIMITS,
   type ResearchStep,
   togglePlanItem,
 } from "@backchannel/shared";
 import { describe, expect, test } from "vitest";
 import { diffPage } from "../display/page-spec";
+import { FIXTURE_IF_ASKED } from "../relay/fixture-link";
 import { homeBody, render } from "./render";
 import type {
   AppState,
@@ -519,6 +521,106 @@ describe("brief", () => {
     ]);
   });
 
+  test("prepared answers get IF ASKED pages, two to a page, between the say page and the watch page", () => {
+    const brief: Brief = { ...TIM_BRIEF, ifAsked: [...FIXTURE_IF_ASKED] };
+    expect([3, 4, 5].map((page) => lens(stateOn(briefOf(brief, page))))).toEqual([
+      {
+        title: "IF ASKED - TIM COOK - APPLE 4/6",
+        body: [
+          "Q: What retention do you have, not just users?",
+          "I have weekly users, not retention yet. Which number",
+          "would you want to see?",
+          "",
+          "Q: Why would TON care about glasses?",
+          "My G2 plugin runs on Telegram, the surface you called",
+          "next for wearables.",
+        ],
+        hint: BRIEF_HINT,
+      },
+      {
+        title: "IF ASKED - TIM COOK - APPLE 5/6",
+        body: [
+          "Q: Who else is on the team?",
+          "Right now it is me. What would you need to see from a",
+          "solo founder?",
+          "",
+          "Q: Is this a token project?",
+          "No. It is a Mini App with 1,200 weekly users, and the",
+          "glasses build on it.",
+        ],
+        hint: BRIEF_HINT,
+      },
+      {
+        title: "TIM COOK - APPLE 6/6",
+        body: lens(stateOn(briefOf(FIXTURE_BRIEF, 3))).body,
+        hint: BRIEF_HINT,
+      },
+    ]);
+  });
+
+  test.each([
+    [0, ["1/4", "2/4", "3/4", "4/4"]],
+    [1, ["1/5", "2/5", "3/5", "IF ASKED 4/5", "5/5"]],
+    [2, ["1/5", "2/5", "3/5", "IF ASKED 4/5", "5/5"]],
+    [3, ["1/6", "2/6", "3/6", "IF ASKED 4/6", "IF ASKED 5/6", "6/6"]],
+    [4, ["1/6", "2/6", "3/6", "IF ASKED 4/6", "IF ASKED 5/6", "6/6"]],
+  ])("with %i prepared answers the titles are %j", (count, titles) => {
+    const brief: Brief = {
+      ...FIXTURE_BRIEF,
+      person: { ...FIXTURE_BRIEF.person, company: "" },
+      ifAsked: FIXTURE_IF_ASKED.slice(0, count),
+    };
+    expect(
+      titles.map((_, page) =>
+        (lens(stateOn(briefOf(brief, page))).title ?? "")
+          .replace("ELENA VOLKOVA ", "")
+          .replace("IF ASKED - ", "IF ASKED "),
+      ),
+    ).toEqual(titles);
+  });
+
+  test("an odd prepared answer has the last IF ASKED page to itself", () => {
+    const brief: Brief = { ...FIXTURE_BRIEF, ifAsked: FIXTURE_IF_ASKED.slice(0, 3) };
+    expect(lens(stateOn(briefOf(brief, 4))).body).toEqual([
+      "Q: Who else is on the team?",
+      "Right now it is me. What would you need to see from a",
+      "solo founder?",
+    ]);
+  });
+
+  test("a question and an answer at their maximum lengths are shown whole, within the line", () => {
+    const question = `Why would a team of three ever beat ${"Microsoft".padEnd(17, "!")}`;
+    const answer = `${"word ".repeat(21)}words`;
+    expect([question.length, answer.length]).toEqual([
+      IF_ASKED_LIMITS.question,
+      IF_ASKED_LIMITS.answer,
+    ]);
+    const brief: Brief = {
+      ...FIXTURE_BRIEF,
+      person: { ...FIXTURE_BRIEF.person, name: "Maximiliana ".repeat(6).trim() },
+      ifAsked: [
+        { question, answer },
+        { question, answer },
+      ],
+    };
+    const spec = render(stateOn(briefOf(brief, 3)));
+    const [title, body] = spec.texts.map((box) => box.content.split("\n"));
+    expect(title).toEqual(["IF ASKED - MAXIMILIANA MAXIMILIANA MAXIMILIANA... 4/5"]);
+    expect(body).toEqual([
+      `Q: ${question}`,
+      "word word word word word word word word word word word",
+      "word word word word word word word word word word words",
+      "",
+      `Q: ${question}`,
+      "word word word word word word word word word word word",
+      "word word word word word word word word word word words",
+    ]);
+    for (const line of [...(title ?? []), ...(body ?? [])]) {
+      expect(line.length).toBeLessThanOrEqual(LINE_CHARS);
+    }
+    expect(IF_ASKED_LIMITS.lineChars).toBe(LINE_CHARS);
+  });
+
   test("the researching and brief screens use the home page's boxes", () => {
     const layout = (screen: Screen) => {
       const page = render(stateOn(screen));
@@ -794,6 +896,18 @@ describe("live", () => {
         lens(stateOn(briefOf(TIM_BRIEF, page))).body,
       );
     }
+  });
+
+  test("the brief view shows the IF ASKED pages the brief screen shows", () => {
+    const brief: Brief = { ...TIM_BRIEF, ifAsked: [...FIXTURE_IF_ASKED] };
+    for (const page of [0, 1, 2, 3, 4, 5]) {
+      expect(lens(stateOn(liveOf({ brief, view: { kind: "brief", page } }))).body).toEqual(
+        lens(stateOn(briefOf(brief, page))).body,
+      );
+    }
+    expect(lens(stateOn(liveOf({ brief, view: { kind: "brief", page: 4 } }))).body?.[0]).toBe(
+      "Q: Who else is on the team?",
+    );
   });
 
   test("a notice replaces the hint", () => {

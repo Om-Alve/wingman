@@ -5,6 +5,7 @@ import {
   type ConversationSummary,
   type Cue,
   type Debrief,
+  type IfAsked,
   type Outcome,
   type PlanItem,
   type RadarSnapshot,
@@ -14,7 +15,8 @@ import {
   tagFrame,
 } from "@backchannel/shared";
 export const COUNTDOWN_MS = 5000;
-export const BRIEF_PAGES = 4;
+// Prepared answers share a page two at a time: a question line, two answer lines, a blank line.
+export const IF_ASKED_PER_PAGE = 2;
 export const HOLD_TO_SEND_MS = 2000;
 // Ticks run every 250 ms, so a bigger gap means the WebView was suspended.
 export const STALE_TICK_MS = 1500;
@@ -112,6 +114,13 @@ export type Screen =
   | WrappingScreen;
 
 export type DebriefPage = "summary" | "notes" | "promised" | "playbook";
+
+export type BriefPage =
+  | { kind: "who" }
+  | { kind: "angle" }
+  | { kind: "say" }
+  | { kind: "if_asked"; items: IfAsked[] }
+  | { kind: "watch" };
 
 export type AppState = {
   nowMs: number;
@@ -218,6 +227,17 @@ export function debriefPages(debrief: Debrief): DebriefPage[] {
     ...(debrief.commitments.length > 0 ? (["promised"] as const) : []),
     ...(debrief.lessons.length > 0 ? (["playbook"] as const) : []),
   ];
+}
+
+// The prepared answers sit between what to say and what to watch, so they are read just before
+// walking over.
+export function briefPages(brief: Brief): BriefPage[] {
+  const items = brief.ifAsked ?? [];
+  const ifAsked: BriefPage[] = [];
+  for (let start = 0; start < items.length; start += IF_ASKED_PER_PAGE) {
+    ifAsked.push({ kind: "if_asked", items: items.slice(start, start + IF_ASKED_PER_PAGE) });
+  }
+  return [{ kind: "who" }, { kind: "angle" }, { kind: "say" }, ...ifAsked, { kind: "watch" }];
 }
 
 export function homeMenu({ nextUp, recent }: RadarSnapshot): HomeItem[] {

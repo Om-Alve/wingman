@@ -168,6 +168,16 @@ describe("brief service run", () => {
       ],
       coverage: "rich",
       createdAt: NOW,
+      ifAsked: [
+        {
+          question: "Why should I help you?",
+          answer: "Fair question. What would you need to see from me first?",
+        },
+        {
+          question: "Tell me about yourself.",
+          answer: "Computer science student at the University of Dubai, graduating in June 2027.",
+        },
+      ],
     });
     expect(brief?.hooks.map((hook) => hook.source)).toEqual([
       "X, Nov 21",
@@ -324,6 +334,63 @@ describe("brief service run", () => {
     await done;
     expect(sent).toEqual([...STARTED, ...TIM_DONE, WRITING[0]]);
     expect(briefs.get(UID, "brief_1")).toBeNull();
+  });
+
+  describe("prepared answers", () => {
+    const ANSWER = { question: "Why an intern?", answer: "StudyLoop has 1,200 weekly users." };
+    const later = <T>(ms: number, value: T) =>
+      new Promise<T>((resolve) => setTimeout(() => resolve(value), ms));
+
+    // The brief takes a second to write and the answers `answersMs` from the same start.
+    function timed(answersMs: number, answers = [ANSWER]) {
+      const calls: string[] = [];
+      const rules = createRuleBasedLlm();
+      const llm: LlmPort = {
+        ...rules,
+        writeBrief: async (input) => {
+          calls.push("writeBrief");
+          return later(1_000, await rules.writeBrief(input));
+        },
+        prepareAnswers: async () => {
+          calls.push("prepareAnswers");
+          return later(answersMs, answers);
+        },
+      };
+      return { llm, calls };
+    }
+
+    test("are asked for alongside the brief, before it is written", async () => {
+      const { llm, calls } = timed(500);
+      const { sent, done } = start(TIM, llm);
+      await vi.advanceTimersByTimeAsync(0);
+      expect([calls, sent.at(-1)]).toEqual([["prepareAnswers", "writeBrief"], WRITING[0]]);
+      await vi.advanceTimersByTimeAsync(1_000);
+      await done;
+      expect(briefOf(sent)?.ifAsked).toEqual([ANSWER]);
+    });
+
+    test.each([
+      [2_999, [ANSWER]],
+      [3_001, []],
+    ])("that arrive %i ms after the start, 1 s for the brief, ship as %j", async (ms, shipped) => {
+      const { llm } = timed(ms);
+      const { sent, done } = start(TIM, llm);
+      await vi.advanceTimersByTimeAsync(5_000);
+      await done;
+      expect(briefOf(sent)?.ifAsked).toEqual(shipped);
+      expect(sent.slice(-2, -1)).toEqual([WRITING[1]]);
+    });
+
+    test("that repeat the brief's ask are dropped", async () => {
+      const { llm } = timed(0, [
+        { question: "What do you want?", answer: "Could we talk about an internship?" },
+        ANSWER,
+      ]);
+      const { sent, done } = start(TIM, llm);
+      await vi.advanceTimersByTimeAsync(1_000);
+      await done;
+      expect(briefOf(sent)?.ifAsked).toEqual([ANSWER]);
+    });
   });
 
   test.each([

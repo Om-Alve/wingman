@@ -401,6 +401,7 @@ async function askForBrief(live, base, sinceId, { step, say, title, label }) {
   await shoot(live, `loop-${step}-researching.png`, 1000);
   let lens = await waitForLens(live, sent.id, (line) => line.kind === "brief", BRIEF_MS * 2);
   const elapsed = timed(`utterance to brief, ${label}`, lens.ts - sent.ts);
+  const pageCount = lens.title.match(/ 1\/(\d)$/)?.[1] ?? "none";
   const researching = lensLines((await live.consolePage(sent.id)).entries).filter(
     (line) => line.id < lens.id && line.kind === "researching",
   );
@@ -419,22 +420,32 @@ async function askForBrief(live, base, sinceId, { step, say, title, label }) {
   );
   check(
     `${step} the brief opens titled ${title} within ${BRIEF_MS} ms of the release`,
-    lens.title.startsWith(`${title} `) && lens.title.endsWith(" 1/4") && elapsed <= BRIEF_MS,
+    lens.title.startsWith(`${title} `) && /^[456]$/.test(pageCount) && elapsed <= BRIEF_MS,
     `${elapsed} ms; ${lens.title}`,
   );
   /** @type {Lens[]} */
   const pages = [lens];
   await shoot(live, `loop-${step}-page1.png`);
-  for (let page = 2; page <= 4; page++) {
+  for (let page = 2; page <= Number(pageCount); page++) {
     lens = await gesture(live, lens.id, ["down"]);
     await shoot(live, `loop-${step}-page${page}.png`);
     pages.push(lens);
   }
   const fits = overflow(pages);
   check(
-    `${step} the four brief pages fit: no line over ${LINE_CHARS} characters, no page over ${BODY_LINES} lines`,
-    pages.every((page, index) => page.title.endsWith(` ${index + 1}/4`)) && fits.ok,
+    `${step} the ${pageCount} brief pages fit: no line over ${LINE_CHARS} characters, no page over ${BODY_LINES} lines`,
+    pages.every((page, index) => page.title.endsWith(` ${index + 1}/${pageCount}`)) && fits.ok,
     `${pages.map((page) => page.body.length).join(", ")} body lines${fits.long.length > 0 ? `; too long: ${fits.long.join(" | ")}` : ""}`,
+  );
+  const ifAsked = pages.filter((page) => page.title.startsWith("IF ASKED - "));
+  check(
+    `${step} the IF ASKED pages show every question and answer whole`,
+    ifAsked.length === Number(pageCount) - 4 &&
+      ifAsked.every(
+        (page) =>
+          page.body[0]?.startsWith("Q: ") === true && !page.body.some((row) => row.endsWith("...")),
+      ),
+    `${ifAsked.length} IF ASKED pages: ${ifAsked.map((page) => page.body.join(" / ")).join(" || ") || "none"}`,
   );
   console.log(`\nBrief ${label}, as the lens showed it:\n`);
   console.log(pages.map(printPage).join("\n\n"));
@@ -516,13 +527,13 @@ try {
       title: FIRST_TITLE,
       label: "Satya",
     });
-    const firstPage4 = firstPages[3]?.body ?? [];
-    const stale = playbookBullets(firstPage4).filter((line) => line.includes(PREFIX.trim()));
+    const firstWatchPage = firstPages.at(-1)?.body ?? [];
+    const stale = playbookBullets(firstWatchPage).filter((line) => line.includes(PREFIX.trim()));
     check(
-      "02 page 4 carries no test lesson from the playbook, and no lesson with a date prefix",
-      stale.length === 0 && datedLessons(playbookBullets(firstPage4)).length === 0,
-      firstPage4.includes("FROM YOUR PLAYBOOK")
-        ? `the wearer's own lessons: ${playbookBullets(firstPage4).join(" | ")}`
+      "02 the last page carries no test lesson from the playbook, and no lesson with a date prefix",
+      stale.length === 0 && datedLessons(playbookBullets(firstWatchPage)).length === 0,
+      firstWatchPage.includes("FROM YOUR PLAYBOOK")
+        ? `the wearer's own lessons: ${playbookBullets(firstWatchPage).join(" | ")}`
         : "no FROM YOUR PLAYBOOK block",
     );
 
@@ -951,25 +962,25 @@ try {
       title: SECOND_TITLE,
       label: "Tim",
     });
-    const secondPage4 = secondPages[3]?.body ?? [];
-    const quoted = playbookBullets(secondPage4).filter((bullet) =>
+    const secondWatchPage = secondPages.at(-1)?.body ?? [];
+    const quoted = playbookBullets(secondWatchPage).filter((bullet) =>
       showsWrittenLesson(
         bullet,
         written.map((line) => line.text),
       ),
     );
     check(
-      "10 page 4 shows FROM YOUR PLAYBOOK with a lesson written in step 07",
-      secondPage4.includes("FROM YOUR PLAYBOOK") && quoted.length > 0,
-      quoted.length > 0 ? quoted.join(" | ") : secondPage4.join(" / "),
+      "10 the last page shows FROM YOUR PLAYBOOK with a lesson written in step 07",
+      secondWatchPage.includes("FROM YOUR PLAYBOOK") && quoted.length > 0,
+      quoted.length > 0 ? quoted.join(" | ") : secondWatchPage.join(" / "),
     );
-    const dated = datedLessons(playbookBullets(secondPage4));
+    const dated = datedLessons(playbookBullets(secondWatchPage));
     check(
-      "10 every lesson on page 4 is the lesson alone, with no date and name in front",
-      playbookBullets(secondPage4).length > 0 && dated.length === 0,
-      `${playbookBullets(secondPage4).join(" | ")}${dated.length > 0 ? `; dated: ${dated.join(" | ")}` : ""}`,
+      "10 every lesson on the last page is the lesson alone, with no date and name in front",
+      playbookBullets(secondWatchPage).length > 0 && dated.length === 0,
+      `${playbookBullets(secondWatchPage).join(" | ")}${dated.length > 0 ? `; dated: ${dated.join(" | ")}` : ""}`,
     );
-    await shoot(live, "loop-10-page4.png");
+    await shoot(live, "loop-10-last-page.png");
 
     // 12
     const all = await live.consoleEntries();

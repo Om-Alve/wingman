@@ -10,6 +10,7 @@ import {
   FIXTURE_CUES,
   FIXTURE_DEBRIEF,
   fixtureRadar,
+  type IfAsked,
   normalizeHandle,
   RECENT_CONVERSATIONS_MAX,
   type ResearchStatus,
@@ -208,15 +209,38 @@ const slug = (name: string) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 
+// Four prepared answers fill two pages. A brief with no goal gets one, as the model writes fewer
+// when it knows less of what the wearer wants.
+export const FIXTURE_IF_ASKED: readonly IfAsked[] = [
+  {
+    question: "What retention do you have, not just users?",
+    answer: "I have weekly users, not retention yet. Which number would you want to see?",
+  },
+  {
+    question: "Why would TON care about glasses?",
+    answer: "My G2 plugin runs on Telegram, the surface you called next for wearables.",
+  },
+  {
+    question: "Who else is on the team?",
+    answer: "Right now it is me. What would you need to see from a solo founder?",
+  },
+  {
+    question: "Is this a token project?",
+    answer: "No. It is a Mini App with 1,200 weekly users, and the glasses build on it.",
+  },
+];
+
 function briefFor(text: string, request: BriefRequest): Brief {
+  const ifAsked = FIXTURE_IF_ASKED.slice(0, request.goal === "" ? 1 : FIXTURE_IF_ASKED.length);
   if (/\belena\b/i.test(text)) {
-    return request.goal === "" ? { ...FIXTURE_BRIEF, goal: "" } : FIXTURE_BRIEF;
+    return { ...FIXTURE_BRIEF, goal: request.goal === "" ? "" : FIXTURE_BRIEF.goal, ifAsked };
   }
   return {
     ...FIXTURE_BRIEF,
     id: `brief-${slug(request.name) || "person"}`,
     person: { ...FIXTURE_BRIEF.person, name: request.name, company: request.company },
     goal: request.goal,
+    ifAsked,
   };
 }
 

@@ -86,6 +86,7 @@ export const FIXTURE_BRIEF: Brief = {
   ],
   coverage: "rich",
   createdAt: "2026-11-26T09:30:00.000Z",
+  ifAsked: [],
 };
 
 export const FIXTURE_CUES: readonly [Cue, Cue, Cue] = [
