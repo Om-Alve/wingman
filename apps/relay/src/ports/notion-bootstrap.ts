@@ -23,6 +23,8 @@ const CreatedSchema = z.object({ id: z.string() });
 
 const DataSourceRefSchema = z.object({ id: z.string() });
 
+const DataSourceSchema = z.object({ properties: z.record(z.string(), z.unknown()) });
+
 const DatabaseSchema = z.object({
   id: z.string(),
   data_sources: z.tuple([DataSourceRefSchema], DataSourceRefSchema),
@@ -49,6 +51,9 @@ export const PEOPLE_PROPERTIES = {
   LinkedIn: { url: {} },
   "Last Met": { date: {} },
   Notes: RICH_TEXT,
+  // The wearer types these in Notion. The relay never writes them.
+  Role: RICH_TEXT,
+  Email: { email: {} },
 };
 
 function databaseIds(response: unknown): NotionDatabaseIds {
@@ -84,9 +89,30 @@ export async function bootstrapNotion(
     return page.data.id;
   }
 
-  async function database(title: string, properties: object): Promise<NotionDatabaseIds> {
+  // A database made by an earlier version gets the properties added since, and keeps its own.
+  async function addMissing(title: string, dataSourceId: string, properties: object) {
+    const current = DataSourceSchema.safeParse(await client.get(`/data_sources/${dataSourceId}`));
+    if (!current.success) throw new Error("Notion: 200 with an unexpected data source");
+    const missing = Object.entries(properties).filter(
+      ([name]) => !(name in current.data.properties),
+    );
+    if (missing.length === 0) return;
+    await client.patch(`/data_sources/${dataSourceId}`, {
+      properties: Object.fromEntries(missing),
+    });
+    created.push(`${title} properties ${missing.map(([name]) => name).join(" and ")}`);
+  }
+
+  async function database(
+    title: string,
+    properties: Record<string, object>,
+  ): Promise<NotionDatabaseIds> {
     const existing = named("child_database", title);
-    if (existing !== undefined) return databaseIds(await client.get(`/databases/${existing.id}`));
+    if (existing !== undefined) {
+      const ids = databaseIds(await client.get(`/databases/${existing.id}`));
+      await addMissing(title, ids.dataSourceId, properties);
+      return ids;
+    }
     const ids = databaseIds(
       await client.post("/databases", {
         parent: { type: "page_id", page_id: parentPageId },

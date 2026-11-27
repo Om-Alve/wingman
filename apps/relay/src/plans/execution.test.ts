@@ -123,6 +123,7 @@ describe("execute a follow-up", () => {
         company: "TonX",
         telegramHandle: "elena_tonx",
         notes: [NOTE],
+        conversationPageIds: [],
       },
     ]);
     expect(calendar.events).toEqual([
@@ -203,6 +204,7 @@ describe("NOTION_SAVE_CONTACT", () => {
         company: "TonX",
         telegramHandle: "elena_tonx",
         notes: [NOTE],
+        conversationPageIds: [],
       },
     ]);
     expect(elena()).toEqual({ ...ELENA, notionPageId: "notion_elena", note: NOTE });
@@ -438,6 +440,7 @@ describe("debrief plans", () => {
         linkedinUrl: "https://www.linkedin.com/in/tim",
         lastMetIso: "2026-11-26T01:30:00+04:00",
         notes: ["Nov 26: Tim asked for the StudyLoop link."],
+        conversationPageIds: ["conversation_1"],
       },
     ]);
     expect(crm.lessons).toEqual(["Nov 26 (Tim Cook): Name the decider early."]);
@@ -534,11 +537,17 @@ describe("debrief plans", () => {
       linkedinUrl: null,
       lastMetIso: "2026-11-20T10:00:00+04:00",
       note: "Met at WWDC.",
+      conversationPageId: "conversation_0",
     });
     await debriefExecution().execute(UID, PLAN.id, ["update_person"]);
     expect(crm.people.map((person) => [person.pageId, person.notes])).toEqual([
       ["person_1", ["Nov 20: Met at WWDC.", "Nov 26: Tim asked for the StudyLoop link."]],
     ]);
+  });
+
+  test("a person written without its conversation links no page", async () => {
+    await debriefExecution().execute(UID, PLAN.id, ["update_person"]);
+    expect(crm.people.map((person) => person.conversationPageIds)).toEqual([[]]);
   });
 
   test("linkedinUrlOf takes the first LinkedIn profile among the sources", () => {

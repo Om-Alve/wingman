@@ -6,12 +6,20 @@ const PAGE_SIZE = 100;
 
 /** @typedef {{ id: string; url: string; title: string; properties: Record<string, NotionProperty> }} NotionPage */
 /** @typedef {{ type: string; title?: Array<{ plain_text: string }>; rich_text?: Array<{ plain_text: string }>; select?: { name: string } | null }} NotionProperty */
-/** @typedef {{ id: string; type: string; text: string }} NotionLine */
+/** @typedef {{ id: string; type: string; text: string; mentions: string[] }} NotionLine */
+/** @typedef {{ plain_text: string; type?: string; mention?: { type?: string; page?: { id: string } } }} NotionText */
 /** @typedef {{ speaker: number; text: string; afterFrames: number; turnEnd: boolean }} ScriptedSegment */
 /** @typedef {(url: string, init: { method: string; headers: Record<string, string>; body?: string }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>} NotionFetch */
 
 /** @param {Array<{ plain_text: string }> | undefined} parts */
 const plain = (parts) => (parts ?? []).map((part) => part.plain_text).join("");
+
+/**
+ * The ids of the pages a rich text mentions.
+ * @param {NotionText[] | undefined} parts
+ */
+const mentionedPages = (parts) =>
+  (parts ?? []).flatMap((part) => (part.mention?.page === undefined ? [] : [part.mention.page.id]));
 
 /**
  * The plain text of a title, rich text, or select property.
@@ -106,7 +114,13 @@ export function createNotionReader({
         if (cursor !== null) query.set("start_cursor", cursor);
         const list = await send("GET", `/blocks/${pageId}/children?${query}`);
         for (const block of list.results) {
-          lines.push({ id: block.id, type: block.type, text: plain(block[block.type]?.rich_text) });
+          const parts = block[block.type]?.rich_text;
+          lines.push({
+            id: block.id,
+            type: block.type,
+            text: plain(parts),
+            mentions: mentionedPages(parts),
+          });
         }
         cursor = list.has_more ? list.next_cursor : null;
       } while (cursor !== null);

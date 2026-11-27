@@ -1,6 +1,6 @@
 import type { Outcome } from "@backchannel/shared";
 import { z } from "zod";
-import { formatPlaybookLine } from "../playbook";
+import { formatPlaybookLine, shortDate } from "../playbook";
 import type {
   CoachWrites,
   ConversationTurn,
@@ -34,10 +34,15 @@ export const CONVERSATION_MAX_BLOCKS = 300;
 
 export type RichText = Array<{ type: "text"; text: { content: string } }>;
 
+type PageMention = { type: "mention"; mention: { type: "page"; page: { id: string } } };
+
 export type BlockRequest =
   | { type: "heading_2"; heading_2: { rich_text: RichText } }
   | { type: "paragraph"; paragraph: { rich_text: RichText } }
-  | { type: "bulleted_list_item"; bulleted_list_item: { rich_text: RichText } };
+  | {
+      type: "bulleted_list_item";
+      bulleted_list_item: { rich_text: Array<RichText[number] | PageMention> };
+    };
 
 const OUTCOME_OPTIONS: Record<Outcome, string> = {
   achieved: "Achieved",
@@ -92,6 +97,19 @@ const bullet = (text: string): BlockRequest => ({
   type: "bulleted_list_item",
   bulleted_list_item: { rich_text: richText(text) },
 });
+
+// The person's page lists each saved conversation as a dated link to its page.
+export function conversationLink(lastMetIso: string, conversationPageId: string): BlockRequest {
+  return {
+    type: "bulleted_list_item",
+    bulleted_list_item: {
+      rich_text: [
+        { type: "text", text: { content: `${shortDate(lastMetIso)}: ` } },
+        { type: "mention", mention: { type: "page", page: { id: conversationPageId } } },
+      ],
+    },
+  };
+}
 
 function section(title: string, blocks: BlockRequest[]): BlockRequest[] {
   return blocks.length === 0 ? [] : [heading(title), ...blocks];
@@ -183,6 +201,14 @@ export function createNotionCrm(options: NotionCrmOptions): CoachWrites {
     };
   }
 
+  async function linkConversation(
+    { lastMetIso, conversationPageId }: UpsertPersonInput,
+    page: SavedPage,
+  ) {
+    if (conversationPageId === null) return;
+    await appendChildren(page.pageId, [conversationLink(lastMetIso, conversationPageId)]);
+  }
+
   return {
     async saveConversation(input) {
       const [first = [], ...rest] = batches(
@@ -219,14 +245,18 @@ export function createNotionCrm(options: NotionCrmOptions): CoachWrites {
         await client.patch(`/pages/${existing.id}`, {
           properties: personProperties(input, appendNote(notes, line)),
         });
-        return { pageId: existing.id, url: existing.url ?? null };
+        const page = { pageId: existing.id, url: existing.url ?? null };
+        await linkConversation(input, page);
+        return page;
       }
-      return savedPage(
+      const page = savedPage(
         await client.post("/pages", {
           parent: { type: "data_source_id", data_source_id: peopleDataSourceId },
           properties: { Name: title(name), ...personProperties(input, appendNote("", line)) },
         }),
       );
+      await linkConversation(input, page);
+      return page;
     },
 
     async addLessons({ lessons, dateIso, about }) {

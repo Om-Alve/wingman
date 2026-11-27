@@ -40,6 +40,14 @@ const child = (id: string, type: "child_page" | "child_database", title: string)
   [type]: { title },
 });
 
+const dataSource = (names: readonly string[]) => ({
+  object: "data_source",
+  properties: Object.fromEntries(names.map((name) => [name, { id: name, name }])),
+});
+
+const CONVERSATIONS_NOW = ["Name", "Person", "Company", "Goal", "Outcome", "Date", "Minutes"];
+const PEOPLE_BEFORE = ["Name", "Company", "Headline", "LinkedIn", "Last Met", "Notes"];
+
 const database = (id: string, dataSourceId: string) => ({
   object: "database",
   id,
@@ -128,6 +136,8 @@ describe("bootstrapNotion", () => {
               LinkedIn: { url: {} },
               "Last Met": { date: {} },
               Notes: { rich_text: {} },
+              Role: { rich_text: {} },
+              Email: { email: {} },
             },
           },
         },
@@ -146,7 +156,9 @@ describe("bootstrapNotion", () => {
         ]),
       ],
       "GET /databases/conv-db": [database("conv-db", "conv-ds")],
+      "GET /data_sources/conv-ds": [dataSource(CONVERSATIONS_NOW)],
       "GET /databases/people-db": [database("people-db", "people-ds")],
+      "GET /data_sources/people-ds": [dataSource([...PEOPLE_BEFORE, "Role", "Email"])],
     });
     const result = await bootstrapNotion(client, PARENT);
     expect(result.created).toEqual([]);
@@ -160,8 +172,34 @@ describe("bootstrapNotion", () => {
     expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([
       `GET ${CHILDREN}`,
       "GET /databases/conv-db",
+      "GET /data_sources/conv-ds",
       "GET /databases/people-db",
+      "GET /data_sources/people-ds",
     ]);
+  });
+
+  test("a People database from before Role and Email gets only those two added", async () => {
+    const { calls, client } = scripted({
+      [`GET ${CHILDREN}`]: [
+        list([
+          child("playbook-1", "child_page", "Playbook"),
+          child("conv-db", "child_database", "Conversations"),
+          child("people-db", "child_database", "People"),
+        ]),
+      ],
+      "GET /databases/conv-db": [database("conv-db", "conv-ds")],
+      "GET /data_sources/conv-ds": [dataSource(CONVERSATIONS_NOW)],
+      "GET /databases/people-db": [database("people-db", "people-ds")],
+      "GET /data_sources/people-ds": [dataSource([...PEOPLE_BEFORE, "Birthday"])],
+      "PATCH /data_sources/people-ds": [{ object: "data_source" }],
+    });
+    const result = await bootstrapNotion(client, PARENT);
+    expect(result.created).toEqual(["People properties Role and Email"]);
+    expect(calls.at(-1)).toEqual({
+      method: "PATCH",
+      path: "/data_sources/people-ds",
+      body: { properties: { Role: { rich_text: {} }, Email: { email: {} } } },
+    });
   });
 
   test("a page titled differently does not count as the playbook", async () => {
@@ -175,7 +213,9 @@ describe("bootstrapNotion", () => {
       ],
       "POST /pages": [{ object: "page", id: "playbook-2" }],
       "GET /databases/conv-db": [database("conv-db", "conv-ds")],
+      "GET /data_sources/conv-ds": [dataSource(CONVERSATIONS_NOW)],
       "GET /databases/people-db": [database("people-db", "people-ds")],
+      "GET /data_sources/people-ds": [dataSource([...PEOPLE_BEFORE, "Role", "Email"])],
     });
     const result = await bootstrapNotion(client, PARENT);
     expect(result.created).toEqual(["Playbook"]);

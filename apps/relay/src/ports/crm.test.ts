@@ -31,8 +31,15 @@ describe("fake CRM", () => {
         company: "TonX Labs",
         telegramHandle: "elena_tonx",
         notes: ["send her our deck", "coffee Thursday"],
+        conversationPageIds: [],
       },
-      { pageId: "person_2", name: "Maya Patel", company: "Even", notes: ["demo"] },
+      {
+        pageId: "person_2",
+        name: "Maya Patel",
+        company: "Even",
+        notes: ["demo"],
+        conversationPageIds: [],
+      },
     ]);
   });
 

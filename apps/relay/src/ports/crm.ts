@@ -30,6 +30,9 @@ export type UpsertPersonInput = {
   linkedinUrl: string | null;
   lastMetIso: string;
   note: string;
+  // The conversation page this debrief saved, linked from the person's page. Null when the
+  // wearer switched that write off.
+  conversationPageId: string | null;
 };
 
 export type AddLessonsInput = { lessons: string[]; dateIso: string; about: string };
@@ -54,6 +57,7 @@ export type CrmPerson = {
   linkedinUrl?: string | null;
   lastMetIso?: string;
   notes: string[];
+  conversationPageIds: string[];
 };
 
 export type CrmConversation = SaveConversationInput & { pageId: string };
@@ -86,7 +90,14 @@ export function createFakeCrm(): FakeCrm {
         return { pageId: existing.pageId };
       }
       const pageId = existingPageId ?? `person_${++createdPeople}`;
-      people.push({ pageId, name, company, telegramHandle, notes: [note] });
+      people.push({
+        pageId,
+        name,
+        company,
+        telegramHandle,
+        notes: [note],
+        conversationPageIds: [],
+      });
       return { pageId };
     },
 
@@ -96,8 +107,10 @@ export function createFakeCrm(): FakeCrm {
       return { pageId, url: null };
     },
 
-    async upsertPerson({ name, company, headline, linkedinUrl, lastMetIso, note }) {
+    async upsertPerson(input) {
+      const { name, company, headline, linkedinUrl, lastMetIso, note, conversationPageId } = input;
       const line = noteLine(lastMetIso, note);
+      const linked = conversationPageId === null ? [] : [conversationPageId];
       const existing = people.find(
         (person) => person.name === name && (company === "" || person.company === company),
       );
@@ -105,10 +118,20 @@ export function createFakeCrm(): FakeCrm {
         Object.assign(existing, { headline, linkedinUrl, lastMetIso });
         if (company !== "") existing.company = company;
         existing.notes.push(line);
+        existing.conversationPageIds.push(...linked);
         return { pageId: existing.pageId, url: null };
       }
       const pageId = `person_${++createdPeople}`;
-      people.push({ pageId, name, company, headline, linkedinUrl, lastMetIso, notes: [line] });
+      people.push({
+        pageId,
+        name,
+        company,
+        headline,
+        linkedinUrl,
+        lastMetIso,
+        notes: [line],
+        conversationPageIds: linked,
+      });
       return { pageId, url: null };
     },
 

@@ -88,13 +88,30 @@ describe("createNotionReader", () => {
                 type: "paragraph",
                 paragraph: { rich_text: [{ plain_text: "Me: Hi." }] },
               },
+              {
+                id: "b2",
+                type: "bulleted_list_item",
+                bulleted_list_item: {
+                  rich_text: [
+                    { type: "text", plain_text: "Nov 27: " },
+                    {
+                      type: "mention",
+                      plain_text: "[test] Satya",
+                      mention: { page: { id: "p1" } },
+                    },
+                  ],
+                },
+              },
             ];
         return { ok: true, status: 200, json: async () => ({ results, has_more: false }) };
       },
     });
     const pages = await reader.prefixedPages("conversations", "[test] ");
     expect(pages.map((page) => page.title)).toEqual(["[test] Satya"]);
-    expect(await reader.lines("p1")).toEqual([{ id: "b1", type: "paragraph", text: "Me: Hi." }]);
+    expect(await reader.lines("p1")).toEqual([
+      { id: "b1", type: "paragraph", text: "Me: Hi.", mentions: [] },
+      { id: "b2", type: "bulleted_list_item", text: "Nov 27: [test] Satya", mentions: ["p1"] },
+    ]);
     await expect(reader.lines("p2")).rejects.toThrow("the walk does not read page p2");
     expect(sent).toEqual([
       'POST /data_sources/conv-ds/query {"filter":{"property":"Name","title":{"starts_with":"[test] "}},"page_size":100}',

@@ -8,7 +8,7 @@ import type {
 import { LINKEDIN_PROFILE } from "../briefs/service";
 import type { DebriefService, PendingDebrief } from "../debrief/service";
 import type { CalendarPort } from "../ports/calendar";
-import type { CrmPort } from "../ports/crm";
+import type { CrmPort, SavedPage } from "../ports/crm";
 import type { ProfilePort } from "../ports/research";
 import type { TelegramPort } from "../ports/telegram";
 import type { ContactStore } from "../stores/contacts";
@@ -103,7 +103,7 @@ export function createPlanExecution(deps: PlanExecutionDeps): PlanExecution {
   const { plans, contacts, telegram, crm, calendar, now, timeZone, refreshRadar } = deps;
   const { debriefs, profile, conversations } = deps;
   // The Notion page each debrief plan saved, until the plan finishes.
-  const savedPages = new Map<string, string | null>();
+  const savedPages = new Map<string, SavedPage>();
 
   // A debrief's writes need the transcript and the brief, which only the pending debrief holds.
   async function withDebrief(
@@ -156,7 +156,7 @@ export function createPlanExecution(deps: PlanExecutionDeps): PlanExecution {
 
     NOTION_SAVE_CONVERSATION: (context, { title }) =>
       withDebrief(context, async ({ brief, goal, debrief, minutes, turns }) => {
-        const { url } = await crm.saveConversation({
+        const page = await crm.saveConversation({
           title,
           person: brief?.person.name ?? "",
           company: brief?.person.company ?? "",
@@ -167,7 +167,7 @@ export function createPlanExecution(deps: PlanExecutionDeps): PlanExecution {
           debrief,
           turns,
         });
-        savedPages.set(context.planId, url);
+        savedPages.set(context.planId, page);
         return OK;
       }),
 
@@ -180,6 +180,7 @@ export function createPlanExecution(deps: PlanExecutionDeps): PlanExecution {
           linkedinUrl: linkedinUrlOf(brief),
           lastMetIso: zonedIso(now(), timeZone),
           note: debrief.recap,
+          conversationPageId: savedPages.get(context.planId)?.pageId ?? null,
         });
         return OK;
       }),
@@ -247,7 +248,7 @@ export function createPlanExecution(deps: PlanExecutionDeps): PlanExecution {
           atIso: pending.startedAt.toISOString(),
           minutes: pending.minutes,
           debrief: pending.debrief,
-          notionUrl: savedPages.get(plan.id) ?? null,
+          notionUrl: savedPages.get(plan.id)?.url ?? null,
         });
       }
       savedPages.delete(plan.id);

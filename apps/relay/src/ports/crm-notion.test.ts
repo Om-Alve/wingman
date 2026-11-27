@@ -56,6 +56,7 @@ const ALLOWED_PATHS = [
   `/data_sources/${PEOPLE}/query`,
   `/blocks/${PAGE}/children`,
   `/blocks/${PLAYBOOK}/children`,
+  `/blocks/${PERSON}/children`,
 ];
 
 beforeEach(() => {
@@ -249,6 +250,7 @@ describe("upsertPerson", () => {
     linkedinUrl: "https://www.linkedin.com/in/tim",
     lastMetIso: "2026-11-26T10:00:00+04:00",
     note: "Asked for the StudyLoop link.",
+    conversationPageId: null,
   };
 
   const QUERY = {
@@ -347,6 +349,38 @@ describe("upsertPerson", () => {
     ]);
   });
 
+  test("the saved conversation is linked from the person's page as a dated mention", async () => {
+    answers = [{ results: [] }, { id: PERSON, url: null }, { results: [] }];
+    await crm().upsertPerson({ ...INPUT, conversationPageId: PAGE });
+    expect(sent[2]).toEqual({
+      method: "PATCH",
+      path: `/blocks/${PERSON}/children`,
+      body: {
+        children: [
+          {
+            type: "bulleted_list_item",
+            bulleted_list_item: {
+              rich_text: [
+                { type: "text", text: { content: "Nov 26: " } },
+                { type: "mention", mention: { type: "page", page: { id: PAGE } } },
+              ],
+            },
+          },
+        ],
+      },
+    });
+  });
+
+  test("a person found again gets the new conversation linked below the earlier ones", async () => {
+    answers = [{ results: [{ id: PERSON, properties: {} }] }, { id: PERSON }, { results: [] }];
+    await crm().upsertPerson({ ...INPUT, conversationPageId: PAGE });
+    expect(sent.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      `POST /data_sources/${PEOPLE}/query`,
+      `PATCH /pages/${PERSON}`,
+      `PATCH /blocks/${PERSON}/children`,
+    ]);
+  });
+
   test("appendNote drops the oldest lines to stay within one rich text item", () => {
     const old = Array.from({ length: 30 }, (_, index) => `Nov ${index}: ${"n".repeat(90)}`);
     const notes = appendNote(old.join("\n"), "Nov 26: newest");
@@ -407,6 +441,7 @@ describe("test prefix", () => {
       linkedinUrl: null,
       lastMetIso: "2026-11-26T10:00:00+04:00",
       note: "Asked for the link.",
+      conversationPageId: null,
     });
     await writes.addLessons({
       lessons: ["Name the decider early."],
@@ -488,6 +523,7 @@ describe("errors and reach", () => {
       linkedinUrl: null,
       lastMetIso: "2026-11-26",
       note: "n",
+      conversationPageId: null,
     });
     await writes.upsertPerson({
       name: "Ada",
@@ -496,6 +532,7 @@ describe("errors and reach", () => {
       linkedinUrl: null,
       lastMetIso: "2026-11-26",
       note: "n",
+      conversationPageId: null,
     });
     await writes.addLessons({ lessons: ["l"], dateIso: "2026-11-26", about: "Ada" });
     expect(sent.length).toBe(8);

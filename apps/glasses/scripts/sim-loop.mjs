@@ -1046,6 +1046,15 @@ try {
       people.length === 1 && person?.title === `${PREFIX}${PERSON}`,
       `${people.length} pages; ${person?.title ?? "none"}`,
     );
+    const personLines = person === undefined ? [] : await notion.lines(person.id);
+    const links = personLines.filter(
+      (line) => conversation !== undefined && line.mentions.includes(conversation.id),
+    );
+    check(
+      "09 the person page links the conversation page on a dated line",
+      links.length === 1 && /^[A-Z][a-z]{2} \d{1,2}: /.test(links[0]?.text ?? ""),
+      personLines.map((line) => line.text).join(" | ") || "no lines",
+    );
     const written = (await testLines(PREFIX)).filter((line) =>
       line.text.includes(`(${PREFIX}${PERSON})`),
     );
