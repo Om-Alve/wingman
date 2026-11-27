@@ -8,25 +8,25 @@ Created Nov 27, 2026 to coordinate the post-prototype improvements into conflict
 
 Tasks are scheduled into waves so no two concurrent agents edit the same files. Each agent runs in its own isolated git worktree on Azure Opus 5.5 (`opencode` / `azure/claude-opus-5-5`) with the `poteto-mode` skill enabled.
 
-### Wave 1 — Parallel Now (Disjoint File Ownership)
+### Wave 1 — Completed & Merged to `main`
 
-| ID | Task | Goal & Fix | Owned Files (No Overlap) | Status |
+| ID | Task | Goal & Outcome | Owned Files | Status |
 | --- | --- | --- | --- | --- |
-| **W1-A** | **Groq Fast LLM (`qwen/qwen3.8-27b`)** | Add Groq provider support (`GROQ_API_KEY`, Bearer auth in `llm-openai.ts`, `qwen/qwen3.8-27b` reasoning/thinking config) and benchmark latency + cue quality against `luna-hermes` / Claude. | `apps/relay/src/config.ts`, `apps/relay/src/ports/llm-openai.ts`, `apps/relay/src/ports/adapters.ts` (+ tests & benchmark notes) | **Running** |
-| **W1-B** | **WebView Silent Brief Pre-Staging** | Add a sentence/person input form in the Even Realities phone WebView (`apps/glasses/index.html`) to silently pre-stage a brief ahead of time, display the resolved identity line in the WebView, and expose staged briefs on the glasses Home screen for instant tap-to-open with zero voice trigger and zero wait. | `apps/glasses/*`, `packages/shared/src/protocol.ts`, `packages/shared/src/radar.ts`, `apps/relay/src/ws/session.ts`, `apps/relay/src/radar.ts`, `apps/relay/src/stores/briefs.ts` (+ tests) | **Running** |
-| **W1-C** | **3–5 Word Glanceable Memory Cues** | Replace full 110-char teleprompter sentences with ultra-short **3–5 word memory cues** (e.g., `Cite 40ms p95 proof`, `Pivot -> warm intro ask`) so the wearer never loses eye contact and cues stay usable even 1–2 s into a reply. Update cue prompt, validation, repeat/echo thresholds, and unit tests. | `packages/shared/src/coach.ts`, `apps/relay/src/ports/cue.ts`, `apps/relay/src/live/cues.ts`, `apps/relay/src/live/attribution.ts` (+ tests) | **Running** |
+| **W1-A** | **Groq Fast LLM (`qwen/qwen3.8-27b`)** | Added `azure` / `groq` dialects with Bearer auth, `GROQ_API_KEY` / `GROQ_MODEL` / `GROQ_REASONING_EFFORT` (`none`, `reasoning_format: "hidden"`), and `LLM_CUE_PROVIDER=groq` / `LLM_BRIEF_PROVIDER=groq`. Benchmarked **257 ms median** (579 ms p95, **5.7× faster** than `luna-hermes`) and **708–1,479 ms** for briefs; kept `luna-hermes` default for ungrounded cues because `qwen/qwen3.8-27b` fabricated unsupported experience on 4/10 honesty runs. | `apps/relay/src/config.ts`, `apps/relay/src/ports/llm-openai.ts`, `apps/relay/src/ports/adapters.ts` | **Done** |
+| **W1-B** | **WebView Silent Brief Pre-Staging** | Added `stage_brief` / `stage_progress` / `brief_staged` / `stage_failed` protocol messages, "Prepare a brief" sentence form + Ready briefs identity-line list in `apps/glasses/index.html`, `Ready: <Name>` instant-open items on the glasses Home screen, and `sim:stage` simulator walk. | `apps/glasses/*`, `packages/shared/src/protocol.ts`, `packages/shared/src/radar.ts`, `apps/relay/src/ws/session.ts`, `apps/relay/src/radar.ts`, `apps/relay/src/stores/briefs.ts` | **Done** |
+| **W1-C** | **3–5 Word Glanceable Memory Cues** | Added `MEMORY_CUE_WORDS` (3–5), hard caps (`MEMORY_CUE_MAX_WORDS = 6`, `MEMORY_CUE_MAX_CHARS = 48`), telegraphic cue prompts, `memoryCue()` shortening, and key-word repeat/echo checks (including `saidCue` in `apps/glasses/src/app/words.ts`). | `packages/shared/src/coach.ts`, `apps/relay/src/ports/cue.ts`, `apps/relay/src/live/cues.ts`, `apps/relay/src/live/attribution.ts`, `apps/glasses/src/app/words.ts` | **Done** |
 
-### Wave 2 — Queued (Starts After Wave 1 Merges to `main`)
+### Wave 2 — Completed & Merged to `main`
 
-| ID | Task | Goal & Fix | Depends On | Primary Files |
-| --- | --- | --- | --- | --- |
-| **W2-A** | **Large Prepared-Answer Bank + Decision Model Selector** | Generate a much larger bank of concise 3–5 word prepared memory cues per brief (e.g., 10–15 covering likely questions, objections, openings, and follow-up probes) and have the decision model (`Decision-1.1`) select the best prepared answer or `none` — eliminating live generation latency on most turns. Includes fixing the gym `onPlan` reporting hook (`docs/handoff.md` item 1) and calibrating match thresholds to minimize false positives. | **W1-C** (3–5 word cue format), benefits from **W1-A** (Groq speed) | `packages/shared/src/coach.ts`, `apps/relay/src/briefs/draft.ts`, `apps/relay/src/briefs/prompt.ts`, `apps/relay/src/briefs/service.ts`, `apps/relay/src/ports/decider-microsoft.ts`, `apps/relay/src/live/decider.ts`, `apps/relay/src/live/service.ts`, `apps/relay/src/gym/coach.ts` |
+| ID | Task | Goal & Outcome | Depends On | Primary Files | Status |
+| --- | --- | --- | --- | --- | --- |
+| **W2-A** | **Large Prepared-Answer Bank + Decision Model Selector** | Expanded briefs to up to **12 grounded 3–5 word memory-cue answers** (3 each for hard questions, objections, probes, ask openings). Passing `question + answer` to `Decision-1.1` at threshold `0.8` improved hits from **8 → 15** on the 121-turn bank eval at **342 ms median latency** (p90 372 ms) with zero cue-LLM calls. Fixed grounding to include the wearer's goal (drops fell 24/270 → 7/270), batched grounding 4-at-a-time (~2 s), and added `onPlan` for accurate gym plan tracking. | **W1-C** | `packages/shared/src/coach.ts`, `apps/relay/src/briefs/*`, `apps/relay/src/ports/decider-microsoft.ts`, `apps/relay/src/ports/grounding.ts`, `apps/relay/src/live/decider.ts`, `apps/relay/src/live/service.ts`, `apps/relay/src/gym/coach.ts` | **Done** |
 
-### Wave 3 — Queued (Starts After Wave 2 Merges to `main`)
+### Wave 3 — Completed & Merged to `main`
 
-| ID | Task | Goal & Fix | Depends On | Primary Files |
-| --- | --- | --- | --- | --- |
-| **W3-A** | **Pre-Endpointing Generation (Interim Speculation)** | Start matching prepared answers and/or speculatively drafting memory cues **before** STT endpointing finishes (using stable interim transcripts and early turn-completion detection), cancelling/replacing cleanly if the speaker continues, so cues land right as the other person stops speaking (<500 ms post-turn). | **W2-A** (decider selector & `live/service.ts`), **W1-A** (Groq low-latency inference) | `apps/relay/src/live/service.ts`, `apps/relay/src/live/conversation.ts`, `apps/relay/src/ports/stt-deepgram.ts`, `apps/relay/src/live/lens.ts` |
+| ID | Task | Goal & Outcome | Depends On | Primary Files | Status |
+| --- | --- | --- | --- | --- | --- |
+| **W3-A** | **Pre-Endpointing Generation (Interim Speculation)** | Starts `Decision-1.1` + prepared-bank matching (and early 3–5 word cue drafting when needed) before STT endpointing finishes (4+ words on punctuation or 400 ms stability hold, capped at 2 runs/turn, skipped when wearer speaks), releasing at turn end with strict staleness checks (**0 ms post-endpoint** when early match lands). Default on (`LIVE_PRE_ENDPOINT=1`). Also fixed an existing `UtteranceEnd` lens-wait bug uncovered by the 600-sequence `lens-property.test.ts`. | **W2-A**, **W1-A** | `apps/relay/src/live/pre-endpoint.ts`, `apps/relay/src/live/pre-endpoint.test.ts`, `apps/relay/src/live/service.ts`, `apps/relay/src/live/lens-property.test.ts`, `apps/relay/src/config.ts` | **Done** |
 
 ---
 
