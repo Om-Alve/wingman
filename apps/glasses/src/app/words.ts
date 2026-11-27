@@ -1,3 +1,5 @@
+import { MEMORY_CUE_MAX_WORDS } from "@backchannel/shared";
+
 // A copy of the relay's apps/relay/src/live/words.ts, so the lens decides that the wearer said a
 // cue by the same rule the relay uses to decide that a turn was the wearer's.
 const FILLER_WORDS = new Set([
@@ -121,12 +123,30 @@ function contentWords(text: string): Set<string> {
 export const SAID_SHARE = 0.6;
 // Fewer content words than this is a short turn, such as "Sure." or "Good one, let me think."
 export const SAID_MIN_WORDS = 4;
+const CUE_ECHO_KEY_WORDS = 3;
 
-// The wearer reading the cue aloud, even through recognition errors: most of what they said is
-// in the cue.
+const CUE_VERBS = contentWords(
+  "acknowledge admit answer bring cite compare concede flag highlight keep link make mention name note offer pivot probe push raise say share slow stress thank tie",
+);
+
+function cueKeyWords(text: string): Set<string> {
+  return new Set([...contentWords(text)].filter((word) => !CUE_VERBS.has(word)));
+}
+
+function carriesCue(words: ReadonlySet<string>, cue: string): boolean {
+  if (cue.split(" ").length > MEMORY_CUE_MAX_WORDS) return false;
+  const keys = cueKeyWords(cue);
+  return keys.size >= CUE_ECHO_KEY_WORDS && [...keys].every((word) => words.has(word));
+}
+
+// The wearer reading the cue aloud, even through recognition errors, or working a short memory
+// cue's key words into their own sentence.
 export function saidCue(spoken: string, cue: string): boolean {
   const words = contentWords(spoken);
   if (words.size < SAID_MIN_WORDS) return false;
   const cueWords = contentWords(cue);
-  return [...words].filter((word) => cueWords.has(word)).length / words.size >= SAID_SHARE;
+  if ([...words].filter((word) => cueWords.has(word)).length / words.size >= SAID_SHARE) {
+    return true;
+  }
+  return carriesCue(words, cue);
 }
