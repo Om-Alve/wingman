@@ -629,6 +629,53 @@ describe("repeatOf", () => {
     expect(repeatOf(text, earlier.map(cue))?.of.text ?? null).toBe(repeated);
   });
 
+  test.each<[string, string, EarlierLine[], string | null]>([
+    [
+      "the same memory cue",
+      "Cite 40ms p95 proof",
+      [cue("Cite 40ms p95 proof")],
+      "Cite 40ms p95 proof",
+    ],
+    [
+      "a memory cue in new words",
+      "Cite p95 40ms latency",
+      [cue("Cite 40ms p95 proof")],
+      "Cite 40ms p95 proof",
+    ],
+    [
+      "a memory cue the wearer already said",
+      "Mention Stripe migration win",
+      [said("At Stripe I led the payments migration and it was a big win.")],
+      "At Stripe I led the payments migration and it was a big win.",
+    ],
+    [
+      "a one-word point the earlier cue already made",
+      "Make the internship ask",
+      [cue("Internship next summer?")],
+      "Internship next summer?",
+    ],
+    [
+      "two asks that share only the quarter",
+      "Ask their Q3 bottleneck",
+      [cue("Ask about Q3 budget")],
+      null,
+    ],
+    [
+      "two points that share only the company and the verb",
+      "Mention Stripe hiring freeze",
+      [cue("Mention Stripe migration win")],
+      null,
+    ],
+    [
+      "an ask that shares only the company with a point",
+      "Ask about Stripe roadmap",
+      [cue("Mention Stripe migration win")],
+      null,
+    ],
+  ])("memory cues: %s", (_label, text, earlier, repeated) => {
+    expect(repeatOf(text, earlier)?.of.text ?? null).toBe(repeated);
+  });
+
   test("names the first line repeated, where it came from, and the share of words it shares", () => {
     const earlier = [
       cue("Mention the replay demo."),

@@ -1,4 +1,4 @@
-import type { CueDraft, CueTrigger } from "../ports/cue";
+import { type CueDraft, type CueTrigger, cueKeyWords } from "../ports/cue";
 import { sharedWith } from "./words";
 
 // themVersion counts the turns that ended and might be the other person's, so a run can tell
@@ -61,10 +61,13 @@ export const IDLE: CueState = { kind: "idle" };
 
 export const COVERED: CueDraft = {
   kind: "steer",
-  text: "You have covered that. Listen, then follow up on their point.",
+  text: "Covered. Listen, follow their point",
 };
 
 const REPEAT_SHARE = 0.5;
+// A memory cue has two to four key words, so half of them can be one shared name, as with "Ask
+// about Stripe roadmap" after "Mention Stripe migration win". A repeat shares two.
+const REPEAT_KEY_WORDS = 2;
 
 const stay = (state: CueState): CueStep => ({ state, effects: [] });
 
@@ -84,11 +87,16 @@ function merge(a: CueTrigger, b: CueTrigger): CueTrigger {
   return a === "requested" || b === "requested" ? "requested" : "them_spoke";
 }
 
-// The first earlier line a cue says again, if any: half or more of its content words are in it.
+// The first earlier line a cue says again, if any: half or more of its content words are in it,
+// and two of its key words, or the only one either line has.
 export function repeatOf(text: string, earlier: readonly EarlierLine[]): Repeat | null {
+  const keys = cueKeyWords(text);
   for (const line of earlier) {
     const share = sharedWith(text, line.text);
-    if (share >= REPEAT_SHARE) return { of: line, share };
+    if (share < REPEAT_SHARE) continue;
+    const others = cueKeyWords(line.text);
+    const needed = Math.min(REPEAT_KEY_WORDS, keys.size, others.size);
+    if ([...keys].filter((word) => others.has(word)).length >= needed) return { of: line, share };
   }
   return null;
 }

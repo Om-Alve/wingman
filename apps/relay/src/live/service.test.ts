@@ -834,7 +834,7 @@ describe("live cues", () => {
       {
         id: "conv-2",
         kind: "steer",
-        text: "You have covered that. Listen, then follow up on their point.",
+        text: "Covered. Listen, follow their point",
       },
     ]);
   });

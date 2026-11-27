@@ -1,4 +1,5 @@
-import type { SpeakerRole } from "@backchannel/shared";
+import { MEMORY_CUE_MAX_WORDS, type SpeakerRole } from "@backchannel/shared";
+import { cueKeyWords } from "../ports/cue";
 import { contentWords, sharedWith } from "./words";
 
 export type Side = "me" | "them";
@@ -18,6 +19,7 @@ export type FinishedTurn = { text: string; role: SpeakerRole; voice: number | nu
 export const ECHO_SHARE = 0.6;
 // Fewer content words than this is a short turn, such as "Sure." or "Good one, let me think."
 export const SHORT_TURN_WORDS = 4;
+const CUE_ECHO_KEY_WORDS = 3;
 const VOTE_WINDOW = 4;
 const VOTES_TO_TRUST = 2;
 
@@ -44,10 +46,21 @@ export function trustedSide(voices: VoiceVotes, voice: number | null): Side | nu
   return null;
 }
 
-// The wearer reading a line the lens showed, even through recognition errors.
+// The wearer reading a line the lens showed, even through recognition errors, or saying a
+// memory cue's point in their own sentence.
 export function echoes(text: string, shown: readonly string[]): boolean {
-  if (contentWords(text).size < SHORT_TURN_WORDS) return false;
-  return shown.some((line) => sharedWith(text, line) >= ECHO_SHARE);
+  const words = contentWords(text);
+  if (words.size < SHORT_TURN_WORDS) return false;
+  return shown.some((line) => sharedWith(text, line) >= ECHO_SHARE || carriesCue(words, line));
+}
+
+// A turn carries a memory cue when it has every one of the cue's key words. A cue needs three of
+// them, since a cue that answers the other person often takes two of its words from them, and
+// they may well say those again.
+function carriesCue(words: ReadonlySet<string>, line: string): boolean {
+  if (line.split(" ").length > MEMORY_CUE_MAX_WORDS) return false;
+  const keys = cueKeyWords(line);
+  return keys.size >= CUE_ECHO_KEY_WORDS && [...keys].every((word) => words.has(word));
 }
 
 // What decides a finished turn before the cue model is asked, if anything does.

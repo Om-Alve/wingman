@@ -62,6 +62,32 @@ describe("echoes", () => {
       false,
     ],
     ["a short turn is never an echo", "Bursty traffic, right.", [BURSTY], false],
+    [
+      "a memory cue's point said in the wearer's own sentence",
+      "Honestly our p95 is 40ms, and the proof is on the dashboard.",
+      ["Cite 40ms p95 proof"],
+      true,
+    ],
+    [
+      "a memory cue's point among other shown lines",
+      "At Stripe I led the payments migration, and it was a real win for us.",
+      [OPENER, "Ask about Q3 budget", "Mention Stripe migration win"],
+      true,
+    ],
+    [
+      "a turn with only some of a memory cue's key words",
+      "Our p95 is something we watch closely across every region.",
+      ["Cite 40ms p95 proof"],
+      false,
+    ],
+    [
+      "a memory cue of two key words, which the other person may say again",
+      "Honestly the Q3 bottleneck for us is hiring senior engineers.",
+      ["Ask their Q3 bottleneck"],
+      false,
+    ],
+    ["a short generic reply to a memory cue", "Sounds good.", ["Cite 40ms p95 proof"], false],
+    ["a one-word reply to a memory cue", "Right.", ["Ask about Q3 budget"], false],
     ["nothing shown, nothing echoed", "Which team manages bursty traffic and retries?", [], false],
   ])("%s", (_label, text, shown, expected) => {
     expect(echoes(text, shown)).toBe(expected);
