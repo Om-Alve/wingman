@@ -1,6 +1,6 @@
 # Handoff
 
-Written Nov 27, 2026. The hackathon deadline is Nov 29. This document says what is on `main`, what was still in flight when it was written, and what is left, in order.
+Written Nov 27, 2026. The hackathon deadline is Nov 29. This document says what is on `main` and what is left, in order. All work has landed; nothing is running.
 
 ## What Backchannel is now
 
@@ -10,51 +10,44 @@ The badge scan, the Telegram bot, and the Mini App were removed on Nov 27. Notio
 
 ## State of `main`
 
-Head when this was written: `a909305` plus this document. `pnpm check` passes with 1,951 tests.
+Everything described here is on `main` and pushed. `pnpm check` passes with 2,029 tests.
 
 | Piece | State | How it was checked |
 | --- | --- | --- |
 | Brief with research, playbook, and prepared answers (`IF ASKED` pages) | Works | `sim:brief` on the simulator; `eval:brief` with real Exa and Opus |
 | Live lens states: `LISTENING`, `ANALYZING...`, `SAY THIS`, `GOOD - KEEP GOING`, `RECOVER - SAY THIS` | Works | `sim:live` |
 | Decision model (`Decision-1.1`) decides each turn: who spoke, kind, whether a line is needed, whether the talk turned against you, whether the ask was made | Works, on | `eval:decider`, `eval:attribution`, gym runs |
-| Prepared answer shown when a predicted question is asked | Works, but held back by the four-second gap between cues | `sim:loop` fails that one check on `main`; unit H1 fixes it |
+| Prepared answer shown when a predicted question is asked | Works, sent at once | `sim:loop` on `main`: the objection got its prepared answer 958 ms after the turn ended |
+| Four candidate changes to the coach (`speculate`, `avoid`, `need`, `opener`) | In the code, off by default, not yet scored | Unit tests and the worker's walks; turn on with `COACH_EXPERIMENTS` |
 | Debrief, preview with five-second undo, Notion writes | Works | `sim:loop` with real Notion, pages created and cleaned up |
 | Pairing | `pnpm --filter @backchannel/relay pair` prints a code for the plugin's form | Relay smoke test; never tried on a phone |
-| Simulation gym, closed loop | On `main`, without the decider switch | Baseline in `apps/relay/gym/history.tsv` |
+| Simulation gym, closed loop and replay | Works, with one known reporting defect (see remaining work, item 1) | A recorded replay run on `main`, three plays per scenario, in `apps/relay/gym/history.tsv` |
 | Anything on real glasses or a phone | Not done | |
 | Relay deployed anywhere | Not done | |
-
-## In flight when this was written
-
-Two worker agents were still running. Each works in its own git worktree and finishes with commits on its own branch. To land one: `git cherry-pick` its commits onto `main`, run `pnpm install && pnpm check`, run the walks below, push.
-
-| Unit | Branch, worktree | Delivers | State at 14:30 |
-| --- | --- | --- | --- |
-| H1 | `t3/implement-h1-unit`, `/Users/om/.t3/worktrees/backchannel/t3-2b29c5b5` | Prepared answers sent at once; match threshold 0.9; four candidate changes behind `COACH_EXPERIMENTS` switches (`speculate`, `avoid`, `need`, `opener`), all off by default | First of five commits made |
-| E2b | `t3/gym-runner`, `/Users/om/.t3/worktrees/backchannel/t3-a483cf5f` | The gym's decider switch and miss table brought onto `main`; a replay mode that plays fixed conversations so identical runs agree; real cached briefs; split turns | First of two commits made, replay mode written, measurement runs ahead |
-
-The section "Result of the in-flight units" at the end of this document is filled in when they land.
 
 ## Remaining work, in order
 
 ### 1. Score the four candidates and keep the winners
 
-This is the tuning the gym was built for. It needs both in-flight units on `main`.
+This is the tuning the gym was built for. The candidates and the replay gym are both on `main`. Two small things come first.
 
-- Add an option to `gym:run` that passes switch names into the live configuration (`LiveConfig.experiments`).
-- In replay mode, with the decider on and real briefs, run three times each: no switches, each switch alone, and all four together.
-- Keep a switch only if it beats no switches by more than the difference between identical runs, on the headline, with the paired interval excluding zero. Make winners the default and delete their switch. Delete losers and their code. One commit per decision. Log every attempt in `apps/relay/gym/history.tsv`.
+- Fix how the gym reads the coach's plan. The gym infers each turn's plan from what the coach announces just after the decision model answers. Since prepared answers landed, the coach also waits for the question matcher before acting, so the gym often reads too early. In the recorded run on `main`, 444 of 487 turns it counted as `fallback` or `quiet unsure who` had a decision the coach was sure of. The headline, answer rate, harmful rate, and timing come from the cues on the wire and are not affected. The plan counts and the miss reason "decider planned quiet, unsure who spoke" are wrong until this is fixed. The clean fix is a hook on the live service that reports the plan (`onPlan`, beside the existing `onOutcome`), read by `apps/relay/src/gym/coach.ts`.
+- Add an option to `gym:run` that passes switch names into the live configuration. The gym already hands a `LiveConfig` to the live service; the field is `experiments`, a set of names.
+- Then, in replay mode with the decider on and real briefs, three plays per scenario (`--mode replay --decider on --repeats 3 --concurrency 25`, about 18 minutes a run): each switch alone and all four together, against the recorded run `main-replay`.
+- Keep a switch only if it beats no switches by 3 points or more on the headline with the paired interval excluding zero. Two identical three-play sets differed by 0.4 and 0.8; a single play moves 3.5 on average. Make winners the default and delete their switch. Delete losers and their code. One commit per decision. Log every attempt in `apps/relay/gym/history.tsv`.
 - Do not run the test split until the end, and then once, to confirm.
 
-Where the points go today, decider on, closed loop, out of a headline of about 18 to 22:
+Where the points go on `main`, in the recorded replay run (headline 11.3):
 
 | Loss | Points | Candidate aimed at it |
 | --- | --- | --- |
-| Cue arrived after the wearer started replying | 33 to 40 | `speculate`, prepared answers |
-| Draft dropped as a repeat of the wearer's words | 11 to 12 | `avoid` |
-| Draft dropped as a repeat of an earlier cue | 7 to 8 | `avoid` |
-| Decider planned quiet on a turn that needed a line | 7 to 8 | `need` |
-| Harmful cue shown in time, often the ask made too early | about 6 | `opener` |
+| Cue arrived after the wearer started replying | 38.3 | `speculate`, prepared answers |
+| Draft dropped as a repeat of the wearer's words | 17.5 | `avoid` |
+| Draft dropped as a repeat of an earlier cue | 4.4 | `avoid` |
+| Decider planned quiet on a turn that needed a line | 2.0, plus some of the 5.8 mislabelled as unsure who spoke | `need` |
+| Harmful cue shown in time, often the ask made too early | about 6 in closed-loop runs | `opener` |
+
+Read the repeat figure with care. In replay the frozen wearer and the cue model are the same model, so a cue often says what the wearer says next and is counted as a repeat. The gym inflates that loss.
 
 `speculate` is expected to double the cue-model calls per conversation, from about 4.5 back to about 10. The owner asked for fewer calls. Bring the score against the cost before making it the default.
 
@@ -77,12 +70,14 @@ The plugin on a phone needs a relay it can reach. The relay runs only on this ma
 
 ### 5. Known rough edges in the coach
 
-- The objection in the full walk often gets no cue. The written answer restates what the wearer just said and the repeat rule drops it. `avoid` is the candidate fix. The check in `sim:loop` is left failing on purpose when it happens.
+- The objection in the full walk gets no cue when the brief did not predict it: the written answer restates what the wearer just said and the repeat rule drops it. `avoid` is the candidate fix. The check in `sim:loop` is left failing on purpose when it happens. When the brief predicted the objection, the prepared answer covers it.
+- `eval:attribution` fails some runs in the fallback path: the combined cue call has labelled the wearer's "Right." and "Sorry, it's loud in here" as the other person's. No recent change touches that path. It is variance in the cue model on short lines.
 - The cue arrives 2.4 to 3.2 seconds after a turn ends with the decider on, against 1.8 to 2.1 without, because the writer waits 0.35 seconds for the decision. `speculate` is the candidate fix.
 - The decider stays quiet on demands such as "send me the report names with a date". Its wording says requests to send something need no line.
 - The recover flag misses more real moments than it catches. Many score 0.3 to 0.4 against a threshold of 0.5.
 - The ask prompt on a closing turn never fired wrongly, and caught 2 of 5 closings on held-out turns.
-- Prepared answers cover 15 to 28 percent of the questions people ask in the simulations. The matcher's threshold rests on very few labelled matches; three wrong matches have scored 0.72, 0.82, and 0.89.
+- Prepared answers cover about a quarter of the questions people ask in the simulations (15 to 28 percent by one worker's labels, 40 percent by another's counting follow-up probes). The matcher needs 0.9 to act; that threshold rests on very few labelled matches, and three wrong matches have scored 0.72, 0.82, and 0.89. In the recorded replay run 33 prepared answers were sent over 147 plays, a median of 1.0 s after the turn ended.
+- Prepared answers have not raised the gym score measurably: 11.3 on `main` against 12.5 pooled for the coach just before them, well inside the noise.
 - The profile check on prepared answers caught 4 of 6 unsupported answers on fresh briefs. Both misses said a project was built in PyTorch when the profile says Python.
 - A conversation started before the prepared answers arrive (about three seconds after the brief) picks them up on the next finished turn.
 
@@ -92,12 +87,12 @@ The plugin on a phone needs a relay it can reach. The relay runs only on this ma
 - "Follow up with Alex, send him the deck" now opens a brief on Alex. Decide whether that is wanted and set the row in `eval:llm` to match.
 - Noticing the other person has finished before the recogniser says so. A probe called 57 of 57 whole turns finished and 4 of 57 turns cut at 70 percent of their words, on clean punctuated text. Not built.
 - Posts from X in the brief need a token and a handle lookup through the X API. Optional.
-- Gym: some scenarios cannot be won from the wearer's profile (for example `unhappy-renewal-4`); the judge is lenient and calls an opening question such as "What did you want to discuss?" not needing a line, which a person would dispute.
+- Gym: some scenarios cannot be won from the wearer's profile (for example `unhappy-renewal-4`); the judge is lenient and labels 17 of 32 first turns by the other person, such as "What did you want to discuss?", as not needing a line, which a person would dispute. A seed or temperature setting on the cue model would cut replay noise at its source.
 
 ### 7. Housekeeping
 
 - Revoke the keys that were pasted into chat, after the demo: Azure, Exa, Deepgram, Notion.
-- About 45 worktrees and branches from finished units sit under `/Users/om/.t3/worktrees/backchannel`. They can be removed with `git worktree remove` once nothing is running. The branch `e2a-on-main` is superseded when E2b lands.
+- About 45 worktrees and branches from finished units sit under `/Users/om/.t3/worktrees/backchannel`. They can be removed with `git worktree remove` once nothing is running. The branch `e2a-on-main` is superseded and can be deleted.
 - The Role and Email columns on the Notion People database are filled in by hand.
 
 ## How to run things
@@ -114,7 +109,9 @@ From the repository root. Live services are chosen by what is in `.env`; with no
 | Speaker attribution on a replay of the owner's session | `pnpm --filter @backchannel/relay eval:attribution` |
 | The decision model on labelled turns | `pnpm --filter @backchannel/relay eval:decider -- --set holdout` |
 | Brief timing and prepared answers for five people | `pnpm --filter @backchannel/relay eval:brief -- --panel 3 --ab` |
-| A gym run | `pnpm --filter @backchannel/relay gym:run -- --set dev --policies follows --label <name>` |
+| A gym run, replay, the standard for comparing changes | `pnpm --filter @backchannel/relay gym:run -- --set dev --mode replay --decider on --repeats 3 --concurrency 25 --label <name>` |
+| A gym run, closed loop | `pnpm --filter @backchannel/relay gym:run -- --set dev --policies follows --decider on --concurrency 12 --label <name>` |
+| The full walk with the candidate switches on | `COACH_EXPERIMENTS=speculate,avoid,need,opener pnpm --filter @backchannel/glasses sim:loop` |
 | Compare two gym runs | `pnpm --filter @backchannel/relay gym:compare -- <run A> <run B>` |
 | Read one gym conversation | `pnpm --filter @backchannel/relay gym:show -- <run> <scenario>` |
 
@@ -128,6 +125,9 @@ The walks accept `--vite-port`, `--automation-port`, and `--relay-port`. The dem
 | Gym headline, baseline after the speaker fix | 20.4 [11.3, 29.0] | `history.tsv` |
 | Gym headline, decider off, on | 16.5 and 22.7; 17.7 and 22.1 | Unit E2a, four dev runs |
 | Difference between identical closed-loop runs | 4.5 to 6.3 points | Unit E2a |
+| Difference between identical replay runs, one play and three plays | 3.5 on average (8.0 at most); 0.4 and 0.8 | Unit E2b |
+| Replay headline on `main`, three plays | 11.3 [5.1, 17.3], answer rate 18%, harmful 12%, in time 43% | `history.tsv`, run `main-replay` |
+| Replay, broken coaches: silent, 3 s late, restating | 0.0, -34.1, -49.4 | Unit E2b |
 | Cue-model calls per conversation, decider off, on | about 10.5, about 4.5 | Unit E2a |
 | Who spoke, decider, held-out whole turns and fragments | 98.2%, 91.9% | `eval:decider` |
 | Decision model latency | median about 350 ms | `eval:decider` |
@@ -163,6 +163,8 @@ The walks accept `--vite-port`, `--automation-port`, and `--relay-port`. The dem
 
 The briefs given to each worker, and the coordinator's checklist, are in `.audit/` on this machine only; git ignores that folder.
 
-## Result of the in-flight units
+## How the last two units landed
 
-Not landed yet when this was written.
+- H1 (prepared answers sent at once, match threshold 0.9, four switches) landed as five commits. `pnpm check`, `sim:live`, and `sim:loop` passed on `main` afterwards; in that walk the objection got its prepared answer 958 ms after the turn ended.
+- E2b (the gym's decider switch and miss table, replay mode, real cached briefs, split turns) landed as three commits. It was built before prepared answers and the switches, and did not compile against them in three places. The coordinator added one commit that passes the question matcher through the gym's decider wrapper and counts the new plan. The plan-reading defect in item 1 does not come from that commit. It comes from the coach now waiting for the matcher before it acts, which the gym's reader was written before.
+- A replay run of `main` with three plays per scenario was recorded afterwards as `main-replay`. It is the reference for scoring the candidates.
