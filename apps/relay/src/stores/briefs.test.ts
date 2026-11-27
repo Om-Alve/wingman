@@ -29,6 +29,20 @@ describe("brief store", () => {
     expect(briefs.get("u_other", TIM_BRIEF.id)).toBeNull();
   });
 
+  test("a brief saved again with its prepared answers comes back with them", () => {
+    briefs.save(UID, { ...TIM_BRIEF, ifAsked: [] });
+    briefs.save(UID, { ...TIM_BRIEF, ifAsked: IF_ASKED });
+    expect(briefs.get(UID, TIM_BRIEF.id)).toEqual({ ...TIM_BRIEF, ifAsked: IF_ASKED });
+    expect(db.prepare("SELECT COUNT(*) AS rows FROM briefs").get()).toEqual({ rows: 1 });
+  });
+
+  test("another wearer's save of the same id changes nothing", () => {
+    briefs.save(UID, { ...TIM_BRIEF, ifAsked: [] });
+    briefs.save("u_other", { ...TIM_BRIEF, ifAsked: IF_ASKED });
+    expect(briefs.get(UID, TIM_BRIEF.id)).toEqual({ ...TIM_BRIEF, ifAsked: [] });
+    expect(briefs.get("u_other", TIM_BRIEF.id)).toBeNull();
+  });
+
   test("a brief stored before prepared answers existed loads with none", () => {
     const { ifAsked: _, ...before } = { ...TIM_BRIEF, ifAsked: IF_ASKED };
     db.prepare("INSERT INTO briefs (id, uid, brief_json, created_at) VALUES (?, ?, ?, ?)").run(

@@ -165,12 +165,22 @@ try {
       lens.kind === "listening" && lens.title === "LISTENING" && lens.body[0] === "Speak now",
       describe(lens),
     );
-    const stopped = await step("04-brief.png", ["click"], (line) => line.kind === "brief");
+    // The brief opens at once and again with its one prepared answer, as a fifth page.
+    const stopped = await step(
+      "04-brief.png",
+      ["click"],
+      (line) => line.title === "ELENA VOLKOVA - TONX 1/5",
+    );
     check(
       "04 click stops, thinks over the first scripted transcript, then researches",
       stopped.seen.some(
         (line) => line.title === "THINKING" && line.body[0] === "Elena from TonX",
       ) && stopped.seen.some((line) => line.kind === "researching"),
+      stopped.seen.map((line) => line.title).join(" -> "),
+    );
+    check(
+      "04 Elena's brief opens on page 1 of 4, then reads 1/5 when its prepared answer arrives",
+      stopped.seen.some((line) => line.title === "ELENA VOLKOVA - TONX 1/4"),
       stopped.seen.map((line) => line.title).join(" -> "),
     );
     check(
@@ -264,14 +274,14 @@ try {
         (entry) => entry.message === "[backchannel] receive brief",
       );
     const deadline = Date.now() + RESEARCH_TAIL_MS;
-    while ((await lateBriefs()).length === 0 && Date.now() < deadline) await sleep(200);
+    while ((await lateBriefs()).length < 2 && Date.now() < deadline) await sleep(200);
     await sleep(SETTLE_MS);
     const briefs = await lateBriefs();
     const late = lensLines((await sim.consolePage(cancelledAt)).entries);
     check(
-      "08 the rest of the cancelled run arrives and the lens stays home",
-      briefs.length === 1 && late.length === 0,
-      `${briefs.length} late brief; ${late.map(describe).join(" || ") || "no new screen line"}`,
+      "08 the rest of the cancelled run, its brief sent twice, arrives and the lens stays home",
+      briefs.length === 2 && late.length === 0,
+      `${briefs.length} late briefs; ${late.map(describe).join(" || ") || "no new screen line"}`,
     );
   }
 

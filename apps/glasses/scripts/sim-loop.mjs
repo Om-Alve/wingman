@@ -53,6 +53,8 @@ const HOLD_MS = 1000;
 const BRIEF_MS = 45_000;
 const CUE_MS = 20_000;
 const ANSWER_MS = 8000;
+// The relay gives prepared answers up 20 s after it asks for them.
+const ANSWERS_MS = 25_000;
 const DEBRIEF_MS = 45_000;
 const SAVE_MS = 30_000;
 const MIN_FRAMES = 150;
@@ -401,6 +403,21 @@ async function askForBrief(live, base, sinceId, { step, say, title, label }) {
   await shoot(live, `loop-${step}-researching.png`, 1000);
   let lens = await waitForLens(live, sent.id, (line) => line.kind === "brief", BRIEF_MS * 2);
   const elapsed = timed(`utterance to brief, ${label}`, lens.ts - sent.ts);
+  // The relay sends the brief again, same page, once its prepared answers are written.
+  const answered = await waitForLens(
+    live,
+    lens.id,
+    (line) => line.kind === "brief" && /^[56]$/.test(line.title.match(/ 1\/(\d)$/)?.[1] ?? ""),
+    ANSWERS_MS,
+  ).catch(() => null);
+  if (answered === null) console.log(`no prepared answers within ${ANSWERS_MS} ms, ${label}`);
+  else timed(`utterance to prepared answers, ${label}`, answered.ts - sent.ts);
+  check(
+    `${step} the same brief comes back with its prepared answers on the page the wearer is on`,
+    answered !== null,
+    answered === null ? "none" : `${lens.title} -> ${answered.title}`,
+  );
+  if (answered !== null) lens = answered;
   const pageCount = lens.title.match(/ 1\/(\d)$/)?.[1] ?? "none";
   const researching = lensLines((await live.consolePage(sent.id)).entries).filter(
     (line) => line.id < lens.id && line.kind === "researching",

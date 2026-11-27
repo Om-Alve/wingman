@@ -351,7 +351,7 @@ function kinds(sent: readonly ServerMessage[]): string[] {
       case "research_progress":
         return `${message.step} ${message.status}`;
       case "brief":
-        return `brief ${message.brief.person.name}`;
+        return `brief ${message.brief.person.name}, ${(message.brief.ifAsked ?? []).length} answers`;
       case "error":
         return `error ${message.message}`;
       default:
@@ -383,7 +383,7 @@ function storedBriefs(): unknown {
 }
 
 describe("session briefs", () => {
-  test("a brief utterance replies nothing itself, then streams progress and the brief", async () => {
+  test("a brief utterance replies nothing itself, then streams progress, the brief, and the brief with its answers", async () => {
     const client = await readySession();
     await client.receive({ type: "utterance", text: TIM_UTTERANCE });
     await vi.advanceTimersByTimeAsync(0);
@@ -392,8 +392,13 @@ describe("session briefs", () => {
       ...SIX_DONE,
       "writing started",
       "writing done",
-      "brief Tim Cook",
+      "brief Tim Cook, 0 answers",
+      "brief Tim Cook, 2 answers",
     ]);
+    const [first, second] = client.sent.flatMap((message) =>
+      message.type === "brief" ? [message.brief.id] : [],
+    );
+    expect(second).toBe(first);
   });
 
   test("open_brief returns the stored brief", async () => {
@@ -424,7 +429,8 @@ describe("session briefs", () => {
       ...SIX_DONE,
       "writing started",
       "writing done",
-      "brief Tim Cook",
+      "brief Tim Cook, 0 answers",
+      "brief Tim Cook, 2 answers",
     ]);
   });
 
@@ -442,7 +448,8 @@ describe("session briefs", () => {
       ...SIX_DONE,
       "writing started",
       "writing done",
-      "brief Elena Volkova",
+      "brief Elena Volkova, 0 answers",
+      "brief Elena Volkova, 2 answers",
     ]);
     expect(storedBriefs()).toEqual({ count: 1 });
   });

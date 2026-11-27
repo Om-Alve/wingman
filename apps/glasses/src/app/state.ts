@@ -240,6 +240,13 @@ export function briefPages(brief: Brief): BriefPage[] {
   return [{ kind: "who" }, { kind: "angle" }, { kind: "say" }, ...ifAsked, { kind: "watch" }];
 }
 
+// The page of a newer copy of a brief that shows what `page` showed: prepared answers go in
+// before the watch page, so it stays the last page, and every other page keeps its number.
+export function samePage(before: Brief, page: number, after: Brief): number {
+  const count = briefPages(after).length;
+  return briefPages(before)[page]?.kind === "watch" ? count - 1 : clampCursor(page, count);
+}
+
 export function homeMenu({ nextUp, recent }: RadarSnapshot): HomeItem[] {
   return [
     ...(nextUp === null ? [] : [{ kind: "brief", person: nextUp.dossier } as const]),

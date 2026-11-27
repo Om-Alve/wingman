@@ -9,6 +9,7 @@ import { createNotionCrm } from "./crm-notion";
 import type { DeciderPort } from "./decider";
 import { createMicrosoftDecider } from "./decider-microsoft";
 import { createKeptAliveFetch } from "./fetch";
+import { createDecisionGrounding, type GroundingPort } from "./grounding";
 import { createRuleBasedLlm, type LlmPort } from "./llm";
 import { createClaudeLlm } from "./llm-claude";
 import { createOpenAiCompatBrief, createOpenAiCompatCue } from "./llm-openai";
@@ -72,6 +73,8 @@ export type Adapters = {
   notionCleanup: NotionCleanup | null;
   // Without a decision model the cue model decides who spoke, as before the decider existed.
   decider: DeciderPort | null;
+  // Without a decision model the prepared answers go out unchecked.
+  grounding: GroundingPort | null;
 };
 
 export type AdapterConfig = Pick<
@@ -210,6 +213,13 @@ function selectDecider(config: AdapterConfig, cue: AdapterMode): DeciderPort | n
   if (config.decision === undefined || config.decision === null || cue === "fake") return null;
   const { baseUrl, apiKey, model } = config.decision;
   return createMicrosoftDecider({ baseUrl, apiKey, model, fetchImpl: createKeptAliveFetch() });
+}
+
+// Offline runs, with the rules writing the answers, have nothing to check.
+function selectGrounding(config: AdapterConfig, llm: AdapterMode): GroundingPort | null {
+  if (config.decision === undefined || config.decision === null || llm === "fake") return null;
+  const { baseUrl, apiKey, model } = config.decision;
+  return createDecisionGrounding({ baseUrl, apiKey, model, fetchImpl: createKeptAliveFetch() });
 }
 
 function selectResearch(
@@ -352,5 +362,6 @@ export function createAdapters(
     briefModel: llm.briefModel,
     notionCleanup: crm.mode === "live" ? crm.cleanup : null,
     decider: selectDecider(config, cue.mode),
+    grounding: selectGrounding(config, llm.mode),
   };
 }

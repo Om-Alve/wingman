@@ -152,6 +152,7 @@ In every run the second brief, for a different person and goal, quoted a lesson 
 | Not built | The Gmail follow-up draft and the calendar hold in the debrief. |
 | D1 | On `main`. With `DECISION_*` set and a live cue model, `Microsoft-Decision-1.1` decides each finished turn before the cue model writes. Never run with real speech or on hardware. |
 | L3b1 | On `main`. A brief carries up to four prepared answers, shown as `IF ASKED` pages between the say page and the watch page. Nothing in the live conversation uses them yet. |
+| L3b1b | On `main`. The brief goes out as soon as it is written, and again with the same id when its prepared answers arrive, up to 20 s later. The lens updates it in place. With `DECISION_*` set, the decision model checks each answer against the profile first. The live conversation copies its brief when it starts, so one started before the answers arrive never sees them. |
 | D2 | On `main`. A voice id the coach trusts overrules the decider's speaker. The relay sends `no_cue` when a turn or a tap gets nothing, and the lens leaves `ANALYZING...` at once. A line on a turn that has gone against the wearer shows as `RECOVER - SAY THIS`. |
 | D3 | On `main`. Every turn the lens shows as waiting, and every tap, ends in exactly one cue, `no_cue`, or line shown as the wearer's, decided in one place and checked over 600 random sequences. A turn that needs no line makes no cue call, even when the speaker is unsure. When the other person closes before the wearer has made the ask, the coach prompts it once. `sim:loop` passes every check but the objection's cue, which the repeat rule still drops in most runs. |
 
@@ -255,6 +256,33 @@ The decision model answers the same request the same way every time, and the fif
 | A stretch of `ANALYZING...` ended by the lens's 6 s timeout | None. A final segment that does not end its turn now goes to the lens as words still being heard, not as a finished turn. |
 | Cue model calls per conversation | 5, 5, 5, as before D3. The quiet path without a sure speaker fired once, on the wearer's closing thanks. |
 | The objection gets a cue before the other person speaks again | 1 of 3. |
+
+Measured on Nov 27 in unit L3b1b. The brief no longer waits for its prepared answers. It goes out when it is written with none, and the relay sends it again with the same id when the answers arrive, giving them up after 20 s. The answers call still starts beside the brief's own call. The instructions now say that a listed skill is not the wearer's job, and that a project's language is the one the profile names for it.
+
+Before the answers ship, the decision model checks each one against the profile: one yes-or-no question per answer, four in parallel. A labelled set of 77 answers, `apps/relay/src/briefs/grounding-set.json`, holds the 57 answers from one fresh three-round panel and 20 unsupported variants written by hand. Two of the 57 panel answers are unsupported. `eval:brief -- --grounding` scores it. The wording and the threshold were both chosen on this set.
+
+| Threshold | Unsupported caught | Supported dropped |
+| --- | --- | --- |
+| 0.4 | 20 of 22, 91% | 1 of 55, 2% |
+| 0.5 | 20 of 22, 91% | 1 of 55, 2% |
+| 0.6, the relay's | 21 of 22, 95% | 2 of 55, 4% |
+| 0.7 | 21 of 22, 95% | 4 of 55, 7% |
+
+The first wording dropped concessions and questions back as unsupported: 7 of 55 supported answers at 0.5. One sentence fixed that. Four answers take a median of 0.72 s, not 0.35 s. On two later panels the set never saw, the check caught 4 of 6 unsupported answers and dropped 4 of 109 supported ones. Both misses said Gemma was built in PyTorch, where the profile says Python. The project-language sentence followed, and the final panel had none.
+
+`eval:brief -- --panel 3 --ab`, four runs, each with every person three times with the answers and three times without, interleaved:
+
+| Run | Time to brief, without and with | Answers arrived | Time to answers, median |
+| --- | --- | --- | --- |
+| 1, first wording of the check | 7.5 s, 6.9 s | 15 of 15 | 10.2 s |
+| 2 | 5.9 s, 6.8 s | 15 of 15 | 9.5 s |
+| 3 | 6.6 s, 6.8 s | 14 of 15 | 10.0 s |
+| 4, final code | 6.1 s, 6.4 s | 15 of 15 | 9.7 s |
+| All 60 pairs | 6.6 s, 6.8 s; paired difference 0.29 s | 59 of 60 | 9.9 s |
+
+The one miss gave up at 20 s while the endpoint was slow for both calls. Two calls at once slow the brief's own writing by about 0.4 s, paired. Run 3 also had an arm that asked for the answers only after the brief was written: the brief took 6.6 s, the same as without, and the answers came 14.8 s after the request instead of 10.0 s. Run 4 shipped 54 answers, and reading each against the profile found no unsupported claim. The check dropped 3: one invented a story ("your minimal LLM code is what got me started") and two were supported.
+
+`sim:loop` on the final code: utterance to brief 9.3 s and 9.1 s, to its prepared answers 10.4 s and 9.8 s, two IF ASKED pages in each brief.
 
 Measured on Nov 26 after unit P1, which changed how cues are scheduled and how the debrief is laid out.
 

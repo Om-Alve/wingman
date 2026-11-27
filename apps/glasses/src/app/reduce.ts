@@ -42,6 +42,7 @@ import {
   type ScanningScreen,
   type Screen,
   STALE_TICK_MS,
+  samePage,
   WRAPPING_TIMEOUT_MS,
   type WrappingScreen,
 } from "./state";
@@ -697,16 +698,70 @@ function onResearchProgress(state: AppState, entry: ResearchEntry): Step {
   }
 }
 
-// Only a wearer still waiting for an answer gets the brief, so one that lands after a cancel
-// does not take over the lens.
+function holdsBrief(screen: BaseScreen, briefId: string): boolean {
+  return (
+    screen.kind === "brief" && (screen.brief.id === briefId || holdsBrief(screen.returnTo, briefId))
+  );
+}
+
+// The relay sends a brief again, with the same id, once its prepared answers are written.
+function refreshBase(screen: BaseScreen, brief: Brief): BaseScreen {
+  if (screen.kind !== "brief") return screen;
+  const returnTo = refreshBase(screen.returnTo, brief);
+  return screen.brief.id === brief.id
+    ? { ...screen, brief, page: samePage(screen.brief, screen.page, brief), returnTo }
+    : { ...screen, returnTo };
+}
+
+function refreshLive(screen: LiveScreen, brief: Brief): LiveScreen {
+  const returnTo = refreshBase(screen.returnTo, brief);
+  if (screen.brief === null || screen.brief.id !== brief.id) return { ...screen, returnTo };
+  const { view } = screen;
+  return {
+    ...screen,
+    brief,
+    view:
+      view.kind === "brief"
+        ? { kind: "brief", page: samePage(screen.brief, view.page, brief) }
+        : view,
+    returnTo,
+  };
+}
+
+function refreshScreen(screen: Screen, brief: Brief): Screen {
+  switch (screen.kind) {
+    case "home":
+    case "recent":
+    case "brief":
+    case "debrief":
+      return refreshBase(screen, brief);
+    case "live":
+      return refreshLive(screen, brief);
+    case "listening":
+    case "researching":
+    case "preview":
+    case "countdown":
+    case "wrapping":
+      return { ...screen, returnTo: refreshBase(screen.returnTo, brief) };
+    case "scanning":
+      return screen;
+  }
+}
+
+// Only a wearer still waiting for an answer gets a new brief, so one that lands after a cancel
+// does not take over the lens. Until research starts, the brief the wearer spoke from may still
+// get its prepared answers, and those update it where it is instead.
 function onBrief(state: AppState, brief: Brief): Step {
   const { screen } = state;
   if (state.dismissedResearch) return stay({ ...state, dismissedResearch: false });
   const waiting =
-    screen.kind === "researching" || (screen.kind === "listening" && screen.phase === "thinking");
+    screen.kind === "researching" ||
+    (screen.kind === "listening" &&
+      screen.phase === "thinking" &&
+      !holdsBrief(screen.returnTo, brief.id));
   return waiting
     ? goTo(state, { kind: "brief", brief, page: 0, returnTo: baseOf(screen) })
-    : stay(state);
+    : goTo(state, refreshScreen(screen, brief));
 }
 
 type LiveMessage = Extract<ServerMessage, { type: "live_state" | "heard" | "cue" | "no_cue" }>;

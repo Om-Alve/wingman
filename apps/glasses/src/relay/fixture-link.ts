@@ -268,6 +268,8 @@ export function createFixtureLink(options: {
   // From the end of a scripted line to its decided speaker.
   attributionMs?: number;
   debriefMs?: number;
+  // From the brief to the same brief sent again with its prepared answers.
+  answersMs?: number;
   // False plays a day with no meeting coming up.
   meeting?: boolean;
 }): FixtureLink {
@@ -278,6 +280,7 @@ export function createFixtureLink(options: {
     attributionMs: options.attributionMs ?? 900,
   };
   const debriefMs = options.debriefMs ?? 1200;
+  const answersMs = options.answersMs ?? 1500;
   const failSteps = options.failSteps ?? [];
   const handlers: Array<(message: ServerMessage) => void> = [];
   // Each debrief plan's conversation, saved to recent once the plan is executed.
@@ -386,11 +389,13 @@ export function createFixtureLink(options: {
     ];
   }
 
-  // Every source starts at once and reports back one step apart, then the brief is written.
+  // Every source starts at once and reports back one step apart, then the brief is written, and
+  // like the relay it goes out at once and again with its prepared answers.
   function research(text: string, request: BriefRequest): Reply[] {
     const brief = briefFor(text, request);
     lastBrief = brief;
     const writingAtMs = (SOURCE_STEPS.length + 1) * stepMs;
+    const briefAtMs = writingAtMs + stepMs;
     return [
       ...SOURCE_STEPS.map((step) => progress(step, "started", "", 0)),
       ...SOURCE_STEPS.map((step, index) =>
@@ -399,8 +404,9 @@ export function createFixtureLink(options: {
           : progress(step, "done", DONE_DETAILS[step], (index + 1) * stepMs),
       ),
       progress("writing", "started", "", writingAtMs),
-      progress("writing", "done", "Ready", writingAtMs + stepMs),
-      { message: { type: "brief", brief }, afterMs: writingAtMs + stepMs },
+      progress("writing", "done", "Ready", briefAtMs),
+      { message: { type: "brief", brief: { ...brief, ifAsked: [] } }, afterMs: briefAtMs },
+      { message: { type: "brief", brief }, afterMs: briefAtMs + answersMs },
     ];
   }
 

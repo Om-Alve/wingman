@@ -209,7 +209,13 @@ try {
   const listening = await gesture(live, lens.id, ["long_press"]);
   await sleep(Math.max(0, heldAt + HOLD_MS - Date.now()));
   await live.input("long_press_release");
-  lens = await waitForLens(live, listening.id, (line) => line.kind === "brief", RESEARCH_MS);
+  // The brief opens at once and again with its prepared answers; the walk starts from the second.
+  lens = await waitForLens(
+    live,
+    listening.id,
+    (line) => line.title === "TIM COOK - APPLE 1/6",
+    RESEARCH_MS,
+  );
   await shoot(live, "live-01-brief.png");
   check(
     "01 a hold opens the Tim Cook brief",

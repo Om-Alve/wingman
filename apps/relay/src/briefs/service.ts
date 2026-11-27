@@ -8,6 +8,7 @@ import {
   type ServerMessage,
 } from "@backchannel/shared";
 import { lessonText } from "../playbook";
+import type { GroundingPort } from "../ports/grounding";
 import type { LlmPort } from "../ports/llm";
 import type {
   Finding,
@@ -29,6 +30,8 @@ export type BriefServiceDeps = {
   research: ResearchPort;
   social: SocialPort;
   llm: LlmPort;
+  // Null without a decision model, and then the answers go out unchecked.
+  grounding: GroundingPort | null;
   contacts: ContactStore;
   briefs: BriefStore;
   now: () => Date;
@@ -94,9 +97,9 @@ type Settled<T> =
   | { ok: true; value: T }
   | { ok: false; reason: "failed" | "timed_out" | "aborted" };
 
-// Prepared answers are written beside the brief. The brief waits this long after it is written
-// for them, then goes out without them.
-const IF_ASKED_GRACE_MS = 2_000;
+// Prepared answers are written beside the brief and sent again with it when they arrive, which
+// took up to 11 s on Nov 27. Past this they are given up.
+export const IF_ASKED_TIMEOUT_MS = 20_000;
 
 const POSTS_WINDOW_DAYS = 90;
 export const LINKEDIN_PROFILE = /^https?:\/\/(?:[a-z]{2,3}\.|www\.)?linkedin\.com\/in\//i;
@@ -131,16 +134,17 @@ function settle<T>(work: () => Promise<T>, timeoutMs: number, signal: AbortSigna
   });
 }
 
-function within<T>(work: Promise<T>, timeoutMs: number, late: T): Promise<T> {
+function within<T, L>(work: Promise<T>, timeoutMs: number, late: L): Promise<T | L> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timedOut = new Promise<T>((resolve) => {
+  const timedOut = new Promise<L>((resolve) => {
     timer = setTimeout(() => resolve(late), timeoutMs);
   });
   return Promise.race([work, timedOut]).finally(() => clearTimeout(timer));
 }
 
 export function createBriefService(deps: BriefServiceDeps): BriefService {
-  const { profile, research, social, llm, contacts, briefs, now, newId, timeouts } = deps;
+  const { profile, research, social, llm, grounding, contacts, briefs, now, newId, timeouts } =
+    deps;
 
   return {
     async run(uid, intent, emit, signal) {
@@ -225,9 +229,9 @@ export function createBriefService(deps: BriefServiceDeps): BriefService {
         web,
         social: x,
       };
-      const answers = llm.prepareAnswers(input);
+      grounding?.warm();
+      const answers = within(llm.prepareAnswers(input), IF_ASKED_TIMEOUT_MS, null);
       const draft = await llm.writeBrief(input);
-      const ifAsked = keepIfAsked(await within(answers, IF_ASKED_GRACE_MS, []), draft);
       if (signal.aborted) return;
       progress("writing", "done", "Brief ready");
 
@@ -249,10 +253,25 @@ export function createBriefService(deps: BriefServiceDeps): BriefService {
           web: web.length,
         }),
         createdAt: now().toISOString(),
-        ifAsked,
+        ifAsked: [],
       };
       briefs.save(uid, brief);
       emit({ type: "brief", brief });
+
+      // A brief that a newer one replaced, or whose session closed, still gets its answers in
+      // the store, where opening it again or starting a conversation from it reads them.
+      const written = await answers;
+      if (written === null) {
+        console.warn(`[relay] prepared answers gave up after ${IF_ASKED_TIMEOUT_MS} ms`);
+        return;
+      }
+      const kept = keepIfAsked(written, draft);
+      const ifAsked =
+        grounding === null || kept.length === 0 ? kept : await grounding.supported(wearer, kept);
+      if (ifAsked.length === 0) return;
+      const answered: Brief = { ...brief, ifAsked };
+      briefs.save(uid, answered);
+      if (!signal.aborted) emit({ type: "brief", brief: answered });
     },
 
     get(uid, briefId) {

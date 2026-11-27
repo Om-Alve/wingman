@@ -134,11 +134,21 @@ try {
   );
 
   // 2
-  await shoot(live, "brief-02-page1.png");
+  await shoot(live, "brief-02-page1-before-answers.png");
   check(
-    "02 the brief opens on page 1 of 6 titled TIM COOK - APPLE",
-    lens.title === "TIM COOK - APPLE 1/6" && lens.hint === BRIEF_HINT,
+    "02 the brief opens at once on page 1 of 4 titled TIM COOK - APPLE, before its prepared answers",
+    lens.title === "TIM COOK - APPLE 1/4" && lens.hint === BRIEF_HINT,
     describeLens(lens),
+  );
+  const bare = lens;
+  lens = await waitForLens(live, bare.id, (line) => line.kind === "brief", RESEARCH_MS);
+  await shoot(live, "brief-02-page1-after-answers.png");
+  check(
+    "02 the answers arrive and the same page now reads 1/6, with the same body and hint",
+    lens.title === "TIM COOK - APPLE 1/6" &&
+      lens.body.join("\n") === bare.body.join("\n") &&
+      lens.hint === BRIEF_HINT,
+    `${describeLens(bare)} -> ${describeLens(lens)}`,
   );
   check(
     "02 page 1 has the headline, the goal, and a hook with its source in brackets",
@@ -217,7 +227,7 @@ try {
   );
 
   // 5
-  const elena = await holdToSpeak(lens.id, (line) => line.kind === "brief");
+  const elena = await holdToSpeak(lens.id, (line) => line.title === ELENA_TITLE);
   lens = elena.lens;
   await shoot(live, "brief-05-elena.png");
   check(
@@ -246,7 +256,7 @@ try {
   const cancelId = lens.id;
   const deadline = Date.now() + RESEARCH_MS;
   let briefLanded = (await logged(cancelId, "[backchannel] receive brief")).length;
-  while (briefLanded === 0 && Date.now() < deadline) {
+  while (briefLanded < 2 && Date.now() < deadline) {
     await sleep(200);
     briefLanded = (await logged(cancelId, "[backchannel] receive brief")).length;
   }
@@ -258,9 +268,9 @@ try {
   ).length;
   const lateScreens = lensLines(afterCancel);
   check(
-    "06 the late progress and brief arrive and the lens stays on Elena's brief",
-    briefLanded === 1 && lateProgress > 0 && lateScreens.length === 0,
-    `${lateProgress} late progress, ${briefLanded} late brief; ${lateScreens.map(describeLens).join(" || ") || "no new screen line"}`,
+    "06 the late progress, brief, and brief with answers arrive and the lens stays on Elena's brief",
+    briefLanded === 2 && lateProgress > 0 && lateScreens.length === 0,
+    `${lateProgress} late progress, ${briefLanded} late briefs; ${lateScreens.map(describeLens).join(" || ") || "no new screen line"}`,
   );
 
   // 7

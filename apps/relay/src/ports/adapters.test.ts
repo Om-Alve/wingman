@@ -156,3 +156,25 @@ describe("createAdapters decider", () => {
     ).not.toBeNull();
   });
 });
+
+describe("createAdapters grounding", () => {
+  const DECISION = {
+    baseUrl: "https://res.example.services.ai.azure.com/providers/microsoft/v1",
+    apiKey: "decision-test-key",
+    model: "Decision-1.1",
+  };
+  const ANTHROPIC = {
+    apiKey: "anthropic-test-key",
+    model: "claude-opus-5-5",
+    briefModel: "claude-opus-5-5",
+    baseUrl: null,
+  };
+
+  test("the prepared answers are checked only with the decision model and a live brief model", () => {
+    expect(adaptersFor({ ...OFFLINE, anthropic: ANTHROPIC }).grounding).toBeNull();
+    expect(adaptersFor({ ...OFFLINE, decision: DECISION }).grounding).toBeNull();
+    expect(
+      adaptersFor({ ...OFFLINE, anthropic: ANTHROPIC, decision: DECISION }).grounding,
+    ).not.toBeNull();
+  });
+});

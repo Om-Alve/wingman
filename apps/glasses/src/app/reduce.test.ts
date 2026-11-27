@@ -14,6 +14,7 @@ import type { InputType } from "../input/input";
 import type { ScanResult } from "../scan/scan";
 import { coachState } from "./coach";
 import { type AppEvent, type Effect, reduce, type Step } from "./reduce";
+import { render } from "./render";
 import {
   type AppState,
   type BaseScreen,
@@ -678,6 +679,107 @@ describe("brief arrives", () => {
     const briefed = receive(progressed, BRIEF_MESSAGE).state;
     expect(briefed).toEqual(stateOn(briefOn(timPage(1))));
     expect(press(briefed, "double_tap")).toEqual(unchanged(start));
+  });
+});
+
+describe("a brief sent again with its prepared answers", () => {
+  const ANSWER = { question: "Why you?", answer: "I built it." };
+  const BARE: Brief = { ...TIM_BRIEF, ifAsked: [] };
+  const answered = (count: number): Brief => ({
+    ...TIM_BRIEF,
+    ifAsked: Array.from({ length: count }, (_, index) => ({ ...ANSWER, question: `Q${index}?` })),
+  });
+  const titleOf = (state: AppState) => render(state).texts[0]?.content;
+
+  test.each([
+    [4, [0, 1, 2, 5]],
+    [2, [0, 1, 2, 4]],
+    [1, [0, 1, 2, 4]],
+  ])("with %i answers, the wearer on pages 0 to 3 of 4 stays on the same page: %j", (count, to) => {
+    const pages = [0, 1, 2, 3].map(
+      (page) =>
+        receive(stateOn(briefOn(homeAt(1), page, BARE)), { type: "brief", brief: answered(count) })
+          .state.screen,
+    );
+    expect(pages).toEqual(to.map((page) => briefOn(homeAt(1), page, answered(count))));
+  });
+
+  test("on the watch page the title goes from 4/4 to 6/6 and nothing else moves", () => {
+    const before = stateOn(briefOn(homeAt(1), 3, BARE));
+    const after = receive(before, { type: "brief", brief: answered(4) });
+    expect(after).toEqual(unchanged(stateOn(briefOn(homeAt(1), 5, answered(4)))));
+    expect([titleOf(before), titleOf(after.state)]).toEqual([
+      "TIM COOK - APPLE 4/4",
+      "TIM COOK - APPLE 6/6",
+    ]);
+    expect(render(after.state).texts.slice(1)).toEqual(render(before).texts.slice(1));
+  });
+
+  test("on the first page only the page count in the title changes", () => {
+    const before = stateOn(briefOn(homeAt(1), 0, BARE));
+    const after = receive(before, { type: "brief", brief: answered(3) }).state;
+    expect([titleOf(before), titleOf(after)]).toEqual([
+      "TIM COOK - APPLE 1/4",
+      "TIM COOK - APPLE 1/6",
+    ]);
+    expect(render(after).texts.slice(1)).toEqual(render(before).texts.slice(1));
+  });
+
+  test.each([
+    [{ kind: "cue" } as const, { kind: "cue" } as const],
+    [{ kind: "brief", page: 1 } as const, { kind: "brief", page: 1 } as const],
+    [{ kind: "brief", page: 3 } as const, { kind: "brief", page: 5 } as const],
+  ])("during a conversation the brief view on %j stays there as %j", (view, to) => {
+    const live = liveOn({ brief: BARE, view, returnTo: briefOn(homeAt(1), 3, BARE) });
+    expect(receive(stateOn(live), { type: "brief", brief: answered(4) })).toEqual(
+      unchanged(
+        stateOn(
+          liveOn({
+            brief: answered(4),
+            view: to,
+            returnTo: briefOn(homeAt(1), 5, answered(4)),
+          }),
+        ),
+      ),
+    );
+  });
+
+  test("during a conversation the lens on the watch page does not move", () => {
+    const before = stateOn(liveOn({ brief: BARE, view: { kind: "brief", page: 3 } }));
+    const after = receive(before, { type: "brief", brief: answered(2) }).state;
+    expect(render(after)).toEqual(render(before));
+  });
+
+  test("a brief under the screen on top, such as a preview, gets its answers too", () => {
+    const preview = previewOf({ returnTo: briefOn(homeAt(1), 3, BARE) });
+    expect(receive(stateOn(preview), { type: "brief", brief: answered(4) })).toEqual(
+      unchanged(stateOn({ ...preview, returnTo: briefOn(homeAt(1), 5, answered(4)) })),
+    );
+  });
+
+  test("while the wearer's next request is routed, the brief they spoke from is updated, and the next brief still opens", () => {
+    const spoken = stateOn(thinking(briefOn(homeAt(1), 2, BARE), "Elena from TonX"));
+    const updated = receive(spoken, { type: "brief", brief: answered(4) });
+    expect(updated).toEqual(
+      unchanged(stateOn(thinking(briefOn(homeAt(1), 2, answered(4)), "Elena from TonX"))),
+    );
+    expect(receive(updated.state, BRIEF_MESSAGE)).toEqual(
+      unchanged(stateOn(briefOn(briefOn(homeAt(1), 2, answered(4))))),
+    );
+  });
+
+  test("a brief with a different id on a brief page is ignored as before", () => {
+    const on = stateOn(briefOn(homeAt(1), 3, BARE));
+    expect(receive(on, { type: "brief", brief: { ...answered(4), id: "brief-other" } })).toEqual(
+      unchanged(on),
+    );
+  });
+
+  test("a brief with a different id while researching opens on page 1 as before", () => {
+    const from = briefOn(homeAt(1), 3, BARE);
+    expect(receive(stateOn(researching(from, [PEOPLE_STARTED])), BRIEF_MESSAGE)).toEqual(
+      unchanged(stateOn(briefOn(from))),
+    );
   });
 });
 

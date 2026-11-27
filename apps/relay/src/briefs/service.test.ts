@@ -1,6 +1,7 @@
 import type { Brief, ResearchStep, ServerMessage } from "@backchannel/shared";
 import { afterEach, beforeEach, describe, expect, type MockInstance, test, vi } from "vitest";
 import { openDatabase } from "../db/database";
+import type { GroundingPort } from "../ports/grounding";
 import { createRuleBasedLlm, type LlmPort } from "../ports/llm";
 import {
   createFakeProfile,
@@ -20,6 +21,7 @@ import {
   type CoverageCounts,
   coverageOf,
   createBriefService,
+  IF_ASKED_TIMEOUT_MS,
   sourcesOf,
 } from "./service";
 
@@ -83,12 +85,17 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function service(llm: LlmPort = createRuleBasedLlm(), profile = createFakeProfile(script)) {
+function service(
+  llm: LlmPort = createRuleBasedLlm(),
+  profile = createFakeProfile(script),
+  grounding: GroundingPort | null = null,
+) {
   return createBriefService({
     profile,
     research: createFakeResearch(script),
     social: createFakeSocial(script),
     llm,
+    grounding,
     contacts,
     briefs: store,
     now: () => new Date(NOW),
@@ -97,10 +104,15 @@ function service(llm: LlmPort = createRuleBasedLlm(), profile = createFakeProfil
   });
 }
 
-function start(intent: BriefIntent = TIM, llm?: LlmPort, profile?: ProfilePort) {
+function start(
+  intent: BriefIntent = TIM,
+  llm?: LlmPort,
+  profile?: ProfilePort,
+  grounding?: GroundingPort,
+) {
   const sent: ServerMessage[] = [];
   const controller = new AbortController();
-  const briefs = service(llm, profile);
+  const briefs = service(llm, profile, grounding);
   const done = briefs.run(UID, intent, (message) => sent.push(message), controller.signal);
   return { sent, done, controller, briefs };
 }
@@ -116,6 +128,13 @@ function progressOf(sent: readonly ServerMessage[], step: ResearchStep) {
 function briefOf(sent: readonly ServerMessage[]): Brief | undefined {
   const last = sent.at(-1);
   return last?.type === "brief" ? last.brief : undefined;
+}
+
+// Each brief message, as its id and its prepared answers.
+function briefsSent(sent: readonly ServerMessage[]) {
+  return sent.flatMap((message) =>
+    message.type === "brief" ? [{ id: message.brief.id, ifAsked: message.brief.ifAsked }] : [],
+  );
 }
 
 describe("brief service run", () => {
@@ -136,6 +155,7 @@ describe("brief service run", () => {
       },
       social: createFakeSocial(script),
       llm: createRuleBasedLlm(),
+      grounding: null,
       contacts,
       briefs: store,
       now: () => new Date(NOW),
@@ -155,7 +175,8 @@ describe("brief service run", () => {
     expect(sent).toEqual(STARTED);
     await done;
 
-    expect(sent.slice(0, -1)).toEqual([...STARTED, ...TIM_DONE, ...WRITING]);
+    expect(sent.slice(0, -2)).toEqual([...STARTED, ...TIM_DONE, ...WRITING]);
+    expect(sent.at(-2)).toEqual({ type: "brief", brief: { ...briefOf(sent), ifAsked: [] } });
     const brief = briefOf(sent);
     expect(brief).toMatchObject({
       id: "brief_1",
@@ -338,6 +359,7 @@ describe("brief service run", () => {
 
   describe("prepared answers", () => {
     const ANSWER = { question: "Why an intern?", answer: "StudyLoop has 1,200 weekly users." };
+    const OTHER = { question: "Why Apple?", answer: "I want to learn how Apple ships." };
     const later = <T>(ms: number, value: T) =>
       new Promise<T>((resolve) => setTimeout(() => resolve(value), ms));
 
@@ -366,19 +388,67 @@ describe("brief service run", () => {
       expect([calls, sent.at(-1)]).toEqual([["prepareAnswers", "writeBrief"], WRITING[0]]);
       await vi.advanceTimersByTimeAsync(1_000);
       await done;
-      expect(briefOf(sent)?.ifAsked).toEqual([ANSWER]);
+      expect(briefsSent(sent)).toEqual([
+        { id: "brief_1", ifAsked: [] },
+        { id: "brief_1", ifAsked: [ANSWER] },
+      ]);
+    });
+
+    test("the brief goes out when it is written, with none, and again with them when they arrive", async () => {
+      const { llm } = timed(8_000);
+      const { sent, done, briefs } = start(TIM, llm);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(briefsSent(sent)).toEqual([{ id: "brief_1", ifAsked: [] }]);
+      expect(sent.at(-2)).toEqual(WRITING[1]);
+      expect(briefs.get(UID, "brief_1")?.ifAsked).toEqual([]);
+
+      await vi.advanceTimersByTimeAsync(6_999);
+      expect(briefsSent(sent)).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await done;
+      expect(briefsSent(sent)).toEqual([
+        { id: "brief_1", ifAsked: [] },
+        { id: "brief_1", ifAsked: [ANSWER] },
+      ]);
+      const [first, second] = sent.filter((message) => message.type === "brief");
+      expect(second).toEqual({
+        type: "brief",
+        brief: { ...(first?.type === "brief" ? first.brief : {}), ifAsked: [ANSWER] },
+      });
+      expect(briefs.get(UID, "brief_1")).toEqual(briefOf(sent));
+      expect(briefs.get(UID, "brief_1")?.ifAsked).toEqual([ANSWER]);
     });
 
     test.each([
-      [2_999, [ANSWER]],
-      [3_001, []],
-    ])("that arrive %i ms after the start, 1 s for the brief, ship as %j", async (ms, shipped) => {
+      [IF_ASKED_TIMEOUT_MS - 1, 2],
+      [IF_ASKED_TIMEOUT_MS + 1, 1],
+    ])("answers %i ms after the start make %i brief messages", async (ms, messages) => {
       const { llm } = timed(ms);
-      const { sent, done } = start(TIM, llm);
-      await vi.advanceTimersByTimeAsync(5_000);
+      const { sent, done, briefs } = start(TIM, llm);
+      await vi.advanceTimersByTimeAsync(IF_ASKED_TIMEOUT_MS + 1_000);
       await done;
-      expect(briefOf(sent)?.ifAsked).toEqual(shipped);
-      expect(sent.slice(-2, -1)).toEqual([WRITING[1]]);
+      expect(briefsSent(sent)).toHaveLength(messages);
+      expect(briefs.get(UID, "brief_1")?.ifAsked).toEqual(messages === 2 ? [ANSWER] : []);
+    });
+
+    test("given up after the timeout, the first brief stands alone, with a warning", async () => {
+      const { llm } = timed(IF_ASKED_TIMEOUT_MS + 1);
+      const { sent, done, briefs } = start(TIM, llm);
+      await vi.advanceTimersByTimeAsync(IF_ASKED_TIMEOUT_MS);
+      await done;
+      expect(briefsSent(sent)).toEqual([{ id: "brief_1", ifAsked: [] }]);
+      expect(briefs.get(UID, "brief_1")?.ifAsked).toEqual([]);
+      expect(warn.mock.calls).toEqual([["[relay] prepared answers gave up after 20000 ms"]]);
+    });
+
+    test("a failed answers call, which comes back empty, leaves the first brief alone", async () => {
+      const { llm } = timed(3_000, []);
+      const { sent, done, briefs } = start(TIM, llm);
+      await vi.advanceTimersByTimeAsync(3_000);
+      await done;
+      expect(briefsSent(sent)).toEqual([{ id: "brief_1", ifAsked: [] }]);
+      expect(sent.at(-2)).toEqual(WRITING[1]);
+      expect(briefs.get(UID, "brief_1")?.ifAsked).toEqual([]);
     });
 
     test("that repeat the brief's ask are dropped", async () => {
@@ -390,6 +460,52 @@ describe("brief service run", () => {
       await vi.advanceTimersByTimeAsync(1_000);
       await done;
       expect(briefOf(sent)?.ifAsked).toEqual([ANSWER]);
+    });
+
+    test("go through the grounding check with the wearer's profile, and only what it keeps is sent", async () => {
+      const checked: Array<[string | null, string[]]> = [];
+      const grounding: GroundingPort = {
+        warm: () => undefined,
+        supported: async (profile, items) => {
+          checked.push([profile?.name ?? null, items.map((item) => item.question)]);
+          return later(
+            350,
+            items.filter((item) => item.question !== OTHER.question),
+          );
+        },
+      };
+      const { llm } = timed(2_000, [ANSWER, OTHER]);
+      const { sent, done } = start(TIM, llm, undefined, grounding);
+      await vi.advanceTimersByTimeAsync(2_349);
+      expect(briefsSent(sent)).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await done;
+      expect(checked).toEqual([["Demo Wearer", ["Why an intern?", "Why Apple?"]]]);
+      expect(briefsSent(sent)).toEqual([
+        { id: "brief_1", ifAsked: [] },
+        { id: "brief_1", ifAsked: [ANSWER] },
+      ]);
+    });
+
+    test("that the grounding check drops entirely send nothing more", async () => {
+      const grounding: GroundingPort = { warm: () => undefined, supported: async () => [] };
+      const { llm } = timed(2_000);
+      const { sent, done, briefs } = start(TIM, llm, undefined, grounding);
+      await vi.advanceTimersByTimeAsync(2_000);
+      await done;
+      expect(briefsSent(sent)).toEqual([{ id: "brief_1", ifAsked: [] }]);
+      expect(briefs.get(UID, "brief_1")?.ifAsked).toEqual([]);
+    });
+
+    test("after an abort that follows the brief, are stored but not sent", async () => {
+      const { llm } = timed(5_000);
+      const { sent, done, controller, briefs } = start(TIM, llm);
+      await vi.advanceTimersByTimeAsync(1_000);
+      controller.abort();
+      await vi.advanceTimersByTimeAsync(4_000);
+      await done;
+      expect(briefsSent(sent)).toEqual([{ id: "brief_1", ifAsked: [] }]);
+      expect(briefs.get(UID, "brief_1")?.ifAsked).toEqual([ANSWER]);
     });
   });
 

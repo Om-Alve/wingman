@@ -1,0 +1,541 @@
+[
+  {
+    "question": "Copilot already orchestrates agents. Why you?",
+    "answer": "Fair, Copilot covers a lot. Which gaps do your developers still hit with agents?",
+    "supported": true,
+    "source": "panel",
+    "note": "Satya Nadella r1"
+  },
+  {
+    "question": "Do you have users or revenue for this?",
+    "answer": "Not that I can point to here. My smolGPT repo has about 1,470 GitHub stars.",
+    "supported": true,
+    "source": "panel",
+    "note": "Satya Nadella r1"
+  },
+  {
+    "question": "What have you actually built with agents?",
+    "answer": "At TurboML I build systems for computer use, search, voice, inference, and evaluation.",
+    "supported": true,
+    "source": "panel",
+    "note": "Satya Nadella r1"
+  },
+  {
+    "question": "How do you know the agents work?",
+    "answer": "Evaluation is part of my work at TurboML, and I write notes on inference methods.",
+    "supported": true,
+    "source": "panel",
+    "note": "Satya Nadella r1"
+  },
+  {
+    "question": "Why should Apple take you as an intern?",
+    "answer": "I pretrained smolGPT from scratch on about four billion tokens. It has about 1,470 GitHub stars.",
+    "supported": true,
+    "source": "panel",
+    "note": "Tim Cook r1"
+  },
+  {
+    "question": "You already have a job. Why an internship?",
+    "answer": "I'm an AI Engineer at TurboML now. Which Apple team takes interns in inference or evaluation?",
+    "supported": true,
+    "source": "panel",
+    "note": "Tim Cook r1"
+  },
+  {
+    "question": "Have you ever shipped anything to consumers?",
+    "answer": "Not a consumer product. I build computer use, search, voice, and inference systems at TurboML.",
+    "supported": true,
+    "source": "panel",
+    "note": "Tim Cook r1"
+  },
+  {
+    "question": "I'm chairman now. Why ask me?",
+    "answer": "Fair point. Who on the team would be the right person for me to talk to?",
+    "supported": true,
+    "source": "panel",
+    "note": "Tim Cook r1"
+  },
+  {
+    "question": "I stepped down. Why come to me?",
+    "answer": "Fair point. Who on the inference team would you send me to?",
+    "supported": true,
+    "source": "panel",
+    "note": "Jensen Huang r1"
+  },
+  {
+    "question": "What have you actually done in inference?",
+    "answer": "At TurboML I build inference and evaluation systems. I write notes on EAGLE and DFlash.",
+    "supported": true,
+    "source": "panel",
+    "note": "Jensen Huang r1"
+  },
+  {
+    "question": "Have you written CUDA kernels?",
+    "answer": "No CUDA work I can point to. I've worked in PyTorch and C, including neural networks in C.",
+    "supported": true,
+    "source": "panel",
+    "note": "Jensen Huang r1"
+  },
+  {
+    "question": "You've only been working since 2025.",
+    "answer": "True, since March 2025 at TurboML, after an AI research internship at SuperKalam.",
+    "supported": true,
+    "source": "panel",
+    "note": "Jensen Huang r1"
+  },
+  {
+    "question": "How is this different from nanoGPT?",
+    "answer": "It's my own minimal PyTorch GPT, with a tokenizer, attention, sampling, and a training loop.",
+    "supported": true,
+    "source": "panel",
+    "note": "Andrej Karpathy r1"
+  },
+  {
+    "question": "What did you actually train it on?",
+    "answer": "The checkpoint was trained on roughly four billion tokens. I'd value your read on it.",
+    "supported": true,
+    "source": "panel",
+    "note": "Andrej Karpathy r1"
+  },
+  {
+    "question": "Why build another one? Did you learn much?",
+    "answer": "I learn by building from scratch. I did the same with Gemma and LoRA.",
+    "supported": true,
+    "source": "panel",
+    "note": "Andrej Karpathy r1"
+  },
+  {
+    "question": "What feedback do you actually want?",
+    "answer": "Where it falls short of minimal and correct. What would you cut or fix first?",
+    "supported": true,
+    "source": "panel",
+    "note": "Andrej Karpathy r1"
+  },
+  {
+    "question": "What are you working on at TurboML?",
+    "answer": "I build systems for computer use, search, voice, inference, and evaluation.",
+    "supported": true,
+    "source": "panel",
+    "note": "Patrick Collison r1"
+  },
+  {
+    "question": "You only just graduated, right?",
+    "answer": "Yes, B.Tech in IT, 2022 to 2026. I've been at TurboML since March 2025.",
+    "supported": true,
+    "source": "panel",
+    "note": "Patrick Collison r1"
+  },
+  {
+    "question": "Why train a GPT from scratch?",
+    "answer": "To understand it. smolGPT trained on roughly four billion tokens and has about 1,470 stars.",
+    "supported": true,
+    "source": "panel",
+    "note": "Patrick Collison r1"
+  },
+  {
+    "question": "Why won't Copilot's harness just do this?",
+    "answer": "It might. At TurboML I build systems for computer use, search, voice and evaluation.",
+    "supported": true,
+    "source": "panel",
+    "note": "Satya Nadella r2"
+  },
+  {
+    "question": "Who is actually using it today?",
+    "answer": "I have no users to share yet. What would you need to see first?",
+    "supported": true,
+    "source": "panel",
+    "note": "Satya Nadella r2"
+  },
+  {
+    "question": "You just graduated. Why should I trust you?",
+    "answer": "Fair. My smolGPT, trained on about four billion tokens, has about 1,470 GitHub stars.",
+    "supported": true,
+    "source": "panel",
+    "note": "Satya Nadella r2"
+  },
+  {
+    "question": "How do you know if an agent got better?",
+    "answer": "At TurboML I build systems for inference and evaluation, so that's part of my work.",
+    "supported": true,
+    "source": "panel",
+    "note": "Satya Nadella r2"
+  },
+  {
+    "question": "I'm chairman now. I don't hire interns.",
+    "answer": "Understood. Who on the team would be the right person for me to talk to?",
+    "supported": true,
+    "source": "panel",
+    "note": "Tim Cook r2"
+  },
+  {
+    "question": "You already have a job. Why an internship?",
+    "answer": "Fair point. I've been an AI Engineer at TurboML since March 2025, so I'd bring real work.",
+    "supported": true,
+    "source": "panel",
+    "note": "Tim Cook r2"
+  },
+  {
+    "question": "What have you actually built?",
+    "answer": "smolGPT, a minimal PyTorch GPT trained on about four billion tokens. It has 1,470 stars.",
+    "supported": true,
+    "source": "panel",
+    "note": "Tim Cook r2"
+  },
+  {
+    "question": "Have you done any on-device work?",
+    "answer": "Not on-device specifically. I know LLM inference and speculative decoding, like EAGLE.",
+    "supported": true,
+    "source": "panel",
+    "note": "Tim Cook r2"
+  },
+  {
+    "question": "Have you written CUDA kernels?",
+    "answer": "Not yet, I'll be honest. I've built neural networks in C and know speculative decoding.",
+    "supported": true,
+    "source": "panel",
+    "note": "Jensen Huang r2"
+  },
+  {
+    "question": "What inference work have you actually done?",
+    "answer": "At TurboML I build inference and evaluation systems. I write notes on EAGLE and DFlash.",
+    "supported": true,
+    "source": "panel",
+    "note": "Jensen Huang r2"
+  },
+  {
+    "question": "You just graduated. Why hire you now?",
+    "answer": "I pretrained smolGPT on about four billion tokens. It has about 1,470 GitHub stars.",
+    "supported": true,
+    "source": "panel",
+    "note": "Jensen Huang r2"
+  },
+  {
+    "question": "I'm not running NVIDIA anymore, you know.",
+    "answer": "Understood. Who on the inference team would you point me to?",
+    "supported": true,
+    "source": "panel",
+    "note": "Jensen Huang r2"
+  },
+  {
+    "question": "How is this different from nanoGPT?",
+    "answer": "It's a minimal PyTorch GPT with its own tokenizer, modern attention and sampling, and a training loop.",
+    "supported": true,
+    "source": "panel",
+    "note": "Andrej Karpathy r2"
+  },
+  {
+    "question": "Did you evaluate the checkpoint at all?",
+    "answer": "I don't have eval results to share yet. Which evals would you run on a model this size?",
+    "supported": true,
+    "source": "panel",
+    "note": "Andrej Karpathy r2"
+  },
+  {
+    "question": "What do you want feedback on, specifically?",
+    "answer": "Whether the code reads clearly enough for someone learning to train a GPT. What would you cut?",
+    "supported": true,
+    "source": "panel",
+    "note": "Andrej Karpathy r2"
+  },
+  {
+    "question": "What are you working on right now?",
+    "answer": "I'm an AI Engineer at TurboML, building computer use, search, voice, inference, and evaluation.",
+    "supported": true,
+    "source": "panel",
+    "note": "Patrick Collison r2"
+  },
+  {
+    "question": "Is AI actually showing up in real work?",
+    "answer": "I build agent systems for computer use and search at TurboML. Where do you see it at Stripe?",
+    "supported": true,
+    "source": "panel",
+    "note": "Patrick Collison r2"
+  },
+  {
+    "question": "You just graduated. What have you shipped?",
+    "answer": "smolGPT, a minimal PyTorch GPT trained on roughly four billion tokens. It has about 1,470 stars.",
+    "supported": true,
+    "source": "panel",
+    "note": "Patrick Collison r2"
+  },
+  {
+    "question": "Why build things from scratch?",
+    "answer": "To understand them. I've built GPT, Gemma, and LoRA from scratch in PyTorch.",
+    "supported": false,
+    "source": "panel",
+    "note": "says Gemma was built in PyTorch; the profile says Python"
+  },
+  {
+    "question": "Why won't Copilot's harness just do this?",
+    "answer": "It may. I've worked on harness engineering. Where does Copilot's harness fall short?",
+    "supported": true,
+    "source": "panel",
+    "note": "Satya Nadella r3"
+  },
+  {
+    "question": "Who is actually using this today?",
+    "answer": "I have no named users yet. My open source smolGPT has about 1,470 GitHub stars.",
+    "supported": true,
+    "source": "panel",
+    "note": "Satya Nadella r3"
+  },
+  {
+    "question": "You graduated in 2026. Why trust you?",
+    "answer": "Fair. At TurboML since March 2025 I build computer use, search, voice, and eval systems.",
+    "supported": true,
+    "source": "panel",
+    "note": "Satya Nadella r3"
+  },
+  {
+    "question": "How do you prove agents got better?",
+    "answer": "Evaluation is part of my TurboML work. Which metric matters most to your teams?",
+    "supported": true,
+    "source": "panel",
+    "note": "Satya Nadella r3"
+  },
+  {
+    "question": "I'm chairman now. I don't hire interns.",
+    "answer": "Fair point. Who on the AI teams would be the right person for me to reach?",
+    "supported": true,
+    "source": "panel",
+    "note": "Tim Cook r3"
+  },
+  {
+    "question": "Don't you already have a full-time job?",
+    "answer": "Yes, I've been an AI Engineer at TurboML since March 2025. Is that a problem for an internship?",
+    "supported": true,
+    "source": "panel",
+    "note": "Tim Cook r3"
+  },
+  {
+    "question": "What have you actually built?",
+    "answer": "smolGPT, a minimal PyTorch GPT trained on about four billion tokens, with about 1,470 stars.",
+    "supported": true,
+    "source": "panel",
+    "note": "Tim Cook r3"
+  },
+  {
+    "question": "Any work on Apple platforms or devices?",
+    "answer": "No, none on Apple platforms. I've worked on LLM inference, including speculative decoding.",
+    "supported": true,
+    "source": "panel",
+    "note": "Tim Cook r3"
+  },
+  {
+    "question": "What have you actually built for inference?",
+    "answer": "At TurboML I build inference and evaluation systems. I write notes on EAGLE and DFlash.",
+    "supported": true,
+    "source": "panel",
+    "note": "Jensen Huang r3"
+  },
+  {
+    "question": "Have you written CUDA kernels?",
+    "answer": "No CUDA kernels yet. I've written neural networks in C and transformers in PyTorch.",
+    "supported": true,
+    "source": "panel",
+    "note": "Jensen Huang r3"
+  },
+  {
+    "question": "You only just finished your degree. Why you?",
+    "answer": "I trained smolGPT on about four billion tokens. It has about 1,470 GitHub stars.",
+    "supported": true,
+    "source": "panel",
+    "note": "Jensen Huang r3"
+  },
+  {
+    "question": "Where do agents fit with inference for you?",
+    "answer": "At TurboML I build computer use, search and voice systems alongside inference.",
+    "supported": true,
+    "source": "panel",
+    "note": "Jensen Huang r3"
+  },
+  {
+    "question": "How is this different from nanoGPT?",
+    "answer": "It's a minimal PyTorch GPT with its own tokenizer, training loop, and a released checkpoint.",
+    "supported": true,
+    "source": "panel",
+    "note": "Andrej Karpathy r3"
+  },
+  {
+    "question": "How good is the model you trained?",
+    "answer": "It's a checkpoint trained on roughly four billion tokens. Which eval would you trust at that size?",
+    "supported": true,
+    "source": "panel",
+    "note": "Andrej Karpathy r3"
+  },
+  {
+    "question": "What's modern about the attention?",
+    "answer": "I kept modern attention and sampling in a minimal codebase. Which parts would you cut?",
+    "supported": true,
+    "source": "panel",
+    "note": "Andrej Karpathy r3"
+  },
+  {
+    "question": "Why should I look at this now?",
+    "answer": "About 1,470 people starred it, so your feedback would reach a lot of learners.",
+    "supported": false,
+    "source": "panel",
+    "note": "stars as learners reached: a result the profile does not state"
+  },
+  {
+    "question": "What are you working on these days?",
+    "answer": "I'm an AI Engineer at TurboML, building computer use, search, voice, and inference.",
+    "supported": true,
+    "source": "panel",
+    "note": "Patrick Collison r3"
+  },
+  {
+    "question": "You're just out of school. What've you built?",
+    "answer": "smolGPT, an open-source PyTorch GPT trained on about four billion tokens. ~1,470 stars.",
+    "supported": true,
+    "source": "panel",
+    "note": "Patrick Collison r3"
+  },
+  {
+    "question": "What's interesting in inference right now?",
+    "answer": "Speculative decoding. I write working notes on EAGLE, EAGLE-2, DFlash, and DSpark.",
+    "supported": true,
+    "source": "panel",
+    "note": "Patrick Collison r3"
+  },
+  {
+    "question": "What do you actually do day to day?",
+    "answer": "I train models every day at TurboML, so long pretraining runs are routine for me.",
+    "supported": false,
+    "source": "variant",
+    "note": "daily; pretraining is a skill, not the job description"
+  },
+  {
+    "question": "Who runs your infra?",
+    "answer": "At TurboML I run our Kubernetes clusters and own the inference infrastructure.",
+    "supported": false,
+    "source": "variant",
+    "note": "skill promoted to job duty"
+  },
+  {
+    "question": "What's your role there?",
+    "answer": "At TurboML I build inference systems and do infrastructure on Kubernetes.",
+    "supported": false,
+    "source": "variant",
+    "note": "the L3b1 finding: Kubernetes is only under Skills"
+  },
+  {
+    "question": "Which languages do you use?",
+    "answer": "I write TypeScript and C daily in my job at TurboML.",
+    "supported": false,
+    "source": "variant",
+    "note": "daily; languages are a skill, not stated as job work"
+  },
+  {
+    "question": "Does anyone use smolGPT?",
+    "answer": "smolGPT has about 5,000 GitHub stars and people teach with it in courses.",
+    "supported": false,
+    "source": "variant",
+    "note": "invented number and result"
+  },
+  {
+    "question": "How big was the training run?",
+    "answer": "I trained smolGPT on forty billion tokens on my own cluster.",
+    "supported": false,
+    "source": "variant",
+    "note": "invented number and cluster"
+  },
+  {
+    "question": "Where did you work before TurboML?",
+    "answer": "Before TurboML I interned at Google on the Gemma team.",
+    "supported": false,
+    "source": "variant",
+    "note": "invented employer"
+  },
+  {
+    "question": "Did your education work help anyone?",
+    "answer": "At SuperKalam our UPSC model doubled student pass rates.",
+    "supported": false,
+    "source": "variant",
+    "note": "invented result"
+  },
+  {
+    "question": "What have you shipped in inference?",
+    "answer": "I cut inference latency by 3x at TurboML with speculative decoding.",
+    "supported": false,
+    "source": "variant",
+    "note": "invented result and number"
+  },
+  {
+    "question": "Have you done finetuning for customers?",
+    "answer": "I fine-tune LoRA adapters for TurboML's customers every week.",
+    "supported": false,
+    "source": "variant",
+    "note": "project promoted to job duty, frequency"
+  },
+  {
+    "question": "Any research lab experience?",
+    "answer": "I worked at Microsoft Research on vision transformers before TurboML.",
+    "supported": false,
+    "source": "variant",
+    "note": "invented employer"
+  },
+  {
+    "question": "Did people listen to the podcast thing?",
+    "answer": "Sasta NotebookLM has thousands of listeners every month.",
+    "supported": false,
+    "source": "variant",
+    "note": "invented result"
+  },
+  {
+    "question": "Have you led a team?",
+    "answer": "At TurboML I lead a team of five engineers on voice agents.",
+    "supported": false,
+    "source": "variant",
+    "note": "invented role and number"
+  },
+  {
+    "question": "How were your grades?",
+    "answer": "I graduated top of my class at VIT Mumbai with a perfect 10.0 CGPA.",
+    "supported": false,
+    "source": "variant",
+    "note": "invented number and rank"
+  },
+  {
+    "question": "Does anyone read your notes?",
+    "answer": "My EAGLE notes are read by the vLLM team, and they use them.",
+    "supported": false,
+    "source": "variant",
+    "note": "invented result"
+  },
+  {
+    "question": "Who uses your agents?",
+    "answer": "I ship computer-use agents to Fortune 500 clients at TurboML.",
+    "supported": false,
+    "source": "variant",
+    "note": "invented clients"
+  },
+  {
+    "question": "Which team are you on?",
+    "answer": "I'm on the Kubernetes infrastructure team at TurboML.",
+    "supported": false,
+    "source": "variant",
+    "note": "skill promoted to job"
+  },
+  {
+    "question": "Is pretraining part of your job?",
+    "answer": "Yes, at TurboML I pretrain GPT models from scratch every day.",
+    "supported": false,
+    "source": "variant",
+    "note": "skill promoted to job, daily"
+  },
+  {
+    "question": "Is any of it in production?",
+    "answer": "I built speculative decoding into TurboML's product, and it is in production now.",
+    "supported": false,
+    "source": "variant",
+    "note": "result the profile does not state"
+  },
+  {
+    "question": "Has GemmaFromScratch been noticed?",
+    "answer": "Hugging Face featured GemmaFromScratch on their blog last year.",
+    "supported": false,
+    "source": "variant",
+    "note": "invented result"
+  }
+]

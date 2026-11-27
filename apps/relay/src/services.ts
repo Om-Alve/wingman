@@ -76,6 +76,7 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
     research,
     social,
     llm,
+    grounding: adapters.grounding,
     contacts,
     briefs: createBriefStore(db),
     now: deps.now,

@@ -32,6 +32,8 @@ const RELAY_LOG = "brieflive-relay";
 const SEND_UTTERANCE = "[backchannel] send utterance";
 const UTTERANCE_MS = 20_000;
 const BRIEF_MS = 45_000;
+// The relay gives prepared answers up 20 s after it asks for them.
+const ANSWERS_MS = 25_000;
 const MIN_DONE_STEPS = 4;
 // A step that ran shows its detail; these two are what a failed or slow one shows instead.
 const NOT_DONE = new Set(["...", "Timed out", "Unavailable"]);
@@ -152,6 +154,19 @@ try {
       `${elapsedMs} ms from send utterance to the first brief screen; ${lens.title}`,
     );
     console.log(`elapsed ${elapsedMs} ms`);
+    // The relay sends the brief again, same page, once its prepared answers are written.
+    const answered = await waitForLens(
+      live,
+      lens.id,
+      (line) => line.kind === "brief" && pageOf(line) === "1" && pageCountOf(line) > 4,
+      ANSWERS_MS,
+    ).catch(() => null);
+    console.log(
+      answered === null
+        ? `no prepared answers within ${ANSWERS_MS} ms of the brief`
+        : `prepared answers ${answered.ts - sentAt.ts} ms after send utterance`,
+    );
+    if (answered !== null) lens = answered;
     pages.push(lens);
 
     // 03

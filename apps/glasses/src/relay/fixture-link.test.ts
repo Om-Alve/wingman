@@ -32,6 +32,7 @@ type SessionOptions = {
   wordMs?: number;
   attributionMs?: number;
   debriefMs?: number;
+  answersMs?: number;
   failSteps?: SourceStep[];
   audioScriptStart?: number;
 };
@@ -42,6 +43,7 @@ function session({
   wordMs = 0,
   attributionMs = 0,
   debriefMs = 0,
+  answersMs = 0,
   ...rest
 }: SessionOptions = {}) {
   const link = createFixtureLink({
@@ -52,6 +54,7 @@ function session({
     wordMs,
     attributionMs,
     debriefMs,
+    answersMs,
     ...rest,
   });
   let received: ServerMessage[] = [];
@@ -99,6 +102,7 @@ function researchFor(brief: Brief, failed: readonly string[] = []): ServerMessag
     done("x", "12 recent posts"),
     { type: "research_progress", step: "writing", status: "started", detail: "" },
     { type: "research_progress", step: "writing", status: "done", detail: "Ready" },
+    { type: "brief", brief: { ...brief, ifAsked: [] } },
     { type: "brief", brief },
   ];
 }
@@ -645,7 +649,12 @@ describe("fixture link", () => {
   test("results arrive researchStepMs apart, after every source has started", () => {
     vi.useFakeTimers();
     try {
-      const link = createFixtureLink({ now: () => NOW, delayMs: 0, researchStepMs: 250 });
+      const link = createFixtureLink({
+        now: () => NOW,
+        delayMs: 0,
+        researchStepMs: 250,
+        answersMs: 0,
+      });
       const received: ServerMessage[] = [];
       link.onMessage((reply) => received.push(reply));
       link.send({ type: "utterance", text: "Tim Cook from Apple, I want an internship" });
@@ -655,8 +664,32 @@ describe("fixture link", () => {
       };
       const elapsed = [0, 249, 250, 500, 1749, 1750, 1999, 2000];
       const counts = elapsed.map((ms, index) => countAt(ms - (elapsed[index - 1] ?? 0)));
-      expect(counts).toEqual([6, 6, 7, 8, 12, 13, 13, 15]);
+      expect(counts).toEqual([6, 6, 7, 8, 12, 13, 13, 16]);
       expect(received).toEqual(TIM_RESEARCH);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("the brief goes out with no prepared answers, then again with them answersMs later", () => {
+    vi.useFakeTimers();
+    try {
+      const link = createFixtureLink({
+        now: () => NOW,
+        delayMs: 0,
+        researchStepMs: 0,
+        answersMs: 1500,
+      });
+      const briefs: Brief[] = [];
+      link.onMessage((reply) => {
+        if (reply.type === "brief") briefs.push(reply.brief);
+      });
+      link.send({ type: "utterance", text: "Tim Cook from Apple, I want an internship" });
+      vi.advanceTimersByTime(1499);
+      expect(briefs).toEqual([{ ...TIM_BRIEF, ifAsked: [] }]);
+      vi.advanceTimersByTime(1);
+      expect(briefs).toEqual([{ ...TIM_BRIEF, ifAsked: [] }, TIM_BRIEF]);
+      expect(briefs.map((brief) => brief.id)).toEqual(["brief-tim-cook", "brief-tim-cook"]);
     } finally {
       vi.useRealTimers();
     }
@@ -698,7 +731,7 @@ describe("fixture link", () => {
   });
 
   test("delivers to every handler", async () => {
-    const link = createFixtureLink({ now: () => NOW, delayMs: 0, researchStepMs: 0 });
+    const link = createFixtureLink({ now: () => NOW, delayMs: 0, researchStepMs: 0, answersMs: 0 });
     const first: string[] = [];
     const second: string[] = [];
     link.onMessage((reply) => first.push(reply.type));

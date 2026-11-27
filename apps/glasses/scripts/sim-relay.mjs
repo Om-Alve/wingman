@@ -94,8 +94,22 @@ try {
   const homeId = lens.id;
   lens = await gesture(live, homeId, ["click"]);
   const askedFor = lens;
-  lens = await waitForLens(live, homeId, (line) => line.kind === "brief", RESEARCH_MS);
+  // The relay sends the brief at once, then again with its prepared answers as a fifth page.
+  lens = await waitForLens(
+    live,
+    homeId,
+    (line) => line.title === "ALEX CHEN - SEQUOIA 1/5",
+    RESEARCH_MS,
+  );
   await shoot(live, "relay-03-brief-alex.png");
+  const alexTitles = lensLines((await live.consolePage(homeId)).entries)
+    .filter((line) => line.id <= lens.id && line.kind === "brief")
+    .map((line) => line.title);
+  check(
+    "03 the brief opens at 1/4 and the same page reads 1/5 once its prepared answers arrive",
+    alexTitles.join(" -> ") === "ALEX CHEN - SEQUOIA 1/4 -> ALEX CHEN - SEQUOIA 1/5",
+    alexTitles.join(" -> "),
+  );
   check(
     "03 click on Brief Alex asks the relay to prepare the meeting and opens his brief",
     askedFor.title === "THINKING" &&
@@ -119,7 +133,7 @@ try {
   if (!scripted.ok) throw new Error(`stt script failed: ${scripted.status}`);
   const speakId = lens.id;
   lens = await gesture(live, speakId, ["down", "click", "click"]);
-  lens = await waitForLens(live, speakId, (line) => line.kind === "brief", RESEARCH_MS);
+  lens = await waitForLens(live, speakId, (line) => line.title === "ELENA - TONX 1/5", RESEARCH_MS);
   await shoot(live, "relay-04-brief-elena.png");
   const toBrief = lensLines((await live.consolePage(speakId)).entries).filter(
     (line) => line.id <= lens.id,
