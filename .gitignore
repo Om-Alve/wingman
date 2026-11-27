@@ -11,3 +11,4 @@ coverage
 apps/glasses/.sim/
 apps/glasses/app.json
 *.ehpk
+apps/relay/gym/runs/

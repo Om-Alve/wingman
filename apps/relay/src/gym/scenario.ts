@@ -115,5 +115,9 @@ export function splitOf(id: string): Split {
   return index % 3 === 0 ? "test" : "dev";
 }
 
-// One fixed dev scenario per use case, for a fast inner loop.
-export const QUICK_IDS: readonly string[] = USE_CASES.map((useCase) => scenarioId(useCase, 1));
+// The first two dev scenarios of each use case, for a fast inner loop. With one per use case,
+// the bootstrap interval of a degraded coach's difference still reached zero.
+export const QUICK_IDS: readonly string[] = USE_CASES.flatMap((useCase) => [
+  scenarioId(useCase, 1),
+  scenarioId(useCase, 2),
+]);

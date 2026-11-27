@@ -1,0 +1,51 @@
+# Coaching gym
+
+The gym runs the live coach through simulated conversations and scores it, so a change to the coach can be measured against a number instead of a feeling.
+
+## What it measures
+
+Each run plays scenarios from `scenarios.json`. A simulated counterpart and a simulated wearer talk in real time. The real live conversation object and the real cue model coach the wearer, fed sentence by sentence with voice ids and recognition noise. Claude then judges every cue and every turn of the other person.
+
+- Headline: the mean `coachScore` under the `follows` policy. Per conversation, each turn of the other person that needed or got a cue is worth its cues' values, held between -1 and 1: helpful and in time 1, acceptable and in time 0.5, helpful but late 0.25, unhelpful 0, harmful -1. Each cue on the wearer's own speech counts on its own as -1. `coachScore` is 100 times the mean of those, from -100 to 100. Zero is a coach that said nothing. Below zero, the coach did more harm than good.
+- Answer rate: of the other person's questions and objections, the share that got, in time, a grounded line the wearer could say that answers it. It is reported with its median time to suggestion.
+- Goal attainment, 0 to 3, judged from the counterpart's hidden card, compared between `follows` and `ignores` on the same scenarios.
+
+A cue belongs to the turn whose cue request produced it, as the coach asked the cue model, even when the coach holds it and sends it later. It is in time when it reached the lens within the wearer's reply delay plus 1.5 s, counted from the end of that turn plus 0.6 s for recognition. A turn's decided speaker is the speaker on the last final `heard` message for it.
+
+## What it cannot measure
+
+- Simulated people are not people. The counterpart is a language model playing a card. It is told never to make the wearer's winning move for them, but it can still be easier or harder to win than a person, and the wearer and the counterpart sometimes repeat themselves for several turns.
+- The wearer is a modelling assumption: an average, slightly nervous speaker who over-explains, answers hard questions vaguely, and puts off the ask. It never taps for a cue. A different wearer moves every number.
+- The judge is a model. It labels a cue by what it says, and the score charges lateness separately. Code decides two facts and overrides it: a cue triggered by the wearer's own turn is harmful (`own_speech`), and a cue whose content words are half or more in an earlier cue, or in a wearer turn begun before the cue reached the lens, is harmful (`repeats`). The overlap rule cannot tell a repeat from an answer that builds on the wearer's last words, so it also catches some good follow-ups and closing confirmations.
+- Speech is text. Voice ids and recognition errors follow fixed rules, not a recogniser. Turns are long, so the coach's four-second gap between cues rarely holds a cue here.
+- The wearer replies after the in-time window closes and the wearer model answers, so the coach sees longer pauses than the reply delay it is scored against.
+
+## Commands
+
+From the repository root, with the OpenAI-compatible endpoint and the Claude endpoint in `.env`:
+
+```sh
+pnpm --filter @backchannel/relay gym:run -- --set quick --policies follows,ignores --label my-change
+pnpm --filter @backchannel/relay gym:run -- --set dev --policies follows,ignores --label baseline --record
+pnpm --filter @backchannel/relay gym:compare -- <run A> <run B>
+pnpm --filter @backchannel/relay gym:show -- <run> <scenario id> [policy]
+pnpm --filter @backchannel/relay gym:rescore -- <run>
+```
+
+- `--set quick` is the first two dev scenarios of each use case, 24 in all: about 13 minutes and 1,100 model calls at `--concurrency 12`, with both policies. `dev` has 49 scenarios: about 24 minutes and 2,200 calls. `test` has 24.
+- `--scenarios id,id` narrows the set. `--concurrency n` defaults to 6.
+- `--degrade no_cues|late_3s|always_restate` wraps what the coach sends, to prove the score can tell a worse coach from a better one.
+- `--record` appends a line to `history.tsv`.
+- `gym:rescore` recomputes a run's scores and summary from its stored judgments with no model call, and keeps the first summary as `summary-as-run.md`.
+- `gym:generate` wrote the scenario set. It is kept for provenance and is not rerun. Some win conditions need a fact the wearer's profile lacks, such as a price, so an honest coach cannot reach them.
+
+Every run writes `runs/<time>-<label>/`, which git ignores: `conversations.jsonl` with transcripts, cue requests, cues, timings, and judgments, `summary.md`, and `meta.json`. Transcripts are written nowhere else.
+
+## Reading summary.md
+
+The headline section gives the headline with its 95% bootstrap interval, the answer rate, and the goal difference with its interval. Then harmful, own-speech, repeat, and in-time rates, cue latency, and how often the coach announced the right speaker. The tables break every figure down by speaker-id condition (`clean`, `merged`, `drifting`), noise level, and use case. Two identical quick runs differed by 4.3 on the headline, with an interval from -10.5 to 17.9. A difference smaller than that is not a result. Read a few conversations with `gym:show` before believing any number.
+
+## Rules
+
+- The scenario set, the judge, and the score are frozen once the baseline is recorded. Change one only in a commit that does nothing else, and record a new baseline in it.
+- Tune on `dev`. Run `test` only to confirm a change already accepted on `dev`.

@@ -1,0 +1,58 @@
+import type { CueDraft, Who } from "../ports/cue";
+import { isInTime, type Who as Person, STT_DELAY_MS } from "./conditions";
+
+// One cue request the coach made. Every finished turn gets one, and the request is about the
+// newest turn the coach had seen end, so coachTurn is the turn that triggered any cue it
+// produces, even when the coach holds that cue and sends it after a later turn.
+export type CueAsk = {
+  coachTurn: number | null;
+  askedAtMs: number;
+  answeredAtMs: number | null;
+  // The model's reading of who spoke, null when the request failed.
+  who: Who | null;
+  draft: CueDraft | null;
+  sent: boolean;
+};
+
+// The coach's text for a turn: its non-empty final segments joined by spaces.
+export function coachText(heard: readonly string[]): string {
+  return heard
+    .map((sentence) => sentence.trim())
+    .filter((sentence) => sentence !== "")
+    .join(" ");
+}
+
+// The newest request whose answer is this cue and that no earlier cue claimed.
+export function askOfCue(asks: readonly CueAsk[], cue: CueDraft): number | null {
+  for (let index = asks.length - 1; index >= 0; index--) {
+    const ask = asks[index];
+    if (ask === undefined || ask.sent || ask.draft === null) continue;
+    if (ask.draft.kind === cue.kind && ask.draft.text === cue.text) return index;
+  }
+  return null;
+}
+
+// A heard message with a decided speaker carries the whole text of the turn it decides, which
+// may be an earlier turn than the one being spoken.
+export function turnOfHeard(texts: readonly string[], text: string): number | null {
+  for (let index = texts.length - 1; index >= 0; index--) {
+    if (texts[index] === text) return index;
+  }
+  return null;
+}
+
+export type TimedTurn = { speaker: Person; endedAtMs: number; replyDelayMs: number | null };
+
+// Latency runs from the end of the turn that triggered the cue to the moment the cue reached the
+// lens, plus recognition time. Only a cue for the other person's turn can be in time.
+export function timeCue(
+  turn: TimedTurn | undefined,
+  receivedAtMs: number,
+): { latencyMs: number | null; inTime: boolean } {
+  if (turn === undefined) return { latencyMs: null, inTime: false };
+  const latencyMs = Math.round(receivedAtMs - turn.endedAtMs + STT_DELAY_MS);
+  return {
+    latencyMs,
+    inTime: turn.speaker === "counterpart" && isInTime(latencyMs, turn.replyDelayMs ?? 0),
+  };
+}

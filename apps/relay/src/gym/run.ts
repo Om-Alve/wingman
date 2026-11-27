@@ -1,0 +1,468 @@
+import { performance } from "node:perf_hooks";
+import type { Brief, ServerMessage, Speaker } from "@backchannel/shared";
+import { writeBriefByRules } from "../briefs/draft";
+import { coverageOf, sourcesOf } from "../briefs/service";
+import type { LiveConfig } from "../config";
+import { createLiveService } from "../live/service";
+import type { CueAnswer, CueDraft, CueInput } from "../ports/cue";
+import type { CueFunction } from "../ports/llm-openai";
+import type { Finding, PersonFinding, WearerProfile } from "../ports/research";
+import type { LiveSegment, SttPort } from "../ports/stt";
+import {
+  applyNoise,
+  MAX_TURNS,
+  type NoiseLevel,
+  noiseLevelOf,
+  replyDelayMs,
+  type SpeakerCondition,
+  STEER_GRACE_MS,
+  STT_DELAY_MS,
+  speakerConditionOf,
+  voiceId,
+  type Who,
+} from "./conditions";
+import type { CallCounter, LunaClient } from "./models";
+import { counterpartTurn, type Policy, type SpokenTurn, wearerTurn } from "./people";
+import { seeded } from "./random";
+import type { Scenario } from "./scenario";
+import { askOfCue, type CueAsk, coachText, timeCue, turnOfHeard } from "./tracking";
+import { splitSentences } from "./words";
+
+export type Degrade = "none" | "no_cues" | "late_3s" | "always_restate";
+
+export const DEGRADES: readonly Degrade[] = ["none", "no_cues", "late_3s", "always_restate"];
+
+export type TurnRecord = {
+  index: number;
+  speaker: Who;
+  text: string;
+  // The sentences as the coach received them, after recognition noise.
+  heard: string[];
+  voiceId: number;
+  startedAtMs: number;
+  endedAtMs: number;
+  // From the last final heard message for the turn; null when the coach never heard it.
+  decidedSpeaker: Speaker | null;
+  // Counterpart turns: how long the wearer waits before replying.
+  replyDelayMs: number | null;
+  // Wearer turns: the cue on the lens in time for this reply, and whether the wearer used it.
+  shownCueId: string | null;
+  usedCue: boolean;
+};
+
+export type CueRecord = {
+  id: string;
+  kind: CueDraft["kind"];
+  text: string;
+  // The turn whose cue request produced this cue, read from the request the coach made.
+  followsTurn: number | null;
+  coachTurn: number | null;
+  askedAtMs: number | null;
+  answeredAtMs: number | null;
+  // When the cue reached the lens, after any hold by the coach or delay by a degrade.
+  receivedAtMs: number;
+  // From the end of the turn it followed to receivedAtMs, plus recognition time.
+  latencyMs: number | null;
+  inTime: boolean;
+};
+
+export type EndReason = "counterpart_ended" | "max_turns" | "wall_time";
+
+export type ConversationRecord = {
+  scenarioId: string;
+  policy: Policy;
+  degrade: Degrade;
+  speakerCondition: SpeakerCondition;
+  noiseLevel: NoiseLevel;
+  turns: TurnRecord[];
+  cues: CueRecord[];
+  endReason: EndReason;
+  wallMs: number;
+  // Every cue request the coach made, with what came back and whether the coach sent it.
+  asks: Array<CueAsk & { followsTurn: number | null }>;
+  // One entry per failed cue request, such as "HTTP 429", and per cue or heard message the gym
+  // could not place.
+  cueErrors: string[];
+};
+
+export type RunDeps = {
+  luna: LunaClient;
+  // The real cue model, given a fetch that lets the gym count failed requests.
+  makeCue(fetchImpl: typeof fetch): CueFunction;
+  live: LiveConfig;
+  calls: CallCounter;
+};
+
+export const WALL_LIMIT_MS = 3 * 60_000;
+// A brisk conversational pace. Each sentence's final result arrives when it has been spoken.
+export const WORDS_PER_SECOND = 3;
+const TURN_GAP_MS = 500;
+const LATE_DELAY_MS = 3_000;
+const FINAL_SETTLE_MS = 3_000;
+
+const UID = "gym";
+const TODAY = "2026-11-26";
+const GOAL_LEAD = /^(?:i want|i'd like|i would like|i need|my goal is)(?:\s+to\b)?\s*/i;
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
+
+function findingOf(scenario: Scenario, index: number): Finding {
+  const finding = scenario.counterpart.findings[index];
+  if (finding === undefined) throw new Error(`no finding ${index}`);
+  return {
+    title: `${scenario.counterpart.name} - ${finding.label}`,
+    url: `https://research.example/${scenario.id}/${index + 1}`,
+    text: finding.text,
+    label: finding.label,
+  };
+}
+
+// The goal as the wearer would give it to the product, which hears "get an internship", not a
+// line addressed to the other person: "I want you to join us" becomes "get Ana to join us".
+export function goalFor(scenario: Scenario): string {
+  const name = scenario.counterpart.name.split(/\s+/)[0] ?? scenario.counterpart.name;
+  return scenario.goal
+    .replace(GOAL_LEAD, "")
+    .replace(/[.]$/, "")
+    .replace(/^you\s+to\s+/i, `get ${name} to `)
+    .replace(/^your\s+/i, `get ${name}'s `);
+}
+
+// The scenario's findings stand in for research, sorted the way the adapters return them: the
+// profile, then posts, then web pages.
+export function briefFor(scenario: Scenario): { brief: Brief; wearer: WearerProfile } {
+  const findings = scenario.counterpart.findings.map((_, index) => findingOf(scenario, index));
+  const profileFinding = findings.find((finding) => /linkedin profile/i.test(finding.label));
+  const personFinding: PersonFinding | null =
+    profileFinding === undefined
+      ? null
+      : { headline: scenario.counterpart.headline, finding: profileFinding };
+  const rest = findings.filter((finding) => finding !== profileFinding);
+  const posts = rest.filter((finding) => /^(?:linkedin|x)\b/i.test(finding.label));
+  const web = rest.filter((finding) => !posts.includes(finding));
+  const wearer: WearerProfile = { name: scenario.wearer.name, summary: scenario.wearer.profile };
+  const goal = goalFor(scenario);
+  const draft = writeBriefByRules({
+    person: scenario.counterpart.name,
+    company: scenario.counterpart.company,
+    goal,
+    today: TODAY,
+    profile: wearer,
+    playbook: [],
+    record: null,
+    personFinding,
+    posts,
+    web,
+    social: [],
+  });
+  return {
+    wearer,
+    brief: {
+      ...draft,
+      id: `brief-${scenario.id}`,
+      person: { ...draft.person, role: scenario.counterpart.role },
+      goal,
+      sources: sourcesOf(personFinding, [...posts, ...web]),
+      coverage: coverageOf({
+        person: personFinding !== null,
+        postsAndSocial: posts.length,
+        web: web.length,
+      }),
+      createdAt: `${TODAY}T09:00:00.000Z`,
+    },
+  };
+}
+
+export function restatement(scenario: Scenario): string {
+  const firstLine =
+    scenario.wearer.profile
+      .split("\n")
+      .map((line) => line.trim())
+      .find((line) => line.split(/\s+/).length > 4) ?? "";
+  const [sentence = ""] = splitSentences(firstLine);
+  const line = `I'm ${scenario.wearer.name}. ${sentence}`;
+  return line.length <= 140 ? line : `${line.slice(0, line.lastIndexOf(" ", 137))}...`;
+}
+
+type Feed = (segment: LiveSegment) => void;
+
+function gymStt(): { port: SttPort; opened: Promise<Feed> } {
+  let resolveOpened: (feed: Feed) => void = () => undefined;
+  const opened = new Promise<Feed>((resolve) => {
+    resolveOpened = resolve;
+  });
+  return {
+    opened,
+    port: {
+      open() {
+        throw new Error("the gym streams live segments only");
+      },
+      openLive({ onSegment }) {
+        resolveOpened(onSegment);
+        return { write: () => undefined, close: async () => undefined };
+      },
+    },
+  };
+}
+
+const other = (who: Who): Who => (who === "wearer" ? "counterpart" : "wearer");
+
+// The last cue to arrive since the wearer last spoke and in time for this reply.
+export function shownCue(
+  cues: readonly CueRecord[],
+  sinceMs: number,
+  deadlineMs: number,
+): CueRecord | null {
+  const candidates = cues.filter(
+    (cue) => cue.receivedAtMs > sinceMs && cue.receivedAtMs <= deadlineMs,
+  );
+  return candidates.at(-1) ?? null;
+}
+
+export async function runConversation(
+  deps: RunDeps,
+  scenario: Scenario,
+  policy: Policy,
+  degrade: Degrade,
+): Promise<ConversationRecord> {
+  const started = performance.now();
+  const now = () => performance.now() - started;
+  const speakerCondition = speakerConditionOf(scenario.id);
+  const noiseLevel = noiseLevelOf(scenario.id);
+  const noiseRandom = seeded(`noise:${scenario.id}`);
+  const delayRandom = seeded(`delay:${scenario.id}`);
+  const mixedRandom = seeded(`mixed:${scenario.id}`);
+  const opener: Who = scenario.hidden.opensWith;
+  const { brief, wearer } = briefFor(scenario);
+  const turns: TurnRecord[] = [];
+  const cues: CueRecord[] = [];
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  // The coach's turns in order, each as the index of the turn it heard.
+  const coachToGym: number[] = [];
+  const asks: CueAsk[] = [];
+  const cueErrors: string[] = [];
+  let feeding: TurnRecord | null = null;
+  let ids = 0;
+
+  const countingFetch: typeof fetch = async (input, init) => {
+    const response = await fetch(input, init).catch((error: unknown) => {
+      cueErrors.push("no response");
+      throw error;
+    });
+    if (!response.ok) cueErrors.push(`HTTP ${response.status}`);
+    return response;
+  };
+  const realCue = deps.makeCue(countingFetch);
+
+  const cue = async (input: CueInput): Promise<CueAnswer | null> => {
+    const ask: CueAsk = {
+      coachTurn: input.turns.length === 0 ? null : input.turns.length - 1,
+      askedAtMs: Math.round(now()),
+      answeredAtMs: null,
+      who: null,
+      draft: null,
+      sent: false,
+    };
+    asks.push(ask);
+    deps.calls.cue++;
+    const answer = await realCue(input);
+    ask.answeredAtMs = Math.round(now());
+    ask.who = answer?.who ?? null;
+    ask.draft = answer?.cue ?? null;
+    return answer;
+  };
+
+  const deadlineOf = (turn: TurnRecord) =>
+    turn.endedAtMs + (turn.replyDelayMs ?? 0) + STEER_GRACE_MS - STT_DELAY_MS;
+
+  function deliver(draft: { id: string; kind: CueDraft["kind"]; text: string }, ask: CueAsk) {
+    const receivedAtMs = Math.round(now());
+    const follows = ask.coachTurn === null ? null : (coachToGym[ask.coachTurn] ?? null);
+    cues.push({
+      ...draft,
+      followsTurn: follows,
+      coachTurn: ask.coachTurn,
+      askedAtMs: ask.askedAtMs,
+      answeredAtMs: ask.answeredAtMs,
+      receivedAtMs,
+      ...timeCue(follows === null ? undefined : turns[follows], receivedAtMs),
+    });
+  }
+
+  function heard(speaker: Speaker, text: string) {
+    if (speaker === "unknown") {
+      if (feeding !== null) feeding.decidedSpeaker = "unknown";
+      return;
+    }
+    const index = turnOfHeard(
+      turns.map((turn) => coachText(turn.heard)),
+      text,
+    );
+    const turn = index === null ? undefined : turns[index];
+    if (turn === undefined) cueErrors.push("heard text matched no turn");
+    else turn.decidedSpeaker = speaker;
+  }
+
+  const sink = {
+    send(message: ServerMessage) {
+      if (message.type === "heard") {
+        if (message.final) heard(message.speaker, message.text);
+        return;
+      }
+      if (message.type !== "cue") return;
+      const { id, kind, text } = message.cue;
+      const index = askOfCue(asks, { kind, text });
+      const ask = index === null ? undefined : asks[index];
+      if (ask === undefined) {
+        cueErrors.push("cue matched no request");
+        return;
+      }
+      ask.sent = true;
+      switch (degrade) {
+        case "none":
+          deliver({ id, kind, text }, ask);
+          return;
+        case "no_cues":
+          return;
+        case "always_restate":
+          deliver({ id, kind: "say", text: restatement(scenario) }, ask);
+          return;
+        case "late_3s": {
+          const timer = setTimeout(() => {
+            timers.delete(timer);
+            deliver({ id, kind, text }, ask);
+          }, LATE_DELAY_MS);
+          timers.add(timer);
+          return;
+        }
+      }
+    },
+  };
+
+  const stt = gymStt();
+  const service = createLiveService({
+    stt: stt.port,
+    llm: { cue },
+    profile: { wearerProfile: async () => wearer },
+    briefs: { get: () => brief },
+    contacts: { listAll: () => [] },
+    wearerName: () => wearer.name,
+    newId: () => `${scenario.id}-${++ids}`,
+    nowMs: () => Date.now(),
+    config: deps.live,
+  });
+  const { conversationId } = service.start(UID, brief.id, sink);
+  const feed = await stt.opened;
+
+  // Every sentence but the last is fed only when recognition kept some of it. The last always
+  // is, so the coach sees the turn end, and the next turn starts a new coach turn.
+  async function speak(index: number, speaker: Who, text: string, delay: number | null) {
+    const sentences = splitSentences(text);
+    const spoken = sentences.length === 0 ? [text] : sentences;
+    const id = voiceId(speakerCondition, index, speaker, opener);
+    const turn: TurnRecord = {
+      index,
+      speaker,
+      text,
+      heard: [],
+      voiceId: id,
+      startedAtMs: Math.round(now()),
+      endedAtMs: 0,
+      decidedSpeaker: null,
+      replyDelayMs: delay,
+      shownCueId: null,
+      usedCue: false,
+    };
+    turns.push(turn);
+    for (const [position, sentence] of spoken.entries()) {
+      const words = sentence.split(/\s+/).length;
+      await sleep((words / WORDS_PER_SECOND) * 1000);
+      const said = applyNoise(sentence, noiseLevel, noiseRandom);
+      const last = position === spoken.length - 1;
+      if (said === "" && !last) continue;
+      if (said !== "" && coachText(turn.heard) === "") coachToGym.push(index);
+      turn.heard.push(said);
+      if (last) turn.endedAtMs = Math.round(now());
+      feeding = turn;
+      feed({ speaker: id, text: said, final: true, turnEnd: last });
+      feeding = null;
+    }
+    return turn;
+  }
+
+  async function converse(): Promise<EndReason> {
+    const spoken: SpokenTurn[] = [];
+    let pending: Promise<{ line: string; ended: boolean }> | null = null;
+    let reason: EndReason = "max_turns";
+    for (let index = 0; index < MAX_TURNS; index++) {
+      if (now() >= WALL_LIMIT_MS) {
+        reason = "wall_time";
+        break;
+      }
+      const speaker = index % 2 === 0 ? opener : other(opener);
+      if (speaker === "counterpart") {
+        const next = await (pending ?? counterpartTurn(deps.luna, scenario, spoken));
+        pending = null;
+        const previous = turns.at(-1);
+        if (previous !== undefined) await sleep(previous.endedAtMs + TURN_GAP_MS - now());
+        spoken.push({ speaker, text: next.line });
+        const turn = await speak(index, speaker, next.line, replyDelayMs(delayRandom));
+        if (next.ended) {
+          await sleep(deadlineOf(turn) - now());
+          return "counterpart_ended";
+        }
+        continue;
+      }
+      const asked = turns.at(-1);
+      let shown: CueRecord | null = null;
+      if (asked !== undefined) {
+        await sleep(deadlineOf(asked) - now());
+        const since = turns.at(-2)?.endedAtMs ?? 0;
+        shown = shownCue(cues, since, deadlineOf(asked));
+      }
+      const coin = mixedRandom();
+      const use = shown !== null && (policy === "follows" || (policy === "mixed" && coin < 0.5));
+      const line = await wearerTurn(
+        deps.luna,
+        scenario,
+        spoken,
+        use && shown !== null ? { kind: shown.kind, text: shown.text } : null,
+      );
+      spoken.push({ speaker, text: line });
+      pending = counterpartTurn(deps.luna, scenario, [...spoken]);
+      pending.catch(() => undefined);
+      const turn = await speak(index, speaker, line, null);
+      turn.shownCueId = policy === "ignores" ? null : (shown?.id ?? null);
+      turn.usedCue = use;
+    }
+    // The coach still answers the last turn, so its cue, if any, reaches the lens first.
+    const last = turns.at(-1);
+    if (last !== undefined) await sleep(last.endedAtMs + FINAL_SETTLE_MS - now());
+    return reason;
+  }
+
+  let endReason: EndReason;
+  try {
+    endReason = await converse();
+  } finally {
+    service.stop(UID);
+    service.takeEnded(UID, conversationId);
+    for (const timer of timers) clearTimeout(timer);
+  }
+  return {
+    scenarioId: scenario.id,
+    policy,
+    degrade,
+    speakerCondition,
+    noiseLevel,
+    turns,
+    cues,
+    endReason,
+    wallMs: Math.round(now()),
+    asks: asks.map((ask) => ({
+      ...ask,
+      followsTurn: ask.coachTurn === null ? null : (coachToGym[ask.coachTurn] ?? null),
+    })),
+    cueErrors,
+  };
+}

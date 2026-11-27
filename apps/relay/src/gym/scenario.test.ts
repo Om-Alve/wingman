@@ -40,9 +40,11 @@ test("the split follows the fixed rule on the id", () => {
   expect(splitOf("owner-session-1")).toBe("dev");
 });
 
-test("the quick set is the first dev scenario of each of the twelve use cases", () => {
-  expect(QUICK_IDS).toHaveLength(12);
+test("the quick set is the first two dev scenarios of each of the twelve use cases", () => {
+  expect(QUICK_IDS).toHaveLength(24);
   const quick = scenarios.filter((scenario) => QUICK_IDS.includes(scenario.id));
-  expect(quick.map((scenario) => scenario.useCase)).toEqual([...USE_CASES]);
+  expect(quick.map((scenario) => scenario.useCase)).toEqual(
+    USE_CASES.flatMap((useCase) => [useCase, useCase]),
+  );
   expect(quick.every((scenario) => scenario.split === "dev")).toBe(true);
 });
