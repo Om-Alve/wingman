@@ -1,33 +1,19 @@
-import type {
-  ActionPlan,
-  ContactDossier,
-  ContactSource,
-  PlannedAction,
-  ServerMessage,
-} from "@backchannel/shared";
+import type { PlannedAction, ServerMessage } from "@backchannel/shared";
 import { LINKEDIN_PROFILE } from "../briefs/service";
 import type { DebriefService, PendingDebrief } from "../debrief/service";
-import type { CalendarPort } from "../ports/calendar";
 import type { CrmPort, SavedPage } from "../ports/crm";
 import type { ProfilePort } from "../ports/research";
-import type { ContactStore } from "../stores/contacts";
 import type { ConversationStore } from "../stores/conversations";
-import type { ClaimedPlan, PlanStore } from "../stores/plans";
+import type { PlanStore } from "../stores/plans";
 import { zonedIso } from "../time-zone";
 
-export type ExecutionContext = {
-  uid: string;
-  planId: string;
-  contactId: string | null;
-};
+export type ExecutionContext = { uid: string; planId: string };
 
 export type Outcome = { ok: true } | { ok: false; detail: string };
 
 export type PlanExecutionDeps = {
   plans: PlanStore;
-  contacts: ContactStore;
   crm: CrmPort;
-  calendar: CalendarPort;
   debriefs: Pick<DebriefService, "pending" | "drop">;
   profile: Pick<ProfilePort, "invalidatePlaybook">;
   conversations: Pick<ConversationStore, "save">;
@@ -51,35 +37,18 @@ type Executors = {
 
 type ExecutedResults = Extract<ServerMessage, { type: "executed" }>["results"];
 
-type AfterExecute = {
-  [K in ActionPlan["kind"]]: (
-    uid: string,
-    claimed: ClaimedPlan,
-    results: ExecutedResults,
-  ) => Promise<void>;
-};
-
 const OK: Outcome = { ok: true };
-const notYet = async (): Promise<Outcome> => ({ ok: false, detail: "Not available yet" });
 const EXPIRED: Outcome = { ok: false, detail: "Debrief expired" };
 const UNKNOWN_PERSON = "Unknown";
-
-function withSource(sources: readonly ContactSource[], source: ContactSource): ContactSource[] {
-  return sources.includes(source) ? [...sources] : [...sources, source];
-}
-
-function afterCrmSave(person: ContactDossier, pageId: string, note: string): ContactDossier {
-  return { ...person, notionPageId: pageId, note, sources: withSource(person.sources, "notion") };
-}
 
 export function linkedinUrlOf(brief: PendingDebrief["brief"]): string | null {
   return brief?.sources.find((source) => LINKEDIN_PROFILE.test(source.url))?.url ?? null;
 }
 
 export function createPlanExecution(deps: PlanExecutionDeps): PlanExecution {
-  const { plans, contacts, crm, calendar, now, timeZone, refreshRadar } = deps;
+  const { plans, crm, now, timeZone, refreshRadar } = deps;
   const { debriefs, profile, conversations } = deps;
-  // The Notion page each debrief plan saved, until the plan finishes.
+  // The Notion page each debrief plan saved, so the person's page can link it.
   const savedPages = new Map<string, SavedPage>();
 
   // A debrief's writes need the transcript and the brief, which only the pending debrief holds.
@@ -91,36 +60,7 @@ export function createPlanExecution(deps: PlanExecutionDeps): PlanExecution {
     return pending === null ? EXPIRED : write(pending);
   }
 
-  function requireContact(uid: string, contactId: string | null): ContactDossier {
-    const person = contactId === null ? null : contacts.getById(uid, contactId);
-    if (person === null) throw new Error("This plan has no contact");
-    return person;
-  }
-
   const executors: Executors = {
-    NOTION_SAVE_CONTACT: async ({ uid, contactId }, { name, note }) => {
-      const person = requireContact(uid, contactId);
-      const { pageId } = await crm.savePerson({
-        name,
-        company: person.company,
-        telegramHandle: person.telegramHandle,
-        note,
-        existingPageId: person.notionPageId,
-      });
-      contacts.upsert(uid, afterCrmSave(person, pageId, note));
-      return OK;
-    },
-
-    GCAL_HOLD: async ({ uid, contactId }, { title, startIso, endIso }) => {
-      const person = requireContact(uid, contactId);
-      if (!(await calendar.isFree(uid, startIso, endIso))) {
-        return { ok: false, detail: "Slot is no longer free" };
-      }
-      const attendee = person.email === undefined ? {} : { attendeeEmail: person.email };
-      await calendar.hold(uid, { title, startIso, endIso, ...attendee });
-      return OK;
-    },
-
     NOTION_SAVE_CONVERSATION: (context, { title }) =>
       withDebrief(context, async ({ brief, goal, debrief, minutes, turns }) => {
         const page = await crm.saveConversation({
@@ -162,8 +102,6 @@ export function createPlanExecution(deps: PlanExecutionDeps): PlanExecution {
         profile.invalidatePlaybook();
         return OK;
       }),
-
-    GMAIL_DRAFT: notYet,
   };
 
   function run<K extends PlannedAction["kind"]>(
@@ -194,28 +132,24 @@ export function createPlanExecution(deps: PlanExecutionDeps): PlanExecution {
     }
   }
 
-  const afterExecute: AfterExecute = {
-    FOLLOW_UP: (uid) => refresh(uid),
-    // Whatever the wearer chose to write, the relay keeps the debrief, never the transcript.
-    DEBRIEF: async (uid, { plan }, results) => {
-      const pending = debriefs.pending(uid, plan.id);
-      if (pending !== null && results.length > 0) {
-        conversations.save({
-          uid,
-          personName: pending.brief?.person.name ?? UNKNOWN_PERSON,
-          company: pending.brief?.person.company ?? "",
-          goal: pending.goal,
-          atIso: pending.startedAt.toISOString(),
-          minutes: pending.minutes,
-          debrief: pending.debrief,
-          notionUrl: savedPages.get(plan.id)?.url ?? null,
-        });
-      }
-      savedPages.delete(plan.id);
-      debriefs.drop(uid, plan.id);
-      await refresh(uid);
-    },
-  };
+  // Whatever the wearer chose to write, the relay keeps the summary the home screen lists.
+  async function afterDebrief(uid: string, planId: string, results: ExecutedResults) {
+    const pending = debriefs.pending(uid, planId);
+    if (pending !== null && results.length > 0) {
+      conversations.save({
+        conversationId: pending.debrief.conversationId,
+        uid,
+        personName: pending.brief?.person.name ?? UNKNOWN_PERSON,
+        company: pending.brief?.person.company ?? "",
+        goal: pending.goal,
+        outcome: pending.debrief.outcome,
+        atIso: pending.startedAt.toISOString(),
+      });
+    }
+    savedPages.delete(planId);
+    debriefs.drop(uid, planId);
+    await refresh(uid);
+  }
 
   return {
     async execute(uid, planId, itemIds) {
@@ -227,8 +161,8 @@ export function createPlanExecution(deps: PlanExecutionDeps): PlanExecution {
         return { type: "error", code: "bad_message", message: "Already sent" };
       }
 
-      const { plan, contactId } = claimed;
-      const context: ExecutionContext = { uid, planId, contactId };
+      const { plan } = claimed;
+      const context: ExecutionContext = { uid, planId };
       const selected = new Set(itemIds);
       const results: ExecutedResults = [];
       for (const item of plan.items) {
@@ -237,7 +171,7 @@ export function createPlanExecution(deps: PlanExecutionDeps): PlanExecution {
         results.push({ itemId: item.id, ...outcome });
       }
 
-      await afterExecute[plan.kind](uid, claimed, results);
+      await afterDebrief(uid, planId, results);
       return { type: "executed", planId, results };
     },
   };

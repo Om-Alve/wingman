@@ -1,22 +1,21 @@
 import {
   type ConversationSummary,
-  type Debrief,
+  type Outcome,
   OutcomeSchema,
   RECENT_CONVERSATIONS_MAX,
 } from "@backchannel/shared";
 import { z } from "zod";
 import type { Database } from "../db/database";
 
-// What the relay keeps of a conversation: the debrief, never the transcript.
+// What the home screen lists. Notion holds the debrief and the transcript.
 export type ConversationRecord = {
+  conversationId: string;
   uid: string;
   personName: string;
   company: string;
   goal: string;
+  outcome: Outcome;
   atIso: string;
-  minutes: number;
-  debrief: Debrief;
-  notionUrl: string | null;
 };
 
 export type ConversationStore = {
@@ -49,27 +48,16 @@ const SUMMARY_COLUMNS = "id, person_name, company, goal, outcome, at";
 
 export function createConversationStore(db: Database): ConversationStore {
   const insertRow = db.prepare(`
-    INSERT INTO conversations (id, uid, person_name, company, goal, outcome, at, minutes, debrief_json, notion_url)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO conversations (id, uid, person_name, company, goal, outcome, at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
   const selectRecent = db.prepare(
     `SELECT ${SUMMARY_COLUMNS} FROM conversations WHERE uid = ? ORDER BY at DESC, rowid DESC LIMIT ?`,
   );
 
   return {
-    save({ uid, personName, company, goal, atIso, minutes, debrief, notionUrl }) {
-      insertRow.run(
-        debrief.conversationId,
-        uid,
-        personName,
-        company,
-        goal,
-        debrief.outcome,
-        atIso,
-        minutes,
-        JSON.stringify(debrief),
-        notionUrl,
-      );
+    save({ conversationId, uid, personName, company, goal, outcome, atIso }) {
+      insertRow.run(conversationId, uid, personName, company, goal, outcome, atIso);
     },
 
     recent: (uid) => selectRecent.all(uid, RECENT_CONVERSATIONS_MAX).map(summaryOf),

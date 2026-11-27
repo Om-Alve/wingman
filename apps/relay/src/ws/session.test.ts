@@ -1,4 +1,5 @@
 import {
+  type ActionPlan,
   type ClientMessage,
   encodeMessage,
   FIXTURE_DEBRIEF,
@@ -72,7 +73,6 @@ beforeEach(() => {
       notion: null,
       x: null,
       timeZone: "Asia/Dubai",
-      deckUrl: null,
       researchTimeoutMs: 8_000,
       live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
       demoMeeting: true,
@@ -186,11 +186,6 @@ describe("session when ready", () => {
       { type: "utterance", text: "the quick brown fox jumps" },
       [{ type: "error", code: "bad_message", message: "Did not catch that" }],
     ],
-    [
-      "a follow-up for an unknown person",
-      { type: "utterance", text: "Follow up with Zed, send the deck" },
-      [{ type: "error", code: "not_found", message: 'No match for "Zed"' }],
-    ],
     ["audio_start", { type: "audio_start" }, []],
     [
       "audio_stop without audio_start",
@@ -243,34 +238,34 @@ describe("session when ready", () => {
   });
 });
 
-const FOLLOW_UP_UTTERANCE = "Great chat with Elena, send her our deck";
-
-const PLAN_REPLY: ServerMessage = {
-  type: "plan",
-  plan: {
-    id: "id_1",
-    kind: "FOLLOW_UP",
-    title: "Follow up with Elena",
-    items: [
-      {
-        id: "notion_save",
-        enabled: true,
-        action: { kind: "NOTION_SAVE_CONTACT", name: "Elena Volkova", note: "send her our deck" },
-      },
-    ],
-  },
+const SAVED_PLAN: ActionPlan = {
+  id: "p_saved",
+  kind: "DEBRIEF",
+  title: "Debrief: Elena",
+  items: [
+    {
+      id: "save_conversation",
+      enabled: true,
+      action: { kind: "NOTION_SAVE_CONVERSATION", title: "Elena Volkova - a Demo Day slot" },
+    },
+  ],
 };
 
 describe("session intents", () => {
-  test("a follow-up utterance yields the plan and discard removes it without a reply", async () => {
+  test("a follow-up request is not something the coach does", async () => {
     const client = await readySession();
-    await client.receive({ type: "utterance", text: FOLLOW_UP_UTTERANCE });
-    expect(client.sent).toEqual([PLAN_REPLY]);
-    expect(services.plans.get("demo", "id_1")?.contactId).toBe("elena-volkova");
+    await client.receive({ type: "utterance", text: "Great chat with Elena, send her our deck" });
+    expect(client.sent).toEqual([
+      { type: "error", code: "bad_message", message: "Did not catch that" },
+    ]);
+  });
 
-    await client.receive({ type: "discard", planId: "id_1" });
-    expect(client.sent).toEqual([PLAN_REPLY]);
-    expect(services.plans.get("demo", "id_1")).toBeNull();
+  test("discard removes a plan without a reply", async () => {
+    const client = await readySession();
+    services.plans.save({ uid: "demo", plan: SAVED_PLAN });
+    await client.receive({ type: "discard", planId: "p_saved" });
+    expect(client.sent).toEqual([]);
+    expect(services.plans.get("demo", "p_saved")).toBeNull();
   });
 
   test("a handler that rejects or throws yields upstream_failed and the session goes on", async () => {
@@ -473,7 +468,7 @@ describe("session briefs", () => {
 });
 
 const FRAME = new Uint8Array(3200);
-const SPOKEN = FOLLOW_UP_UTTERANCE;
+const SPOKEN = "Great chat with Elena, send her our deck";
 
 type StubStream = {
   hints: string[];
@@ -505,7 +500,7 @@ function stubStt(finish: () => Promise<string> = async () => "") {
 }
 
 describe("session audio", () => {
-  test("start, frames, stop yields the interim, the final transcript, then the plan", async () => {
+  test("start, frames, stop yields the interim, the final transcript, then the routed reply", async () => {
     services.fakes.stt?.script([SPOKEN]);
     const client = await readySession();
 
@@ -519,7 +514,7 @@ describe("session audio", () => {
     expect(client.sent).toEqual([
       { type: "transcript", text: "Great", final: false },
       { type: "transcript", text: SPOKEN, final: true },
-      PLAN_REPLY,
+      { type: "error", code: "bad_message", message: "Did not catch that" },
     ]);
     expect(services.fakes.stt?.lastFinished()).toEqual({ frames: 12, bytes: 38_400 });
   });
@@ -1015,12 +1010,15 @@ describe("sttHints", () => {
 describe("session execute", () => {
   test("execute replies executed, then pushes a snapshot", async () => {
     const client = await readySession();
-    await client.receive({ type: "utterance", text: FOLLOW_UP_UTTERANCE });
-    client.sent.length = 0;
-    await client.receive({ type: "execute", planId: "id_1", itemIds: ["notion_save"] });
+    services.plans.save({ uid: "demo", plan: SAVED_PLAN });
+    await client.receive({ type: "execute", planId: "p_saved", itemIds: ["save_conversation"] });
 
     expect(client.sent).toEqual([
-      { type: "executed", planId: "id_1", results: [{ itemId: "notion_save", ok: true }] },
+      {
+        type: "executed",
+        planId: "p_saved",
+        results: [{ itemId: "save_conversation", ok: false, detail: "Debrief expired" }],
+      },
       {
         type: "snapshot",
         radar: {
@@ -1064,14 +1062,13 @@ describe("hub", () => {
   test("refreshRadar rebuilds the snapshot and pushes it", async () => {
     const client = await readySession();
     services.conversations.save({
+      conversationId: FIXTURE_DEBRIEF.conversationId,
       uid: "demo",
       personName: "Elena Volkova",
       company: "TonX",
       goal: "get a Demo Day slot",
+      outcome: FIXTURE_DEBRIEF.outcome,
       atIso: "2026-11-25T09:30:00.000Z",
-      minutes: 4,
-      debrief: FIXTURE_DEBRIEF,
-      notionUrl: null,
     });
 
     expect(await hub.refreshRadar("demo")).toBe(1);

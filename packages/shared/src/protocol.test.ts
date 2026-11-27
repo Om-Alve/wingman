@@ -20,15 +20,12 @@ const elena: ContactDossier = {
   name: "Elena Petrova",
   company: "TonX",
   role: "BD lead",
-  telegramHandle: "elena_tonx",
-  email: "elena@tonx.example",
-  notionPageId: "np_1",
   note: "Met at the Even booth",
   lastTouchpoint: "TG Nov 2: sync in Dubai",
   mutuals: ["maya"],
   hooks: ["Raising seed", "Wants G2 pilot"],
   touchpoints: ["Gmail Oct 12: send API docs"],
-  sources: ["telegram", "notion", "gmail", "calendar"],
+  sources: ["notion", "gmail", "calendar"],
 };
 
 const clientMessages: ByType<ClientMessage> = {
@@ -37,7 +34,7 @@ const clientMessages: ByType<ClientMessage> = {
   audio_start: { type: "audio_start" },
   audio_stop: { type: "audio_stop" },
   audio_cancel: { type: "audio_cancel" },
-  execute: { type: "execute", planId: "plan_1", itemIds: ["tg", "log"] },
+  execute: { type: "execute", planId: "plan_1", itemIds: ["conversation", "lessons"] },
   discard: { type: "discard", planId: "plan_1" },
   live_start: { type: "live_start", briefId: "brief-elena-volkova" },
   live_stop: { type: "live_stop" },
@@ -63,25 +60,10 @@ const serverMessages: ByType<ServerMessage> = {
     },
   },
   transcript: { type: "transcript", text: "Elena from", final: false },
-  plan: {
-    type: "plan",
-    plan: {
-      id: "plan_1",
-      kind: "FOLLOW_UP",
-      title: "Follow up with Elena",
-      items: [
-        {
-          id: "log",
-          enabled: true,
-          action: { kind: "NOTION_SAVE_CONTACT", name: "Elena (TonX)", note: "Wants the deck" },
-        },
-      ],
-    },
-  },
   executed: {
     type: "executed",
     planId: "plan_1",
-    results: [{ itemId: "log", ok: false, detail: "Notion timed out" }],
+    results: [{ itemId: "lessons", ok: false, detail: "Notion timed out" }],
   },
   error: { type: "error", code: "not_found", message: "No contact c_nope" },
   research_progress: { type: "research_progress", step: "people", status: "done", detail: "" },

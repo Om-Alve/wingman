@@ -868,10 +868,7 @@ function onDebrief(state: AppState, debrief: Debrief, plan: ActionPlan): Step {
 function onExecuted(state: AppState, planId: string, results: ExecuteResult[]): Step {
   const { screen } = state;
   const saved =
-    screen.kind === "debrief" &&
-    screen.plan.id === planId &&
-    screen.plan.kind === "DEBRIEF" &&
-    results.every((result) => result.ok);
+    screen.kind === "debrief" && screen.plan.id === planId && results.every((result) => result.ok);
   return saved
     ? backHome(withNotice(state, `Saved ${results.length}/${results.length}`), 0)
     : stay(withNotice(state, resultNotice(results)));
@@ -882,7 +879,7 @@ const HOLDING: ReadonlySet<Screen["kind"]> = new Set(["countdown", "live", "wrap
 function onServer(state: AppState, message: ServerMessage): Step {
   // A running countdown is only ended by the wearer or by running out, and a conversation and
   // its debrief only by their own messages.
-  const holding = HOLDING.has(state.screen.kind);
+  const _holding = HOLDING.has(state.screen.kind);
   switch (message.type) {
     case "snapshot":
       return stay(withRadar(state, message.radar));
@@ -890,16 +887,6 @@ function onServer(state: AppState, message: ServerMessage): Step {
       return state.screen.kind === "listening"
         ? goTo(state, { ...state.screen, transcript: message.text })
         : stay(state);
-    case "plan":
-      return holding
-        ? stay(state)
-        : leaveTo(state, {
-            kind: "preview",
-            plan: message.plan,
-            cursor: 0,
-            holdStartedAtMs: null,
-            returnTo: baseOf(state.screen),
-          });
     case "error":
       return onError(state, message.code, message.message);
     case "executed":

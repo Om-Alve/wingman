@@ -529,7 +529,7 @@ Usage: evenhub qr [options]
 - **CORS still applies.** The whitelist is not a CORS bypass. Servers must send `Access-Control-Allow-Origin` and handle preflight `[docs:build/networking]`. Route third-party APIs through your relay.
 - **WebSocket.** Allowed, same whitelist rules. "Expect drops when the WebView backgrounds" `[docs:reference/faq]`. Android may suspend and lose in-memory state; iOS typically keeps running `[docs:build/background-lifecycle]`.
 - **Foreground-only.** No push notifications to the plugin; no network while backgrounded `[docs:reference/faq]`. Persist state eagerly; re-arm mic and sockets on foreground.
-- **System browser / deep links.** "TBD. Currently no `window.open(url, '_system')` equivalent" `[docs:reference/faq]`. This blocks the usual OAuth redirect flow. The spec's Telegram Mini App onboarding avoids it.
+- **System browser / deep links.** "TBD. Currently no `window.open(url, '_system')` equivalent" `[docs:reference/faq]`. This blocks the usual OAuth redirect flow. Pairing with a code from the relay's pair command avoids it.
 - **No secrets in the `.ehpk`.** Anyone can extract it `[docs:ship/packaging]`.
 - Practical `.ehpk` cap about 10 MB `[docs:reference/faq]`.
 - No haptics, no audio output, no arbitrary pixel drawing `[docs:build/device-apis]`, `[docs:reference/faq]`.

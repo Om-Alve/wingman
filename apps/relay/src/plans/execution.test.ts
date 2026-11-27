@@ -1,220 +1,29 @@
-import type { ActionPlan, ContactDossier, Debrief } from "@backchannel/shared";
+import type { ActionPlan, Debrief } from "@backchannel/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { openDatabase } from "../db/database";
 import type { PendingDebrief } from "../debrief/service";
-import { createFakeCalendar, type FakeCalendar } from "../ports/calendar";
 import { type CrmPort, createFakeCrm, type FakeCrm } from "../ports/crm";
-import { type ContactStore, createContactStore } from "../stores/contacts";
 import { type ConversationStore, createConversationStore } from "../stores/conversations";
 import { createPlanStore, type PlanStore } from "../stores/plans";
-import { ELENA, fakeDeps, NO_DEBRIEFS, TIM_BRIEF } from "../testing";
-import { createPlanExecution, linkedinUrlOf, type PlanExecution } from "./execution";
+import { fakeDeps, TIM_BRIEF } from "../testing";
+import { createPlanExecution, linkedinUrlOf } from "./execution";
 
 const UID = "u_wearer";
 // 01:30 on Thursday Nov 26 in Dubai, still Wednesday Nov 25 in UTC.
 const AT = "2026-11-25T21:30:00.000Z";
-const NOTE = "send her our deck; suggest coffee Thursday at 11";
-const SLOT = { startIso: "2026-11-26T11:00:00+04:00", endIso: "2026-11-26T11:30:00+04:00" };
-const ALL = ["notion_save", "gcal_hold"];
 
-const PLAN: ActionPlan = {
-  id: "p_1",
-  kind: "FOLLOW_UP",
-  title: "Follow up with Elena",
-  items: [
-    {
-      id: "notion_save",
-      enabled: true,
-      action: { kind: "NOTION_SAVE_CONTACT", name: "Elena Volkova", note: NOTE },
-    },
-    {
-      id: "gcal_hold",
-      enabled: true,
-      action: { kind: "GCAL_HOLD", title: "Coffee with Elena", ...SLOT, free: true },
-    },
-  ],
-};
-
-let contacts: ContactStore;
 let plans: PlanStore;
 let crm: FakeCrm;
-let calendar: FakeCalendar;
 let refreshed: string[];
 
 beforeEach(() => {
-  const db = openDatabase(":memory:");
-  const deps = fakeDeps(AT);
-  contacts = createContactStore(db, deps);
-  plans = createPlanStore(db, deps);
+  plans = createPlanStore(openDatabase(":memory:"), fakeDeps(AT));
   crm = createFakeCrm();
-  calendar = createFakeCalendar({ now: deps.now, demoMeeting: true });
   refreshed = [];
-  contacts.upsert(UID, ELENA);
-  plans.save({ uid: UID, contactId: ELENA.id, plan: PLAN });
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
-});
-
-function execution(
-  overrides: { crm?: CrmPort; refreshRadar?: () => Promise<void> } = {},
-): PlanExecution {
-  return createPlanExecution({
-    ...NO_DEBRIEFS,
-    plans,
-    contacts,
-    crm: overrides.crm ?? crm,
-    calendar,
-    now: () => new Date(AT),
-    timeZone: "Asia/Dubai",
-    refreshRadar:
-      overrides.refreshRadar ??
-      (async (uid) => {
-        refreshed.push(uid);
-      }),
-  });
-}
-
-function elena(): ContactDossier | null {
-  return contacts.getById(UID, ELENA.id);
-}
-
-describe("execute a follow-up", () => {
-  test("saves the person, holds the slot, updates the dossier, and refreshes once", async () => {
-    expect(await execution().execute(UID, "p_1", ALL)).toEqual({
-      type: "executed",
-      planId: "p_1",
-      results: [
-        { itemId: "notion_save", ok: true },
-        { itemId: "gcal_hold", ok: true },
-      ],
-    });
-    expect(crm.people).toEqual([
-      {
-        pageId: "person_1",
-        name: "Elena Volkova",
-        company: "TonX",
-        telegramHandle: "elena_tonx",
-        notes: [NOTE],
-        conversationPageIds: [],
-      },
-    ]);
-    expect(calendar.events).toEqual([
-      { eventId: "event_1", uid: UID, title: "Coffee with Elena", ...SLOT },
-    ]);
-    expect(elena()).toEqual({ ...ELENA, notionPageId: "person_1", note: NOTE });
-    expect(refreshed).toEqual([UID]);
-  });
-
-  test("runs only the selected items", async () => {
-    expect(await execution().execute(UID, "p_1", ["gcal_hold"])).toEqual({
-      type: "executed",
-      planId: "p_1",
-      results: [{ itemId: "gcal_hold", ok: true }],
-    });
-    expect(crm.people).toEqual([]);
-    expect(elena()).toEqual(ELENA);
-    expect(refreshed).toEqual([UID]);
-  });
-
-  test("a repeat says Already sent and records nothing new", async () => {
-    const flow = execution();
-    await flow.execute(UID, "p_1", ALL);
-    expect(await flow.execute(UID, "p_1", ALL)).toEqual({
-      type: "error",
-      code: "bad_message",
-      message: "Already sent",
-    });
-    expect([crm.people.length, calendar.events.length]).toEqual([1, 1]);
-    expect(refreshed).toEqual([UID]);
-  });
-});
-
-describe("NOTION_SAVE_CONTACT", () => {
-  test("an existing page id is reused and the sources keep their order", async () => {
-    contacts.upsert(UID, { ...ELENA, notionPageId: "notion_elena", note: "Prefers Telegram" });
-    await execution().execute(UID, "p_1", ["notion_save"]);
-    expect(crm.people).toEqual([
-      {
-        pageId: "notion_elena",
-        name: "Elena Volkova",
-        company: "TonX",
-        telegramHandle: "elena_tonx",
-        notes: [NOTE],
-        conversationPageIds: [],
-      },
-    ]);
-    expect(elena()).toEqual({ ...ELENA, notionPageId: "notion_elena", note: NOTE });
-  });
-
-  test("a CRM failure fails the item and leaves the dossier alone", async () => {
-    const down: CrmPort = { ...crm, savePerson: () => Promise.reject(new Error("notion down")) };
-    expect(await execution({ crm: down }).execute(UID, "p_1", ["notion_save"])).toEqual({
-      type: "executed",
-      planId: "p_1",
-      results: [{ itemId: "notion_save", ok: false, detail: "Failed: notion down" }],
-    });
-    expect(elena()).toEqual(ELENA);
-  });
-});
-
-describe("GCAL_HOLD", () => {
-  test("invites the person's email when the dossier has one", async () => {
-    contacts.upsert(UID, { ...ELENA, email: "elena@tonx.org" });
-    await execution().execute(UID, "p_1", ["gcal_hold"]);
-    expect(calendar.events).toEqual([
-      {
-        eventId: "event_1",
-        uid: UID,
-        title: "Coffee with Elena",
-        ...SLOT,
-        attendeeEmail: "elena@tonx.org",
-      },
-    ]);
-  });
-
-  test("a slot taken since planning is refused and nothing is held", async () => {
-    await calendar.hold(UID, {
-      title: "Board call",
-      startIso: "2026-11-26T07:15:00.000Z",
-      endIso: "2026-11-26T08:15:00.000Z",
-    });
-    expect(await execution().execute(UID, "p_1", ["gcal_hold"])).toEqual({
-      type: "executed",
-      planId: "p_1",
-      results: [{ itemId: "gcal_hold", ok: false, detail: "Slot is no longer free" }],
-    });
-    expect(calendar.events.map((event) => event.title)).toEqual(["Board call"]);
-  });
-});
-
-describe("execute failures", () => {
-  test("a plan whose contact is gone fails each follow-up item", async () => {
-    plans.save({ uid: UID, contactId: "zed", plan: { ...PLAN, id: "p_3" } });
-    expect(await execution().execute(UID, "p_3", ALL)).toEqual({
-      type: "executed",
-      planId: "p_3",
-      results: [
-        { itemId: "notion_save", ok: false, detail: "Failed: This plan has no contact" },
-        { itemId: "gcal_hold", ok: false, detail: "Failed: This plan has no contact" },
-      ],
-    });
-    expect([crm.people.length, calendar.events.length]).toEqual([0, 0]);
-  });
-
-  test("a radar refresh that throws is logged and the results still come back", async () => {
-    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const refresh = vi.fn(() => Promise.reject(new Error("socket gone")));
-    const result = await execution({ refreshRadar: refresh }).execute(UID, "p_1", ["gcal_hold"]);
-    expect(result).toEqual({
-      type: "executed",
-      planId: "p_1",
-      results: [{ itemId: "gcal_hold", ok: true }],
-    });
-    expect(refresh).toHaveBeenCalledTimes(1);
-    expect(logged).toHaveBeenCalledTimes(1);
-  });
 });
 
 describe("debrief plans", () => {
@@ -252,14 +61,9 @@ describe("debrief plans", () => {
         enabled: true,
         action: { kind: "NOTION_ADD_LESSONS", lessons: ["Name the decider early."] },
       },
-      {
-        id: "draft",
-        enabled: true,
-        action: { kind: "GMAIL_DRAFT", to: "", subject: "Thanks", body: "Hi Tim," },
-      },
     ],
   };
-  const ALL_ITEMS = ["save_conversation", "update_person", "add_lessons", "draft"];
+  const ALL_ITEMS = ["save_conversation", "update_person", "add_lessons"];
   const PENDING: PendingDebrief = {
     uid: UID,
     plan: PLAN,
@@ -290,12 +94,10 @@ describe("debrief plans", () => {
     plans.save({ uid: UID, plan: PLAN });
   });
 
-  function debriefExecution(overrides: { crm?: CrmPort } = {}) {
+  function debriefExecution(overrides: { crm?: CrmPort; refreshRadar?: () => Promise<void> } = {}) {
     return createPlanExecution({
       plans,
-      contacts,
       crm: overrides.crm ?? crm,
-      calendar,
       debriefs: {
         pending: (uid, planId) => (uid === UID ? (pending.get(planId) ?? null) : null),
         drop: (_uid, planId) => {
@@ -311,9 +113,11 @@ describe("debrief plans", () => {
       conversations,
       now: () => new Date(AT),
       timeZone: "Asia/Dubai",
-      refreshRadar: async (uid) => {
-        refreshed.push(uid);
-      },
+      refreshRadar:
+        overrides.refreshRadar ??
+        (async (uid) => {
+          refreshed.push(uid);
+        }),
     });
   }
 
@@ -325,7 +129,6 @@ describe("debrief plans", () => {
         { itemId: "save_conversation", ok: true },
         { itemId: "update_person", ok: true },
         { itemId: "add_lessons", ok: true },
-        { itemId: "draft", ok: false, detail: "Not available yet" },
       ],
     });
     expect(crm.conversations).toEqual([
@@ -377,11 +180,7 @@ describe("debrief plans", () => {
       upsertPerson: () => Promise.reject(new Error("Notion: 400 validation_error")),
       addLessons: () => Promise.reject(new Error("Notion: 403 restricted_resource")),
     };
-    const executed = await debriefExecution({ crm: failing }).execute(
-      UID,
-      PLAN.id,
-      ALL_ITEMS.slice(0, 3),
-    );
+    const executed = await debriefExecution({ crm: failing }).execute(UID, PLAN.id, ALL_ITEMS);
     expect(executed).toEqual({
       type: "executed",
       planId: PLAN.id,
@@ -401,7 +200,7 @@ describe("debrief plans", () => {
 
   test("an expired debrief fails each write with Debrief expired and keeps no row", async () => {
     pending.clear();
-    expect(await debriefExecution().execute(UID, PLAN.id, ALL_ITEMS.slice(0, 3))).toEqual({
+    expect(await debriefExecution().execute(UID, PLAN.id, ALL_ITEMS)).toEqual({
       type: "executed",
       planId: PLAN.id,
       results: [
@@ -440,6 +239,32 @@ describe("debrief plans", () => {
   test("a person written without its conversation links no page", async () => {
     await debriefExecution().execute(UID, PLAN.id, ["update_person"]);
     expect(crm.people.map((person) => person.conversationPageIds)).toEqual([[]]);
+  });
+
+  test("a radar refresh that throws is logged and the results still come back", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const refresh = vi.fn(() => Promise.reject(new Error("socket gone")));
+    const result = await debriefExecution({ refreshRadar: refresh }).execute(UID, PLAN.id, [
+      "add_lessons",
+    ]);
+    expect(result).toEqual({
+      type: "executed",
+      planId: PLAN.id,
+      results: [{ itemId: "add_lessons", ok: true }],
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(logged).toHaveBeenCalledTimes(1);
+  });
+
+  test("a repeat says Already sent and writes nothing new", async () => {
+    const flow = debriefExecution();
+    await flow.execute(UID, PLAN.id, ["add_lessons"]);
+    expect(await flow.execute(UID, PLAN.id, ["add_lessons"])).toEqual({
+      type: "error",
+      code: "bad_message",
+      message: "Already sent",
+    });
+    expect(crm.lessons).toHaveLength(1);
   });
 
   test("linkedinUrlOf takes the first LinkedIn profile among the sources", () => {

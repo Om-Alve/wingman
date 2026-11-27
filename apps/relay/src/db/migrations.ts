@@ -147,4 +147,38 @@ export const MIGRATIONS: readonly Migration[] = [
       DROP TABLE intros;
     `,
   },
+  {
+    id: 10,
+    // The Telegram bot, the Mini App, and the follow-up plans are gone. Notion holds the
+    // debrief, so a conversation row keeps only what the home screen lists.
+    // SQLite cannot drop a UNIQUE column, so users is rebuilt. Devices and pairing codes refer to
+    // it, so their checks wait for the commit, when the copied rows satisfy them again.
+    sql: `
+      PRAGMA defer_foreign_keys = ON;
+      DROP TABLE telegram_chats;
+      DROP INDEX contacts_owner_handle;
+      ALTER TABLE contacts DROP COLUMN telegram_handle;
+      ALTER TABLE contacts DROP COLUMN email;
+      UPDATE contacts SET dossier_json = json_set(
+        json_remove(dossier_json, '$.telegramHandle', '$.email', '$.notionPageId'),
+        '$.sources',
+        json((SELECT json_group_array(value) FROM json_each(dossier_json, '$.sources')
+          WHERE value <> 'telegram'))
+      );
+      CREATE TEMP TABLE users_kept AS SELECT uid, name, created_at FROM users;
+      DROP TABLE users;
+      CREATE TABLE users (
+        uid TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      INSERT INTO users (uid, name, created_at) SELECT uid, name, created_at FROM users_kept;
+      DROP TABLE users_kept;
+      DELETE FROM plans WHERE json_extract(plan_json, '$.kind') <> 'DEBRIEF';
+      ALTER TABLE plans DROP COLUMN contact_id;
+      ALTER TABLE conversations DROP COLUMN minutes;
+      ALTER TABLE conversations DROP COLUMN debrief_json;
+      ALTER TABLE conversations DROP COLUMN notion_url;
+    `,
+  },
 ];

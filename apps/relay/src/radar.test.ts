@@ -21,7 +21,7 @@ beforeEach(() => {
   const db = openDatabase(":memory:");
   const deps = fakeDeps("2026-11-25T09:00:00.000Z");
   radarDeps = {
-    calendar: createFakeCalendar({ now: deps.now, demoMeeting: true }),
+    calendar: createFakeCalendar({ demoMeeting: true }),
     contacts: createContactStore(db, deps),
     conversations: createConversationStore(db),
   };
@@ -64,23 +64,13 @@ describe("buildRadar recent", () => {
   test("lists the wearer's five newest conversations", async () => {
     for (let day = 20; day <= 25; day++) {
       conversations.save({
+        conversationId: `conv-${day}`,
         uid: UID,
         personName: `Person ${day}`,
         company: "",
         goal: "",
+        outcome: "unclear",
         atIso: `2026-11-${day}T08:00:00.000Z`,
-        minutes: 2,
-        debrief: {
-          conversationId: `conv-${day}`,
-          outcome: "unclear",
-          recap: "Talked.",
-          wentWell: [],
-          improve: [],
-          commitments: [],
-          nextStep: "",
-          lessons: [],
-        },
-        notionUrl: null,
       });
     }
     const { recent } = await buildRadar(radarDeps, UID, NOW);

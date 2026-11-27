@@ -3,7 +3,6 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { z } from "zod";
 import type { Config } from "./config";
-import { registerFollowUpDevRoutes } from "./dev/follow-up-routes";
 import { registerNotionDevRoutes } from "./dev/notion-routes";
 import { registerResearchDevRoutes } from "./dev/research-routes";
 import { seedDemo } from "./dev/seed";
@@ -129,7 +128,6 @@ export function createApp({ services, startedAt, devRoutes, owner, pairingSecret
     });
   }
 
-  if (devRoutes) registerFollowUpDevRoutes(app, services);
   if (devRoutes) registerResearchDevRoutes(app, services);
   if (devRoutes) registerNotionDevRoutes(app, services);
 

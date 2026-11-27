@@ -7,8 +7,7 @@ const ELENA: ContactDossier = {
   name: "Elena Volkova",
   company: "TonX",
   role: "Head of Ecosystem",
-  telegramHandle: "elena_tonx",
-  note: "Prefers Telegram over email",
+  note: "Prefers a short email first",
   lastTouchpoint: 'TG Nov 2: "Let\'s sync in Dubai on G2 apps"',
   mutuals: ["alexchen", "maya"],
   hooks: ["Open ask: Demo Day slot"],
@@ -16,7 +15,7 @@ const ELENA: ContactDossier = {
     'TG Oct 18: "Loved the G2 demo video"',
     'Notion Sep 30: "Met at TOKEN2049 Singapore"',
   ],
-  sources: ["telegram", "notion"],
+  sources: ["notion"],
 };
 
 const ALEX: ContactDossier = {
@@ -24,12 +23,11 @@ const ALEX: ContactDossier = {
   name: "Alex Chen",
   company: "Sequoia",
   role: "Partner",
-  telegramHandle: "alexchen",
   lastTouchpoint: 'TG Oct 12: "send traction"',
   mutuals: ["maya"],
   hooks: ["Wants G2 traction numbers", "Leads seed rounds in AI wearables"],
   touchpoints: ['Gmail Sep 28: "Re: Backchannel deck"', 'TG Sep 3: "Ping me after Demo Day"'],
-  sources: ["telegram", "gmail"],
+  sources: ["gmail"],
 };
 
 export const FIXTURE_CONTACTS: readonly ContactDossier[] = [ELENA, ALEX];
@@ -59,7 +57,7 @@ export const FIXTURE_BRIEF: Brief = {
       source: "LinkedIn, Nov 18",
     },
     {
-      text: "Said on a panel that wearables are the next Telegram Mini App surface",
+      text: "Said on a panel that wearables are the next app surface",
       source: "TOKEN2049 talk, Sep 19",
     },
     {
@@ -69,10 +67,10 @@ export const FIXTURE_BRIEF: Brief = {
   ],
   history: ['TG Nov 2: "Let\'s sync in Dubai on G2 apps"', 'TG Oct 18: "Loved the G2 demo video"'],
   angle: [
-    "You shipped a Telegram Mini App with 1,200 weekly users, the kind of traction she asks for",
-    "Your G2 plugin is a wearable on Telegram, the surface she called next",
+    "You shipped a mobile app with 1,200 weekly users, the kind of traction she asks for",
+    "Your G2 plugin is a wearable app, the surface she called next",
   ],
-  opener: "Elena, you said wearables are the next Mini App surface. I built one on G2.",
+  opener: "Elena, you said wearables are the next app surface. I built one on G2.",
   ask: "Can we get a five-minute slot at TonX Demo Day in December?",
   avoid: ["Do not lead with the token idea; she dislikes token-first pitches"],
   lessons: ["Led with the demo, not the deck. The partner asked a follow-up."],
@@ -90,7 +88,7 @@ export const FIXTURE_BRIEF: Brief = {
 };
 
 export const FIXTURE_CUES: readonly [Cue, Cue, Cue] = [
-  { id: "cue-1", kind: "say", text: "Mention the 1,200 weekly Mini App users." },
+  { id: "cue-1", kind: "say", text: "Mention the 1,200 weekly app users." },
   { id: "cue-2", kind: "ask", text: "Ask what she looks for in a Demo Day hardware team." },
   { id: "cue-3", kind: "steer", text: "Bring it back to the December Demo Day slot." },
 ];

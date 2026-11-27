@@ -134,28 +134,15 @@ async function intentChecks(socket, relay, deviceToken) {
   const followUp = await request(
     socket,
     { type: "utterance", text: "Great chat with Elena, send her our deck" },
-    "follow-up plan",
+    "follow-up",
   );
   check(
-    'utterance "Great chat with Elena, send her our deck" returns a follow-up plan',
-    followUp.type === "plan" &&
-      followUp.plan.kind === "FOLLOW_UP" &&
-      followUp.plan.title === "Follow up with Elena",
+    'utterance "Great chat with Elena, send her our deck" returns bad_message, since the coach plans no follow-ups',
+    followUp.type === "error" && followUp.code === "bad_message",
     JSON.stringify(followUp),
   );
 
-  const zed = await request(
-    socket,
-    { type: "utterance", text: "Follow up with Zed, send the deck" },
-    "zed",
-  );
-  check(
-    'utterance "Follow up with Zed, send the deck" returns not_found naming Zed',
-    zed.type === "error" && zed.code === "not_found" && zed.message.includes("Zed"),
-    JSON.stringify(zed),
-  );
-
-  socket.send({ type: "discard", planId: followUp.plan?.id });
+  socket.send({ type: "discard", planId: "p_unknown" });
   const afterDiscard = await untilBarrier(socket, "after discard");
   check("discard replies nothing", afterDiscard.length === 0, JSON.stringify(afterDiscard));
 

@@ -1578,7 +1578,6 @@ describe("other messages while live", () => {
   test.each<[string, ServerMessage]>([
     ["research_progress", progressOf(PEOPLE_STARTED)],
     ["brief", BRIEF_MESSAGE],
-    ["plan", { type: "plan", plan: SAVE_PLAN }],
     ["transcript", { type: "transcript", text: "Tim Cook", final: true }],
   ])("%s is ignored", (_, message) => {
     for (const screen of [
@@ -1741,7 +1740,6 @@ describe("messages a debrief does not take", () => {
   test.each<[string, ServerMessage]>([
     ["research_progress", progressOf(PEOPLE_STARTED)],
     ["brief", BRIEF_MESSAGE],
-    ["plan", { type: "plan", plan: SAVE_PLAN }],
     ["live_state", liveState("listening")],
     ["heard", heardOf("Thanks for your time.")],
     ["cue", { type: "cue", cue: SAY_CUE }],
@@ -1924,13 +1922,6 @@ describe("saving a debrief", () => {
       unchanged(stateOn(debriefOn(), { notice: "Sent 3/3" })),
     );
   });
-
-  test("a result for a non-debrief plan with the same id only sets the usual notice", () => {
-    const screen = debriefOn({ plan: { ...DEBRIEF_PLAN, kind: "FOLLOW_UP" } });
-    expect(receive(stateOn(screen), executed(ALL_OK))).toEqual(
-      unchanged(stateOn(screen, { notice: "Sent 3/3" })),
-    );
-  });
 });
 
 const DISCARD: Effect[] = [{ type: "send", message: { type: "discard", planId: "plan-1" } }];
@@ -1940,46 +1931,6 @@ const EXECUTE: Effect[] = [
     message: { type: "execute", planId: "plan-1", itemIds: ["conversation", "person"] },
   },
 ];
-
-describe("plan arrives", () => {
-  test.each([
-    ["home", homeAt(1), homeAt(1)],
-    ["thinking", thinking(timPage(0), "Great chat with Elena"), timPage(0)],
-    ["another preview", previewOf({ cursor: 2, returnTo: homeAt(1) }), homeAt(1)],
-  ] as const)("from %s it opens the preview on Send", (_, from, returnTo) => {
-    expect(receive(stateOn(from), { type: "plan", plan: SAVE_PLAN })).toEqual(
-      unchanged(stateOn(previewOf({ returnTo }))),
-    );
-  });
-
-  test("while recording it opens the preview and closes the mic", () => {
-    expect(receive(stateOn(recording(homeAt(1))), { type: "plan", plan: SAVE_PLAN })).toEqual({
-      state: stateOn(previewOf({ returnTo: homeAt(1) })),
-      effects: [{ type: "mic", open: false }],
-    });
-  });
-
-  test("during a countdown it is ignored", () => {
-    const state = stateOn(countdown());
-    expect(receive(state, { type: "plan", plan: CONVERSATION_OFF })).toEqual(unchanged(state));
-  });
-
-  test("a plan that arrived while listening returns to the pre-listening screen", () => {
-    const planned = receive(stateOn(thinking(timPage(1))), {
-      type: "plan",
-      plan: SAVE_PLAN,
-    }).state;
-    expect(press(planned, "double_tap")).toEqual({
-      state: stateOn(timPage(1)),
-      effects: DISCARD,
-    });
-    const counting = press(planned, "tap").state;
-    expect(tick({ ...counting, nowMs: NOW_MS + 4000 }, NOW_MS + COUNTDOWN_MS)).toEqual({
-      state: stateOn(timPage(1), { nowMs: NOW_MS + COUNTDOWN_MS, notice: "Sending..." }),
-      effects: EXECUTE,
-    });
-  });
-});
 
 describe("preview gestures", () => {
   test.each([
@@ -2158,12 +2109,11 @@ describe("execute safety", () => {
     heardOf("How many users?"),
     heardOf("How many", "unknown", false),
     heardOf("How many users?", "unknown"),
-    heardOf("We have 1,200 weekly Mini App users.", "unknown"),
-    heardOf("We have 1,200 weekly Mini App users.", "me"),
+    heardOf("We have 1,200 weekly app users.", "unknown"),
+    heardOf("We have 1,200 weekly app users.", "me"),
     { type: "cue", cue: SAY_CUE },
     { type: "cue", cue: { ...ASK_CUE, risk: true } },
     { type: "no_cue" },
-    { type: "plan", plan: SAVE_PLAN },
     { type: "error", code: "upstream_failed", message: "Cue model down" },
     { type: "error", code: "not_found", message: "No conversation" },
     DEBRIEF_MESSAGE,

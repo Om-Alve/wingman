@@ -62,14 +62,13 @@ test("ActionPlan requires at least one item", () => {
 
 type ByKind<U extends { kind: string }> = { [K in U["kind"]]: Extract<U, { kind: K }> };
 
-const coachActions: Omit<ByKind<PlannedAction>, "NOTION_SAVE_CONTACT" | "GCAL_HOLD"> = {
+const coachActions: ByKind<PlannedAction> = {
   NOTION_SAVE_CONVERSATION: {
     kind: "NOTION_SAVE_CONVERSATION",
     title: "Elena Volkova, Demo Day slot",
   },
   NOTION_UPDATE_PERSON: { kind: "NOTION_UPDATE_PERSON", name: "Elena Volkova" },
   NOTION_ADD_LESSONS: { kind: "NOTION_ADD_LESSONS", lessons: ["Bring retention numbers."] },
-  GMAIL_DRAFT: { kind: "GMAIL_DRAFT", to: "", subject: "Traction numbers", body: "Hi Elena," },
 };
 
 describe("coach plan actions", () => {
@@ -82,8 +81,7 @@ describe("coach plan actions", () => {
     ["person without name", { kind: "NOTION_UPDATE_PERSON", name: "" }],
     ["no lessons", { kind: "NOTION_ADD_LESSONS", lessons: [] }],
     ["blank lesson", { kind: "NOTION_ADD_LESSONS", lessons: [" "] }],
-    ["draft without subject", { kind: "GMAIL_DRAFT", to: "e@x.y", subject: "", body: "Hi" }],
-    ["draft without body", { kind: "GMAIL_DRAFT", to: "e@x.y", subject: "Hi", body: "" }],
+    ["an action kind that no longer exists", { kind: "TG_SELF_MESSAGE", text: "Recap" }],
   ];
 
   test.each(invalid)("rejects %s", (_label, value) => {

@@ -9,13 +9,13 @@ const OTHER = "u_other";
 
 const PLAN: ActionPlan = {
   id: "p_1",
-  kind: "FOLLOW_UP",
-  title: "Follow up with Elena",
+  kind: "DEBRIEF",
+  title: "Debrief: Elena",
   items: [
     {
-      id: "notion_save",
+      id: "save_conversation",
       enabled: false,
-      action: { kind: "NOTION_SAVE_CONTACT", name: "Elena Volkova", note: "send the deck" },
+      action: { kind: "NOTION_SAVE_CONVERSATION", title: "Elena Volkova - a Demo Day slot" },
     },
   ],
 };
@@ -31,22 +31,9 @@ beforeEach(() => {
 describe("plan store", () => {
   test("save then get round-trips the plan", () => {
     plans.save({ uid: UID, plan: PLAN });
-    expect(plans.get(UID, "p_1")).toEqual({ plan: PLAN, contactId: null, executedAt: null });
+    expect(plans.get(UID, "p_1")).toEqual({ plan: PLAN, executedAt: null });
     expect(db.prepare("SELECT created_at FROM plans WHERE id = 'p_1'").get()).toEqual({
       created_at: "2026-11-25T09:00:00.000Z",
-    });
-  });
-
-  test("a plan with a contact returns the contact id from get and claimForExecution", () => {
-    plans.save({ uid: UID, contactId: "elena-volkova", plan: PLAN });
-    expect(plans.get(UID, "p_1")).toEqual({
-      plan: PLAN,
-      contactId: "elena-volkova",
-      executedAt: null,
-    });
-    expect(plans.claimForExecution(UID, "p_1")).toEqual({
-      plan: PLAN,
-      contactId: "elena-volkova",
     });
   });
 
@@ -78,14 +65,13 @@ describe("plan store", () => {
     expect(plans.discard(UID, "p_1")).toBe(false);
     expect(plans.get(UID, "p_1")).toEqual({
       plan: PLAN,
-      contactId: null,
       executedAt: "2026-11-25T09:05:00.000Z",
     });
   });
 
   test("claimForExecution returns the plan once and marks it executed", () => {
     plans.save({ uid: UID, plan: PLAN });
-    expect(plans.claimForExecution(UID, "p_1")).toEqual({ plan: PLAN, contactId: null });
+    expect(plans.claimForExecution(UID, "p_1")).toEqual({ plan: PLAN });
     expect(plans.claimForExecution(UID, "p_1")).toBe("already_executed");
     expect(plans.get(UID, "p_1")?.executedAt).toBe("2026-11-25T09:00:00.000Z");
     expect(plans.discard(UID, "p_1")).toBe(false);

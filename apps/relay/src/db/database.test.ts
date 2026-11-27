@@ -2,8 +2,9 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { FIXTURE_DEBRIEF } from "@backchannel/shared";
+import { type ActionPlan, FIXTURE_DEBRIEF } from "@backchannel/shared";
 import { afterEach, describe, expect, test } from "vitest";
+import { createPairing, hashToken } from "../pairing/pairing";
 import { createContactStore } from "../stores/contacts";
 import { createConversationStore } from "../stores/conversations";
 import { createPlanStore } from "../stores/plans";
@@ -49,10 +50,9 @@ describe("openDatabase", () => {
       "pairing_codes",
       "plans",
       "schema_migrations",
-      "telegram_chats",
       "users",
     ]);
-    expect(appliedMigrationIds(db)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(appliedMigrationIds(db)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   });
 
   test("enables foreign keys", () => {
@@ -76,9 +76,9 @@ describe("openDatabase", () => {
     first.close();
 
     const second = open(path);
-    expect(appliedMigrationIds(second)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(appliedMigrationIds(second)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     expect(second.prepare("SELECT COUNT(*) AS count FROM schema_migrations").get()).toEqual({
-      count: 9,
+      count: 10,
     });
     expect(second.prepare("SELECT id FROM contacts").all()).toEqual([{ id: "c1" }]);
   });
@@ -99,23 +99,12 @@ describe("openDatabase", () => {
     ).toThrow(/FOREIGN KEY constraint failed/);
   });
 
-  test("conversations have no transcript column", () => {
+  test("conversations keep only what the home screen lists, and no transcript", () => {
     const columns = open(":memory:")
       .prepare("SELECT name FROM pragma_table_info('conversations')")
       .all()
       .map((row) => row.name);
-    expect(columns).toEqual([
-      "id",
-      "uid",
-      "person_name",
-      "company",
-      "goal",
-      "outcome",
-      "at",
-      "minutes",
-      "debrief_json",
-      "notion_url",
-    ]);
+    expect(columns).toEqual(["id", "uid", "person_name", "company", "goal", "outcome", "at"]);
   });
 });
 
@@ -130,13 +119,30 @@ const FOLLOW_UP_PLAN = {
       action: { kind: "NOTION_SAVE_CONTACT", name: "Elena Volkova", note: "send the deck" },
     },
   ],
-} as const;
+};
 
-// The database file as the previous commit left it: every migration before the last one applied.
+const DEBRIEF_PLAN: ActionPlan = {
+  id: "p_debrief",
+  kind: "DEBRIEF",
+  title: "Debrief: Elena",
+  items: [
+    {
+      id: "save_conversation",
+      enabled: true,
+      action: { kind: "NOTION_SAVE_CONVERSATION", title: "Elena Volkova - a Demo Day slot" },
+    },
+  ],
+};
+
+const TOKEN = "tok_before";
+const AT = "2026-11-25T09:00:00.000Z";
+
+// The database file as main left it before the Telegram removal: migrations 1 to 9, with a
+// paired wearer signed in through the Mini App, a bot chat, a follow-up plan, and a saved talk.
 function previousSchemaFile(): string {
   const path = tempDbPath();
   const before = MIGRATIONS.slice(0, -1);
-  expect(before.map((migration) => migration.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  expect(before.map((migration) => migration.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
   mkdirSync(dirname(path), { recursive: true });
   const old = new DatabaseSync(path, { enableForeignKeyConstraints: true });
   old.exec("CREATE TABLE schema_migrations (id INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)");
@@ -144,21 +150,49 @@ function previousSchemaFile(): string {
     old.exec(migration.sql);
     old
       .prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)")
-      .run(migration.id, "2026-11-25T09:00:00.000Z");
+      .run(migration.id, AT);
   }
-  const at = "2026-11-25T09:00:00.000Z";
   old
     .prepare(
-      "INSERT INTO contacts (id, owner_uid, name, company, telegram_handle, dossier_json, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO users (uid, name, telegram_user_id, telegram_handle, created_at) VALUES (?, ?, ?, ?, ?)",
     )
-    .run(ELENA.id, "demo", ELENA.name, ELENA.company, "elena_tonx", JSON.stringify(ELENA), at);
+    .run("demo", "Om Alve", 42, "om_alve", AT);
+  old
+    .prepare("INSERT INTO devices (token_hash, uid, created_at, last_seen_at) VALUES (?, ?, ?, ?)")
+    .run(hashToken(TOKEN), "demo", AT, AT);
+  old
+    .prepare("INSERT INTO pairing_codes (code, uid, expires_at, redeemed_at) VALUES (?, ?, ?, ?)")
+    .run("482913", "demo", AT, AT);
+  old
+    .prepare(
+      "INSERT INTO telegram_chats (telegram_user_id, chat_id, handle, first_name, started_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .run(42, 42, "om_alve", "Om", AT, AT);
+  old
+    .prepare(
+      "INSERT INTO contacts (id, owner_uid, name, company, telegram_handle, email, dossier_json, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .run(
+      ELENA.id,
+      "demo",
+      ELENA.name,
+      ELENA.company,
+      "elena_tonx",
+      "elena@tonx.example",
+      JSON.stringify({
+        ...ELENA,
+        telegramHandle: "elena_tonx",
+        email: "elena@tonx.example",
+        notionPageId: "person_1",
+        sources: ["telegram", "notion"],
+      }),
+      AT,
+    );
   const insertPlan = old.prepare(
-    "INSERT INTO plans (id, uid, intro_id, contact_id, plan_json, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+    "INSERT INTO plans (id, uid, contact_id, plan_json, created_at) VALUES (?, ?, ?, ?, ?)",
   );
-  insertPlan.run("p_follow_up", "demo", null, ELENA.id, JSON.stringify(FOLLOW_UP_PLAN), at);
-  // A plan of the removed kind pointed at a row of the dropped table.
-  old.exec("PRAGMA foreign_keys = OFF");
-  insertPlan.run("p_removed", "demo", "i_1", null, "{}", at);
+  insertPlan.run("p_follow_up", "demo", ELENA.id, JSON.stringify(FOLLOW_UP_PLAN), AT);
+  insertPlan.run("p_debrief", "demo", null, JSON.stringify(DEBRIEF_PLAN), AT);
   old
     .prepare(
       "INSERT INTO conversations (id, uid, person_name, company, goal, outcome, at, minutes, debrief_json, notion_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -170,22 +204,28 @@ function previousSchemaFile(): string {
       "TonX",
       "get a Demo Day slot",
       "progress",
-      at,
+      AT,
       4,
       JSON.stringify(FIXTURE_DEBRIEF),
-      null,
+      "https://www.notion.so/conv",
     );
-  expect(tableNames(old)).toHaveLength(10);
+  expect(tableNames(old)).toHaveLength(9);
   old.close();
   return path;
 }
 
-describe("upgrading a database from the previous commit", () => {
-  test("drops the retired table and its plans, and keeps contacts, plans, and conversations", () => {
+const columnsOf = (db: Database, table: string) =>
+  db
+    .prepare(`SELECT name FROM pragma_table_info('${table}')`)
+    .all()
+    .map((row) => row.name);
+
+describe("upgrading a database from before the Telegram removal", () => {
+  test("drops what the bot, the Mini App, and follow-ups kept, and the coach loop reads the rest", () => {
     const db = open(previousSchemaFile());
     const deps = fakeDeps("2026-11-26T09:00:00.000Z");
 
-    expect(appliedMigrationIds(db)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(appliedMigrationIds(db)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     expect(tableNames(db)).toEqual([
       "briefs",
       "contacts",
@@ -194,24 +234,27 @@ describe("upgrading a database from the previous commit", () => {
       "pairing_codes",
       "plans",
       "schema_migrations",
-      "telegram_chats",
       "users",
     ]);
-    expect(
-      db
-        .prepare("SELECT name FROM pragma_table_info('plans')")
-        .all()
-        .map((row) => row.name),
-    ).toEqual(["id", "uid", "contact_id", "plan_json", "created_at", "executed_at"]);
-    expect(db.prepare("SELECT id FROM plans").all()).toEqual([{ id: "p_follow_up" }]);
+    expect(columnsOf(db, "users")).toEqual(["uid", "name", "created_at"]);
+    expect(columnsOf(db, "contacts")).toEqual([
+      "id",
+      "owner_uid",
+      "name",
+      "company",
+      "dossier_json",
+      "updated_at",
+    ]);
+    expect(columnsOf(db, "plans")).toEqual(["id", "uid", "plan_json", "created_at", "executed_at"]);
+    expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
 
-    expect(createContactStore(db, deps).findByHandle("demo", "elena_tonx")).toEqual(ELENA);
-    const plans = createPlanStore(db, deps);
-    expect(plans.get("demo", "p_follow_up")).toEqual({
-      plan: FOLLOW_UP_PLAN,
-      contactId: ELENA.id,
-      executedAt: null,
+    const pairing = createPairing(db, {
+      ...deps,
+      randomCode: () => "111111",
+      randomToken: () => "t",
     });
+    expect(pairing.authenticate(TOKEN)).toEqual({ uid: "demo" });
+    expect(pairing.userName("demo")).toBe("Om Alve");
     expect(createConversationStore(db).recent("demo")).toEqual([
       {
         conversationId: "conv-elena-volkova",
@@ -219,14 +262,34 @@ describe("upgrading a database from the previous commit", () => {
         company: "TonX",
         goal: "get a Demo Day slot",
         outcome: "progress",
-        atIso: "2026-11-25T09:00:00.000Z",
+        atIso: AT,
       },
     ]);
+    expect(createContactStore(db, deps).search("demo", "Elena")).toEqual([ELENA]);
+    const plans = createPlanStore(db, deps);
+    expect(plans.get("demo", "p_follow_up")).toBeNull();
+    expect(plans.claimForExecution("demo", "p_debrief")).toEqual({ plan: DEBRIEF_PLAN });
 
-    plans.save({
+    createConversationStore(db).save({
+      conversationId: "conv-next",
       uid: "demo",
-      plan: { ...FOLLOW_UP_PLAN, id: "p_new", items: [...FOLLOW_UP_PLAN.items] },
+      personName: "Tim Cook",
+      company: "Apple",
+      goal: "an internship",
+      outcome: "achieved",
+      atIso: "2026-11-26T09:00:00.000Z",
     });
-    expect(plans.claimForExecution("demo", "p_new")).toMatchObject({ contactId: null });
+    expect(
+      createConversationStore(db)
+        .recent("demo")
+        .map((talk) => talk.conversationId),
+    ).toEqual(["conv-next", "conv-elena-volkova"]);
+    expect(() =>
+      db
+        .prepare(
+          "INSERT INTO devices (token_hash, uid, created_at, last_seen_at) VALUES (?, ?, ?, ?)",
+        )
+        .run("hash", "ghost", AT, AT),
+    ).toThrow(/FOREIGN KEY constraint failed/);
   });
 });

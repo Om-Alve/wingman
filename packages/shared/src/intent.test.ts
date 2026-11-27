@@ -21,10 +21,9 @@ test("BRIEF rejects an empty person or a missing goal", () => {
   );
 });
 
-test("only BRIEF, FOLLOW_UP, and UNKNOWN are intents", () => {
+test("only BRIEF and UNKNOWN are intents", () => {
   expect(IntentSchema.options.map((option) => option.shape.kind.value)).toEqual([
     "BRIEF",
-    "FOLLOW_UP",
     "UNKNOWN",
   ]);
 });

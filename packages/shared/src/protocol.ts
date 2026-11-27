@@ -50,7 +50,6 @@ export type ErrorCode = z.infer<typeof ErrorCodeSchema>;
 export const ServerMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("snapshot"), radar: RadarSnapshotSchema }),
   z.object({ type: z.literal("transcript"), text: z.string(), final: z.boolean() }),
-  z.object({ type: z.literal("plan"), plan: ActionPlanSchema }),
   z.object({
     type: z.literal("executed"),
     planId: z.string(),

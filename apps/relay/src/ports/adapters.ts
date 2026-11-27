@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { Config } from "../config";
-import { type CalendarPort, createFakeCalendar, type FakeCalendar } from "./calendar";
+import { type CalendarPort, createFakeCalendar } from "./calendar";
 import { type CrmPort, createFakeCrm, type FakeCrm } from "./crm";
 import { createNotionCrm } from "./crm-notion";
 import type { DeciderPort } from "./decider";
@@ -47,7 +47,6 @@ export type DebriefScript = { lessons: string[] };
 export type Fakes = {
   crm: FakeCrm | null;
   stt: ScriptedStt | null;
-  calendar: FakeCalendar | null;
   research: ResearchScriptControl | null;
   debrief: DebriefScript | null;
 };
@@ -191,9 +190,7 @@ type CrmAdapter =
   | { mode: "fake"; port: FakeCrm }
   | { mode: "live"; port: CrmPort; cleanup: NotionCleanup | null };
 
-// Saving a follow-up contact has no Notion adapter, so it stays in memory beside the live writes.
 function selectCrm(config: AdapterConfig): CrmAdapter {
-  const fake = createFakeCrm();
   const notion = config.notion;
   if (
     notion === null ||
@@ -201,9 +198,8 @@ function selectCrm(config: AdapterConfig): CrmAdapter {
     notion.peopleDataSourceId === null ||
     notion.playbookPageId === null
   ) {
-    return { mode: "fake", port: fake };
+    return { mode: "fake", port: createFakeCrm() };
   }
-  const { savePerson } = fake;
   const options = {
     token: notion.token,
     fetchImpl: fetch,
@@ -214,7 +210,7 @@ function selectCrm(config: AdapterConfig): CrmAdapter {
   const { testPrefix } = notion;
   return {
     mode: "live",
-    port: { savePerson, ...createNotionCrm({ ...options, testPrefix: testPrefix ?? "" }) },
+    port: createNotionCrm({ ...options, testPrefix: testPrefix ?? "" }),
     cleanup: testPrefix === null ? null : createNotionCleanup({ ...options, testPrefix }),
   };
 }
@@ -269,7 +265,7 @@ export function createAdapters(config: AdapterConfig, now: () => Date): Adapters
   const llm = selectBriefWriter(config, selectLlm(config, debriefScript));
   const cue = selectCue(config, llm.port);
   const crm = selectCrm(config);
-  const calendar = createFakeCalendar({ now, demoMeeting: config.demoMeeting });
+  const calendar = createFakeCalendar({ demoMeeting: config.demoMeeting });
   const researchScript = createResearchScript();
   const research = selectResearch(config, researchScript, now);
   const profile = selectProfile(config, researchScript, crm, now);
@@ -297,7 +293,6 @@ export function createAdapters(config: AdapterConfig, now: () => Date): Adapters
     fakes: {
       crm: crm.mode === "fake" ? crm.port : null,
       stt: stt.mode === "fake" ? stt.port : null,
-      calendar,
       research: researchScript,
       debrief: llm.mode === "fake" ? debriefScript : null,
     },

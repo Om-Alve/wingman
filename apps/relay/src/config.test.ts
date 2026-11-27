@@ -22,7 +22,6 @@ describe("parseConfig", () => {
         notion: null,
         x: null,
         timeZone: PROCESS_ZONE,
-        deckUrl: null,
         researchTimeoutMs: 8000,
         live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
         demoMeeting: false,
@@ -49,7 +48,6 @@ describe("parseConfig", () => {
         notion: null,
         x: null,
         timeZone: PROCESS_ZONE,
-        deckUrl: null,
         researchTimeoutMs: 8000,
         live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
         demoMeeting: false,
@@ -75,7 +73,6 @@ describe("parseConfig", () => {
         notion: null,
         x: null,
         timeZone: PROCESS_ZONE,
-        deckUrl: null,
         researchTimeoutMs: 8000,
         live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
         demoMeeting: false,
@@ -101,7 +98,6 @@ describe("parseConfig", () => {
         notion: null,
         x: null,
         timeZone: PROCESS_ZONE,
-        deckUrl: null,
         researchTimeoutMs: 8000,
         live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
         demoMeeting: false,
@@ -132,7 +128,6 @@ describe("parseConfig", () => {
         notion: null,
         x: null,
         timeZone: PROCESS_ZONE,
-        deckUrl: null,
         researchTimeoutMs: 8000,
         live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
         demoMeeting: false,
@@ -702,40 +697,21 @@ describe("parseConfig decision model", () => {
   });
 });
 
-describe("parseConfig follow-ups", () => {
-  test("DEFAULT_TIME_ZONE and DECK_URL set the zone and the deck link", () => {
-    const parsed = parseConfig({
-      DEFAULT_TIME_ZONE: "Asia/Dubai",
-      DECK_URL: "https://example.com/deck",
-    });
-    expect(parsed.ok && [parsed.config.timeZone, parsed.config.deckUrl]).toEqual([
-      "Asia/Dubai",
-      "https://example.com/deck",
-    ]);
+describe("parseConfig DEFAULT_TIME_ZONE", () => {
+  test("sets the zone the Notion dates are written in", () => {
+    const parsed = parseConfig({ DEFAULT_TIME_ZONE: "Asia/Dubai" });
+    expect(parsed.ok && parsed.config.timeZone).toBe("Asia/Dubai");
   });
 
-  test("blank values fall back to the process zone and no deck", () => {
-    const parsed = parseConfig({ DEFAULT_TIME_ZONE: "", DECK_URL: "" });
-    expect(parsed.ok && [parsed.config.timeZone, parsed.config.deckUrl]).toEqual([
-      PROCESS_ZONE,
-      null,
-    ]);
+  test("blank falls back to the process zone", () => {
+    const parsed = parseConfig({ DEFAULT_TIME_ZONE: "" });
+    expect(parsed.ok && parsed.config.timeZone).toBe(PROCESS_ZONE);
   });
 
   test("rejects a zone Intl does not know", () => {
     expect(parseConfig({ DEFAULT_TIME_ZONE: "Mars/Olympus" })).toEqual({
       ok: false,
       problems: ["DEFAULT_TIME_ZONE must be an IANA time zone such as Asia/Dubai"],
-    });
-  });
-
-  test.each([
-    ["an http URL", "http://example.com/deck"],
-    ["a relative path", "/deck.pdf"],
-  ])("rejects a deck URL that is %s", (_label, url) => {
-    expect(parseConfig({ DECK_URL: url })).toEqual({
-      ok: false,
-      problems: ["DECK_URL must be an absolute https URL"],
     });
   });
 });

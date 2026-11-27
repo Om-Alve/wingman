@@ -2,16 +2,13 @@ import {
   type ActionPlan,
   type Brief,
   type ClientMessage,
-  type ContactDossier,
   type ConversationSummary,
   type Cue,
   FIXTURE_BRIEF,
-  FIXTURE_CONTACTS,
   FIXTURE_CUES,
   FIXTURE_DEBRIEF,
   fixtureRadar,
   type IfAsked,
-  normalizeHandle,
   RECENT_CONVERSATIONS_MAX,
   type ResearchStatus,
   type ResearchStep,
@@ -26,7 +23,6 @@ export const FIXTURE_AUDIO_SCRIPT = [
 ] as const;
 
 const GOAL_CLAUSE = /\b(?:i want|i['\u2019]d like|i need|my goal is|help me|prepare me)\b/i;
-const HANDLE = /^\s*@(\w+)\s*$/;
 // Without a goal, only "<name> from <company>" or a capitalized name of up to three words names
 // a person, so stray speech is not taken for one.
 const NAMED_PERSON = /^\s*((?:\p{Lu}[\p{L}'.-]*\s*){1,3}?)(?:\s+from\s+(.+?))?[\s.!?]*$/u;
@@ -172,18 +168,6 @@ const NOT_CAUGHT: ServerMessage = {
   message: "Did not catch that",
 };
 
-// A scanned handle names the contact who has it, or else just the handle.
-function handleRequest(text: string): BriefRequest | null {
-  const handle = HANDLE.exec(text)?.[1];
-  if (handle === undefined) return null;
-  const contact: ContactDossier | undefined = FIXTURE_CONTACTS.find(
-    (candidate) => candidate.telegramHandle === normalizeHandle(handle),
-  );
-  return contact === undefined
-    ? { name: text.trim(), company: "", goal: "" }
-    : { name: contact.name, company: contact.company, goal: "" };
-}
-
 function namedPerson(text: string): BriefRequest | null {
   const match = NAMED_PERSON.exec(text);
   if (match === null) return null;
@@ -218,7 +202,7 @@ export const FIXTURE_IF_ASKED: readonly IfAsked[] = [
   },
   {
     question: "Why would TON care about glasses?",
-    answer: "My G2 plugin runs on Telegram, the surface you called next for wearables.",
+    answer: "My G2 plugin is a wearable app, the surface you called next for wearables.",
   },
   {
     question: "Who else is on the team?",
@@ -226,7 +210,7 @@ export const FIXTURE_IF_ASKED: readonly IfAsked[] = [
   },
   {
     question: "Is this a token project?",
-    answer: "No. It is a Mini App with 1,200 weekly users, and the glasses build on it.",
+    answer: "No. It is an app with 1,200 weekly users, and the glasses build on it.",
   },
 ];
 
@@ -406,7 +390,7 @@ export function createFixtureLink(options: {
   }
 
   function utterance(text: string): Reply[] {
-    const request = handleRequest(text) ?? parseBriefRequest(text) ?? namedPerson(text);
+    const request = parseBriefRequest(text) ?? namedPerson(text);
     if (request === null) return [immediate(NOT_CAUGHT)];
     if (request.name === "") return [immediate(notFound(`No person named in "${text}"`))];
     return research(text, request);

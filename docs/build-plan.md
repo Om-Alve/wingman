@@ -33,6 +33,8 @@ The warm-intro flow (opt-in card, invite links, intro state machine, pending-int
 
 **The playbook closes the loop.** The debrief writes dated lessons to one Notion page. `ProfilePort` reads that page for every brief. This is the one feature the demo must show twice.
 
+**One wearer per relay, and Notion is the record.** The relay serves the wearer that `WEARER_NAME` names. The pair command asks the relay for a code with `PAIRING_SECRET`, and the plugin's pairing form redeems it. The relay keeps only what the lens lists; the debrief, the transcript, and the people live in Notion.
+
 **Models by job.** Cues use GPT-6 Luna with reasoning off through the OpenAI-compatible endpoint, because latency decides whether a cue is useful. The brief and the debrief use Claude Opus 5.5, because quality matters more than a few seconds. Both choices are config values, and the evidence is under "Prototype evidence".
 
 ## Units
@@ -63,7 +65,7 @@ One commit each unless noted. The relay lane and the glasses lane run at the sam
 | `EXA_API_KEY` | Public research. |
 | `NOTION_TOKEN`, plus the id of the page that holds your profile | Reading you, and every Notion write. |
 | X API bearer token | Recent posts. Optional. |
-| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` | The bot, the Mini App, and pairing outside dev mode. |
+| `PAIRING_SECRET` | Pairing real glasses outside dev mode, with `pnpm --filter @backchannel/relay pair`. |
 
 ## Risks
 
@@ -145,11 +147,9 @@ In every run the second brief, for a different person and goal, quoted a lesson 
 | Unit | State |
 | --- | --- |
 | C0, C1r, C1g, C2r, C3r, C3g, C4r, C5, C6m, C7, C8g | On `main`. |
-| C6 relay side | The Mini App's coach endpoints are on `main`. The bot's recap message is built and has never run against Telegram. |
 | C8 | The plugin packs. The relay is not deployed. `docs/demo-script.md` holds the demo. |
-| Never run against the real service | The Telegram bot and Mini App, the X API. |
+| Never run against the real service | The X API. |
 | Never run on hardware | Everything. Real tap events, glyph coverage, and the speaker tag need a phone and glasses. |
-| Not built | The Gmail follow-up draft and the calendar hold in the debrief. |
 | D1 | On `main`. With `DECISION_*` set and a live cue model, `Microsoft-Decision-1.1` decides each finished turn before the cue model writes. Never run with real speech or on hardware. |
 | L3b1 | On `main`. A brief carries up to four prepared answers, shown as `IF ASKED` pages between the say page and the watch page. Nothing in the live conversation uses them yet. |
 | L3b1b | On `main`. The brief goes out as soon as it is written, and again with the same id when its prepared answers arrive, up to 20 s later. The lens updates it in place. With `DECISION_*` set, the decision model checks each answer against the profile first. The live conversation copies its brief when it starts, so one started before the answers arrive never sees them. |
@@ -343,6 +343,20 @@ Measured on Nov 26 after unit P1, which changed how cues are scheduled and how t
 | The scripted objection that used to get no cue | It now gets one. 3.4 s after the line appeared in the coordinator's run on `main`, and 2.8 to 3.6 s in the worker's four runs. |
 | Speaker tag from the Even app | The simulator sends `unknown` for every frame (266 to 268 frames per run), so the override never fires there. |
 | Brief written by Luna instead of Opus, same prompt and reader, real research and profile | At low reasoning effort Luna's writing time was 3.2 to 13.1 s against 5.8 to 6.4 s for Opus on the two well-known people, and its angle lines mostly restated the profile. Opus stays the brief writer. Luna with reasoning off wrote in about 5 s on fixture input, and its quality on real cases was not measured. |
+
+## Removed on Nov 27
+
+Unit P1 removed what did not serve the live coach, at the owner's request.
+
+| Removed | What replaces it |
+| --- | --- |
+| The `Scan badge` home item, the scanning screen, `jsqr`, and the camera permission | Speak and Coach me now. |
+| The Telegram bot, `grammy`, the `TELEGRAM_*` variables, and the debrief's recap message | The Notion conversation page holds the recap, the outcome, the next step, and what each side promised. |
+| The Mini App, its API, Telegram sign-in, and `PUBLIC_URL` and `MINIAPP_DIST` | Notion holds the talks, the playbook, and the people. `pnpm --filter @backchannel/relay pair` prints a pairing code. |
+| Spoken follow-ups (`FOLLOW_UP`), messages to people, the calendar hold, the Gmail draft stub, `DECK_URL`, and Telegram handles on contacts | Nothing. Only the bot sent anything, and the calendar and the CRM note were never live. |
+| The `telegram_chats` table, the Telegram columns, and the debrief copy in the relay database | Migration 10 drops them. The relay keeps the summary the home screen lists. |
+
+The debrief's person write now links the conversation page from the person's page on a dated line. `notion:bootstrap` adds Role and Email columns to People, for the wearer to fill in by hand, and adds them to an existing database when run again.
 
 ## What the coach loop proof does and does not cover
 

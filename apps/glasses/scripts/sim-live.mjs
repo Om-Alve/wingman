@@ -58,7 +58,7 @@ const RISK_TEXT = "Fair. Nothing is recorded or stored, and I tell people before
 const LATE = "How would you get it in front of real users?";
 const LATE_TEXT = "Ask if they would pilot it with one team for a month.";
 const LAST = "And who would pay for it, the team or each person?";
-const TAPPED_TEXT = "Mention the 1,200 weekly Mini App users.";
+const TAPPED_TEXT = "Mention the 1,200 weekly app users.";
 const ASK_LINE = "Your ask:";
 const SAID = "Said. Listen for their answer.";
 const SHOT_STABLE_MS = 600;
@@ -550,11 +550,11 @@ try {
   await shoot(live, "live-09-preview.png");
   const checked = lens.body.filter((line) => line.includes("[x]"));
   check(
-    "09 click opens DEBRIEF - SAVE? with four checked items",
+    "09 click opens DEBRIEF - SAVE? with three checked items",
     lens.kind === "preview" &&
       lens.title === "DEBRIEF - SAVE?" &&
       lens.body[0] === "> Send (5s undo)" &&
-      checked.length === 4,
+      checked.length === 3,
     describeLens(lens),
   );
   lens = await gesture(live, lens.id, ["down", "click"]);
@@ -562,14 +562,14 @@ try {
   check(
     "09 down and click uncheck the item under the cursor",
     lens.body[1]?.startsWith("> [ ] ") === true &&
-      lens.body.filter((line) => line.includes("[x]")).length === 3,
+      lens.body.filter((line) => line.includes("[x]")).length === 2,
     describeLens(lens),
   );
   lens = await gesture(live, lens.id, ["up", "click"]);
   await shoot(live, "live-09-countdown.png", COUNTDOWN_SHOT_MS);
   check(
     "09 up and click on Send start the countdown",
-    lens.kind === "countdown" && lens.title === "SENDING IN 5s" && lens.body.length === 4,
+    lens.kind === "countdown" && lens.title === "SENDING IN 5s" && lens.body.length === 3,
     describeLens(lens),
   );
 
@@ -578,7 +578,7 @@ try {
   lens = await waitForLens(
     live,
     counting.id,
-    (line) => line.kind === "home" && line.hint === "Saved 3/3",
+    (line) => line.kind === "home" && line.hint === "Saved 2/2",
     COUNTDOWN_MS + ANSWER_MS,
   );
   await sleep(SETTLE_MS);
@@ -591,8 +591,8 @@ try {
     `${executes.length} execute sends; ${sendTrail.map((line) => `${line.kind}: ${line.hint}`).join(" -> ")}`,
   );
   check(
-    "10 the lens says Saved 3/3 at home",
-    lens.title === HOME_TITLE && sendTrail.some((line) => line.hint === "Saved 3/3"),
+    "10 the lens says Saved 2/2 at home",
+    lens.title === HOME_TITLE && sendTrail.some((line) => line.hint === "Saved 2/2"),
     describeLens(lens),
   );
   lens = await waitForLens(
@@ -617,7 +617,7 @@ try {
   lens = await gesture(live, lens.id, ["down", "down", "click"]);
   await shoot(live, "live-10-recent.png");
   check(
-    "10 down three times and click open the recent talks",
+    "10 down twice and click open the recent talks",
     lens.kind === "recent" &&
       lens.title === "RECENT TALKS (1)" &&
       lens.body.join(" / ") === "> Tim - Progress  today" &&

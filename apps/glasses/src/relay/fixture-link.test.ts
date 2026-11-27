@@ -506,9 +506,6 @@ describe("fixture link", () => {
   });
 
   test.each([
-    ["a known handle", "@elena_tonx", "brief-elena-volkova", "Elena Volkova", "TonX"],
-    ["a known handle in another case", "@AlexChen", "brief-alex-chen", "Alex Chen", "Sequoia"],
-    ["an unknown handle", "@zed_nobody", "brief-zed-nobody", "@zed_nobody", ""],
     ["a bare name", "Tim Cook", "brief-tim-cook", "Tim Cook", ""],
     ["a name from a company", "Bob from Acme", "brief-bob", "Bob", "Acme"],
   ])("%s briefs that person with no goal", async (_label, text, id, name, company) => {

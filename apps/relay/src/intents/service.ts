@@ -1,19 +1,13 @@
-import type { ActionPlan, ErrorCode, Intent, PlanItem, ServerMessage } from "@backchannel/shared";
+import type { ErrorCode, Intent, ServerMessage } from "@backchannel/shared";
 import type { BriefIntent } from "../briefs/service";
-import type { CalendarPort } from "../ports/calendar";
-import { type FollowUpMeeting, firstName, type LlmPort } from "../ports/llm";
+import type { LlmPort } from "../ports/llm";
 import type { ContactStore } from "../stores/contacts";
 import type { PlanStore } from "../stores/plans";
 
 export type IntentServiceDeps = {
   llm: LlmPort;
   contacts: ContactStore;
-  plans: PlanStore;
-  calendar: CalendarPort;
-  newId: () => string;
-  now: () => Date;
-  timeZone: string;
-  deckUrl: string | null;
+  plans: Pick<PlanStore, "discard">;
 };
 
 export type UtteranceSession = { startBrief(intent: BriefIntent): void };
@@ -43,50 +37,12 @@ const error = (code: ErrorCode, message: string): ServerMessage => ({
   message,
 });
 
-const noMatch = (query: string): ServerMessage => error("not_found", `No match for "${query}"`);
-
 const KNOWN_PEOPLE_LIMIT = 50;
 
 export function createIntentService(deps: IntentServiceDeps): IntentService {
-  const { llm, contacts, plans, calendar, newId, now, timeZone, deckUrl } = deps;
-
-  // A busy slot is still offered, switched off, so the wearer can see why and turn it back on.
-  async function holdItems(uid: string, meeting: FollowUpMeeting | null): Promise<PlanItem[]> {
-    if (meeting === null) return [];
-    const { title, startIso, endIso } = meeting;
-    const free = await calendar.isFree(uid, startIso, endIso);
-    return [
-      {
-        id: "gcal_hold",
-        enabled: free,
-        action: { kind: "GCAL_HOLD", title, startIso, endIso, free },
-      },
-    ];
-  }
+  const { llm, contacts, plans } = deps;
 
   const handlers: IntentHandlers = {
-    FOLLOW_UP: async (uid, { person: name, asks }) => {
-      const [person] = contacts.search(uid, name);
-      if (person === undefined) return noMatch(name);
-
-      const draft = await llm.planFollowUp({ person, asks, now: now(), timeZone, deckUrl });
-      const plan: ActionPlan = {
-        id: newId(),
-        kind: "FOLLOW_UP",
-        title: `Follow up with ${firstName(person)}`,
-        items: [
-          {
-            id: "notion_save",
-            enabled: true,
-            action: { kind: "NOTION_SAVE_CONTACT", name: person.name, note: draft.note },
-          },
-          ...(await holdItems(uid, draft.meeting)),
-        ],
-      };
-      plans.save({ uid, contactId: person.id, plan });
-      return { type: "plan", plan };
-    },
-
     BRIEF: async (_uid, intent, session) => {
       session.startBrief(intent);
       return null;

@@ -152,7 +152,7 @@ const FAKE_PEOPLE: Readonly<Record<string, FakePerson>> = {
       finding: {
         title: "Elena Volkova - Head of Ecosystem - TonX | LinkedIn",
         url: "https://www.linkedin.com/in/elena-volkova-tonx",
-        text: "Elena Volkova leads ecosystem at TonX, the TON accelerator. She selects the teams for TonX Demo Day and mentors founders building Telegram Mini Apps.",
+        text: "Elena Volkova leads ecosystem at TonX, the TON accelerator. She selects the teams for TonX Demo Day and mentors founders building mobile apps.",
         label: "LinkedIn profile",
       },
     },
@@ -165,9 +165,9 @@ const FAKE_PEOPLE: Readonly<Record<string, FakePerson>> = {
         label: "LinkedIn, Nov 18",
       },
       {
-        title: "Elena Volkova on LinkedIn: wearables and Mini Apps",
+        title: "Elena Volkova on LinkedIn: wearables and apps",
         url: "https://www.linkedin.com/posts/elena-volkova-tonx_wearables-activity-7390",
-        text: "Wearables are the next surface for Telegram Mini Apps. I want to see teams that prove it.",
+        text: "Wearables are the next surface for apps. I want to see teams that prove it.",
         publishedAt: "2026-10-30",
         label: "LinkedIn, Oct 30",
       },

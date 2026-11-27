@@ -29,14 +29,13 @@ beforeEach(() => {
 });
 
 describe("contact store", () => {
-  test("upsert then getById round-trips the dossier", () => {
-    expect(store.getById(OWNER, "elena-volkova")).toEqual({
+  test("upsert then listAll round-trips the dossier", () => {
+    expect(store.listAll(OWNER).find((dossier) => dossier.id === "elena-volkova")).toEqual({
       id: "elena-volkova",
       name: "Elena Volkova",
       company: "TonX",
       role: "Head of Ecosystem",
-      telegramHandle: "elena_tonx",
-      note: "Prefers Telegram over email",
+      note: "Prefers a short email first",
       lastTouchpoint: 'TG Nov 2: "Let\'s sync in Dubai on G2 apps"',
       mutuals: ["alexchen", "maya"],
       hooks: ["Open ask: Demo Day slot"],
@@ -44,17 +43,13 @@ describe("contact store", () => {
         'TG Oct 18: "Loved the G2 demo video"',
         'Notion Sep 30: "Met at TOKEN2049 Singapore"',
       ],
-      sources: ["telegram", "notion"],
+      sources: ["notion"],
     });
-  });
-
-  test("getById returns null for an unknown id", () => {
-    expect(store.getById(OWNER, "c_nobody")).toBeNull();
   });
 
   test("a second upsert replaces the row in place", () => {
     store.upsert(OWNER, { ...ELENA, company: "TonX Foundation" });
-    expect(store.getById(OWNER, "elena-volkova")?.company).toBe("TonX Foundation");
+    expect(store.search(OWNER, "Elena")[0]?.company).toBe("TonX Foundation");
     expect(
       db
         .prepare("SELECT company FROM contacts WHERE owner_uid = ? AND id = ?")
@@ -62,16 +57,10 @@ describe("contact store", () => {
     ).toEqual([{ company: "TonX Foundation" }]);
   });
 
-  test("findByHandle normalises whitespace, @ and case", () => {
-    expect(store.findByHandle(OWNER, " @ELENA_TONX ")?.id).toBe("elena-volkova");
-    expect(store.findByHandle(OWNER, "nobody")).toBeNull();
-  });
-
   test.each([
     ["Elena from TonX", ["elena-volkova"]],
     ["elena", ["elena-volkova"]],
     ["tonx", ["elena-volkova"]],
-    ["@alexchen", ["alex-chen"]],
     ["the Alex of Sequoia", ["alex-chen"]],
     ["zzz", []],
     ["elena zzz", []],
@@ -115,20 +104,11 @@ describe("contact store", () => {
     store.upsert(OTHER, BORIS);
     store.upsert(OTHER, { ...ELENA, name: "Elena Other" });
 
-    expect(store.getById(OWNER, "c_boris")).toBeNull();
-    expect(store.getById(OWNER, "elena-volkova")?.name).toBe("Elena Volkova");
-    expect(store.getById(OTHER, "elena-volkova")?.name).toBe("Elena Other");
-    expect(store.findByHandle(OWNER, "elena_tonx")?.name).toBe("Elena Volkova");
+    expect(store.listAll(OTHER).map((dossier) => dossier.name)).toEqual([
+      "Boris Ivanov",
+      "Elena Other",
+    ]);
     expect(store.search(OWNER, "tonx").map((dossier) => dossier.name)).toEqual(["Elena Volkova"]);
     expect(store.search("u_stranger", "elena")).toEqual([]);
-  });
-
-  test("remove deletes only the owner's row and reports whether one existed", () => {
-    store.upsert(OTHER, ELENA);
-    expect(store.remove(OWNER, "elena-volkova")).toBe(true);
-    expect(store.remove(OWNER, "elena-volkova")).toBe(false);
-    expect(store.remove(OWNER, "c_boris")).toBe(false);
-    expect(store.listAll(OWNER).map((dossier) => dossier.id)).toEqual(["alex-chen"]);
-    expect(store.listAll(OTHER).map((dossier) => dossier.id)).toEqual(["elena-volkova"]);
   });
 });

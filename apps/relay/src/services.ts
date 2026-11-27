@@ -50,8 +50,7 @@ export type Services = {
 
 export type ServiceDeps = StoreDeps & PairingDeps;
 
-export type ServiceConfig = AdapterConfig &
-  Pick<Config, "timeZone" | "deckUrl" | "researchTimeoutMs" | "live">;
+export type ServiceConfig = AdapterConfig & Pick<Config, "timeZone" | "researchTimeoutMs" | "live">;
 
 export function createServices(db: Database, deps: ServiceDeps, config: ServiceConfig): Services {
   const adapters = createAdapters(config, deps.now);
@@ -90,16 +89,7 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
     contacts,
     plans,
     conversations: createConversationStore(db),
-    intents: createIntentService({
-      llm,
-      contacts,
-      plans,
-      calendar: adapters.ports.calendar,
-      newId: deps.newId,
-      now: deps.now,
-      timeZone: config.timeZone,
-      deckUrl: config.deckUrl,
-    }),
+    intents: createIntentService({ llm, contacts, plans }),
     briefs,
     live,
     debriefs: createDebriefService({

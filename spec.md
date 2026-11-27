@@ -42,10 +42,8 @@ Claude reads the transcript against the goal and produces a debrief: the outcome
 | Write | Where | What |
 | --- | --- | --- |
 | Save the conversation | Notion, Conversations database | One page per conversation. Properties for person, company, goal, date, duration, and outcome. The debrief and the full transcript in the page body. |
-| Update the person | Notion, People database | Their researched profile with sources, and a link to this conversation. Next time you meet them the brief starts from here. |
+| Update the person | Notion, People database | Their company, headline, LinkedIn, the date last met, a dated note, and a dated link to this conversation in the page body. Role and Email are columns the wearer fills in by hand. |
 | Add lessons to the playbook | Notion, Playbook page | One or two dated lines, such as "Led with the project, not the resume. He asked a follow-up." The next brief reads them. |
-| Hold the next step | Google Calendar | A hold when a time was agreed. |
-| Draft the follow-up | Telegram to yourself, or Gmail draft | A follow-up message that cites what was said and what you promised. |
 
 The playbook is the part that makes this more than a transcript logger. Every conversation writes lessons, and every later brief reads them, so the coaching reflects how this wearer actually performs.
 
@@ -59,12 +57,12 @@ Even Hub already has live-hint apps (Conversate, SalesEye, IRIS, Aside, Hinty). 
 
 ## Hackathon fit
 
-Track 04, AI Assistants and Work. Listed services used: Claude, Notion, Google Calendar and Gmail, Telegram. Supporting services: Deepgram for speech, Exa and the X API for public research.
+Track 04, AI Assistants and Work. Listed services used: Claude, Notion. Supporting services: Deepgram for speech, Exa and the X API for public research.
 
 | Criterion | Weight | How this scores |
 | --- | --- | --- |
 | Usefulness on G2 | 30% | The exact moment where a phone is rude and a glance is not. |
-| Read and write | 25% | Reads Notion (profile, playbook, people), the public web, X, and live audio. Writes a Notion conversation page, a Notion person page, playbook lessons, a calendar hold, and a follow-up draft. |
+| Read and write | 25% | Reads Notion (profile, playbook, people), the public web, X, and live audio. Writes a Notion conversation page, a Notion person page that links each conversation, and playbook lessons. |
 | Technical execution | 20% | Parallel research with graceful degradation, streaming speech with speaker labels, low-latency cue generation, a flicker-free lens. |
 | UX for display and voice | 15% | Short pages, one cue at a time, tap for a cue, a 5-second undo before anything is written or sent. |
 | Business and safety | 10% | See below. |
@@ -96,7 +94,7 @@ Relay (apps/relay) -------------------------------------------------
    +-- LlmPort        Claude: intent, brief, cues, debrief
    +-- SttPort        Deepgram: streaming speech with speaker labels
    +-- CrmPort        Notion: conversations, people, playbook writes
-   +-- CalendarPort   Google Calendar
+   +-- CalendarPort   fake: the next meeting the home screen offers to brief
 ```
 
 ## Data shapes
@@ -104,7 +102,6 @@ Relay (apps/relay) -------------------------------------------------
 ```ts
 type Intent =
   | { kind: "BRIEF"; person: string; company: string; goal: string }
-  | { kind: "FOLLOW_UP"; person: string; asks: string[] }
   | { kind: "UNKNOWN"; transcript: string };
 
 type Brief = {

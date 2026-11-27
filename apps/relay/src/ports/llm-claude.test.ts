@@ -3,15 +3,10 @@ import { afterEach, beforeEach, describe, expect, type MockInstance, test, vi } 
 import { type BriefDraft, writeBriefByRules } from "../briefs/draft";
 import { briefMessage } from "../briefs/prompt";
 import { type DebriefDraft, type DebriefInput, debriefByRules } from "../debrief/draft";
-import { ELENA, TIM_BRIEF, TIM_BRIEF_INPUT, TIM_POST, TIM_PROFILE_FINDING } from "../testing";
+import { TIM_BRIEF, TIM_BRIEF_INPUT, TIM_POST, TIM_PROFILE_FINDING } from "../testing";
 import { tidy } from "../text";
 import { CUE_SYSTEM, type CueInput, cueUserMessage } from "./cue";
-import {
-  createRuleBasedLlm,
-  type FollowUpDraft,
-  type FollowUpInput,
-  type KnownPerson,
-} from "./llm";
+import { createRuleBasedLlm, type KnownPerson } from "./llm";
 import {
   createClaudeLlm,
   debriefTranscript,
@@ -116,14 +111,14 @@ describe("Claude routeIntent request", () => {
     ]);
   });
 
-  test("the tool schema names the three kinds", async () => {
+  test("the tool schema names the two kinds", async () => {
     const client = answering(toolCall({ kind: "BRIEF", person: "Alex Chen" }));
     await claude(client).routeIntent({ transcript: "Check Alex", knownPeople: KNOWN });
     const tool = client.calls[0]?.request.tools?.[0];
     expect(tool !== undefined && "input_schema" in tool && tool.input_schema).toMatchObject({
       type: "object",
       required: ["kind"],
-      properties: { kind: { enum: ["BRIEF", "FOLLOW_UP", "UNKNOWN"] } },
+      properties: { kind: { enum: ["BRIEF", "UNKNOWN"] } },
     });
   });
 });
@@ -134,11 +129,6 @@ describe("Claude routeIntent parsing", () => {
       "BRIEF without a goal",
       { kind: "BRIEF", person: "Elena Volkova", company: "TonX" },
       { kind: "BRIEF", person: "Elena Volkova", company: "TonX", goal: "" },
-    ],
-    [
-      "FOLLOW_UP",
-      { kind: "FOLLOW_UP", person: "Alex Chen", asks: ["send the deck", "book a call"] },
-      { kind: "FOLLOW_UP", person: "Alex Chen", asks: ["send the deck", "book a call"] },
     ],
     [
       "UNKNOWN, with the original transcript",
@@ -156,9 +146,9 @@ describe("Claude routeIntent parsing", () => {
       { kind: "BRIEF", person: "Tim Cook", company: "", goal: "pitch our seed round" },
     ],
     [
-      "FOLLOW_UP, dropping fields of other kinds",
-      { kind: "FOLLOW_UP", person: "Alex Chen", asks: ["the deck"], goal: "x", company: "y" },
-      { kind: "FOLLOW_UP", person: "Alex Chen", asks: ["the deck"] },
+      "UNKNOWN, dropping fields of other kinds",
+      { kind: "UNKNOWN", person: "Alex Chen", goal: "x" },
+      { kind: "UNKNOWN", transcript: "  what time is lunch  " },
     ],
   ])("%s", async (_label, input, expected) => {
     const transcript = "  what time is lunch  ";
@@ -257,8 +247,9 @@ describe("Claude routeIntent fallback", () => {
 
   test.each<[string, unknown]>([
     ["an unknown kind", { kind: "SCHEDULE", person: "Alex Chen" }],
-    ["a missing field", { kind: "FOLLOW_UP", person: "Alex Chen" }],
-    ["a wrong field type", { kind: "FOLLOW_UP", person: "Alex Chen", asks: "the deck" }],
+    ["a kind that no longer exists", { kind: "FOLLOW_UP", person: "Alex Chen", asks: [] }],
+    ["a missing field", { kind: "BRIEF", company: "Apple" }],
+    ["a wrong field type", { kind: "BRIEF", person: "Tim Cook", goal: 3 }],
     ["a non-object input", "BRIEF Elena"],
   ])("tool input with %s falls back to the rules", async (_label, input) => {
     await expect(route(answering(toolCall(input)))).resolves.toEqual(RULES_INTENT);
@@ -283,187 +274,6 @@ describe("tidy", () => {
     ["blank", " \n ", 140, ""],
   ])("%s", (_label, text, maxChars, expected) => {
     expect(tidy(text, maxChars)).toBe(expected);
-  });
-});
-
-describe("Claude planFollowUp", () => {
-  const INPUT: FollowUpInput = {
-    person: ELENA,
-    asks: ["send her our deck", "suggest coffee Thursday at 11"],
-    now: new Date("2026-11-25T10:00:00.000Z"),
-    timeZone: "Asia/Dubai",
-    deckUrl: "https://example.com/deck",
-  };
-  const RULES_DRAFT: FollowUpDraft = {
-    message:
-      "Great meeting you, Elena. Here is our deck: https://example.com/deck " +
-      "Are you free for coffee Thursday at 11?",
-    note: "send her our deck; suggest coffee Thursday at 11",
-    meeting: {
-      title: "Coffee with Elena",
-      startIso: "2026-11-26T11:00:00+04:00",
-      endIso: "2026-11-26T11:30:00+04:00",
-    },
-  };
-  const MEETING = {
-    title: "Coffee with Elena",
-    startIso: "2026-11-26T11:00:00+04:00",
-    endIso: "2026-11-26T11:30:00+04:00",
-  };
-
-  function followUpCall(input: unknown): MessagesResponse {
-    return {
-      stop_reason: "tool_use",
-      content: [{ type: "tool_use", name: "plan_follow_up", input }],
-    };
-  }
-
-  test("asks for the plan_follow_up tool and sends the person, the asks, the deck, and local now", async () => {
-    const client = answering(followUpCall({ message: "Hi Elena", note: "deck", meeting: MEETING }));
-    await claude(client).planFollowUp(INPUT);
-
-    expect(client.calls).toHaveLength(1);
-    const request = client.calls[0]?.request;
-    expect(request?.model).toBe("claude-haiku-5-5");
-    expect(request?.max_tokens).toBe(2000);
-    expect(request?.output_config).toEqual({ effort: "low" });
-    expect(request?.tool_choice).toBeUndefined();
-    expect(request?.system).toContain(
-      "Always answer by calling the plan_follow_up tool exactly once. Never answer in plain text.",
-    );
-    const tool = request?.tools?.[0];
-    expect(tool !== undefined && "input_schema" in tool && tool.input_schema).toMatchObject({
-      type: "object",
-      required: ["message", "note"],
-      properties: {
-        message: { type: "string" },
-        note: { type: "string" },
-        meeting: { type: "object", required: ["title", "startIso", "endIso"] },
-      },
-    });
-    expect(request?.system).toContain(
-      "The message is at most 400 characters. No emojis, no markdown.",
-    );
-    expect(request?.system).toContain("a one-line CRM note of the asks, at most 200 characters.");
-    expect(request?.messages).toEqual([
-      {
-        role: "user",
-        content:
-          "Person: Elena Volkova, Head of Ecosystem at TonX\n" +
-          "Asks:\n" +
-          "- send her our deck\n" +
-          "- suggest coffee Thursday at 11\n" +
-          "Deck URL: https://example.com/deck\n" +
-          "Now: Wednesday 2026-11-25T14:00:00+04:00 (Asia/Dubai)",
-      },
-    ]);
-  });
-
-  test("says so when there is no deck URL", async () => {
-    const client = answering(followUpCall({ message: "Hi Elena", note: "thanks" }));
-    await claude(client).planFollowUp({ ...INPUT, asks: ["thanks"], deckUrl: null });
-    expect(String(client.calls[0]?.request.messages[0]?.content)).toContain("\nDeck URL: none\n");
-  });
-
-  test("a valid tool call is tidied and returned", async () => {
-    const llm = claude(
-      answering(
-        followUpCall({
-          message: "  Great to meet you, Elena.\n\nDeck: https://example.com/deck  ",
-          note: "Sent deck; coffee Thu 11:00",
-          meeting: MEETING,
-        }),
-      ),
-    );
-    expect(await llm.planFollowUp(INPUT)).toEqual({
-      message: "Great to meet you, Elena. Deck: https://example.com/deck",
-      note: "Sent deck; coffee Thu 11:00",
-      meeting: MEETING,
-    });
-    expect(warn).not.toHaveBeenCalled();
-  });
-
-  test.each([
-    ["omitted", {}],
-    ["null", { meeting: null }],
-  ])("a meeting that is %s gives no meeting", async (_label, extra) => {
-    const llm = claude(
-      answering(followUpCall({ message: "Thanks, Alex.", note: "thanks", ...extra })),
-    );
-    expect(await llm.planFollowUp(INPUT)).toEqual({
-      message: "Thanks, Alex.",
-      note: "thanks",
-      meeting: null,
-    });
-  });
-
-  test("an over-long message and note are cut at 400 and 200 characters", async () => {
-    const draft = await claude(
-      answering(followUpCall({ message: "word ".repeat(120), note: "note ".repeat(60) })),
-    ).planFollowUp(INPUT);
-    expect([draft.message.length, draft.note.length]).toEqual([397, 197]);
-    expect([draft.message.endsWith("word..."), draft.note.endsWith("note...")]).toEqual([
-      true,
-      true,
-    ]);
-  });
-
-  test.each<[string, MessagesClient, string]>([
-    [
-      "an API error",
-      fakeClient(() => Promise.reject(new Error("boom"))),
-      "[relay] llm planFollowUp fell back to rules: request failed: Error",
-    ],
-    [
-      "a start time in the past",
-      answering(
-        followUpCall({
-          message: "Hi",
-          note: "coffee",
-          meeting: {
-            ...MEETING,
-            startIso: "2026-11-25T13:00:00+04:00",
-            endIso: "2026-11-25T13:30:00+04:00",
-          },
-        }),
-      ),
-      "[relay] llm planFollowUp fell back to rules: meeting starts in the past",
-    ],
-    [
-      "an end before the start",
-      answering(
-        followUpCall({
-          message: "Hi",
-          note: "coffee",
-          meeting: { ...MEETING, endIso: "2026-11-26T10:30:00+04:00" },
-        }),
-      ),
-      "[relay] llm planFollowUp fell back to rules: meeting ends before it starts",
-    ],
-    [
-      "a start without an offset",
-      answering(
-        followUpCall({
-          message: "Hi",
-          note: "coffee",
-          meeting: { ...MEETING, startIso: "Thursday 11am" },
-        }),
-      ),
-      "[relay] llm planFollowUp fell back to rules: plan_follow_up input failed the schema",
-    ],
-    [
-      "a blank message",
-      answering(followUpCall({ message: "  ", note: "coffee" })),
-      "[relay] llm planFollowUp fell back to rules: no message or note",
-    ],
-    [
-      "no tool call",
-      answering(textReply("Here is a follow-up")),
-      "[relay] llm planFollowUp fell back to rules: no plan_follow_up tool call (stop reason end_turn)",
-    ],
-  ])("%s falls back to the rules", async (_label, client, warning) => {
-    expect(await claude(client).planFollowUp(INPUT)).toEqual(RULES_DRAFT);
-    expect(warn.mock.calls).toEqual([[warning]]);
   });
 });
 
@@ -898,27 +708,6 @@ describe("Claude prepareAnswers", () => {
     expect(client.calls[0]?.signal.aborted).toBe(true);
     expect(warn.mock.calls).toEqual([
       ["[relay] llm prepareAnswers failed: timed out after 25000 ms"],
-    ]);
-  });
-});
-
-describe("Claude planFollowUp timeout", () => {
-  test("a follow-up plan gets 8 seconds before it falls back", async () => {
-    vi.useFakeTimers();
-    const client = fakeClient(() => new Promise<MessagesResponse>(() => undefined));
-    const planned = claude(client).planFollowUp({
-      person: ELENA,
-      asks: ["thanks"],
-      now: new Date("2026-11-25T10:00:00.000Z"),
-      timeZone: "Asia/Dubai",
-      deckUrl: null,
-    });
-    await vi.advanceTimersByTimeAsync(7_999);
-    expect(client.calls[0]?.signal.aborted).toBe(false);
-    await vi.advanceTimersByTimeAsync(1);
-    expect((await planned).message).toBe("Great meeting you, Elena. Thanks.");
-    expect(warn.mock.calls).toEqual([
-      ["[relay] llm planFollowUp fell back to rules: timed out after 8000 ms"],
     ]);
   });
 });

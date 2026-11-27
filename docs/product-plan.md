@@ -113,3 +113,7 @@ This changes shift B. The default is a full line to say, not a 45-character anch
 One thing is not copied. In the film the assistant feeds its user lies about his age and his job. Backchannel's suggestions stay inside what the wearer's profile supports, unless the owner decides otherwise.
 
 The gym (unit E1) measures this directly with an answer rate: of the questions and objections put to the wearer, the share that got a sayable, grounded answer in time.
+
+## Owner direction, Nov 27
+
+The owner removed the badge scan, the Telegram bot, and the Mini App: "You can remove scan badge and all the telegram features. We don't really need them. The main thing about this is the sidekick which gives you cues in real time." Shift A's staging through the bot or a Mini App form and shift C's Telegram message no longer have a place to run. Notion is the record of every talk, and the glasses pair with a code from the relay's pair command. `docs/build-plan.md` lists what was removed.

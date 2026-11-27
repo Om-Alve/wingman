@@ -7,7 +7,6 @@ export const IntentSchema = z.discriminatedUnion("kind", [
     company: z.string().trim(),
     goal: z.string().trim(),
   }),
-  z.object({ kind: z.literal("FOLLOW_UP"), person: z.string(), asks: z.array(z.string()) }),
   z.object({ kind: z.literal("UNKNOWN"), transcript: z.string() }),
 ]);
 export type Intent = z.infer<typeof IntentSchema>;

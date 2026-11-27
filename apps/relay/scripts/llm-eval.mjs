@@ -20,9 +20,10 @@ const ROWS = [
   ["Alex Chan", "BRIEF", [ALEX, "Sequoia"], "none"],
   ["Tim Cook from Apple", "BRIEF", ["Tim Cook", "Apple"], "none"],
   ["Satya Nadella", "BRIEF", ["Satya Nadella", ""], "none"],
-  ["Follow up with Alex, send him the deck and book a call next week", "FOLLOW_UP", [ALEX]],
-  ["Send Elena the G2 one-pager tomorrow", "FOLLOW_UP", [ELENA]],
-  ["Tell Alex thanks for the advice", "FOLLOW_UP", [ALEX]],
+  // The coach plans no follow-ups, so these route to UNKNOWN.
+  ["Follow up with Alex, send him the deck and book a call next week", "UNKNOWN", []],
+  ["Send Elena the G2 one-pager tomorrow", "UNKNOWN", []],
+  ["Tell Alex thanks for the advice", "UNKNOWN", []],
   ["uh what time does the keynote start", "UNKNOWN", []],
   ["testing testing one two three", "UNKNOWN", []],
   ["Tim Cook from Apple, I want an internship", "BRIEF", ["Tim Cook", "Apple"], "goal"],
@@ -61,7 +62,6 @@ const llm = createClaudeLlm({
   briefModel: anthropic.briefModel,
   fallback: {
     routeIntent: fellBack,
-    planFollowUp: fellBack,
     writeBrief: fellBack,
   },
 });
@@ -72,8 +72,6 @@ function peopleOf(intent) {
   switch (intent.kind) {
     case "BRIEF":
       return [intent.person, intent.company];
-    case "FOLLOW_UP":
-      return [intent.person];
     case "UNKNOWN":
       return [];
   }

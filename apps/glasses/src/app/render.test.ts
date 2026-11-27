@@ -283,8 +283,8 @@ describe("brief", () => {
         "Goal: get a Demo Day slot",
         "- Posted that TonX Demo Day wants hardware teams with",
         "  real users (LinkedIn, Nov 18)",
-        "- Said on a panel that wearables are the next Telegram",
-        "  Mini App surface (TOKEN2049 talk, Sep 19)...",
+        "- Said on a panel that wearables are the next app",
+        "  surface (TOKEN2049 talk, Sep 19)...",
       ],
     ],
     [
@@ -292,10 +292,10 @@ describe("brief", () => {
       "ELENA VOLKOVA - TONX 2/4",
       [
         "YOUR ANGLE",
-        "- You shipped a Telegram Mini App with 1,200 weekly",
-        "  users, the kind of traction she asks for",
-        "- Your G2 plugin is a wearable on Telegram, the surface",
-        "  she called next",
+        "- You shipped a mobile app with 1,200 weekly users, the",
+        "  kind of traction she asks for",
+        "- Your G2 plugin is a wearable app, the surface she",
+        "  called next",
       ],
     ],
     [
@@ -303,8 +303,8 @@ describe("brief", () => {
       "ELENA VOLKOVA - TONX 3/4",
       [
         "OPEN WITH",
-        "Elena, you said wearables are the next Mini App surface.",
-        "I built one on G2.",
+        "Elena, you said wearables are the next app surface. I",
+        "built one on G2.",
         "",
         "ASK",
         "Can we get a five-minute slot at TonX Demo Day in",
@@ -502,7 +502,7 @@ describe("brief", () => {
           "would you want to see?",
           "",
           "Q: Why would TON care about glasses?",
-          "My G2 plugin runs on Telegram, the surface you called",
+          "My G2 plugin is a wearable app, the surface you called",
           "next for wearables.",
         ],
         hint: BRIEF_HINT,
@@ -515,7 +515,7 @@ describe("brief", () => {
           "solo founder?",
           "",
           "Q: Is this a token project?",
-          "No. It is a Mini App with 1,200 weekly users, and the",
+          "No. It is an app with 1,200 weekly users, and the",
           "glasses build on it.",
         ],
         hint: BRIEF_HINT,
@@ -854,10 +854,10 @@ describe("live", () => {
       title: "LIVE - TIM COOK 1m",
       body: [
         "YOUR ANGLE",
-        "- You shipped a Telegram Mini App with 1,200 weekly",
-        "  users, the kind of traction she asks for",
-        "- Your G2 plugin is a wearable on Telegram, the surface",
-        "  she called next",
+        "- You shipped a mobile app with 1,200 weekly users, the",
+        "  kind of traction she asks for",
+        "- Your G2 plugin is a wearable app, the surface she",
+        "  called next",
       ],
       hint: "Scroll up for cue  2xTap end",
     });
@@ -1175,41 +1175,6 @@ const countdownOf = (plan: ActionPlan, remainingMs: number): CountdownScreen => 
   returnTo: { kind: "home", cursor: 0 },
 });
 
-const FOLLOW_UP: ActionPlan = {
-  id: "plan-2",
-  kind: "FOLLOW_UP",
-  title: "Follow up with Elena",
-  items: [
-    {
-      id: "save",
-      enabled: false,
-      action: { kind: "NOTION_SAVE_CONTACT", name: "Elena (TonX)", note: "G2 pilot" },
-    },
-    {
-      id: "free",
-      enabled: true,
-      action: {
-        kind: "GCAL_HOLD",
-        title: "Coffee with Elena",
-        startIso: "2026-11-26T11:00:00.000Z",
-        endIso: "2026-11-26T11:30:00.000Z",
-        free: true,
-      },
-    },
-    {
-      id: "busy",
-      enabled: true,
-      action: {
-        kind: "GCAL_HOLD",
-        title: "Coffee with Elena",
-        startIso: "2026-11-29T07:05:00.000+04:00",
-        endIso: "2026-11-29T07:35:00.000+04:00",
-        free: false,
-      },
-    },
-  ],
-};
-
 const DEBRIEF: ActionPlan = {
   id: "plan-3",
   kind: "DEBRIEF",
@@ -1231,16 +1196,6 @@ const DEBRIEF: ActionPlan = {
       action: {
         kind: "NOTION_ADD_LESSONS",
         lessons: ["Bring retention numbers.", "Wait for the first question about users."],
-      },
-    },
-    {
-      id: "draft",
-      enabled: true,
-      action: {
-        kind: "GMAIL_DRAFT",
-        to: "elena@tonx.example",
-        subject: "Traction numbers",
-        body: "Hi Elena, here are the numbers.",
       },
     },
   ],
@@ -1267,19 +1222,6 @@ describe("preview", () => {
     ]);
   });
 
-  test("a follow-up plan labels every action kind, with calendar times in UTC", () => {
-    expect(lens(stateOn(previewOf(FOLLOW_UP, 2)))).toEqual({
-      title: "FOLLOW-UP PREVIEW",
-      body: [
-        "  Send (5s undo)",
-        "  [ ] Notion: save Elena (TonX)",
-        "> [x] Cal hold Thu 11:00 (free)",
-        "  [x] Cal hold Sun 03:05 (busy)",
-      ],
-      hint: "Tap select  Hold 2s send  2xTap cancel",
-    });
-  });
-
   test("a notice replaces the hint", () => {
     expect(lens(stateOn(previewOf(SAVE_PLAN), { notice: "Cancelled" })).hint).toBe("Cancelled");
   });
@@ -1292,13 +1234,12 @@ describe("preview", () => {
         "  [x] Notion: save conversation",
         "  [x] Notion: update Elena Volkova",
         "  [x] Playbook: 2 lessons",
-        "  [x] Gmail draft -> elena@tonx.example",
       ],
       hint: "Tap select  Hold 2s send  2xTap cancel",
     });
   });
 
-  test("one lesson is singular and a draft without a recipient names none", () => {
+  test("one lesson is singular", () => {
     const plan: ActionPlan = {
       ...DEBRIEF,
       items: [
@@ -1307,17 +1248,11 @@ describe("preview", () => {
           enabled: true,
           action: { kind: "NOTION_ADD_LESSONS", lessons: ["Bring retention numbers."] },
         },
-        {
-          id: "draft",
-          enabled: false,
-          action: { kind: "GMAIL_DRAFT", to: "", subject: "Traction", body: "Hi Elena," },
-        },
       ],
     };
     expect(lens(stateOn(previewOf(plan))).body).toEqual([
       "> Send (5s undo)",
       "  [x] Playbook: 1 lesson",
-      "  [ ] Gmail draft",
     ]);
   });
 });
@@ -1340,10 +1275,10 @@ describe("countdown", () => {
   });
 
   test("lists only the enabled items", () => {
-    expect(lens(stateOn(countdownOf(FOLLOW_UP, 2500))).body).toEqual([
+    expect(lens(stateOn(countdownOf(togglePlanItem(DEBRIEF, "person"), 2500))).body).toEqual([
       "[#####-----]",
-      "-> Cal hold Thu 11:00 (free)",
-      "-> Cal hold Sun 03:05 (busy)",
+      "-> Notion: save conversation",
+      "-> Playbook: 2 lessons",
     ]);
   });
 });
@@ -1359,7 +1294,7 @@ const EVERY_SCREEN: Screen[] = [
     returnTo: { kind: "home", cursor: 0 },
   },
   previewOf(SAVE_PLAN),
-  previewOf(FOLLOW_UP, 4),
+  previewOf(DEBRIEF, 3),
   countdownOf(SAVE_PLAN, 5000),
   countdownOf(SAVE_PLAN, 0),
   researchingOf(SOURCES_STARTED),

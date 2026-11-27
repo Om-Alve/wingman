@@ -1,10 +1,8 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import {
-  type ContactDossier,
   DEBRIEF_LIMITS,
   type Intent,
   IntentSchema,
-  IsoDateTimeSchema,
   OutcomeSchema,
   type Speaker,
 } from "@backchannel/shared";
@@ -28,9 +26,8 @@ import {
 } from "../debrief/draft";
 import { lessonText } from "../playbook";
 import { comparable, tidy, tidyAll } from "../text";
-import { weekdayName, zonedIso } from "../time-zone";
 import { type CueAnswer, cueSystem, cueUserMessage, parseCueAnswer } from "./cue";
-import type { FollowUpDraft, FollowUpInput, KnownPerson, LlmPort } from "./llm";
+import type { KnownPerson, LlmPort } from "./llm";
 
 type ResponseBlock = { type: string; text?: string; name?: string; input?: unknown };
 
@@ -50,7 +47,6 @@ export type ClaudeLlmOptions = {
   briefModel: string;
   fallback: LlmPort;
   timeoutMs?: number;
-  followUpTimeoutMs?: number;
   briefTimeoutMs?: number;
   cueTimeoutMs?: number;
   debriefTimeoutMs?: number;
@@ -61,23 +57,17 @@ type Outcome<T> = { ok: true; value: T } | { ok: false; reason: string };
 type Method = keyof LlmPort;
 
 export const ROUTE_TOOL_NAME = "route_intent";
-export const FOLLOW_UP_TOOL_NAME = "plan_follow_up";
 export const BRIEF_TOOL_NAME = "write_brief";
 export const IF_ASKED_TOOL_NAME = "prepare_answers";
 export const DEBRIEF_TOOL_NAME = "write_debrief";
 
 const DEFAULT_TIMEOUT_MS = 4_000;
-// Measured on the deployed model: follow-up plans took 3.3 to over 4 seconds at low effort.
-const DEFAULT_FOLLOW_UP_TIMEOUT_MS = 8_000;
 const DEFAULT_BRIEF_TIMEOUT_MS = 25_000;
 // Measured on the deployed model: a cue took 3.9 s at the median, with thinking always on.
 const DEFAULT_CUE_TIMEOUT_MS = 8_000;
 const DEFAULT_DEBRIEF_TIMEOUT_MS = 40_000;
 // Thinking is always on for the deployed model, and thinking tokens count toward max_tokens.
 const ROUTE_MAX_TOKENS = 1_000;
-const FOLLOW_UP_MAX_TOKENS = 2_000;
-const FOLLOW_UP_MESSAGE_MAX_CHARS = 400;
-const FOLLOW_UP_NOTE_MAX_CHARS = 200;
 const BRIEF_MAX_TOKENS = 4_000;
 const CUE_MAX_TOKENS = 2_000;
 const DEBRIEF_MAX_TOKENS = 4_000;
@@ -94,10 +84,9 @@ const ROUTE_SYSTEM = [
   "You route one spoken command from someone wearing smart glasses at a networking event.",
   "Pick BRIEF when they name one person, with or without what they want from that person, such as 'Tim Cook from Apple, I want an internship' or 'Elena from TonX'.",
   "For BRIEF, person is the name, company is the company they named or empty, and goal is what they want in their own words without the leading 'I want to' or 'I'd like to', or empty when they stated no goal.",
-  "Pick FOLLOW_UP when they want something sent or scheduled after a conversation.",
-  "Pick UNKNOWN when it is none of these.",
+  "Pick UNKNOWN when it is anything else.",
   "Speech recognition mangles names. When a name or description plausibly means a known person, use that person's full name exactly as listed, and their company.",
-  "Keep asks and goals short and in the wearer's words.",
+  "Keep goals short and in the wearer's words.",
   "Never invent people.",
   callTheTool(ROUTE_TOOL_NAME),
 ].join(" ");
@@ -110,7 +99,7 @@ const ROUTE_TOOL: Anthropic.Tool = {
     properties: {
       kind: {
         type: "string",
-        enum: ["BRIEF", "FOLLOW_UP", "UNKNOWN"],
+        enum: ["BRIEF", "UNKNOWN"],
         description: "What the wearer asked for.",
       },
       company: {
@@ -124,61 +113,12 @@ const ROUTE_TOOL: Anthropic.Tool = {
       },
       person: {
         type: "string",
-        description: "BRIEF and FOLLOW_UP only. The person to brief on or follow up with.",
-      },
-      asks: {
-        type: "array",
-        items: { type: "string" },
-        description:
-          "FOLLOW_UP only. Each thing to send or schedule, one short item each, in the wearer's words.",
+        description: "BRIEF only. The person to brief on.",
       },
     },
     required: ["kind"],
   },
 };
-
-const FOLLOW_UP_SYSTEM = [
-  "You plan the follow-up after someone wearing smart glasses met a person at a networking event.",
-  "Write the Telegram message the wearer sends that person: thank them by first name, then cover each ask in one short sentence.",
-  "When an ask mentions the deck and a deck URL is given, include the URL.",
-  `The message is at most ${FOLLOW_UP_MESSAGE_MAX_CHARS} characters. No emojis, no markdown.`,
-  `Write a one-line CRM note of the asks, at most ${FOLLOW_UP_NOTE_MAX_CHARS} characters.`,
-  "Set meeting only when an ask names a day and a time: the next such time after now in the wearer's time zone, 30 minutes long, as ISO 8601 with that zone's offset.",
-  "An hour from 1 to 7 with no am or pm means the afternoon.",
-  "Title the meeting 'Coffee with <first name>' when the ask mentions coffee, else 'Meet <first name>'.",
-  callTheTool(FOLLOW_UP_TOOL_NAME),
-].join(" ");
-
-const FOLLOW_UP_TOOL: Anthropic.Tool = {
-  name: FOLLOW_UP_TOOL_NAME,
-  description: "Record the follow-up message, the CRM note, and the meeting to hold.",
-  input_schema: {
-    type: "object",
-    properties: {
-      message: { type: "string", description: "The Telegram message to the person." },
-      note: { type: "string", description: "The one-line CRM note." },
-      meeting: {
-        type: "object",
-        description: "Only when an ask names a day and a time. Omit otherwise.",
-        properties: {
-          title: { type: "string" },
-          startIso: { type: "string", description: "ISO 8601 with the zone's offset." },
-          endIso: { type: "string", description: "ISO 8601 with the zone's offset." },
-        },
-        required: ["title", "startIso", "endIso"],
-      },
-    },
-    required: ["message", "note"],
-  },
-};
-
-const FollowUpToolInputSchema = z.object({
-  message: z.string(),
-  note: z.string(),
-  meeting: z
-    .object({ title: z.string(), startIso: IsoDateTimeSchema, endIso: IsoDateTimeSchema })
-    .nullish(),
-});
 
 // Measured on the brief model: told 110 characters for debrief lines, it wrote up to 130.
 const DEBRIEF_LINE_TARGET_WORDS = 16;
@@ -317,21 +257,6 @@ function routeMessage(transcript: string, knownPeople: readonly KnownPerson[]): 
   ].join("\n");
 }
 
-function describePerson(label: string, contact: ContactDossier): string {
-  const role = contact.role === undefined ? "" : `, ${contact.role}`;
-  return `${label}: ${contact.name}${role} at ${contact.company}`;
-}
-
-function followUpMessage({ person, asks, now, timeZone, deckUrl }: FollowUpInput): string {
-  return [
-    describePerson("Person", person),
-    "Asks:",
-    ...asks.map((ask) => `- ${ask}`),
-    `Deck URL: ${deckUrl ?? "none"}`,
-    `Now: ${weekdayName(now, timeZone)} ${zonedIso(now, timeZone)} (${timeZone})`,
-  ].join("\n");
-}
-
 const ok = <T>(value: T): Outcome<T> => ({ ok: true, value });
 const fail = (reason: string): Outcome<never> => ({ ok: false, reason });
 
@@ -405,23 +330,6 @@ function readCue(response: MessagesResponse): Outcome<CueAnswer> {
   return answer === null ? fail("unparseable answer") : ok(answer);
 }
 
-function readFollowUp(response: MessagesResponse, now: Date): Outcome<FollowUpDraft> {
-  const call = toolInput(response, FOLLOW_UP_TOOL_NAME);
-  if (!call.ok) return call;
-  const parsed = FollowUpToolInputSchema.safeParse(call.value);
-  if (!parsed.success) return fail(`${FOLLOW_UP_TOOL_NAME} input failed the schema`);
-  const message = tidy(parsed.data.message, FOLLOW_UP_MESSAGE_MAX_CHARS);
-  const note = tidy(parsed.data.note, FOLLOW_UP_NOTE_MAX_CHARS);
-  if (message === "" || note === "") return fail("no message or note");
-  const meeting = parsed.data.meeting ?? null;
-  if (meeting !== null) {
-    const start = Date.parse(meeting.startIso);
-    if (Date.parse(meeting.endIso) <= start) return fail("meeting ends before it starts");
-    if (start <= now.getTime()) return fail("meeting starts in the past");
-  }
-  return ok({ message, note, meeting });
-}
-
 function describeError(error: unknown): string {
   if (!(error instanceof Error)) return typeof error;
   const status = "status" in error && typeof error.status === "number" ? ` ${error.status}` : "";
@@ -435,7 +343,6 @@ export function createClaudeLlm(options: ClaudeLlmOptions): LlmPort {
     briefModel,
     fallback,
     timeoutMs: defaultTimeoutMs = DEFAULT_TIMEOUT_MS,
-    followUpTimeoutMs = DEFAULT_FOLLOW_UP_TIMEOUT_MS,
     briefTimeoutMs = DEFAULT_BRIEF_TIMEOUT_MS,
     cueTimeoutMs = DEFAULT_CUE_TIMEOUT_MS,
     debriefTimeoutMs = DEFAULT_DEBRIEF_TIMEOUT_MS,
@@ -491,23 +398,6 @@ export function createClaudeLlm(options: ClaudeLlmOptions): LlmPort {
         },
         (response) => readIntent(response, transcript),
         () => fallback.routeIntent(input),
-      );
-    },
-
-    async planFollowUp(input) {
-      return guarded(
-        "planFollowUp",
-        {
-          model,
-          max_tokens: FOLLOW_UP_MAX_TOKENS,
-          output_config: { effort: "low" },
-          system: FOLLOW_UP_SYSTEM,
-          tools: [FOLLOW_UP_TOOL],
-          messages: [{ role: "user", content: followUpMessage(input) }],
-        },
-        (response) => readFollowUp(response, input.now),
-        () => fallback.planFollowUp(input),
-        followUpTimeoutMs,
       );
     },
 

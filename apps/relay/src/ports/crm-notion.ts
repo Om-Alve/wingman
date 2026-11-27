@@ -2,8 +2,8 @@ import type { Outcome } from "@backchannel/shared";
 import { z } from "zod";
 import { formatPlaybookLine, shortDate } from "../playbook";
 import type {
-  CoachWrites,
   ConversationTurn,
+  CrmPort,
   SaveConversationInput,
   SavedPage,
   UpsertPersonInput,
@@ -170,7 +170,7 @@ function personFilter(name: string, company: string) {
     : { and: [byName, { property: "Company", rich_text: { equals: company } }] };
 }
 
-export function createNotionCrm(options: NotionCrmOptions): CoachWrites {
+export function createNotionCrm(options: NotionCrmOptions): CrmPort {
   const { conversationsDataSourceId, peopleDataSourceId, playbookPageId, testPrefix } = options;
   const client: NotionClient = createNotionClient(options);
 

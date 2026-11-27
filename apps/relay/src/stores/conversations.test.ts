@@ -1,4 +1,3 @@
-import type { Debrief } from "@backchannel/shared";
 import { beforeEach, describe, expect, test } from "vitest";
 import { openDatabase } from "../db/database";
 import {
@@ -7,26 +6,14 @@ import {
   createConversationStore,
 } from "./conversations";
 
-const DEBRIEF: Debrief = {
-  conversationId: "conv-1",
-  outcome: "progress",
-  recap: "Tim asked for the link.",
-  wentWell: [],
-  improve: [],
-  commitments: [],
-  nextStep: "",
-  lessons: [],
-};
-
 const record = (id: string, atIso: string, uid = "u1"): ConversationRecord => ({
+  conversationId: id,
   uid,
   personName: "Tim Cook",
   company: "Apple",
   goal: "an internship",
+  outcome: "progress",
   atIso,
-  minutes: 4,
-  debrief: { ...DEBRIEF, conversationId: id },
-  notionUrl: null,
 });
 
 let store: ConversationStore;

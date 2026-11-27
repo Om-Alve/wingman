@@ -68,7 +68,6 @@ export type Config = {
   notion: NotionConfig | null;
   x: XConfig | null;
   timeZone: string;
-  deckUrl: string | null;
   researchTimeoutMs: number;
   live: LiveConfig;
   // The fake calendar invents a meeting with Alex Chen. Meaningless with a real calendar.
@@ -214,7 +213,6 @@ const EnvSchema = z
       .string()
       .refine(isTimeZone, { error: "must be an IANA time zone such as Asia/Dubai" })
       .default(processTimeZone),
-    DECK_URL: z.url({ protocol: /^https$/, error: "must be an absolute https URL" }).optional(),
     RESEARCH_TIMEOUT_MS: z.coerce
       .number({ error: "must be an integer" })
       .int({ error: "must be an integer" })
@@ -354,7 +352,6 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     NOTION_TEST_PREFIX: unlessBlank(env.NOTION_TEST_PREFIX),
     X_BEARER_TOKEN: unlessBlank(env.X_BEARER_TOKEN),
     DEFAULT_TIME_ZONE: unlessBlank(env.DEFAULT_TIME_ZONE),
-    DECK_URL: unlessBlank(env.DECK_URL),
     RESEARCH_TIMEOUT_MS: unlessBlank(env.RESEARCH_TIMEOUT_MS),
     LIVE_RESUME_GRACE_MS: unlessBlank(env.LIVE_RESUME_GRACE_MS),
     LIVE_MAX_MINUTES: unlessBlank(env.LIVE_MAX_MINUTES),
@@ -438,7 +435,6 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
             },
       x: xToken === undefined ? null : { bearerToken: xToken },
       timeZone: parsed.data.DEFAULT_TIME_ZONE,
-      deckUrl: parsed.data.DECK_URL ?? null,
       researchTimeoutMs: parsed.data.RESEARCH_TIMEOUT_MS,
       live: {
         resumeGraceMs: parsed.data.LIVE_RESUME_GRACE_MS,

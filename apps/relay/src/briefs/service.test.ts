@@ -229,7 +229,7 @@ describe("brief service run", () => {
     await done;
     expect(briefOf(sent)?.history).toEqual([
       'TG Nov 2: "Let\'s sync in Dubai on G2 apps"',
-      "Prefers Telegram over email",
+      "Prefers a short email first",
     ]);
   });
 

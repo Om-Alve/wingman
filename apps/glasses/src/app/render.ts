@@ -1,5 +1,4 @@
 import {
-  type ActionPlan,
   type Brief,
   type Cue,
   type Debrief,
@@ -546,33 +545,17 @@ function debriefContent(screen: DebriefScreen): Content {
 type ActionKind = PlannedAction["kind"];
 type ActionOf<K extends ActionKind> = Extract<PlannedAction, { kind: K }>;
 
-const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
-
-function utcSlot(iso: string): string {
-  const at = new Date(iso);
-  return `${WEEKDAY.format(at)} ${at.toISOString().slice(11, 16)}`;
-}
-
 const ACTION_LABELS: { [K in ActionKind]: (action: ActionOf<K>) => string } = {
-  NOTION_SAVE_CONTACT: (action) => `Notion: save ${action.name}`,
-  GCAL_HOLD: (action) =>
-    `Cal hold ${utcSlot(action.startIso)} ${action.free ? "(free)" : "(busy)"}`,
   NOTION_SAVE_CONVERSATION: () => "Notion: save conversation",
   NOTION_UPDATE_PERSON: (action) => `Notion: update ${action.name}`,
   NOTION_ADD_LESSONS: ({ lessons }) =>
     `Playbook: ${lessons.length} ${lessons.length === 1 ? "lesson" : "lessons"}`,
-  GMAIL_DRAFT: ({ to }) => (to === "" ? "Gmail draft" : `Gmail draft -> ${to}`),
 };
 
 function actionLabel<K extends ActionKind>(action: ActionOf<K>): string {
   const label: (action: ActionOf<K>) => string = ACTION_LABELS[action.kind];
   return label(action);
 }
-
-const PREVIEW_TITLES: Record<ActionPlan["kind"], string> = {
-  FOLLOW_UP: "FOLLOW-UP PREVIEW",
-  DEBRIEF: "DEBRIEF - SAVE?",
-};
 
 function previewRowLabel(row: PreviewRow): string {
   switch (row.kind) {
@@ -589,7 +572,7 @@ function previewContent(screen: PreviewScreen): Content {
   );
   const start = Math.max(0, screen.cursor - BODY_LINES + 1);
   return {
-    title: PREVIEW_TITLES[screen.plan.kind],
+    title: "DEBRIEF - SAVE?",
     body: rows.slice(start, start + BODY_LINES),
     hint: "Tap select  Hold 2s send  2xTap cancel",
   };

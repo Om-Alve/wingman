@@ -1,14 +1,6 @@
 import type { Debrief, Outcome, Speaker } from "@backchannel/shared";
 import { formatPlaybookLine, shortDate } from "../playbook";
 
-export type SavePersonInput = {
-  name: string;
-  company: string;
-  telegramHandle?: string;
-  note: string;
-  existingPageId?: string;
-};
-
 export type ConversationTurn = { speaker: Speaker; text: string };
 
 export type SaveConversationInput = {
@@ -40,22 +32,18 @@ export type AddLessonsInput = { lessons: string[]; dateIso: string; about: strin
 export type SavedPage = { pageId: string; url: string | null };
 
 export interface CrmPort {
-  savePerson(input: SavePersonInput): Promise<{ pageId: string }>;
   saveConversation(input: SaveConversationInput): Promise<SavedPage>;
   upsertPerson(input: UpsertPersonInput): Promise<SavedPage>;
   addLessons(input: AddLessonsInput): Promise<void>;
 }
 
-export type CoachWrites = Pick<CrmPort, "saveConversation" | "upsertPerson" | "addLessons">;
-
 export type CrmPerson = {
   pageId: string;
   name: string;
   company: string;
-  telegramHandle?: string;
-  headline?: string;
-  linkedinUrl?: string | null;
-  lastMetIso?: string;
+  headline: string;
+  linkedinUrl: string | null;
+  lastMetIso: string;
   notes: string[];
   conversationPageIds: string[];
 };
@@ -81,25 +69,6 @@ export function createFakeCrm(): FakeCrm {
     people,
     conversations,
     lessons,
-
-    async savePerson({ name, company, telegramHandle, note, existingPageId }) {
-      const existing = people.find((person) => person.pageId === existingPageId);
-      if (existing !== undefined) {
-        Object.assign(existing, { name, company, telegramHandle });
-        existing.notes.push(note);
-        return { pageId: existing.pageId };
-      }
-      const pageId = existingPageId ?? `person_${++createdPeople}`;
-      people.push({
-        pageId,
-        name,
-        company,
-        telegramHandle,
-        notes: [note],
-        conversationPageIds: [],
-      });
-      return { pageId };
-    },
 
     async saveConversation(input) {
       const pageId = `conversation_${conversations.length + 1}`;
