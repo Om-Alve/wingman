@@ -79,6 +79,11 @@ server.listen(config.port, () => {
   );
   console.log(`[relay] brief writer: ${services.briefModel}`);
   console.log(`[relay] cue adapter: ${services.adapterModes.cue} (${services.cueModel})`);
+  console.log(
+    config.decision === null || services.adapterModes.cue !== "live"
+      ? "[relay] decider: off"
+      : `[relay] decider: on (${config.decision.model})`,
+  );
   const { profile, research, social } = services.adapterModes;
   console.log(
     `[relay] research adapters: profile ${profile}, research ${research}, social ${social}`,

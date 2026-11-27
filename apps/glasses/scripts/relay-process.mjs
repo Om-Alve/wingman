@@ -18,6 +18,9 @@ const FAKE_ADAPTERS = {
   X_BEARER_TOKEN: "",
   OPENAI_COMPAT_API_KEY: "",
   OPENAI_COMPAT_BASE_URL: "",
+  DECISION_BASE_URL: "",
+  DECISION_API_KEY: "",
+  DECISION_MODEL: "",
 };
 
 /** @typedef {"fake" | "env"} AdapterSource */

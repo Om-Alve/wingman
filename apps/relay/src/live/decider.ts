@@ -24,11 +24,19 @@ const forThem = (decision: TurnDecision): TurnPlan =>
     : { type: "quiet" };
 
 // known is the side a code-decided rule or an earlier request already gave the turn. It wins
-// over the decider's speaker, and the decider still says whether a line is needed.
-export function planTurn(known: Side | null, decision: TurnDecision | null): TurnPlan {
+// over the decider's speaker, and the decider still says whether a line is needed. voice is the
+// side the learned voice map trusts for the turn's voice id. The decider reads content alone, so
+// when it names the other side, however sure, the combined cue call decides with the voice as a
+// hint.
+export function planTurn(
+  known: Side | null,
+  voice: Side | null,
+  decision: TurnDecision | null,
+): TurnPlan {
   if (known === "me") return { type: "wearer" };
   if (decision === null) return { type: "fallback" };
   if (known === "them") return forThem(decision);
+  if (voice !== null && decision.speaker !== voice) return { type: "fallback" };
   if (decision.speakerProbability < DECIDER_SPEAKER_MIN) return { type: "fallback" };
   return decision.speaker === "me" ? { type: "wearer" } : forThem(decision);
 }
@@ -59,7 +67,7 @@ const flip = (side: Side): Side => (side === "me" ? "them" : "me");
 // is taken to have opened.
 export function sidesByOrder(speakers: readonly Speaker[]): Side[] {
   const first = speakers.findIndex((speaker) => speaker !== "unknown");
-  const start = first < 0 ? 0 : first;
+  const start = Math.max(first, 0);
   const anchor = speakers[start];
   const sides: Side[] = [];
   sides[start] = anchor === "them" ? "them" : "me";

@@ -29,7 +29,7 @@ import {
   type TurnFacts,
   turnSoFar,
 } from "./conversation";
-import { type CueEvent, type CueState, type DropReason, IDLE, stepCue } from "./cues";
+import { type CueEvent, type CueState, type DroppedCue, IDLE, stepCue } from "./cues";
 import { deciderInput, planTurn, sidesByOrder, type TurnPlan } from "./decider";
 import {
   afterFinal,
@@ -45,6 +45,8 @@ import {
 
 export type LiveSink = { send(message: ServerMessage): void };
 
+export type Dropped = DroppedCue | { reason: "not_them"; draft: CueDraft };
+
 export type LiveDeps = {
   stt: SttPort;
   llm: Pick<LlmPort, "cue">;
@@ -57,6 +59,9 @@ export type LiveDeps = {
   config: LiveConfig;
   // Absent, the cue model decides who spoke each turn and whether it gets a cue.
   decider?: DeciderPort;
+  // Hears every cue the model wrote that was not sent, with its text, for evals. The relay
+  // leaves it unset, so what was said never reaches its logs.
+  onDropped?(dropped: Dropped): void;
 };
 
 export type LiveService = {
@@ -124,7 +129,8 @@ type Tally = {
   decidedBy: Record<Signal, number>;
   sent: number;
   empty: number;
-  dropped: Record<DropReason | "not_them", number>;
+  // Repeats of an earlier cue, repeats of the wearer's own words, stale, and not theirs.
+  dropped: { cue: number; said: number; stale: number; not_them: number };
   retried: number;
   planned: Record<TurnPlan["type"], number>;
   undecided: number;
@@ -134,7 +140,7 @@ const EMPTY_TALLY: Tally = {
   decidedBy: { role: 0, echo: 0, model: 0, voice: 0, decider: 0, order: 0 },
   sent: 0,
   empty: 0,
-  dropped: { repeat: 0, stale: 0, not_them: 0 },
+  dropped: { cue: 0, said: 0, stale: 0, not_them: 0 },
   retried: 0,
   planned: { wearer: 0, line: 0, quiet: 0, fallback: 0 },
   undecided: 0,
@@ -160,18 +166,27 @@ function describeEnd(
     `${conversation.turns.length} turns (me ${said("me")}, them ${said("them")}, unknown ${said("unknown")};`,
     `decided by role ${decidedBy.role}, echo ${decidedBy.echo}, model ${decidedBy.model}, voice ${decidedBy.voice}),`,
     `cues sent ${tally.sent}, none from the model ${tally.empty},`,
-    `dropped as repeats ${dropped.repeat}, as stale ${dropped.stale}, as not theirs ${dropped.not_them},`,
+    `dropped as repeats of a cue ${dropped.cue}, of the wearer's words ${dropped.said}, as stale ${dropped.stale}, as not theirs ${dropped.not_them},`,
     `retried ${tally.retried};`,
     `audio roles self ${roles.self}, other ${roles.other}, unknown ${roles.unknown}${withDecider ? describeDecider(tally) : ""}`,
   ].join(" ");
 }
 
-function describeDecision(decision: TurnDecision | null, plan: TurnPlan, ms: number): string {
+function describeDecision(
+  decision: TurnDecision | null,
+  voice: Side | null,
+  plan: TurnPlan,
+  ms: number,
+): string {
   const read =
     decision === null
       ? "no decision"
       : `${decision.speaker} ${decision.speakerProbability.toFixed(2)}, ${decision.kind}, need ${decision.needsLine.toFixed(2)}`;
-  return `[relay] live decider ${read}: ${plan.type} in ${ms} ms`;
+  return `[relay] live decider ${read}, voice ${voice ?? "unsure"}: ${plan.type} in ${ms} ms`;
+}
+
+function dropKey(dropped: Dropped): keyof Tally["dropped"] {
+  return dropped.reason === "repeat" ? dropped.of.from : dropped.reason;
 }
 
 type EndReason = "stopped" | "max length" | "detached" | "replaced";
@@ -324,9 +339,10 @@ export function createLiveService(deps: LiveDeps): LiveService {
     } else {
       entry.tally.undecided += 1;
     }
-    const plan = planTurn(turn.speaker === "unknown" ? null : turn.speaker, decision);
+    const voice = trustedSide(entry.voices, entry.facts[index]?.voice ?? null);
+    const plan = planTurn(turn.speaker === "unknown" ? null : turn.speaker, voice, decision);
     entry.tally.planned[plan.type] += 1;
-    console.log(describeDecision(decision, plan, ms));
+    console.log(describeDecision(decision, voice, plan, ms));
     switch (plan.type) {
       case "wearer":
         settle(entry, index, { speaker: "me", by: "decider" }, true);
@@ -392,8 +408,10 @@ export function createLiveService(deps: LiveDeps): LiveService {
       themVersion: entry.themVersion,
       lastCueAtMs: last?.atMs ?? null,
       earlier: [
-        ...entry.conversation.cues.map(({ cue }) => cue.text),
-        ...entry.conversation.turns.flatMap((turn) => (turn.speaker === "me" ? [turn.text] : [])),
+        ...entry.conversation.cues.map(({ cue }) => ({ from: "cue" as const, text: cue.text })),
+        ...entry.conversation.turns.flatMap((turn) =>
+          turn.speaker === "me" ? [{ from: "said" as const, text: turn.text }] : [],
+        ),
       ],
       minGapMs: config.cueMinGapMs,
     });
@@ -414,10 +432,15 @@ export function createLiveService(deps: LiveDeps): LiveService {
           sendCue(entry, effect.draft);
           break;
         case "drop":
-          entry.tally.dropped[effect.reason] += 1;
+          drop(entry, effect.dropped);
           break;
       }
     }
+  }
+
+  function drop(entry: Entry, dropped: Dropped): void {
+    entry.tally.dropped[dropKey(dropped)] += 1;
+    deps.onDropped?.(dropped);
   }
 
   function waitForGap(entry: Entry, untilMs: number): void {
@@ -527,7 +550,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
     }
     const theirs = target !== null && entry.conversation.turns[target]?.speaker === "them";
     if (trigger === "requested" || theirs) return draft;
-    entry.tally.dropped.not_them += 1;
+    drop(entry, { reason: "not_them", draft });
     return null;
   }
 

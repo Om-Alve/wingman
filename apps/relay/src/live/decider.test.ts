@@ -59,7 +59,76 @@ describe("planTurn", () => {
       { type: "quiet" },
     ],
   ])("%s", (_label, known, decided, plan) => {
-    expect(planTurn(known, decided)).toEqual(plan);
+    expect(planTurn(known, null, decided)).toEqual(plan);
+  });
+
+  test.each<[string, "me" | "them" | null, "me" | "them" | null, TurnDecision | null, TurnPlan]>([
+    [
+      "a wearer's voice agrees with the decider's wearer",
+      null,
+      "me",
+      decision({ speaker: "me", speakerProbability: 0.95 }),
+      { type: "wearer" },
+    ],
+    [
+      "a wearer's voice overrules the decider's sure other",
+      null,
+      "me",
+      decision({ speaker: "them", speakerProbability: 0.98, kind: "statement" }),
+      { type: "fallback" },
+    ],
+    [
+      "a wearer's voice overrules the decider's other at certainty",
+      null,
+      "me",
+      decision({ speaker: "them", speakerProbability: 1 }),
+      { type: "fallback" },
+    ],
+    [
+      "their voice agrees with the decider's other",
+      null,
+      "them",
+      decision({ speaker: "them", kind: "objection" }),
+      { type: "line", kind: "objection" },
+    ],
+    [
+      "their voice overrules the decider's sure wearer",
+      null,
+      "them",
+      decision({ speaker: "me", speakerProbability: 0.99 }),
+      { type: "fallback" },
+    ],
+    [
+      "an agreeing voice does not lift an unsure decider",
+      null,
+      "them",
+      decision({ speakerProbability: 0.8999 }),
+      { type: "fallback" },
+    ],
+    [
+      "no trusted voice leaves the decider's sure other to decide",
+      null,
+      null,
+      decision({ speaker: "them", speakerProbability: 0.98, needsLine: 0.2 }),
+      { type: "quiet" },
+    ],
+    [
+      "no trusted voice leaves the decider's sure wearer to decide",
+      null,
+      null,
+      decision({ speaker: "me", speakerProbability: 0.98 }),
+      { type: "wearer" },
+    ],
+    [
+      "a role tag still wins over a disagreeing voice",
+      "them",
+      "me",
+      decision({ speaker: "them", needsLine: 0.9, kind: "question" }),
+      { type: "line", kind: "question" },
+    ],
+    ["a wearer's voice with no decision falls back", null, "me", null, { type: "fallback" }],
+  ])("%s", (_label, known, voice, decided, plan) => {
+    expect(planTurn(known, voice, decided)).toEqual(plan);
   });
 });
 

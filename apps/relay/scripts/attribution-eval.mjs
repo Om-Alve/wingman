@@ -275,6 +275,8 @@ async function runCondition(condition, withDecider) {
   const streams = [];
   const sent = [];
   const sentAtMs = [];
+  const dropped = [];
+  let turnAt = 0;
   let skippedMs = 0;
   let ids = 0;
   const live = createLiveService({
@@ -321,6 +323,7 @@ async function runCondition(condition, withDecider) {
     newId: () => `id-${++ids}`,
     nowMs: () => Date.now() + skippedMs,
     config: LIVE_CONFIG,
+    onDropped: (cue) => dropped.push({ turn: turnAt + 1, ...cue }),
   });
 
   // A decision can start a cue request after the debounce, so each wait ends with one.
@@ -345,6 +348,7 @@ async function runCondition(condition, withDecider) {
   let unread = null;
   for (const [index, turn] of SCRIPT.entries()) {
     skippedMs += TURN_MS;
+    turnAt = index;
     const text = turn.echo === true && unread !== null ? readAloud(unread.text) : turn.text;
     if (turn.who === "wearer") unread = null;
     const before = sent.length;
@@ -374,7 +378,14 @@ async function runCondition(condition, withDecider) {
   live.stop(UID);
   const ended = live.takeEnded(UID, conversationId);
   const decided = ended?.turns.map((turn) => turn.speaker) ?? [];
-  return { rows, decided, latencies, decisions, merged: decided.length !== SCRIPT.length };
+  return {
+    rows,
+    decided,
+    latencies,
+    decisions,
+    dropped,
+    merged: decided.length !== SCRIPT.length,
+  };
 }
 
 function score({ rows, decided }) {
@@ -400,6 +411,21 @@ function score({ rows, decided }) {
   return { attributed, wearerCues, repeats, missed, heardMs, cueMs };
 }
 
+const DROP_RULES = {
+  cue: "repeats an earlier cue",
+  said: "repeats the wearer's words",
+};
+
+// Which rule dropped a cue the model wrote, and for a repeat, how much of it the earlier line
+// shares and what that line was.
+function describeDrop(drop) {
+  const head = `dropped after turn ${drop.turn}, ${drop.draft.kind.toUpperCase()}: "${drop.draft.text}"`;
+  if (drop.reason === "repeat") {
+    return `${head} ${DROP_RULES[drop.of.from]} (${Math.round(drop.share * 100)}% of its words): "${drop.of.text}"`;
+  }
+  return `${head} ${drop.reason === "stale" ? "as stale" : "as not theirs"}`;
+}
+
 const middle = (values) => (values.length === 0 ? "-" : `${median(values)} ms`);
 
 function printCondition(condition, mode, result, scored) {
@@ -421,6 +447,9 @@ function printCondition(condition, mode, result, scored) {
     console.log(
       `   repeat after turn ${repeat.turn}: "${repeat.cue.text}" matches "${repeat.match}"`,
     );
+  }
+  for (const drop of result.dropped) {
+    console.log(`   ${describeDrop(drop)}`);
   }
   for (const row of scored.missed) {
     console.log(`   no cue after founder turn ${row.index + 1}: ${row.turn.text}`);
@@ -462,7 +491,7 @@ for (const mode of MODES) {
 }
 
 console.log(
-  "\nsummary              attributed  wearer-turn cues  repeats  missed founder cues  cue calls  decided heard  cue",
+  "\nsummary              attributed  wearer-turn cues  repeats  missed founder cues  cue calls  dropped  decided heard  cue",
 );
 let passed = true;
 for (const { condition, mode, scored, result } of summaries) {
@@ -470,7 +499,7 @@ for (const { condition, mode, scored, result } of summaries) {
     scored.attributed >= MIN_ATTRIBUTED && scored.wearerCues === 0 && scored.repeats.length === 0;
   passed &&= ok;
   console.log(
-    `${condition.name.slice(0, 3)} ${mode === "with the decider" ? "with   " : "without"}          ${`${scored.attributed}/${SCRIPT.length}`.padStart(10)}  ${String(scored.wearerCues).padStart(16)}  ${String(scored.repeats.length).padStart(7)}  ${String(scored.missed.length).padStart(19)}  ${String(result.latencies.length).padStart(9)}  ${middle(scored.heardMs).padStart(13)}  ${middle(scored.cueMs).padStart(7)}  ${ok ? "pass" : "FAIL"}`,
+    `${condition.name.slice(0, 3)} ${mode === "with the decider" ? "with   " : "without"}          ${`${scored.attributed}/${SCRIPT.length}`.padStart(10)}  ${String(scored.wearerCues).padStart(16)}  ${String(scored.repeats.length).padStart(7)}  ${String(scored.missed.length).padStart(19)}  ${String(result.latencies.length).padStart(9)}  ${String(result.dropped.length).padStart(7)}  ${middle(scored.heardMs).padStart(13)}  ${middle(scored.cueMs).padStart(7)}  ${ok ? "pass" : "FAIL"}`,
   );
 }
 console.log(

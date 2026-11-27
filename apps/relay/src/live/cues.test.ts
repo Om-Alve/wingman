@@ -6,6 +6,7 @@ import {
   type CueEvent,
   type CueState,
   type CueStep,
+  type EarlierLine,
   IDLE,
   NOTHING_NEW,
   repeatOf,
@@ -21,6 +22,9 @@ const CONTEXT: CueContext = {
 };
 
 const ASK: CueDraft = { kind: "ask", text: "Ask what his team looks for in interns." };
+
+const cue = (text: string): EarlierLine => ({ from: "cue", text });
+const said = (text: string): EarlierLine => ({ from: "said", text });
 
 const GENERATING_THEM: CueState = {
   kind: "generating",
@@ -53,8 +57,8 @@ const GAP_ENDED: CueEvent = { type: "gap_ended" };
 const REQUESTED: CueEvent = { type: "trigger", trigger: "requested" };
 const finished = (draft: CueDraft | null): CueEvent => ({ type: "finished", draft });
 
-const RECENT_CUE: Partial<CueContext> = { lastCueAtMs: 7_000, earlier: ["Earlier cue."] };
-const OLD_CUE: Partial<CueContext> = { lastCueAtMs: 6_000, earlier: ["Earlier cue."] };
+const RECENT_CUE: Partial<CueContext> = { lastCueAtMs: 7_000, earlier: [cue("Earlier cue.")] };
+const OLD_CUE: Partial<CueContext> = { lastCueAtMs: 6_000, earlier: [cue("Earlier cue.")] };
 const THEM_SAID_MORE: Partial<CueContext> = { themVersion: 4 };
 
 describe("stepCue", () => {
@@ -211,7 +215,20 @@ describe("stepCue", () => {
       GENERATING_THEM,
       finished({ kind: "say", text: "EARLIER CUE." }),
       RECENT_CUE,
-      { state: IDLE, effects: [{ type: "drop", reason: "repeat" }] },
+      {
+        state: IDLE,
+        effects: [
+          {
+            type: "drop",
+            dropped: {
+              reason: "repeat",
+              draft: { kind: "say", text: "EARLIER CUE." },
+              of: cue("Earlier cue."),
+              share: 1,
+            },
+          },
+        ],
+      },
     ],
     [
       "generating, a repeat for a request: one retry told what to avoid",
@@ -221,7 +238,15 @@ describe("stepCue", () => {
       {
         state: RETRYING,
         effects: [
-          { type: "drop", reason: "repeat" },
+          {
+            type: "drop",
+            dropped: {
+              reason: "repeat",
+              draft: { kind: "say", text: "earlier cue." },
+              of: cue("Earlier cue."),
+              share: 1,
+            },
+          },
           { type: "generate", trigger: "requested", avoid: ["Earlier cue.", "earlier cue."] },
         ],
       },
@@ -234,7 +259,15 @@ describe("stepCue", () => {
       {
         state: IDLE,
         effects: [
-          { type: "drop", reason: "repeat" },
+          {
+            type: "drop",
+            dropped: {
+              reason: "repeat",
+              draft: { kind: "say", text: "Earlier cue, again." },
+              of: cue("Earlier cue."),
+              share: 1,
+            },
+          },
           { type: "send", draft: COVERED },
         ],
       },
@@ -257,25 +290,64 @@ describe("stepCue", () => {
       "generating, a cue repeating what the wearer said: dropped",
       GENERATING_THEM,
       finished({ kind: "say", text: "I build search agents at TurboML." }),
-      { earlier: ["Earlier cue.", "Yeah, I build computer-use and search agents at TurboML."] },
-      { state: IDLE, effects: [{ type: "drop", reason: "repeat" }] },
+      {
+        earlier: [
+          cue("Earlier cue."),
+          said("Yeah, I build computer-use and search agents at TurboML."),
+        ],
+      },
+      {
+        state: IDLE,
+        effects: [
+          {
+            type: "drop",
+            dropped: {
+              reason: "repeat",
+              draft: { kind: "say", text: "I build search agents at TurboML." },
+              of: said("Yeah, I build computer-use and search agents at TurboML."),
+              share: 1,
+            },
+          },
+        ],
+      },
     ],
     [
       "generating, the same ask as a recent cue in new words: dropped",
       GENERATING_THEM,
       finished({ kind: "ask", text: "Ask what qualities his team looks for in interns?" }),
-      { earlier: ["Ask what his team looks for in interns."] },
-      { state: IDLE, effects: [{ type: "drop", reason: "repeat" }] },
+      { earlier: [cue("Ask what his team looks for in interns.")] },
+      {
+        state: IDLE,
+        effects: [
+          {
+            type: "drop",
+            dropped: {
+              reason: "repeat",
+              draft: { kind: "ask", text: "Ask what qualities his team looks for in interns?" },
+              of: cue("Ask what his team looks for in interns."),
+              share: 0.75,
+            },
+          },
+        ],
+      },
     ],
     [
       "generating, the same ask in new words for a request: retried",
       GENERATING_REQUEST,
       finished({ kind: "ask", text: "Ask what qualities his team looks for in interns?" }),
-      { earlier: ["Ask what his team looks for in interns."] },
+      { earlier: [cue("Ask what his team looks for in interns.")] },
       {
         state: RETRYING,
         effects: [
-          { type: "drop", reason: "repeat" },
+          {
+            type: "drop",
+            dropped: {
+              reason: "repeat",
+              draft: { kind: "ask", text: "Ask what qualities his team looks for in interns?" },
+              of: cue("Ask what his team looks for in interns."),
+              share: 0.75,
+            },
+          },
           {
             type: "generate",
             trigger: "requested",
@@ -292,7 +364,7 @@ describe("stepCue", () => {
       GENERATING_THEM,
       finished(ASK),
       THEM_SAID_MORE,
-      { state: IDLE, effects: [{ type: "drop", reason: "stale" }] },
+      { state: IDLE, effects: [{ type: "drop", dropped: { reason: "stale", draft: ASK } }] },
     ],
     [
       "generating, stale result for a request: answered at once",
@@ -312,7 +384,7 @@ describe("stepCue", () => {
           run: { trigger: "them_spoke", themVersion: 4, retried: false },
         },
         effects: [
-          { type: "drop", reason: "stale" },
+          { type: "drop", dropped: { reason: "stale", draft: ASK } },
           { type: "generate", trigger: "them_spoke", avoid: [] },
         ],
       },
@@ -328,7 +400,7 @@ describe("stepCue", () => {
           run: { trigger: "them_spoke", themVersion: 4, retried: false },
         },
         effects: [
-          { type: "drop", reason: "stale" },
+          { type: "drop", dropped: { reason: "stale", draft: ASK } },
           { type: "generate", trigger: "them_spoke", avoid: [] },
         ],
       },
@@ -344,7 +416,7 @@ describe("stepCue", () => {
           run: { trigger: "requested", themVersion: 4, retried: false },
         },
         effects: [
-          { type: "drop", reason: "stale" },
+          { type: "drop", dropped: { reason: "stale", draft: ASK } },
           { type: "generate", trigger: "requested", avoid: [] },
         ],
       },
@@ -408,7 +480,7 @@ function collapse(lines: readonly string[]): string[] {
   const kept: string[] = [];
   const seen: string[] = [];
   for (const line of lines) {
-    if (repeatOf(line, seen) === null) kept.push(line);
+    if (repeatOf(line, seen.map(cue)) === null) kept.push(line);
     seen.push(line);
   }
   return kept;
@@ -466,6 +538,21 @@ describe("repeatOf", () => {
     ["Ask him.", ["Ask her."], null],
     ["Ask what his team looks for.", [], null],
   ])("%j against %j is %j", (text, earlier, repeated) => {
-    expect(repeatOf(text, earlier)).toBe(repeated);
+    expect(repeatOf(text, earlier.map(cue))?.of.text ?? null).toBe(repeated);
+  });
+
+  test("names the first line repeated, where it came from, and the share of words it shares", () => {
+    const earlier = [
+      cue("Mention the replay demo."),
+      said("Three teams at TurboML run it in CI, and it caught a regression last week."),
+      cue("Three TurboML teams run it in CI."),
+    ];
+    expect(repeatOf("Say three TurboML teams run it in CI, and ask for a pilot.", earlier)).toEqual(
+      {
+        of: said("Three teams at TurboML run it in CI, and it caught a regression last week."),
+        share: 5 / 7,
+      },
+    );
+    expect(repeatOf("Ask what Copilot is missing.", earlier)).toBe(null);
   });
 });

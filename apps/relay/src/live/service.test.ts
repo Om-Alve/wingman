@@ -6,6 +6,7 @@ import type { LiveSegment, SttPort } from "../ports/stt";
 import { ELENA, TIM_BRIEF } from "../testing";
 import {
   createLiveService,
+  type Dropped,
   ENDED_KEEP_MS,
   HINT_WAIT_MS,
   type LiveDeps,
@@ -35,6 +36,7 @@ let streams: StubStream[];
 let live: LiveService;
 let nextId: number;
 let pendingCues: PendingCue[];
+let dropped: Dropped[];
 
 function stubStt(): SttPort {
   return {
@@ -106,6 +108,7 @@ function serviceWith(
     newId: () => `conv-${++nextId}`,
     nowMs: () => Date.now(),
     config: { resumeGraceMs: GRACE_MS, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
+    onDropped: (cue) => dropped.push(cue),
   });
 }
 
@@ -114,6 +117,7 @@ beforeEach(() => {
   streams = [];
   nextId = 0;
   pendingCues = [];
+  dropped = [];
   live = serviceWith();
 });
 
@@ -349,7 +353,7 @@ describe("live conversation", () => {
       "me",
     ]);
     expect(logged.mock.calls.flat().at(-1)).toBe(
-      "[relay] live conversation ended (stopped) after 0 s: 4 turns (me 2, them 1, unknown 1; decided by role 3, echo 0, model 0, voice 0), cues sent 0, none from the model 0, dropped as repeats 0, as stale 0, as not theirs 0, retried 0; audio roles self 5, other 3, unknown 2",
+      "[relay] live conversation ended (stopped) after 0 s: 4 turns (me 2, them 1, unknown 1; decided by role 3, echo 0, model 0, voice 0), cues sent 0, none from the model 0, dropped as repeats of a cue 0, of the wearer's words 0, as stale 0, as not theirs 0, retried 0; audio roles self 5, other 3, unknown 2",
     );
   });
 
@@ -544,7 +548,7 @@ describe("live conversation", () => {
 
     const text = JSON.stringify(logged);
     expect(logged.length).toBeGreaterThanOrEqual(5);
-    expect(text).toContain("dropped as repeats 2");
+    expect(text).toContain("dropped as repeats of a cue 2, of the wearer's words 0");
     expect(text).toContain("retried 1");
     expect(sent.filter((message) => message.type === "cue")).toHaveLength(2);
     for (const words of [...SPOKEN, CUE_TEXT]) {
@@ -838,6 +842,46 @@ describe("live cues", () => {
     await pendingCues[1]?.answer({ kind: "say", text: "I BUILT STUDYLOOP." });
 
     expect(cues(sent).map((cue) => cue.text)).toEqual(["I built StudyLoop."]);
+  });
+
+  test("dropped cues are counted by what they repeated, and only the hook hears their text", async () => {
+    const logged = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const { sent } = await talking();
+    stream(0).segment(them("Nice to meet you."));
+    await vi.advanceTimersByTimeAsync(250);
+    await pendingCues[0]?.answer({ kind: "ask", text: "Ask about his interns." });
+    await vi.advanceTimersByTimeAsync(5_000);
+    stream(0).segment(them("Why did you come over?"));
+    await vi.advanceTimersByTimeAsync(250);
+    await pendingCues[1]?.answer({
+      kind: "say",
+      text: "The Swift Student Challenge post made me say hello.",
+    });
+    stream(0).segment(them("Anything else?"));
+    await vi.advanceTimersByTimeAsync(250);
+    await pendingCues[2]?.answer({ kind: "ask", text: "Ask about his interns, please." });
+    live.stop("u1");
+
+    expect(cues(sent).map((cue) => cue.text)).toEqual(["Ask about his interns."]);
+    expect(dropped).toEqual([
+      {
+        reason: "repeat",
+        draft: { kind: "say", text: "The Swift Student Challenge post made me say hello." },
+        of: { from: "said", text: TIM_BRIEF.opener },
+        share: 1,
+      },
+      {
+        reason: "repeat",
+        draft: { kind: "ask", text: "Ask about his interns, please." },
+        of: { from: "cue", text: "Ask about his interns." },
+        share: 0.5,
+      },
+    ]);
+    const ended = logged.mock.calls.flat().find((line) => String(line).includes("ended"));
+    expect(ended).toBe(
+      "[relay] live conversation ended (stopped) after 6 s: 4 turns (me 1, them 3, unknown 0; decided by role 0, echo 1, model 2, voice 1), cues sent 1, none from the model 0, dropped as repeats of a cue 1, of the wearer's words 1, as stale 0, as not theirs 0, retried 0; audio roles self 0, other 0, unknown 0",
+    );
+    expect(JSON.stringify(logged.mock.calls)).not.toContain("Swift");
   });
 
   test("one generation at a time: triggers while generating join the run in flight", async () => {

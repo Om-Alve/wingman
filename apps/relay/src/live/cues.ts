@@ -20,8 +20,16 @@ export type CueEvent =
   | { type: "gap_ended" }
   | { type: "finished"; draft: CueDraft | null };
 
-// Why a cue the model wrote was not sent.
-export type DropReason = "repeat" | "stale";
+// A line a new cue may say again: a cue the lens showed, or a line the wearer said.
+export type EarlierLine = { from: "cue" | "said"; text: string };
+
+// share is the part of the cue's content words that the earlier line also has.
+export type Repeat = { of: EarlierLine; share: number };
+
+// A cue the model wrote that was not sent, and why.
+export type DroppedCue =
+  | ({ reason: "repeat"; draft: CueDraft } & Repeat)
+  | { reason: "stale"; draft: CueDraft };
 
 // avoid lists the lines a retry must not repeat; it is empty for a first attempt.
 export type CueEffect =
@@ -29,14 +37,14 @@ export type CueEffect =
   | { type: "wait"; untilMs: number }
   | { type: "cancel_wait" }
   | { type: "send"; draft: CueDraft }
-  | { type: "drop"; reason: DropReason };
+  | { type: "drop"; dropped: DroppedCue };
 
 export type CueContext = {
   nowMs: number;
   themVersion: number;
   lastCueAtMs: number | null;
-  // Every cue sent and every line the wearer said, oldest first.
-  earlier: readonly string[];
+  // Every cue sent, oldest first, then every line the wearer said, oldest first.
+  earlier: readonly EarlierLine[];
   minGapMs: number;
 };
 
@@ -71,9 +79,13 @@ function merge(a: CueTrigger, b: CueTrigger): CueTrigger {
   return a === "requested" || b === "requested" ? "requested" : "them_spoke";
 }
 
-// The earlier line a cue says again, if any: half or more of its content words are in it.
-export function repeatOf(text: string, earlier: readonly string[]): string | null {
-  return earlier.find((line) => sharedWith(text, line) >= REPEAT_SHARE) ?? null;
+// The first earlier line a cue says again, if any: half or more of its content words are in it.
+export function repeatOf(text: string, earlier: readonly EarlierLine[]): Repeat | null {
+  for (const line of earlier) {
+    const share = sharedWith(text, line.text);
+    if (share >= REPEAT_SHARE) return { of: line, share };
+  }
+  return null;
 }
 
 function onTrigger(state: CueState, trigger: CueTrigger, context: CueContext): CueStep {
@@ -123,10 +135,10 @@ function answer(
   }
   const repeated = repeatOf(draft.text, context.earlier);
   if (repeated === null) return sendOrHold(draft, requested, context);
-  const drop: CueEffect = { type: "drop", reason: "repeat" };
+  const drop: CueEffect = { type: "drop", dropped: { reason: "repeat", draft, ...repeated } };
   if (!requested) return { state: IDLE, effects: [drop] };
   if (run.retried) return { state: IDLE, effects: [drop, { type: "send", draft: COVERED }] };
-  const retry = generate("requested", context.themVersion, [repeated, draft.text]);
+  const retry = generate("requested", context.themVersion, [repeated.of.text, draft.text]);
   return { state: retry.state, effects: [drop, ...retry.effects] };
 }
 
@@ -139,7 +151,8 @@ function onFinished(state: CueState, draft: CueDraft | null, context: CueContext
   const dirty = state.kind === "generating_dirty";
   const requested = state.run.trigger === "requested" || (dirty && state.next === "requested");
   if (context.themVersion !== state.run.themVersion && state.run.trigger !== "requested") {
-    const dropped: CueEffect[] = draft === null ? [] : [{ type: "drop", reason: "stale" }];
+    const dropped: CueEffect[] =
+      draft === null ? [] : [{ type: "drop", dropped: { reason: "stale", draft } }];
     if (!dirty && !requested) return { state: IDLE, effects: dropped };
     const step = generate(requested ? "requested" : "them_spoke", context.themVersion);
     return { state: step.state, effects: [...dropped, ...step.effects] };

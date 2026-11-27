@@ -193,6 +193,33 @@ describe("live coach with a decider", () => {
     expect(cues()).toEqual(["I ship every week."]);
   });
 
+  test("a voice trusted as the wearer's overrules a sure decider, and the combined call decides with it", async () => {
+    const logged = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const REPLY = "Well, I think we are faster, so we would just keep shipping.";
+    say(0, "Hi Tim, I came over about internships.");
+    await decisions[0]?.answer(decided({ speaker: "me", speakerProbability: 0.99 }));
+    say(0, "I built StudyLoop, an iOS planner.");
+    await decisions[1]?.answer(decided({ speaker: "me", speakerProbability: 0.96 }));
+    say(0, REPLY);
+    await decisions[2]?.answer(
+      decided({ speaker: "them", speakerProbability: 0.98, kind: "statement", needsLine: 0.7 }),
+    );
+    expect(heard().at(-1)).toEqual(["me", "I built StudyLoop, an iOS planner."]);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(
+      cueCalls.map(({ input }) => [input.trigger, input.kind, input.voiceSays, input.turns.at(-1)]),
+    ).toEqual([["them_spoke", undefined, "me", { speaker: "unknown", text: REPLY, voice: 0 }]]);
+    await cueCalls[0]?.answer({ draft: { kind: "say", text: "Mention CI." }, who: "me" });
+
+    expect(heard().at(-1)).toEqual(["me", REPLY]);
+    expect(cues()).toEqual([]);
+    expect(logged.mock.calls.flat().filter((line) => String(line).includes("decider"))).toEqual([
+      "[relay] live decider me 0.99, question, need 0.90, voice unsure: wearer in 0 ms",
+      "[relay] live decider me 0.96, question, need 0.90, voice unsure: wearer in 0 ms",
+      "[relay] live decider them 0.98, statement, need 0.70, voice me: fallback in 0 ms",
+    ]);
+  });
+
   test("a tap asks for a line for their latest turn though it needed none", async () => {
     say(1, "We build developer tools for students.");
     await decisions[0]?.answer(decided({ kind: "statement", needsLine: 0.1 }));
@@ -241,7 +268,7 @@ describe("live coach with a decider", () => {
     expect(
       logged.mock.calls.flat().find((line) => String(line).includes("conversation ended")),
     ).toBe(
-      "[relay] live conversation ended (stopped) after 0 s: 4 turns (me 2, them 2, unknown 0; decided by role 0, echo 0, model 0, voice 0), cues sent 0, none from the model 1, dropped as repeats 0, as stale 0, as not theirs 0, retried 0; audio roles self 0, other 0, unknown 0; decider: wearer 1, line 0, quiet 0, fallback 1 (no decision 0); turns decided by the decider 2, by order at the end 2",
+      "[relay] live conversation ended (stopped) after 0 s: 4 turns (me 2, them 2, unknown 0; decided by role 0, echo 0, model 0, voice 0), cues sent 0, none from the model 1, dropped as repeats of a cue 0, of the wearer's words 0, as stale 0, as not theirs 0, retried 0; audio roles self 0, other 0, unknown 0; decider: wearer 1, line 0, quiet 0, fallback 1 (no decision 0); turns decided by the decider 2, by order at the end 2",
     );
   });
 
@@ -265,9 +292,9 @@ describe("live coach with a decider", () => {
 
     const text = JSON.stringify(logged);
     expect(logged.flat().filter((line) => String(line).includes("live decider"))).toEqual([
-      "[relay] live decider me 0.97, question, need 0.90: wearer in 0 ms",
-      "[relay] live decider them 0.97, objection, need 0.91: line in 345 ms",
-      "[relay] live decider no decision: fallback in 0 ms",
+      "[relay] live decider me 0.97, question, need 0.90, voice unsure: wearer in 0 ms",
+      "[relay] live decider them 0.97, objection, need 0.91, voice unsure: line in 345 ms",
+      "[relay] live decider no decision, voice unsure: fallback in 0 ms",
     ]);
     for (const words of [...SPOKEN, "Mention pangolin cartography"]) {
       for (const word of words.split(" ")) expect(text).not.toContain(word);
