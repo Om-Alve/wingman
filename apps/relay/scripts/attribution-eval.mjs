@@ -3,8 +3,9 @@
 // without the decider and once with it when DECISION_* is set. It prints every turn and cue,
 // then scores who-said-what, repeated cues, cue model calls, and how long a turn waits for its
 // decided speaker and its cue. The brief predicts one of the founder's questions, so with the
-// decider that turn's cue is its prepared answer. Printing transcript and cue text is the point of this eval; the
-// relay itself never logs them.
+// decider that turn's cue is its prepared answer. COACH_EXPERIMENTS turns on the coach's
+// experiments, as it does in the relay. Printing transcript and cue text is the point of this
+// eval; the relay itself never logs them.
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -17,12 +18,6 @@ import { createOpenAiCompatCue } from "../src/ports/llm-openai.ts";
 import { createNotionProfile } from "../src/ports/profile-notion.ts";
 
 const UID = "demo";
-const LIVE_CONFIG = {
-  resumeGraceMs: 120_000,
-  maxMinutes: 30,
-  cueDebounceMs: 250,
-  cueMinGapMs: 4_000,
-};
 // The relay's clock jumps this far ahead between turns, so the gap after a cue never holds one
 // back, and runs at the real pace within a turn, so its logged model times are real.
 const TURN_MS = 15_000;
@@ -38,6 +33,19 @@ if (!parsed.ok) {
   process.exit(2);
 }
 const { openAiCompat, notion, decision } = parsed.config;
+// The coach's experiments come from COACH_EXPERIMENTS, as in the relay.
+const { experiments } = parsed.config.live;
+const LIVE_CONFIG = {
+  resumeGraceMs: 120_000,
+  maxMinutes: 30,
+  cueDebounceMs: 250,
+  cueMinGapMs: 4_000,
+  ...(experiments === undefined ? {} : { experiments }),
+};
+// What the relay's end line counted for the conversation.
+const END_LINE = "[relay] live conversation ended";
+const RETRIED = /retried (\d+);/;
+const SPECULATIVE = /speculative writes started (\d+), kept (\d+), discarded (\d+)/;
 if (openAiCompat === null || notion === null) {
   console.error(
     "attribution eval: needs the cue endpoint (OPENAI_COMPAT_BASE_URL, OPENAI_COMPAT_API_KEY) and the Notion profile (NOTION_TOKEN, NOTION_PROFILE_PAGE_ID). Add them to the repository root .env, then rerun.",
@@ -363,9 +371,18 @@ async function runCondition(condition, withDecider) {
       cueMs: firstCue === undefined ? null : Math.round(firstCue.atMs - endedMs),
     });
   }
+  // The relay logs its end line as the conversation stops.
+  const print = console.log;
+  let endLine = "";
+  console.log = (line, ...rest) => {
+    if (String(line).startsWith(END_LINE)) endLine = String(line);
+    print(line, ...rest);
+  };
   live.stop(UID);
+  console.log = print;
   const ended = live.takeEnded(UID, conversationId);
   const decided = ended?.turns.map((turn) => turn.speaker) ?? [];
+  const speculative = SPECULATIVE.exec(endLine);
   return {
     rows,
     decided,
@@ -373,6 +390,11 @@ async function runCondition(condition, withDecider) {
     decisions,
     matches,
     dropped,
+    retried: Number(RETRIED.exec(endLine)?.[1] ?? 0),
+    speculative:
+      speculative === null
+        ? null
+        : { kept: Number(speculative[2]), discarded: Number(speculative[3]) },
     merged: decided.length !== SCRIPT.length,
   };
 }
@@ -478,7 +500,7 @@ function printCondition(condition, mode, result, scored) {
 
 const wearer = await profile.wearerProfile(UID);
 console.log(
-  `attribution eval: cue model ${openAiCompat.cueModel}, decider ${decision === null ? "none (set DECISION_* to compare)" : decision.model}, profile ${wearer === null ? "empty" : `${wearer.name}, ${wearer.summary.length} characters`}, brief for ${BRIEF.person.name} at ${BRIEF.person.company}`,
+  `attribution eval: experiments ${experiments === undefined ? "none" : [...experiments].join(", ")}, cue model ${openAiCompat.cueModel}, decider ${decision === null ? "none (set DECISION_* to compare)" : decision.model}, profile ${wearer === null ? "empty" : `${wearer.name}, ${wearer.summary.length} characters`}, brief for ${BRIEF.person.name} at ${BRIEF.person.company}`,
 );
 console.log(
   "repeat rule: the relay's own, so a cue counts as a repeat here exactly when the relay would drop it as one",
@@ -495,7 +517,7 @@ for (const mode of MODES) {
 }
 
 console.log(
-  "\nsummary              attributed  wearer-turn cues  repeats  missed founder cues  cue calls  dropped  decided heard  written cue  prepared",
+  "\nsummary              attributed  wearer-turn cues  repeats  missed founder cues  cue calls  dropped  as repeats  retries  speculative kept/discarded  decided heard  written cue  prepared",
 );
 let passed = true;
 for (const { condition, mode, scored, result } of summaries) {
@@ -503,7 +525,7 @@ for (const { condition, mode, scored, result } of summaries) {
     scored.attributed >= MIN_ATTRIBUTED && scored.wearerCues === 0 && scored.repeats.length === 0;
   passed &&= ok;
   console.log(
-    `${condition.name.slice(0, 3)} ${mode === "with the decider" ? "with   " : "without"}          ${`${scored.attributed}/${SCRIPT.length}`.padStart(10)}  ${String(scored.wearerCues).padStart(16)}  ${String(scored.repeats.length).padStart(7)}  ${String(scored.missed.length).padStart(19)}  ${String(result.latencies.length).padStart(9)}  ${String(result.dropped.length).padStart(7)}  ${middle(scored.heardMs).padStart(13)}  ${middle(scored.cueMs).padStart(11)}  ${(scored.preparedMs.map(({ ms }) => `${ms} ms`).join(" ") || "-").padStart(8)}  ${ok ? "pass" : "FAIL"}`,
+    `${condition.name.slice(0, 3)} ${mode === "with the decider" ? "with   " : "without"}          ${`${scored.attributed}/${SCRIPT.length}`.padStart(10)}  ${String(scored.wearerCues).padStart(16)}  ${String(scored.repeats.length).padStart(7)}  ${String(scored.missed.length).padStart(19)}  ${String(result.latencies.length).padStart(9)}  ${String(result.dropped.length).padStart(7)}  ${String(result.dropped.filter((drop) => drop.reason === "repeat").length).padStart(10)}  ${String(result.retried).padStart(7)}  ${(result.speculative === null ? "-" : `${result.speculative.kept}/${result.speculative.discarded}`).padStart(26)}  ${middle(scored.heardMs).padStart(13)}  ${middle(scored.cueMs).padStart(11)}  ${(scored.preparedMs.map(({ ms }) => `${ms} ms`).join(" ") || "-").padStart(8)}  ${ok ? "pass" : "FAIL"}`,
   );
 }
 console.log(

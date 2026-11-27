@@ -5,8 +5,8 @@ import type {
   Speaker,
   SpeakerRole,
 } from "@backchannel/shared";
-import type { LiveConfig } from "../config";
-import type { CueAnswer, CueDraft, CueTrigger } from "../ports/cue";
+import type { Experiment, LiveConfig } from "../config";
+import type { CueAnswer, CueDraft, CueInput, CueTrigger } from "../ports/cue";
 import type { DeciderPort, QuestionMatch, Side, TurnDecision, TurnKind } from "../ports/decider";
 import type { LlmPort } from "../ports/llm";
 import type { ProfilePort, WearerProfile } from "../ports/research";
@@ -165,6 +165,8 @@ type Entry = {
   endedAtMs: Map<number, number>;
   // The prepared questions whose answers a turn has taken.
   used: Set<number>;
+  // Lines being written for turns the decider is deciding, under the speculate experiment.
+  speculating: Map<number, Promise<CueAnswer | null>>;
   tally: Tally;
 };
 
@@ -182,6 +184,8 @@ type Tally = {
   undecided: number;
   // Prepared answers sent, and those dropped on the way to the lens.
   prepared: { sent: number; dropped: number };
+  // Lines written while the decider decided, and what became of them.
+  speculative: { started: number; kept: number; discarded: number };
 };
 
 const EMPTY_TALLY: Tally = {
@@ -195,6 +199,7 @@ const EMPTY_TALLY: Tally = {
   recover: 0,
   undecided: 0,
   prepared: { sent: 0, dropped: 0 },
+  speculative: { started: 0, kept: 0, discarded: 0 },
 };
 
 function describeDecider({ decidedBy, planned, recover, undecided }: Tally): string {
@@ -253,6 +258,16 @@ function describeDecision(
   return `[relay] live decider ${read}${describeMatch(match)}, voice ${voice ?? "unsure"}: ${plan.type} in ${ms} ms`;
 }
 
+// Only the experiments that are on say what they did.
+function describeExperiments(on: ReadonlySet<Experiment>, tally: Tally): string {
+  const { started, kept, discarded } = tally.speculative;
+  return [
+    ...(on.has("speculate")
+      ? [`; speculative writes started ${started}, kept ${kept}, discarded ${discarded}`]
+      : []),
+  ].join("");
+}
+
 function dropKey(dropped: Dropped): keyof Tally["dropped"] {
   return dropped.reason === "repeat" ? dropped.of.from : dropped.reason;
 }
@@ -265,6 +280,8 @@ function describe(cause: unknown): string {
 
 export function createLiveService(deps: LiveDeps): LiveService {
   const { config, decider } = deps;
+  const experiments = config.experiments ?? new Set<Experiment>();
+  const experiment = (name: Experiment) => experiments.has(name);
   const active = new Map<string, Entry>();
   const ended = new Map<string, { conversation: Conversation; timer: Timer }>();
 
@@ -401,6 +418,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
       waitOn(entry, index, { on: "decider" });
       findLateAnswers(entry.conversation);
       askDecider(entry, decider, index);
+      speculate(entry, index);
       return;
     }
     waitOn(entry, index, { on: "cue", line: false, run: false });
@@ -478,6 +496,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
     );
     entry.tally.planned[plan.type] += 1;
     console.log(describeDecision(decision, match, voice, plan, ms));
+    if (plan.type !== "line") discardSpeculation(entry, index);
     switch (plan.type) {
       case "wearer":
         settle(entry, index, { speaker: "me", by: "decider" }, true);
@@ -636,12 +655,12 @@ export function createLiveService(deps: LiveDeps): LiveService {
 
   // The request is about the newest finished turn, and decides its speaker if nothing has.
   // With a decider it is about the newest turn that may be the other person's and is not
-  // still being decided, and when the decider read that turn, the model only writes the line.
-  // A cue for the other person's turn is only sent when that turn is theirs.
+  // still being decided, and when the decider read that turn, the model only writes the line, or
+  // the line written while it was decided is used. A cue for the other person's turn is only sent
+  // when that turn is theirs.
   function generateCue(entry: Entry, trigger: CueTrigger, avoid: readonly string[]): void {
     const { conversation } = entry;
     const startedMs = deps.nowMs();
-    const ended = endedTurns(conversation);
     const target = targetOf(entry, trigger);
     const version = entry.themVersion;
     entry.target = target;
@@ -650,32 +669,11 @@ export function createLiveService(deps: LiveDeps): LiveService {
     const kind = target === null || entry.judging !== null ? undefined : entry.kinds.get(target);
     if (entry.judging !== null && trigger === "them_spoke") entry.asked.add(entry.judging);
     settleByVoice(entry, false);
-    const written: Promise<CueAnswer | null> = deps.llm
-      .cue({
-        goal: conversation.brief?.goal ?? "",
-        wearer: conversation.wearer,
-        brief: conversation.brief,
-        turns: conversation.turns
-          .slice(0, target === null ? ended : target + 1)
-          .map(({ speaker, text }, index) => ({
-            speaker,
-            text,
-            voice: entry.facts[index]?.voice ?? null,
-          })),
-        cues: conversation.cues.map(({ cue }) => ({ kind: cue.kind, text: cue.text })),
-        avoid: [...avoid],
-        voiceSays:
-          target === null ? null : trustedSide(entry.voices, entry.facts[target]?.voice ?? null),
-        trigger,
-        ...(kind === undefined ? {} : { kind }),
-        ...(target !== null && target === entry.nudge ? { askNow: true } : {}),
-      })
-      .catch((cause: unknown): CueAnswer | null => {
-        console.warn(
-          `[relay] live cue failed: ${cause instanceof Error ? cause.constructor.name : typeof cause}`,
-        );
-        return null;
-      });
+    const speculated =
+      trigger === "them_spoke" && avoid.length === 0 && target !== null
+        ? keepSpeculation(entry, target)
+        : undefined;
+    const written = speculated ?? callCue(cueInput(entry, target, trigger, avoid, kind));
     written.then((answer) => {
       console.log(
         `[relay] live cue (${trigger}) ${answer?.cue?.kind ?? "none"} in ${deps.nowMs() - startedMs} ms`,
@@ -700,6 +698,81 @@ export function createLiveService(deps: LiveDeps): LiveService {
       askAboutNewest(entry);
       reply(entry);
     });
+  }
+
+  // What the cue model is told for a request about the target turn, or about every finished turn
+  // when there is none.
+  function cueInput(
+    entry: Entry,
+    target: number | null,
+    trigger: CueTrigger,
+    avoid: readonly string[],
+    kind: TurnKind | undefined,
+  ): CueInput {
+    const { conversation } = entry;
+    return {
+      goal: conversation.brief?.goal ?? "",
+      wearer: conversation.wearer,
+      brief: conversation.brief,
+      turns: conversation.turns
+        .slice(0, target === null ? endedTurns(conversation) : target + 1)
+        .map(({ speaker, text }, index) => ({
+          speaker,
+          text,
+          voice: entry.facts[index]?.voice ?? null,
+        })),
+      cues: conversation.cues.map(({ cue }) => ({ kind: cue.kind, text: cue.text })),
+      avoid: [...avoid],
+      voiceSays:
+        target === null ? null : trustedSide(entry.voices, entry.facts[target]?.voice ?? null),
+      trigger,
+      ...(kind === undefined ? {} : { kind }),
+      ...(target !== null && target === entry.nudge ? { askNow: true } : {}),
+    };
+  }
+
+  function callCue(input: CueInput): Promise<CueAnswer | null> {
+    return deps.llm.cue(input).catch((cause: unknown): CueAnswer | null => {
+      console.warn(
+        `[relay] live cue failed: ${cause instanceof Error ? cause.constructor.name : typeof cause}`,
+      );
+      return null;
+    });
+  }
+
+  // Under the speculate experiment the line for a turn that may be theirs is written while the
+  // decider decides it. Not knowing the turn's kind, it is the write-only request without one,
+  // and it takes the turn as theirs, as that request does.
+  function speculate(entry: Entry, index: number): void {
+    if (!experiment("speculate")) return;
+    const startedMs = deps.nowMs();
+    const input = cueInput(entry, index, "them_spoke", [], undefined);
+    const turns = input.turns.map((turn, at) =>
+      at === index ? { ...turn, speaker: "them" as const } : turn,
+    );
+    entry.tally.speculative.started += 1;
+    const written = callCue({ ...input, turns, speculative: true });
+    entry.speculating.set(index, written);
+    written.then((answer) => {
+      console.log(
+        `[relay] live cue (speculative) ${answer?.cue?.kind ?? "none"} in ${deps.nowMs() - startedMs} ms`,
+      );
+    });
+  }
+
+  // The line written for a turn the decider found needs one is the line its request uses, once.
+  function keepSpeculation(entry: Entry, index: number): Promise<CueAnswer | null> | undefined {
+    const written = entry.speculating.get(index);
+    if (written === undefined) return undefined;
+    entry.speculating.delete(index);
+    entry.tally.speculative.kept += 1;
+    return written;
+  }
+
+  // A line written for a turn that gets no written line is never sent, and so never becomes a line
+  // a later cue could repeat.
+  function discardSpeculation(entry: Entry, index: number): void {
+    if (entry.speculating.delete(index)) entry.tally.speculative.discarded += 1;
   }
 
   // The turn a request about to start will be about, so a run that ends about that same turn
@@ -804,6 +877,8 @@ export function createLiveService(deps: LiveDeps): LiveService {
     if (entry.graceTimer !== null) clearTimeout(entry.graceTimer);
     if (entry.debounceTimer !== null) clearTimeout(entry.debounceTimer);
     cancelWait(entry);
+    entry.tally.speculative.discarded += entry.speculating.size;
+    entry.speculating.clear();
     settleAtEnd(entry);
     if (entry.stt.kind === "open") void entry.stt.stream.close();
     if (entry.stt.kind === "opening") clearTimeout(entry.stt.timer);
@@ -817,7 +892,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
     }
     const seconds = Math.round((deps.nowMs() - conversation.startedAtMs) / 1000);
     console.log(
-      `[relay] live conversation ended (${reason}) after ${seconds} s: ${describeEnd(conversation, entry.tally, entry.roleCounts, decider !== undefined)}${decider === undefined ? "" : describePrepared(conversation, entry.tally, entry.used.size)}`,
+      `[relay] live conversation ended (${reason}) after ${seconds} s: ${describeEnd(conversation, entry.tally, entry.roleCounts, decider !== undefined)}${decider === undefined ? "" : describePrepared(conversation, entry.tally, entry.used.size)}${describeExperiments(experiments, entry.tally)}`,
     );
   }
 
@@ -910,6 +985,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
       waits: NO_WAITS,
       endedAtMs: new Map(),
       used: new Set(),
+      speculating: new Map(),
       tally: structuredClone(EMPTY_TALLY),
     };
     active.set(uid, entry);
@@ -925,7 +1001,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
       },
     );
     console.log(
-      `[relay] live conversation started (${brief === null ? "no brief" : "with brief"})`,
+      `[relay] live conversation started (${brief === null ? "no brief" : "with brief"}${experiments.size === 0 ? "" : `; experiments ${[...experiments].join(", ")}`})`,
     );
     return entry;
   }

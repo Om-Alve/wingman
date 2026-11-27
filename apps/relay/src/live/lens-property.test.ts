@@ -1,5 +1,6 @@
 import type { ServerMessage } from "@backchannel/shared";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { EXPERIMENTS } from "../config";
 import type { CueAnswer, CueInput } from "../ports/cue";
 import type {
   DeciderInput,
@@ -14,7 +15,8 @@ import type { Outcome } from "./lens";
 import { createLiveService, type LiveService } from "./service";
 
 // Random interleavings of turns, decider answers, matches of prepared questions, cue-model answers,
-// taps, and time, run through the real service with stub ports and a fake clock. Once a sequence settles, every turn the lens
+// taps, and time, under a random subset of the coach's experiments, run through the real service
+// with stub ports and a fake clock. Once a sequence settles, every turn the lens
 // showed as waiting and every tap has exactly one outcome, and the message that ended it is the
 // one on the wire.
 
@@ -80,6 +82,9 @@ async function runSequence(seed: number): Promise<Run> {
   vi.useFakeTimers({ now: new Date("2026-11-27T10:00:00.000Z") });
   const rng = random(seed);
   const pick = <T>(items: readonly T[]): T => items[Math.floor(rng() * items.length)] as T;
+  // A stream of its own, so the switches leave each sequence's other draws as they were.
+  const draw = random(~seed);
+  const experiments = new Set(EXPERIMENTS.filter(() => draw() < 0.5));
   const withDecider = rng() < 0.75;
   const answers = Array.from({ length: Math.floor(rng() * 4) }, () => freshLine());
   const brief = {
@@ -94,7 +99,7 @@ async function runSequence(seed: number): Promise<Run> {
   const cueCalls: Array<Pending<CueInput, CueAnswer>> = [];
   const callOfCue = new Map<string, CueInput>();
   const log: string[] = [
-    `decider ${withDecider ? "on" : "off"}, prepared answers ${JSON.stringify(answers)}`,
+    `decider ${withDecider ? "on" : "off"}, experiments ${[...experiments].join(", ") || "none"}, prepared answers ${JSON.stringify(answers)}`,
   ];
   let segment: (segment: LiveSegment) => void = () => undefined;
 
@@ -112,7 +117,7 @@ async function runSequence(seed: number): Promise<Run> {
       cue: (input) =>
         new Promise((resolve, reject) => {
           log.push(
-            `  ${input.trigger} call starts about "${input.turns.at(-1)?.text ?? "nothing"}"`,
+            `  ${input.speculative === true ? "speculative " : ""}${input.trigger} call starts about "${input.turns.at(-1)?.text ?? "nothing"}"`,
           );
           cueCalls.push({ input, resolve, reject: () => reject(new Error("cue model down")) });
         }),
@@ -138,7 +143,13 @@ async function runSequence(seed: number): Promise<Run> {
     wearerName: () => "Om Alve",
     newId: () => `id-${seen.length}-${rng().toString(36).slice(2, 7)}`,
     nowMs: () => Date.now(),
-    config: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
+    config: {
+      resumeGraceMs: 120_000,
+      maxMinutes: 30,
+      cueDebounceMs: 250,
+      cueMinGapMs: 4_000,
+      ...(experiments.size === 0 ? {} : { experiments }),
+    },
     onOutcome: (outcome) => seen.push({ type: "outcome", outcome }),
     onDropped: ({ draft }) => {
       if (answers.includes(draft.text)) prepared.push("dropped");

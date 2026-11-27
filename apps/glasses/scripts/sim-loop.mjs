@@ -73,6 +73,9 @@ const PREPARED_SENT =
 // A prepared answer needs no model call, so it should follow the turn's decided line at once.
 const PREPARED_MS = 1000;
 const DECIDER_ON = /^\[relay\] decider: on \((.+)\)$/;
+// The live coach's experiments for this walk, from the environment, never from the .env file:
+// COACH_EXPERIMENTS=speculate pnpm sim:loop
+const EXPERIMENTS = process.env.COACH_EXPERIMENTS ?? "";
 // The lens gives up on a turn after 6 s. A turn that ends any other way was answered.
 const ANALYZING_TIMEOUT_MS = 6000;
 const RELAY_ROLES = /audio roles (self \d+, other \d+, unknown \d+)$/;
@@ -503,9 +506,15 @@ try {
     databasePath: path.join(dataDir, "relay.db"),
     logName: RELAY_LOG,
     adapters: "env",
-    env: { DEEPGRAM_API_KEY: "", NOTION_TEST_PREFIX: PREFIX, DEMO_MEETING: "" },
+    env: {
+      DEEPGRAM_API_KEY: "",
+      NOTION_TEST_PREFIX: PREFIX,
+      DEMO_MEETING: "",
+      COACH_EXPERIMENTS: EXPERIMENTS,
+    },
   });
   for (const line of relay.startup) console.log(line);
+  console.log(`coach experiments: ${EXPERIMENTS === "" ? "none" : EXPERIMENTS}`);
   const health = /** @type {{ adapters?: Record<string, string> }} */ (
     await getJson(`${relay.base}/health`)
   );

@@ -412,6 +412,20 @@ describe("cue prompt", () => {
     ]);
   });
 
+  test("a line written while the turn is decided is the write-only request with no kind", () => {
+    const input: CueInput = {
+      ...INPUT,
+      turns: [said("them", 1, "Why hire a student?")],
+      trigger: "them_spoke",
+      speculative: true,
+    };
+    expect(cueSystem(input)).toBe(CUE_WRITE_SYSTEM);
+    expect(cueUserMessage(input).split("\n").slice(0, 2)).toEqual([
+      "Goal: an internship",
+      "Now: The other person just finished speaking. Write the line the wearer needs now.",
+    ]);
+  });
+
   test("the profile is cut to 1,500 characters", () => {
     const message = cueUserMessage({
       ...INPUT,

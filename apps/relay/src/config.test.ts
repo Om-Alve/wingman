@@ -513,6 +513,35 @@ describe("parseConfig live conversation limits", () => {
   });
 });
 
+describe("parseConfig COACH_EXPERIMENTS", () => {
+  test.each([[{}], [{ COACH_EXPERIMENTS: "" }], [{ COACH_EXPERIMENTS: " , " }]])(
+    "%j turns no experiment on",
+    (env) => {
+      const parsed = parseConfig(env);
+      expect(parsed.ok && parsed.config.live).toEqual({
+        resumeGraceMs: 120_000,
+        maxMinutes: 30,
+        cueDebounceMs: 250,
+        cueMinGapMs: 4_000,
+      });
+    },
+  );
+
+  test("reads one", () => {
+    const parsed = parseConfig({ COACH_EXPERIMENTS: "speculate" });
+    expect(parsed.ok && parsed.config.live.experiments).toEqual(new Set(["speculate"]));
+  });
+
+  test("rejects a name it does not know", () => {
+    expect(parseConfig({ COACH_EXPERIMENTS: "speculate,faster" })).toEqual({
+      ok: false,
+      problems: [
+        "COACH_EXPERIMENTS must name only speculate, separated by commas; unknown: faster",
+      ],
+    });
+  });
+});
+
 describe("parseConfig DEMO_MEETING", () => {
   test.each([
     [{}, false],

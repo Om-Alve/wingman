@@ -31,11 +31,22 @@ export type NotionConfig = {
   testPrefix: string | null;
 };
 
+// Candidate changes to the live coach, each off unless COACH_EXPERIMENTS names it, so the gym
+// can score each alone and together.
+export const EXPERIMENTS = ["speculate"] as const;
+
+export type Experiment = (typeof EXPERIMENTS)[number];
+
+const isExperiment = (name: string): name is Experiment =>
+  (EXPERIMENTS as readonly string[]).includes(name);
+
+// experiments is absent when none is on.
 export type LiveConfig = {
   resumeGraceMs: number;
   maxMinutes: number;
   cueDebounceMs: number;
   cueMinGapMs: number;
+  experiments?: ReadonlySet<Experiment>;
 };
 
 export type DecisionConfig = { baseUrl: string; apiKey: string; model: string };
@@ -238,6 +249,22 @@ const EnvSchema = z
       .int({ error: "must be an integer" })
       .min(0, { error: "must be zero or a positive number of milliseconds" })
       .default(4_000),
+    COACH_EXPERIMENTS: z
+      .string()
+      .transform((list, ctx) => {
+        const names = list
+          .split(",")
+          .map((name) => name.trim())
+          .filter((name) => name !== "");
+        const unknown = names.filter((name) => !isExperiment(name));
+        if (unknown.length === 0) return new Set(names.filter(isExperiment));
+        ctx.addIssue({
+          code: "custom",
+          message: `must name only ${EXPERIMENTS.join(", ")}, separated by commas; unknown: ${unknown.join(", ")}`,
+        });
+        return z.NEVER;
+      })
+      .optional(),
     DEMO_MEETING: z
       .enum(["1", "0", "true", "false"], { error: "must be 1, 0, true, or false" })
       .default("false")
@@ -357,6 +384,7 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     LIVE_MAX_MINUTES: unlessBlank(env.LIVE_MAX_MINUTES),
     CUE_DEBOUNCE_MS: unlessBlank(env.CUE_DEBOUNCE_MS),
     CUE_MIN_GAP_MS: unlessBlank(env.CUE_MIN_GAP_MS),
+    COACH_EXPERIMENTS: unlessBlank(env.COACH_EXPERIMENTS),
     DEMO_MEETING: unlessBlank(env.DEMO_MEETING),
     LLM_BRIEF_PROVIDER: unlessBlank(env.LLM_BRIEF_PROVIDER),
     LLM_BRIEF_MODEL: unlessBlank(env.LLM_BRIEF_MODEL),
@@ -385,6 +413,7 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     NOTION_TOKEN: notionToken,
     NOTION_PROFILE_PAGE_ID: profilePageId,
     X_BEARER_TOKEN: xToken,
+    COACH_EXPERIMENTS: experiments,
   } = parsed.data;
   return {
     ok: true,
@@ -441,6 +470,7 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
         maxMinutes: parsed.data.LIVE_MAX_MINUTES,
         cueDebounceMs: parsed.data.CUE_DEBOUNCE_MS,
         cueMinGapMs: parsed.data.CUE_MIN_GAP_MS,
+        ...(experiments === undefined || experiments.size === 0 ? {} : { experiments }),
       },
       demoMeeting: parsed.data.DEMO_MEETING,
       briefWriter:

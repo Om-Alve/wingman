@@ -1,0 +1,281 @@
+import type { Brief, ServerMessage } from "@backchannel/shared";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { Experiment } from "../config";
+import type { CueDraft, CueInput } from "../ports/cue";
+import type { DeciderInput, MatchInput, QuestionMatch, TurnDecision } from "../ports/decider";
+import type { LiveSegment } from "../ports/stt";
+import { TIM_BRIEF } from "../testing";
+import { createLiveService, type Dropped, type LiveService } from "./service";
+
+const WEARER = { name: "Om Alve", summary: "Builds StudyLoop in Swift." };
+const SCALE = "Have you ever shipped anything at scale?";
+const SCALE_ANSWER = "StudyLoop has 1,200 weekly users on the App Store.";
+const ANSWERED: Brief = { ...TIM_BRIEF, ifAsked: [{ question: SCALE, answer: SCALE_ANSWER }] };
+
+type Pending<Input, Answer> = { input: Input; answer(answer: Answer): Promise<void> };
+
+let segment: (segment: LiveSegment) => void;
+let live: LiveService;
+let sent: ServerMessage[];
+let cueCalls: Array<Pending<CueInput, CueDraft | null>>;
+let decisions: Array<Pending<DeciderInput, TurnDecision | null>>;
+let matches: Array<Pending<MatchInput, QuestionMatch | null>>;
+let dropped: Dropped[];
+let logged: string[];
+
+function pending<Input, Answer, Result>(
+  list: Array<Pending<Input, Answer>>,
+  input: Input,
+  toResult: (answer: Answer) => Result,
+): Promise<Result> {
+  return new Promise((resolve) => {
+    list.push({
+      input,
+      answer: async (answer) => {
+        resolve(toResult(answer));
+        await vi.advanceTimersByTimeAsync(0);
+      },
+    });
+  });
+}
+
+// A live service with a decider and the given experiments on, started on the brief.
+async function start(on: Experiment[], brief: Brief = TIM_BRIEF): Promise<void> {
+  let nextId = 0;
+  live = createLiveService({
+    stt: {
+      open: () => {
+        throw new Error("command mode is not used by live conversations");
+      },
+      openLive({ onSegment }) {
+        segment = onSegment;
+        return { write: () => undefined, close: async () => undefined };
+      },
+    },
+    llm: { cue: (input) => pending(cueCalls, input, (cue) => ({ who: "them", cue })) },
+    decider: {
+      decide: (input) => pending(decisions, input, (answer) => answer),
+      match: (input) => pending(matches, input, (answer) => answer),
+      warm: () => undefined,
+    },
+    profile: { wearerProfile: async () => WEARER },
+    briefs: { get: (_uid, briefId) => (briefId === brief.id ? brief : null) },
+    contacts: { listAll: () => [] },
+    wearerName: () => "Om Alve",
+    newId: () => `id-${++nextId}`,
+    nowMs: () => Date.now(),
+    config: {
+      resumeGraceMs: 120_000,
+      maxMinutes: 30,
+      cueDebounceMs: 250,
+      cueMinGapMs: 4_000,
+      ...(on.length === 0 ? {} : { experiments: new Set(on) }),
+    },
+    onDropped: (cue) => dropped.push(cue),
+  });
+  live.start("u1", brief.id, { send: (message) => sent.push(message) });
+  await vi.advanceTimersByTimeAsync(0);
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: new Date("2026-11-27T10:00:00.000Z") });
+  logged = [];
+  vi.spyOn(console, "log").mockImplementation((line: unknown) => {
+    logged.push(String(line));
+  });
+  sent = [];
+  cueCalls = [];
+  decisions = [];
+  matches = [];
+  dropped = [];
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+const say = (voice: number, text: string) =>
+  segment({ speaker: voice, text, final: true, turnEnd: true });
+
+const decided = (overrides: Partial<TurnDecision>): TurnDecision => ({
+  speaker: "them",
+  speakerProbability: 0.97,
+  kind: "question",
+  needsLine: 0.9,
+  turnedAgainst: 0.1,
+  askMade: 0.9,
+  ...overrides,
+});
+
+// Decided lines, cues, and no_cue as the lens receives them, in order.
+const told = () =>
+  sent.flatMap((message) => {
+    if (message.type === "heard") return message.speaker === "unknown" ? [] : [message.speaker];
+    if (message.type === "cue") return [`cue ${message.cue.kind} ${message.cue.text}`];
+    return message.type === "no_cue" ? ["no_cue"] : [];
+  });
+
+const endLine = () => logged.find((line) => line.includes("conversation ended")) ?? "";
+
+const QUESTION = "Why should we take a student who has never shipped at scale?";
+const DRAFT: CueDraft = { kind: "say", text: "StudyLoop has 1,200 weekly users." };
+
+describe("speculate", () => {
+  test("off: the cue model is asked only once the decider has answered", async () => {
+    await start([]);
+    say(1, QUESTION);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(cueCalls).toEqual([]);
+    await decisions[0]?.answer(decided({}));
+    expect(cueCalls.map(({ input }) => [input.kind, input.speculative])).toEqual([
+      ["question", undefined],
+    ]);
+  });
+
+  test("on: a turn's end starts the write at once, beside the decision, without a kind", async () => {
+    await start(["speculate"]);
+    say(1, QUESTION);
+    expect(decisions).toHaveLength(1);
+    expect(cueCalls.map(({ input }) => input)).toEqual([
+      {
+        goal: "an internship",
+        wearer: WEARER,
+        brief: TIM_BRIEF,
+        turns: [{ speaker: "them", text: QUESTION, voice: 1 }],
+        cues: [],
+        avoid: [],
+        voiceSays: null,
+        trigger: "them_spoke",
+        speculative: true,
+      },
+    ]);
+  });
+
+  test("on: a turn a code rule gave to the wearer starts no write", async () => {
+    await start(["speculate"]);
+    say(0, TIM_BRIEF.opener);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(cueCalls).toEqual([]);
+  });
+
+  test("plan line keeps a draft that is already written: it is sent when the decision arrives", async () => {
+    await start(["speculate"]);
+    say(1, QUESTION);
+    await cueCalls[0]?.answer(DRAFT);
+    expect(told()).toEqual([]);
+    await decisions[0]?.answer(decided({}));
+    expect(told()).toEqual(["them", `cue say ${DRAFT.text}`]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(cueCalls).toHaveLength(1);
+  });
+
+  test("plan line waits for a draft still being written", async () => {
+    await start(["speculate"]);
+    say(1, QUESTION);
+    await decisions[0]?.answer(decided({}));
+    expect(told()).toEqual(["them"]);
+    expect(cueCalls).toHaveLength(1);
+    await cueCalls[0]?.answer(DRAFT);
+    expect(told()).toEqual(["them", `cue say ${DRAFT.text}`]);
+  });
+
+  test("plan line keeps a recovery's flag on the kept draft", async () => {
+    await start(["speculate"]);
+    say(1, QUESTION);
+    await cueCalls[0]?.answer(DRAFT);
+    await decisions[0]?.answer(decided({ kind: "objection", turnedAgainst: 0.8 }));
+    expect(sent.filter((message) => message.type === "cue")).toEqual([
+      { type: "cue", cue: { id: "id-2", kind: "say", text: DRAFT.text, risk: true } },
+    ]);
+  });
+
+  test("plan prepared sends the prepared answer and discards the draft", async () => {
+    await start(["speculate"], ANSWERED);
+    say(1, SCALE);
+    await decisions[0]?.answer(decided({}));
+    await matches[0]?.answer({ probabilities: [0.95] });
+    await cueCalls[0]?.answer(DRAFT);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(told()).toEqual(["them", `cue say ${SCALE_ANSWER}`]);
+    expect(cueCalls).toHaveLength(1);
+  });
+
+  test.each<[string, Partial<TurnDecision>, string[]]>([
+    ["wearer", { speaker: "me" }, ["me"]],
+    ["quiet", { kind: "statement", needsLine: 0.2 }, ["them", "no_cue"]],
+    ["quiet_unsure", { speakerProbability: 0.7, needsLine: 0.2 }, ["no_cue"]],
+  ])("plan %s discards the draft, which is never sent", async (_plan, decision, lens) => {
+    await start(["speculate"]);
+    say(1, QUESTION);
+    await decisions[0]?.answer(decided(decision));
+    await cueCalls[0]?.answer(DRAFT);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(told()).toEqual(lens);
+    expect(cueCalls).toHaveLength(1);
+  });
+
+  test("plan ask discards the draft and writes the ask as before", async () => {
+    await start(["speculate"]);
+    say(1, "Good luck with it, I have to go.");
+    await cueCalls[0]?.answer(DRAFT);
+    await decisions[0]?.answer(decided({ kind: "closing", needsLine: 0.2, askMade: 0.1 }));
+    expect(cueCalls.map(({ input }) => [input.kind, input.askNow, input.speculative])).toEqual([
+      [undefined, undefined, true],
+      ["closing", true, undefined],
+    ]);
+    await cueCalls[1]?.answer({ kind: "say", text: "Could I apply for the internship?" });
+    expect(told()).toEqual(["them", "cue say Could I apply for the internship?"]);
+  });
+
+  test("plan fallback discards the draft and asks the combined call as before", async () => {
+    await start(["speculate"]);
+    say(1, QUESTION);
+    await decisions[0]?.answer(decided({ speakerProbability: 0.7 }));
+    await cueCalls[0]?.answer(DRAFT);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(
+      cueCalls.map(({ input }) => [input.kind, input.speculative, input.turns.at(-1)]),
+    ).toEqual([
+      [undefined, true, { speaker: "them", text: QUESTION, voice: 1 }],
+      [undefined, undefined, { speaker: "unknown", text: QUESTION, voice: 1 }],
+    ]);
+    await cueCalls[1]?.answer({ kind: "say", text: "I ship every week." });
+    expect(told()).toEqual(["them", "cue say I ship every week."]);
+  });
+
+  test("a discarded draft never counts as a line a later cue repeats", async () => {
+    await start(["speculate"]);
+    say(1, "We build developer tools for students.");
+    await cueCalls[0]?.answer(DRAFT);
+    await decisions[0]?.answer(decided({ kind: "statement", needsLine: 0.2 }));
+    say(1, QUESTION);
+    await decisions[1]?.answer(decided({}));
+    await cueCalls[1]?.answer(DRAFT);
+    expect(told()).toEqual(["them", "no_cue", "them", `cue say ${DRAFT.text}`]);
+    expect(dropped).toEqual([]);
+  });
+
+  test("the end line counts writes started, kept, and discarded, the last including any unused", async () => {
+    await start(["speculate"]);
+    say(1, QUESTION);
+    await decisions[0]?.answer(decided({}));
+    await cueCalls[0]?.answer(DRAFT);
+    say(1, "We build developer tools for students.");
+    await decisions[1]?.answer(decided({ kind: "statement", needsLine: 0.2 }));
+    say(1, "And what else?");
+    live.stop("u1");
+    expect(endLine()).toMatch(/; speculative writes started 3, kept 1, discarded 2$/);
+    expect(logged).toContain(
+      "[relay] live conversation started (with brief; experiments speculate)",
+    );
+  });
+
+  test("off: the end line says nothing of experiments", async () => {
+    await start([]);
+    say(1, QUESTION);
+    live.stop("u1");
+    expect(endLine()).not.toContain("speculative");
+    expect(logged).toContain("[relay] live conversation started (with brief)");
+  });
+});

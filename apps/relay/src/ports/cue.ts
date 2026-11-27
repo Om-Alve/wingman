@@ -30,6 +30,9 @@ export type CueInput = {
   kind?: TurnKind;
   // Set when they are closing and the wearer has not made the ask, so the line makes it.
   askNow?: true;
+  // Set when the line is written while the decider still decides the newest turn, under the
+  // speculate experiment. The model only writes the line, as with a kind, without knowing it.
+  speculative?: true;
 };
 
 // The model's reading of who spoke the newest turn.
@@ -115,16 +118,20 @@ const KIND_LINES: Record<TurnKind, string> = {
   closing: "The other person is wrapping up. Help the wearer secure the next step.",
 };
 
+const SPECULATIVE_LINE =
+  "The other person just finished speaking. Write the line the wearer needs now.";
+
 const ASK_NOW_LINE =
   "The other person is wrapping up, and the wearer has not made the ask yet. Write one SAY, a single sentence that makes the ask now, in words the wearer has not used.";
 
 function nowLine(input: CueInput): string {
   if (input.askNow === true) return ASK_NOW_LINE;
-  return input.kind === undefined ? TRIGGER_LINES[input.trigger] : KIND_LINES[input.kind];
+  if (input.kind !== undefined) return KIND_LINES[input.kind];
+  return input.speculative === true ? SPECULATIVE_LINE : TRIGGER_LINES[input.trigger];
 }
 
 export function cueSystem(input: CueInput): string {
-  return input.kind === undefined ? CUE_SYSTEM : CUE_WRITE_SYSTEM;
+  return input.kind === undefined && input.speculative !== true ? CUE_SYSTEM : CUE_WRITE_SYSTEM;
 }
 
 function list(title: string, lines: readonly string[]): string[] {
