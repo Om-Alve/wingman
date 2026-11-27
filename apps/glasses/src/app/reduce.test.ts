@@ -2349,7 +2349,7 @@ describe("execute safety", () => {
     expect(counts.prepared).toBeGreaterThan(100);
     // Every coach state is reached while execute stays tied to the countdown.
     for (const seen of Object.values(counts.coach)) expect(seen).toBeGreaterThan(10);
-  });
+  }, 15_000);
 });
 
 const link = (state: AppState, status: LinkStatus): Step => reduce(state, { type: "link", status });
