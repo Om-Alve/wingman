@@ -336,14 +336,39 @@ function coachTitle(screen: LiveScreen, coach: Coach): string {
   }
 }
 
-// The newest words stay in view, so a long turn loses its start.
-function hearingBar(screen: LiveScreen, nowMs: number): string {
+// The other person's line the card already shows: the turn being thought about, or the line a
+// suggestion answers.
+function cardLine(coach: Coach): string | null {
+  switch (coach.kind) {
+    case "analyzing":
+      return coach.about;
+    case "suggestion":
+    case "suggestion_earlier":
+    case "recover":
+      return coach.re;
+    case "listening":
+    case "used":
+      return null;
+  }
+}
+
+const normalised = (text: string): string =>
+  lensAscii(text)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+// The newest words stay in view, so a long turn loses its start. Words the card already shows
+// are not shown twice.
+function hearingBar(screen: LiveScreen, coach: Coach, nowMs: number): string {
   if (screen.phase === "starting") return "Starting...";
   if (screen.phase === "ending") return "Ending...";
   const words = hearing(screen.heard, nowMs);
-  return words === null
-    ? "Listening..."
-    : `${HEARING}${fitTail(words, LINE_CHARS - HEARING.length)}`;
+  const shown = cardLine(coach);
+  if (words === null || (shown !== null && normalised(shown) === normalised(words))) {
+    return "Listening...";
+  }
+  return `${HEARING}${fitTail(words, LINE_CHARS - HEARING.length)}`;
 }
 
 function coachCard(screen: LiveScreen, coach: Coach): string[] {
@@ -380,7 +405,7 @@ function reLine(coach: Coach): string {
 function coachBody(screen: LiveScreen, coach: Coach, nowMs: number): string[] {
   const card = coachCard(screen, coach);
   const slots = [
-    hearingBar(screen, nowMs),
+    hearingBar(screen, coach, nowMs),
     "",
     ...card,
     ...Array.from({ length: CARD_LINES - card.length }, () => ""),

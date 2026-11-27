@@ -63,6 +63,11 @@ const COACH_TITLE =
 const ANALYZING = "ANALYZING...";
 const HEARING = "Hearing: ";
 const ROLES_LINE = /^\[backchannel\] speaker roles (\{.*\})$/;
+const NO_CUE_LINE = "[backchannel] receive no_cue";
+const CUE_LINE = "[backchannel] receive cue";
+const DECIDER_ON = /^\[relay\] decider: on \((.+)\)$/;
+// The lens gives up on a turn after 6 s. A turn that ends any other way was answered.
+const ANALYZING_TIMEOUT_MS = 6000;
 const RELAY_ROLES = /audio roles (self \d+, other \d+, unknown \d+)$/;
 /** @type {Record<string, string>} */
 const OUTCOME_LABELS = {
@@ -461,6 +466,12 @@ try {
   } else {
     const base = relay.base;
     console.log(`relay ${base}, adapters ${JSON.stringify(modes)}`);
+    const deciderLine = relay.startup.find((line) => DECIDER_ON.test(line));
+    check(
+      "01 the relay decides each turn with the decision model",
+      deciderLine !== undefined,
+      relay.startup.find((line) => line.startsWith("[relay] decider:")) ?? "no decider line",
+    );
     const before = await post(`${base}/dev/notion/cleanup`);
     console.log(`cleanup before the walk removed ${JSON.stringify(before.removed)}`);
 
@@ -670,7 +681,8 @@ try {
     );
 
     // Cues over the conversation, each timed from the screen line where ANALYZING... began.
-    const liveLines = lensLines((await live.consolePage(started.id)).entries).filter(
+    const startedEntries = (await live.consolePage(started.id)).entries;
+    const liveLines = lensLines(startedEntries).filter(
       (line) => line.id < wrapping.id && line.kind === "live",
     );
     let analyzingSince = 0;
@@ -687,6 +699,43 @@ try {
       if (line.id === answered.id) continue;
       timed(`turn end to cue #${cueCount} (${line.title})`, line.ts - analyzingSince);
     }
+
+    // Every stretch of ANALYZING... ends with a cue, the wearer's own line, or a no_cue from the
+    // relay, never by the lens giving up. A stretch that ends on a no_cue is a quiet turn.
+    const noCues = startedEntries.filter(
+      (entry) => entry.message === NO_CUE_LINE && entry.id < wrapping.id,
+    );
+    const cuesIn = startedEntries.filter((entry) => entry.message === CUE_LINE);
+    // A quiet turn's stretch ends on a no_cue with no cue in it; the suggestion already on the
+    // lens, if any, stays.
+    /** @type {Array<{ from: Lens; to: Lens; noCue: ConsoleEntry | undefined }>} */
+    const stretches = [];
+    for (const [at, line] of liveLines.entries()) {
+      const before = liveLines[at - 1];
+      if (line.title !== ANALYZING && before?.title === ANALYZING) {
+        let from = at - 1;
+        while ((liveLines[from - 1]?.title ?? "") === ANALYZING) from--;
+        const start = liveLines[from] ?? line;
+        const within = (/** @type {ConsoleEntry} */ entry) =>
+          entry.id > start.id && entry.id < line.id;
+        stretches.push({
+          from: start,
+          to: line,
+          noCue: cuesIn.some(within) ? undefined : noCues.find(within),
+        });
+      }
+    }
+    const quiet = stretches.filter(({ noCue }) => noCue !== undefined);
+    for (const { from, to, noCue } of quiet) {
+      timed(`quiet turn: ANALYZING... to ${to.title}`, to.ts - from.ts);
+      if (noCue !== undefined) timed("  of which after the no_cue", to.ts - noCue.ts);
+    }
+    const timedOut = stretches.filter(({ from, to }) => to.ts - from.ts >= ANALYZING_TIMEOUT_MS);
+    check(
+      "06 every ANALYZING... ends with a cue, the wearer's line, or a no_cue, never by the lens's timeout",
+      stretches.length > 0 && timedOut.length === 0,
+      `${stretches.length} stretches, ${noCues.length} no_cue received, ${quiet.length} quiet; timed out: ${timedOut.map(({ from, to }) => `${to.ts - from.ts} ms about ${aboutText(from) ?? "a tap"}`).join(" | ") || "none"}`,
+    );
 
     const objectionAt = liveLines.findIndex((line) => mentions(line, OBJECTION));
     const objection = liveLines[objectionAt];
@@ -718,6 +767,8 @@ try {
     console.log(
       `speakerRole values the simulator sent: ${roles ?? "not logged"}; the relay counted ${relayRoles ?? "nothing"}\n`,
     );
+    const endLine = relayLog().find((line) => line.includes("live conversation ended"));
+    console.log(`The relay's end line: ${endLine ?? "none"}\n`);
     const modelCues = relayLog().filter((line) => MODEL_CUE.test(line));
     const cueFailures = relayLog().filter((line) => CUE_FAILED.test(line));
     check(

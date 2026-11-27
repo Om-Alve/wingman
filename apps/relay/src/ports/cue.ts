@@ -5,7 +5,9 @@ import type { WearerProfile } from "./research";
 
 export type CueTrigger = "them_spoke" | "requested";
 
-export type CueDraft = { kind: Cue["kind"]; text: string };
+// risk marks a line that recovers a conversation gone wrong. The decider sets it, never the
+// cue model.
+export type CueDraft = { kind: Cue["kind"]; text: string; risk?: true };
 
 // voice is the recogniser's voice id for the turn. Speaker stays unknown until the turn is
 // attributed, and the newest turn is the one the model is asked about.

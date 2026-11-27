@@ -39,6 +39,7 @@ const GOOD_ANSWER = {
       },
     },
     needs_line: { type: "noul", noul: 0.91 },
+    turned_against: { type: "noul", noul: 0.12 },
   },
   usage: { input_tokens: 412, output_tokens: 3 },
 };
@@ -65,7 +66,7 @@ afterEach(() => {
 });
 
 describe("Microsoft decider", () => {
-  test("posts the state and three questions to systemone with the api-key header", async () => {
+  test("posts the state and four questions to systemone with the api-key header", async () => {
     const { decider, calls } = deciderWith(async () => json(GOOD_ANSWER));
     await decider.decide(INPUT);
 
@@ -125,6 +126,16 @@ describe("Microsoft decider", () => {
               "Small talk, an easy question, logistics, agreement, or the end of the conversation",
           },
         },
+        turned_against: {
+          type: "noul",
+          instructions:
+            "Assume the other person said latest_turn. Has the conversation just turned against the wearer?",
+          criteria: {
+            true: "The other person dismisses the wearer, loses patience, or has caught the wearer's last answer as weak, vague, or wrong",
+            false:
+              "A friendly or neutral turn, a fair question, a first doubt about the idea, or a polite close",
+          },
+        },
       },
     });
   });
@@ -150,6 +161,7 @@ describe("Microsoft decider", () => {
       speakerProbability: 0.97,
       kind: "objection",
       needsLine: 0.91,
+      turnedAgainst: 0.12,
     });
   });
 

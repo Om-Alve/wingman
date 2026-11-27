@@ -1,6 +1,7 @@
 import type { Speaker } from "@backchannel/shared";
 import {
   DECIDER_NEED_MIN,
+  DECIDER_RISK_MIN,
   DECIDER_SPEAKER_MIN,
   type DeciderInput,
   type Side,
@@ -11,16 +12,17 @@ import type { Conversation } from "./conversation";
 
 // What the live coach does with a finished turn once the decider has answered: show it as the
 // wearer's, ask the cue model to write a line for the other person's turn, show theirs and stay
-// quiet, or fall back to the combined cue call that decides the speaker and may write a cue.
+// quiet, or fall back to the combined cue call that decides the speaker and may write a cue. A
+// line is a recovery when the conversation has just turned against the wearer.
 export type TurnPlan =
   | { type: "wearer" }
-  | { type: "line"; kind: TurnKind }
+  | { type: "line"; kind: TurnKind; risk: boolean }
   | { type: "quiet" }
   | { type: "fallback" };
 
 const forThem = (decision: TurnDecision): TurnPlan =>
   decision.needsLine >= DECIDER_NEED_MIN
-    ? { type: "line", kind: decision.kind }
+    ? { type: "line", kind: decision.kind, risk: decision.turnedAgainst >= DECIDER_RISK_MIN }
     : { type: "quiet" };
 
 // known is the side a code-decided rule or an earlier request already gave the turn. It wins

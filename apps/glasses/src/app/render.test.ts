@@ -586,10 +586,16 @@ describe("live", () => {
       ["Hearing: So what are you", "", ...ASK_LINES],
     ],
     [
-      "analyzing a turn that ended",
+      "analyzing a turn that ended, whose words the card shows, so the bar does not",
       liveOf({ heard: THEM, turn: pending(THEM_LINE) }),
       "ANALYZING...",
-      [`Hearing: ${THEM_LINE}`, "", "Thinking about:", THEM_LINE],
+      ["Listening...", "", "Thinking about:", THEM_LINE],
+    ],
+    [
+      "analyzing a turn while newer words arrive",
+      liveOf({ heard: { text: "And who pays", atMs: NOW_MS }, turn: pending(THEM_LINE) }),
+      "ANALYZING...",
+      ["Hearing: And who pays", "", "Thinking about:", THEM_LINE],
     ],
     [
       "analyzing a tap before anything was said",
@@ -707,6 +713,40 @@ describe("live", () => {
     ],
   ])("without a brief, %s", (_, screen, title, body) => {
     expect(lens(stateOn(screen))).toEqual({ title, body, hint: LIVE_HINT });
+  });
+
+  test.each<[string, LiveScreen, string]>([
+    [
+      "a suggestion whose Re: line is the heard words, in other case and punctuation",
+      liveOf({
+        cue: shown(SAY_CUE, NOW_MS, { re: THEM_LINE }),
+        heard: { text: "so, what are you building on the glasses", atMs: NOW_MS },
+      }),
+      "Listening...",
+    ],
+    [
+      "a recovery whose Re: line is the heard words",
+      liveOf({ cue: shown(RISK_CUE, NOW_MS, { re: THEM_LINE }), heard: THEM }),
+      "Listening...",
+    ],
+    [
+      "a suggestion whose Re: line is only the start of the heard words",
+      liveOf({
+        cue: shown(SAY_CUE, NOW_MS, { re: THEM_LINE }),
+        heard: { text: `${THEM_LINE} And who pays?`, atMs: NOW_MS },
+      }),
+      "Hearing: ...you building on the glasses? And who pays?",
+    ],
+    [
+      "the wearer saying the cue, which the card does not show as a line of theirs",
+      liveOf({
+        cue: shown(SAY_CUE, NOW_MS, { re: THEM_LINE }),
+        heard: { text: SAY_CUE.text, atMs: NOW_MS },
+      }),
+      `Hearing: ${SAY_CUE.text}`,
+    ],
+  ])("the bar with %s", (_, screen, bar) => {
+    expect(lens(stateOn(screen)).body?.[0]).toBe(bar);
   });
 
   test("a brief with no ask leaves the card empty while listening", () => {

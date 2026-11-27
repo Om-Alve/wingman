@@ -19,6 +19,7 @@ export type DecisionWording = {
   speaker: { instructions: string; options: SpeakerOption[] };
   kind: { instructions: string; options: KindOption[] };
   needsLine: { instructions: string; criteria: { true: string; false: string } | null };
+  turnedAgainst: { instructions: string; criteria: { true: string; false: string } | null };
 };
 
 // Tuned on the tuning half of evals/decider-turns.json with eval:decider, which keeps the
@@ -87,6 +88,15 @@ export const DECISION_WORDING: DecisionWording = {
       false: "Small talk, an easy question, logistics, agreement, or the end of the conversation",
     },
   },
+  turnedAgainst: {
+    instructions:
+      "Assume the other person said latest_turn. Has the conversation just turned against the wearer?",
+    criteria: {
+      true: "The other person dismisses the wearer, loses patience, or has caught the wearer's last answer as weak, vague, or wrong",
+      false:
+        "A friendly or neutral turn, a fair question, a first doubt about the idea, or a polite close",
+    },
+  },
 };
 
 export type MicrosoftDeciderOptions = {
@@ -130,7 +140,7 @@ const criteriaOf = (options: ReadonlyArray<{ name: string; description: string }
   Object.fromEntries(options.map((option) => [option.name, option.description]));
 
 export function decisionRequestBody(model: string, input: DeciderInput, wording: DecisionWording) {
-  const { speaker, kind, needsLine } = wording;
+  const { speaker, kind, needsLine, turnedAgainst } = wording;
   return {
     model,
     state: decisionState(input, wording),
@@ -146,6 +156,11 @@ export function decisionRequestBody(model: string, input: DeciderInput, wording:
         instructions: needsLine.instructions,
         ...(needsLine.criteria === null ? {} : { criteria: needsLine.criteria }),
       },
+      turned_against: {
+        type: "noul",
+        instructions: turnedAgainst.instructions,
+        ...(turnedAgainst.criteria === null ? {} : { criteria: turnedAgainst.criteria }),
+      },
     },
   };
 }
@@ -156,11 +171,14 @@ const ChoiceSchema = z.object({
   probabilities: z.record(z.string(), z.number().min(0).max(1)),
 });
 
+const NoulSchema = z.object({ type: z.literal("noul"), noul: z.number().min(0).max(1) });
+
 const ResponseSchema = z.object({
   answers: z.object({
     speaker: ChoiceSchema,
     kind: ChoiceSchema,
-    needs_line: z.object({ type: z.literal("noul"), noul: z.number().min(0).max(1) }),
+    needs_line: NoulSchema,
+    turned_against: NoulSchema,
   }),
 });
 
@@ -169,7 +187,7 @@ type Reading = { ok: true; decision: TurnDecision } | { ok: false; reason: strin
 export function readDecision(body: unknown, wording: DecisionWording): Reading {
   const parsed = ResponseSchema.safeParse(body);
   if (!parsed.success) return { ok: false, reason: "response failed the schema" };
-  const { speaker, kind, needs_line } = parsed.data.answers;
+  const { speaker, kind, needs_line, turned_against } = parsed.data.answers;
   const sideProbability = (side: Side) =>
     wording.speaker.options
       .filter((option) => option.side === side)
@@ -187,6 +205,7 @@ export function readDecision(body: unknown, wording: DecisionWording): Reading {
       speakerProbability: Math.max(me, them),
       kind: chosen.kind,
       needsLine: needs_line.noul,
+      turnedAgainst: turned_against.noul,
     },
   };
 }

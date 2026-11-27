@@ -439,7 +439,9 @@ function printCondition(condition, mode, result, scored) {
       `${String(row.index + 1).padStart(2)}  ${row.turn.who.padEnd(7)}  ${flag}${decided.padEnd(7)} ${String(condition.voice(row.turn, row.index)).padStart(5)}  ${row.text}${row.echoed ? "  (read from the cue)" : ""}`,
     );
     for (const cue of row.cues)
-      console.log(`${" ".repeat(32)}cue ${cue.kind.toUpperCase()}: ${cue.text}`);
+      console.log(
+        `${" ".repeat(32)}cue ${cue.risk === true ? "RECOVER " : ""}${cue.kind.toUpperCase()}: ${cue.text}`,
+      );
   }
   if (result.merged)
     console.log(`   note: the relay kept ${result.decided.length} turns, not ${SCRIPT.length}`);

@@ -258,8 +258,8 @@ try {
   );
   await live.screenshot("live-02-analyzing.png");
   check(
-    "02 ANALYZING... with Thinking about: the question once it ends",
-    thinking.body[0] === `Hearing: ${QUESTION}`,
+    "02 ANALYZING... with Thinking about: the question once it ends, and the bar does not repeat it",
+    thinking.body[0] === "Listening...",
     describeLens(thinking),
   );
   const suggested = await waitForLens(

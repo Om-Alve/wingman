@@ -121,6 +121,8 @@ type Entry = {
   deciding: Set<number>;
   guesses: Map<number, Side>;
   kinds: Map<number, TurnKind>;
+  // Turns of theirs whose line is a recovery.
+  recover: Set<number>;
   tally: Tally;
 };
 
@@ -134,6 +136,7 @@ type Tally = {
   dropped: { cue: number; said: number; stale: number; not_them: number };
   retried: number;
   planned: Record<TurnPlan["type"], number>;
+  recover: number;
   undecided: number;
 };
 
@@ -145,12 +148,13 @@ const EMPTY_TALLY: Tally = {
   dropped: { cue: 0, said: 0, stale: 0, not_them: 0 },
   retried: 0,
   planned: { wearer: 0, line: 0, quiet: 0, fallback: 0 },
+  recover: 0,
   undecided: 0,
 };
 
-function describeDecider({ decidedBy, planned, undecided }: Tally): string {
+function describeDecider({ decidedBy, planned, recover, undecided }: Tally): string {
   return [
-    `; decider: wearer ${planned.wearer}, line ${planned.line}, quiet ${planned.quiet}, fallback ${planned.fallback}`,
+    `; decider: wearer ${planned.wearer}, line ${planned.line} (recover ${recover}), quiet ${planned.quiet}, fallback ${planned.fallback}`,
     `(no decision ${undecided}); turns decided by the decider ${decidedBy.decider}, by order at the end ${decidedBy.order}`,
   ].join(" ");
 }
@@ -183,7 +187,7 @@ function describeDecision(
   const read =
     decision === null
       ? "no decision"
-      : `${decision.speaker} ${decision.speakerProbability.toFixed(2)}, ${decision.kind}, need ${decision.needsLine.toFixed(2)}`;
+      : `${decision.speaker} ${decision.speakerProbability.toFixed(2)}, ${decision.kind}, need ${decision.needsLine.toFixed(2)}, against ${decision.turnedAgainst.toFixed(2)}`;
   return `[relay] live decider ${read}, voice ${voice ?? "unsure"}: ${plan.type} in ${ms} ms`;
 }
 
@@ -354,6 +358,10 @@ export function createLiveService(deps: LiveDeps): LiveService {
         noCue(entry, false);
         return;
       case "line":
+        if (plan.risk) {
+          entry.recover.add(index);
+          entry.tally.recover += 1;
+        }
         settle(entry, index, { speaker: "them", by: "decider" }, true);
         entry.themVersion++;
         dispatch(entry, { type: "trigger", trigger: "them_spoke" });
@@ -537,8 +545,10 @@ export function createLiveService(deps: LiveDeps): LiveService {
         const draft = usableDraft(entry, trigger, target, answer);
         const nothing = dispatch(entry, { type: "finished", draft });
         askAboutNewest(entry);
-        // The decided wearer's line already ended the wait on the lens.
-        const wearers = target !== null && conversation.turns[target]?.speaker === "me";
+        // The lens waits on the newest finished turn, and a decided wearer's line already ended
+        // that wait. A newer turn of theirs that waited on this run is told now.
+        const newest = conversation.turns[endedTurns(conversation) - 1];
+        const wearers = newest?.speaker === "me";
         if (nothing !== null && (nothing.requested || !wearers)) noCue(entry, nothing.requested);
       });
   }
@@ -573,13 +583,19 @@ export function createLiveService(deps: LiveDeps): LiveService {
       return null;
     }
     const theirs = target !== null && entry.conversation.turns[target]?.speaker === "them";
-    if (trigger === "requested" || theirs) return draft;
+    const recover = target !== null && entry.recover.has(target);
+    if (trigger === "requested" || theirs) return recover ? { ...draft, risk: true } : draft;
     drop(entry, { reason: "not_them", draft });
     return null;
   }
 
   function sendCue(entry: Entry, draft: CueDraft): void {
-    const cue = { id: deps.newId(), kind: draft.kind, text: draft.text };
+    const cue = {
+      id: deps.newId(),
+      kind: draft.kind,
+      text: draft.text,
+      ...(draft.risk === true ? { risk: true } : {}),
+    };
     entry.conversation.cues.push({ cue, atMs: deps.nowMs() });
     entry.tally.sent += 1;
     entry.sink?.send({ type: "cue", cue });
@@ -691,6 +707,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
       deciding: new Set(),
       guesses: new Map(),
       kinds: new Map(),
+      recover: new Set(),
       tally: structuredClone(EMPTY_TALLY),
     };
     active.set(uid, entry);

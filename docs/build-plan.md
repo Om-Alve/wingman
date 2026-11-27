@@ -150,7 +150,8 @@ In every run the second brief, for a different person and goal, quoted a lesson 
 | Never run against the real service | The Telegram bot and Mini App, the X API. |
 | Never run on hardware | Everything. Badge scanning, real tap events, glyph coverage, and the speaker tag need a phone and glasses. |
 | Not built | The Gmail follow-up draft and the calendar hold in the debrief. |
-| D1 | Built, not yet on `main`. With `DECISION_*` set and a live cue model, `Microsoft-Decision-1.1` decides each finished turn before the cue model writes. Never run with real speech or on hardware. |
+| D1 | On `main`. With `DECISION_*` set and a live cue model, `Microsoft-Decision-1.1` decides each finished turn before the cue model writes. Never run with real speech or on hardware. |
+| D2 | Built, not yet on `main`. A voice id the coach trusts overrules the decider's speaker. The relay sends `no_cue` when a turn or a tap gets nothing, and the lens leaves `ANALYZING...` at once. A line on a turn that has gone against the wearer shows as `RECOVER - SAY THIS`. `sim:loop` passes every check but one: the objection's cue is dropped as a repeat of the wearer's own words in most runs. |
 
 Measured on Nov 27 in unit D1. The decision model reads a finished turn and answers who spoke it, what kind of turn it is, and the probability that the wearer needs a line. `eval:decider` scores it on 96 simulated gym conversations with the gym judge's labels, split by scenario into a tuning half and a holdout half. A fragment is one piece of a turn as the gym's recogniser cut it, with its recognition errors. The coach acts on a decision when its speaker probability is at least 0.9, and writes a line when the need is at least 0.6.
 
@@ -173,6 +174,37 @@ Measured on Nov 27 in unit D1. The decision model reads a finished turn and answ
 | End of a turn to its cue, median | 1.8 to 2.1 s | 1.6 to 2.3 s |
 
 A cold connection to the decision model took 2.2 s, past the 1.2 s timeout, and a kept one was still fast after two idle minutes, so the relay opens it when a conversation starts. The conversations are written by a model, alternate strictly, and have one judge, so real speech will score lower.
+
+Measured on Nov 27 in unit D2. The decision request gained a fourth question: the probability that the conversation has just turned against the wearer. Adding it left the other three answers unchanged on the holdout half, unit for unit.
+
+| Holdout half, before and after the fourth question | Whole turns (492) | Fragments (1,105) |
+| --- | --- | --- |
+| Speaker accuracy | 98.2%, 98.2% | 91.9%, 91.9% |
+| Need a line at 0.6: recall, false alarms | 86.9% and 16.7%, the same after | 94.3% and 39.3%, the same after |
+| Kind agrees with the judge | 66.4%, 66.4% | 44.4%, 44.4% |
+| Latency, median | 350 ms, 347 ms | 348 ms, 351 ms |
+
+The judge did not label recovery moments, so the threshold was set by reading turns. On the tuning half, of the 30 turns of theirs read by hand, the 9 at or above 0.5 held 1 that a person would not call a moment to recover, and the 2 at or above 0.8 held none. Many real moments scored 0.3 to 0.4, so the flag misses more than it catches. The relay flags a line as a recovery at 0.5. On the holdout half that flags 14 of 159 lines on whole turns, and 2 of the 14 read as false alarms.
+
+`eval:attribution`, two runs after D2, the cue model writing every line:
+
+| Per conversation of 14 turns | Without the decider | With the decider |
+| --- | --- | --- |
+| Turns attributed correctly | 13 to 14 | 14 |
+| Cues on the wearer's turns, repeats shown | 0, 0 | 0, 0 |
+| Cue model calls | 10 to 11 | 7 to 8 |
+| Cues dropped before the lens | 3 to 6 | 1 to 4 |
+| End of a turn to its cue, median | 1.5 to 1.8 s | 1.8 to 2.6 s |
+
+`sim:loop` with the decider on, three runs in a row on the final code:
+
+| Step | Result |
+| --- | --- |
+| End of a turn on the lens to its cue | 2.4 to 3.2 s |
+| A quiet turn: `ANALYZING...` until the lens leaves it | 1.3 to 3.0 s, 1 to 2 ms after `no_cue` arrives |
+| A stretch of `ANALYZING...` ended by the lens's 6 s timeout | None |
+| Notion transcript matches the script | 3 of 3 |
+| The objection gets a cue before the other person speaks again | 0 of 3. In-process replays show the drafted answer shares 58 to 69% of its words with the wearer's line "Three teams at TurboML run it in CI", so the repeat rule drops it. Two earlier runs that day passed with `RECOVER - SAY THIS`. |
 
 Measured on Nov 26 after unit P1, which changed how cues are scheduled and how the debrief is laid out.
 

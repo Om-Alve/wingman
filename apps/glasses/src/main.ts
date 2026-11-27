@@ -246,6 +246,7 @@ async function main(): Promise<void> {
       },
     });
     link.onMessage((message) => {
+      console.log(`[backchannel] receive ${message.type}`);
       if (message.type === "snapshot") void saveRadar(store, message.radar);
       dispatch({ type: "server", message });
     });

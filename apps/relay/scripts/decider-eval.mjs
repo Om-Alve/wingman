@@ -5,7 +5,7 @@
 //
 //   eval:decider -- [--set tuning|holdout] [--adapter microsoft|fake] [--wording <name>]
 //                   [--mode turns|fragments|both] [--limit <conversations>] [--concurrency <n>]
-//                   [--disagreements <n>] [--out <file>]
+//                   [--disagreements <n>] [--risky <n>] [--out <file>]
 //   eval:decider -- --build <gym directory> <run> <run>
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -14,6 +14,7 @@ import { parseConfig, RELAY_DIR } from "../src/config.ts";
 import {
   createFakeDecider,
   DECIDER_NEED_MIN,
+  DECIDER_RISK_MIN,
   DECIDER_SPEAKER_MIN,
   TURN_KINDS,
 } from "../src/ports/decider.ts";
@@ -30,6 +31,15 @@ const BANDS = [
 ];
 const SPEAKER_MINS = [0.8, 0.85, 0.9, 0.95, 0.97];
 const NEED_MINS = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8];
+const RISK_BANDS = [
+  [0, 0.2],
+  [0.2, 0.5],
+  [0.5, 0.7],
+  [0.7, 0.8],
+  [0.8, 0.9],
+  [0.9, 1.01],
+];
+const RISK_MINS = [0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95];
 const JUDGE_KINDS = {
   question_to_wearer: "question",
   objection: "objection",
@@ -165,6 +175,25 @@ const PROBE = {
       "Assume the other person said latest_turn. Does the wearer now need help with what to say next (a question to answer, an objection to handle, or an opening to make their ask)?",
     criteria: null,
   },
+  // Added after the other three questions were tuned. They are answered independently.
+  turnedAgainst: DECISION_WORDING.turnedAgainst,
+};
+
+// Wordings tried for the recover question, on the tuning half.
+const AGAINST_BARE = {
+  instructions:
+    "Assume the other person said latest_turn. Has the conversation just turned against the wearer: is the other person dismissing them, losing patience, or treating the wearer's last answer as weak or wrong?",
+  criteria: null,
+};
+
+const AGAINST_REACTION = {
+  instructions:
+    "Is latest_turn the other person reacting badly to what the wearer just said: brushing it off, losing patience, or pointing out that it was weak, vague, unsupported, or wrong?",
+  criteria: {
+    true: "The wearer is losing the other person and must win them back now",
+    false:
+      "The other person is engaged: asking, sharing, agreeing, raising a first doubt about the idea, or closing politely",
+  },
 };
 
 const NEED_ON_THE_SPOT = {
@@ -299,6 +328,8 @@ const WORDINGS = {
   "speaker-repeat-option": { ...TUNED, speaker: SPEAKER_REPEAT_OPTION },
   "speaker-repeat-rule": { ...TUNED, speaker: SPEAKER_REPEAT_RULE },
   current: DECISION_WORDING,
+  "against-bare": { ...DECISION_WORDING, turnedAgainst: AGAINST_BARE },
+  "against-reaction": { ...DECISION_WORDING, turnedAgainst: AGAINST_REACTION },
 };
 
 function percentile(values, p) {
@@ -439,7 +470,8 @@ function speakerTable(rows) {
 function action(row) {
   if (!confident(row, DECIDER_SPEAKER_MIN)) return "fallback";
   if (row.decision.speaker === "me") return "wearer";
-  return row.decision.needsLine >= DECIDER_NEED_MIN ? "line" : "quiet";
+  if (row.decision.needsLine < DECIDER_NEED_MIN) return "quiet";
+  return row.decision.turnedAgainst >= DECIDER_RISK_MIN ? "recover" : "line";
 }
 
 function needTable(rows, mode) {
@@ -467,7 +499,7 @@ function needTable(rows, mode) {
     );
   }
   const counts = (units) => units.map(action);
-  const lined = (units) => counts(units).includes("line");
+  const lined = (units) => counts(units).some((a) => a === "line" || a === "recover");
   const live = {
     neededLine: needed.filter(lined).length,
     unneededLine: unneeded.filter(lined).length,
@@ -476,13 +508,13 @@ function needTable(rows, mode) {
   };
   const actions = rows.map(action);
   const tally = Object.fromEntries(
-    ["wearer", "line", "quiet", "fallback"].map((name) => [
+    ["wearer", "line", "recover", "quiet", "fallback"].map((name) => [
       name,
       actions.filter((a) => a === name).length,
     ]),
   );
   console.log(
-    `  live path at speaker ${DECIDER_SPEAKER_MIN} and need ${DECIDER_NEED_MIN}: ${mode} wearer ${tally.wearer}, line ${tally.line}, quiet ${tally.quiet}, fallback ${tally.fallback}`,
+    `  live path at speaker ${DECIDER_SPEAKER_MIN}, need ${DECIDER_NEED_MIN}, and recover ${DECIDER_RISK_MIN}: ${mode} wearer ${tally.wearer}, line ${tally.line}, recover ${tally.recover}, quiet ${tally.quiet}, fallback ${tally.fallback}`,
   );
   console.log(
     `  lines on needed turns ${live.neededLine}/${needed.length}, on unneeded turns ${live.unneededLine}/${unneeded.length}, on the wearer's turns ${live.wearerLine}/${live.wearerTurns}`,
@@ -504,10 +536,53 @@ function needTable(rows, mode) {
   }
 }
 
+// How sure the decider is that the conversation turned against the wearer, by the judge's kind
+// for their turns and on the wearer's own turns. The judge did not label this, so these are
+// distributions, not accuracy.
+function riskTable(rows) {
+  const decided = rows.filter((row) => row.decision !== null);
+  const groups = [
+    ...TURN_KINDS.map((kind) => [
+      `their ${kind}`,
+      decided.filter((row) => row.speaker === "them" && row.kind === kind),
+    ]),
+    ["their unjudged", decided.filter((row) => row.speaker === "them" && row.kind === undefined)],
+    ["wearer's", decided.filter((row) => row.speaker === "me")],
+  ];
+  const label = (low, high) => `${low.toFixed(1)}-${Math.min(high, 1).toFixed(1)}`;
+  console.log(
+    `  turned against the wearer, by the judge's kind: units per band, median, flagged on a line at ${DECIDER_RISK_MIN}`,
+  );
+  console.log(
+    `  ${"".padEnd(17)}${RISK_BANDS.map(([low, high]) => label(low, high).padStart(9)).join("")}   median  flagged`,
+  );
+  for (const [name, group] of groups) {
+    const scores = group.map((row) => row.decision.turnedAgainst);
+    const bands = RISK_BANDS.map(
+      ([low, high]) => scores.filter((score) => score >= low && score < high).length,
+    );
+    const sorted = [...scores].sort((a, b) => a - b);
+    const median = sorted.length === 0 ? "-" : sorted[Math.floor(sorted.length / 2)].toFixed(2);
+    const flagged = group.filter((row) => action(row) === "recover").length;
+    console.log(
+      `  ${name.padEnd(17)}${bands.map((n) => String(n).padStart(9)).join("")}   ${median.padStart(6)}  ${String(flagged).padStart(7)}`,
+    );
+  }
+  console.log("  minimum   recover units (all lines)");
+  for (const min of RISK_MINS) {
+    const lines = decided.filter((row) => ["line", "recover"].includes(action(row)));
+    const over = lines.filter((row) => row.decision.turnedAgainst >= min).length;
+    console.log(
+      `  ${min.toFixed(2)}${min === DECIDER_RISK_MIN ? "*" : " "}    ${String(over).padStart(5)} (${lines.length})`,
+    );
+  }
+}
+
 function report(rows, mode) {
   console.log(`\n== ${mode === "turns" ? "whole turns" : "fragments"}: ${rows.length} units`);
   speakerTable(rows);
   needTable(rows, mode);
+  riskTable(rows);
   const ms = rows.flatMap((row) => (row.ms === null ? [] : [row.ms]));
   console.log(
     `  latency ms: median ${percentile(ms, 0.5)}, 90th ${percentile(ms, 0.9)}, 99th ${percentile(ms, 0.99)}, worst ${percentile(ms, 1)}`,
@@ -535,6 +610,39 @@ function printDisagreements(rows, set, count) {
     );
     if (before !== undefined) console.log(`  before (${before.speaker}): ${before.text}`);
     console.log(`  them: ${row.text}`);
+  }
+}
+
+// Their turns that would get a line, highest turnedAgainst first, then those nearest the
+// minimum, each with the turn before it, for reading by hand.
+function printRisky(rows, set, count) {
+  const lines = rows.filter(
+    (row) => row.speaker === "them" && ["line", "recover"].includes(action(row)),
+  );
+  const top = [...lines].sort((a, b) => b.decision.turnedAgainst - a.decision.turnedAgainst);
+  const near = [...lines]
+    .sort(
+      (a, b) =>
+        Math.abs(a.decision.turnedAgainst - DECIDER_RISK_MIN) -
+        Math.abs(b.decision.turnedAgainst - DECIDER_RISK_MIN),
+    )
+    .filter((row) => !top.slice(0, count).includes(row));
+  for (const [title, picked] of [
+    [`the ${count} highest`, top.slice(0, count)],
+    [`the ${count} nearest ${DECIDER_RISK_MIN} after those`, near.slice(0, count)],
+  ]) {
+    console.log(
+      `\n== turned against the wearer, ${title}, of ${lines.length} turns of theirs with a line`,
+    );
+    for (const row of picked) {
+      const conversation = set.conversations.find((c) => c.id === row.conversation);
+      const before = conversation.turns[row.turnIndex - 1];
+      console.log(
+        `\n[${row.conversation} turn ${row.turnIndex + 1}] against ${row.decision.turnedAgainst.toFixed(3)}; judge: ${row.kind ?? "unjudged"}; decider: ${row.decision.kind}, need ${row.decision.needsLine.toFixed(2)}`,
+      );
+      if (before !== undefined) console.log(`  before (${before.speaker}): ${before.text}`);
+      console.log(`  them: ${row.text}`);
+    }
   }
 }
 
@@ -570,7 +678,7 @@ async function evaluate() {
   const concurrency = Number(flag("concurrency", "4"));
   const mode = flag("mode", "both");
   console.log(
-    `decider eval: ${adapter}${adapter === "microsoft" ? ` (${decision.model})` : ""}, wording ${wordingName}, ${half} half, ${conversations.length} conversations, concurrency ${concurrency}; minimums speaker ${DECIDER_SPEAKER_MIN}, need ${DECIDER_NEED_MIN} (marked *)`,
+    `decider eval: ${adapter}${adapter === "microsoft" ? ` (${decision.model})` : ""}, wording ${wordingName}, ${half} half, ${conversations.length} conversations, concurrency ${concurrency}; minimums speaker ${DECIDER_SPEAKER_MIN}, need ${DECIDER_NEED_MIN}, recover ${DECIDER_RISK_MIN} (marked *)`,
   );
   const warn = console.warn;
   console.warn = (line) => {
@@ -594,6 +702,8 @@ async function evaluate() {
   const disagreements = Number(flag("disagreements", "0"));
   if (disagreements > 0 && all.turns !== undefined)
     printDisagreements(all.turns, set, disagreements);
+  const risky = Number(flag("risky", "0"));
+  if (risky > 0 && all.turns !== undefined) printRisky(all.turns, set, risky);
   const out = flag("out", null);
   if (out !== null) writeFileSync(out, JSON.stringify(all));
 }

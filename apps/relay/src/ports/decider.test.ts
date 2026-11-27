@@ -21,7 +21,18 @@ describe("fake decider", () => {
     [
       [{ speaker: "them", text: "What do you build?" }],
       "An iOS planner.",
-      { speaker: "me", speakerProbability: 0.9, kind: "statement", needsLine: 0.2 },
+      {
+        speaker: "me",
+        speakerProbability: 0.9,
+        kind: "statement",
+        needsLine: 0.2,
+        turnedAgainst: 0.1,
+      },
+    ],
+    [
+      [{ speaker: "me", text: "We are faster." }],
+      "Speed is not a moat.",
+      { speaker: "them", kind: "statement", turnedAgainst: 0.9 },
     ],
     [
       [{ speaker: "me", text: "Could I intern?" }],
