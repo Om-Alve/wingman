@@ -129,6 +129,7 @@ type Tally = {
   decidedBy: Record<Signal, number>;
   sent: number;
   empty: number;
+  noCue: number;
   // Repeats of an earlier cue, repeats of the wearer's own words, stale, and not theirs.
   dropped: { cue: number; said: number; stale: number; not_them: number };
   retried: number;
@@ -140,6 +141,7 @@ const EMPTY_TALLY: Tally = {
   decidedBy: { role: 0, echo: 0, model: 0, voice: 0, decider: 0, order: 0 },
   sent: 0,
   empty: 0,
+  noCue: 0,
   dropped: { cue: 0, said: 0, stale: 0, not_them: 0 },
   retried: 0,
   planned: { wearer: 0, line: 0, quiet: 0, fallback: 0 },
@@ -165,7 +167,7 @@ function describeEnd(
   return [
     `${conversation.turns.length} turns (me ${said("me")}, them ${said("them")}, unknown ${said("unknown")};`,
     `decided by role ${decidedBy.role}, echo ${decidedBy.echo}, model ${decidedBy.model}, voice ${decidedBy.voice}),`,
-    `cues sent ${tally.sent}, none from the model ${tally.empty},`,
+    `cues sent ${tally.sent}, none from the model ${tally.empty}, no_cue sent ${tally.noCue},`,
     `dropped as repeats of a cue ${dropped.cue}, of the wearer's words ${dropped.said}, as stale ${dropped.stale}, as not theirs ${dropped.not_them},`,
     `retried ${tally.retried};`,
     `audio roles self ${roles.self}, other ${roles.other}, unknown ${roles.unknown}${withDecider ? describeDecider(tally) : ""}`,
@@ -349,6 +351,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
         return;
       case "quiet":
         settle(entry, index, { speaker: "them", by: "decider" }, true);
+        noCue(entry, false);
         return;
       case "line":
         settle(entry, index, { speaker: "them", by: "decider" }, true);
@@ -400,8 +403,9 @@ export function createLiveService(deps: LiveDeps): LiveService {
     }, config.cueDebounceMs);
   }
 
-  function dispatch(entry: Entry, event: CueEvent): void {
-    if (!isActive(entry)) return;
+  // The run's end when it sent no cue and started no other run, and null otherwise.
+  function dispatch(entry: Entry, event: CueEvent): { requested: boolean } | null {
+    if (!isActive(entry)) return null;
     const last = entry.conversation.cues.at(-1);
     const step = stepCue(entry.cue, event, {
       nowMs: deps.nowMs(),
@@ -416,6 +420,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
       minGapMs: config.cueMinGapMs,
     });
     entry.cue = step.state;
+    let nothing: { requested: boolean } | null = null;
     for (const effect of step.effects) {
       switch (effect.type) {
         case "generate":
@@ -434,8 +439,23 @@ export function createLiveService(deps: LiveDeps): LiveService {
         case "drop":
           drop(entry, effect.dropped);
           break;
+        case "nothing":
+          nothing = { requested: effect.requested };
+          break;
       }
     }
+    return nothing;
+  }
+
+  // The lens shows ANALYZING... until a turn's cue arrives, so it is told when none will. A tap
+  // is always answered. A turn of theirs is not while a run, a debounced request, or a decision
+  // that could still cue the newest turn is pending.
+  function noCue(entry: Entry, requested: boolean): void {
+    const pending =
+      entry.cue.kind !== "idle" || entry.debounceTimer !== null || entry.deciding.size > 0;
+    if (pending && !requested) return;
+    entry.tally.noCue += 1;
+    entry.sink?.send({ type: "no_cue" });
   }
 
   function drop(entry: Entry, dropped: Dropped): void {
@@ -514,8 +534,12 @@ export function createLiveService(deps: LiveDeps): LiveService {
           );
           if (decision !== null) settle(entry, judged, decision, true);
         }
-        dispatch(entry, { type: "finished", draft: usableDraft(entry, trigger, target, answer) });
+        const draft = usableDraft(entry, trigger, target, answer);
+        const nothing = dispatch(entry, { type: "finished", draft });
         askAboutNewest(entry);
+        // The decided wearer's line already ended the wait on the lens.
+        const wearers = target !== null && conversation.turns[target]?.speaker === "me";
+        if (nothing !== null && (nothing.requested || !wearers)) noCue(entry, nothing.requested);
       });
   }
 

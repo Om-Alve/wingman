@@ -97,9 +97,9 @@ async function liveChecks() {
       segment(5, 0, "An app for smart glasses."),
     ]);
     await speakInTurns(first, 5);
-    const heard = await collect(first, 9, "heard");
+    const heard = await collect(first, 11, "heard");
     check(
-      "scripted segments arrive as heard of unknown speaker, then each finished turn again as me, them, them, me",
+      "scripted segments arrive as heard of unknown speaker, then each finished turn again as me, them, them, me, and each turn of theirs with no cue is told no_cue",
       show(heard.map(({ type, speaker, text, final }) => ({ type, speaker, text, final }))) ===
         show([
           { type: "heard", speaker: "unknown", text: "Hi Tim", final: false },
@@ -107,8 +107,10 @@ async function liveChecks() {
           { type: "heard", speaker: "me", text: "Hi Tim, I'm Om.", final: true },
           { type: "heard", speaker: "unknown", text: "Nice to meet you, Om.", final: true },
           { type: "heard", speaker: "them", text: "Nice to meet you, Om.", final: true },
+          { type: "no_cue" },
           { type: "heard", speaker: "unknown", text: "What are you working on?", final: true },
           { type: "heard", speaker: "them", text: "What are you working on?", final: true },
+          { type: "no_cue" },
           { type: "heard", speaker: "unknown", text: "An app for smart glasses.", final: true },
           { type: "heard", speaker: "me", text: "An app for smart glasses.", final: true },
         ]),
@@ -235,10 +237,12 @@ async function cueChecks(relay, socket) {
   const seen = insideGap.map((message) =>
     message.type === "cue"
       ? `cue ${message.cue.text}`
-      : `${message.type} ${message.speaker} ${message.text}`,
+      : message.type === "no_cue"
+        ? "no_cue"
+        : `${message.type} ${message.speaker} ${message.text}`,
   );
   check(
-    "two turn ends inside the gap are shown as theirs at once; the cue held for the first is sent when the second ends, and nothing more",
+    "two turn ends inside the gap are shown as theirs at once; the cue held for the first is sent when the second ends, the second is told no_cue, and nothing more",
     show(seen) ===
       show([
         "heard unknown And what else?",
@@ -246,6 +250,7 @@ async function cueChecks(relay, socket) {
         "heard unknown Any numbers?",
         "heard them Any numbers?",
         `cue ${brief.ask}`,
+        "no_cue",
       ]) && afterGap.length === 0,
     show(insideGap, afterGap),
   );
@@ -301,6 +306,7 @@ async function converse(relay, socket) {
     (message) =>
       message.type === "heard" && message.speaker === "them" && message.text.startsWith("Good."),
   );
+  await until(socket, "no_cue for the last turn", (message) => message.type === "no_cue");
   socket.send({ type: "live_stop" });
   const afterStop = await until(
     socket,

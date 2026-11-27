@@ -268,7 +268,7 @@ describe("live coach with a decider", () => {
     expect(
       logged.mock.calls.flat().find((line) => String(line).includes("conversation ended")),
     ).toBe(
-      "[relay] live conversation ended (stopped) after 0 s: 4 turns (me 2, them 2, unknown 0; decided by role 0, echo 0, model 0, voice 0), cues sent 0, none from the model 1, dropped as repeats of a cue 0, of the wearer's words 0, as stale 0, as not theirs 0, retried 0; audio roles self 0, other 0, unknown 0; decider: wearer 1, line 0, quiet 0, fallback 1 (no decision 0); turns decided by the decider 2, by order at the end 2",
+      "[relay] live conversation ended (stopped) after 0 s: 4 turns (me 2, them 2, unknown 0; decided by role 0, echo 0, model 0, voice 0), cues sent 0, none from the model 1, no_cue sent 1, dropped as repeats of a cue 0, of the wearer's words 0, as stale 0, as not theirs 0, retried 0; audio roles self 0, other 0, unknown 0; decider: wearer 1, line 0, quiet 0, fallback 1 (no decision 0); turns decided by the decider 2, by order at the end 2",
     );
   });
 
@@ -299,5 +299,62 @@ describe("live coach with a decider", () => {
     for (const words of [...SPOKEN, "Mention pangolin cartography"]) {
       for (const word of words.split(" ")) expect(text).not.toContain(word);
     }
+  });
+});
+
+// Decided lines, cues, and no_cue as the lens receives them, in order.
+const told = () =>
+  sent.flatMap((message) => {
+    if (message.type === "heard") return message.speaker === "unknown" ? [] : [message.speaker];
+    if (message.type === "cue") return [`cue ${message.cue.text}`];
+    return message.type === "no_cue" ? ["no_cue"] : [];
+  });
+
+describe("no_cue with a decider", () => {
+  test("a quiet turn of theirs is told no_cue right after its line", async () => {
+    say(1, "We build developer tools for students.");
+    await decisions[0]?.answer(decided({ kind: "statement", needsLine: 0.2 }));
+    expect(told()).toEqual(["them", "no_cue"]);
+  });
+
+  test("a wearer's turn is never told no_cue", async () => {
+    say(0, "I built StudyLoop, an iOS planner.");
+    await decisions[0]?.answer(decided({ speaker: "me", speakerProbability: 0.96 }));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(told()).toEqual(["me"]);
+  });
+
+  test("a line the cue model writes nothing for is told no_cue", async () => {
+    say(1, QUESTION);
+    await decisions[0]?.answer(decided({ kind: "question", needsLine: 0.9 }));
+    await cueCalls[0]?.answer({ draft: null });
+    expect(told()).toEqual(["them", "no_cue"]);
+  });
+
+  test("a quiet turn is not told no_cue while the cue for their question is still written", async () => {
+    say(1, QUESTION);
+    await decisions[0]?.answer(decided({ kind: "question", needsLine: 0.9 }));
+    say(1, "Take your time.");
+    await decisions[1]?.answer(decided({ kind: "statement", needsLine: 0.1 }));
+    expect(told()).toEqual(["them", "them"]);
+    await cueCalls[0]?.answer({ draft: { kind: "say", text: "I shipped StudyLoop." } });
+    expect(told()).toEqual(["them", "them", "cue I shipped StudyLoop."]);
+  });
+
+  test("a quiet turn is not told no_cue while a newer turn is being decided", async () => {
+    say(1, "We build developer tools for students.");
+    say(1, QUESTION);
+    await decisions[0]?.answer(decided({ kind: "statement", needsLine: 0.2 }));
+    expect(told()).toEqual(["them"]);
+    await decisions[1]?.answer(decided({ kind: "statement", needsLine: 0.3 }));
+    expect(told()).toEqual(["them", "them", "no_cue"]);
+  });
+
+  test("a tap on a quiet turn is told no_cue when the cue model writes nothing", async () => {
+    say(1, "We build developer tools for students.");
+    await decisions[0]?.answer(decided({ kind: "statement", needsLine: 0.1 }));
+    live.requestCue("u1");
+    await cueCalls[0]?.answer({ draft: null });
+    expect(told()).toEqual(["them", "no_cue", "no_cue"]);
   });
 });

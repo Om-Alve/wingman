@@ -3,12 +3,12 @@ import type { CueDraft } from "../ports/cue";
 import {
   COVERED,
   type CueContext,
+  type CueEffect,
   type CueEvent,
   type CueState,
   type CueStep,
   type EarlierLine,
   IDLE,
-  NOTHING_NEW,
   repeatOf,
   stepCue,
 } from "./cues";
@@ -56,6 +56,8 @@ const THEM_SPOKE: CueEvent = { type: "trigger", trigger: "them_spoke" };
 const GAP_ENDED: CueEvent = { type: "gap_ended" };
 const REQUESTED: CueEvent = { type: "trigger", trigger: "requested" };
 const finished = (draft: CueDraft | null): CueEvent => ({ type: "finished", draft });
+const NOTHING_FOR_THEM: CueEffect = { type: "nothing", requested: false };
+const NOTHING_FOR_TAP: CueEffect = { type: "nothing", requested: true };
 
 const RECENT_CUE: Partial<CueContext> = { lastCueAtMs: 7_000, earlier: [cue("Earlier cue.")] };
 const OLD_CUE: Partial<CueContext> = { lastCueAtMs: 6_000, earlier: [cue("Earlier cue.")] };
@@ -201,14 +203,14 @@ describe("stepCue", () => {
       GENERATING_THEM,
       finished(null),
       {},
-      { state: IDLE, effects: [] },
+      { state: IDLE, effects: [NOTHING_FOR_THEM] },
     ],
     [
-      "generating, no cue for a request: nothing new",
+      "generating, no cue for a request: nothing, so the tap is answered",
       GENERATING_REQUEST,
       finished(null),
       {},
-      { state: IDLE, effects: [{ type: "send", draft: NOTHING_NEW }] },
+      { state: IDLE, effects: [NOTHING_FOR_TAP] },
     ],
     [
       "generating, a repeat of the last cue: dropped",
@@ -227,6 +229,7 @@ describe("stepCue", () => {
               share: 1,
             },
           },
+          NOTHING_FOR_THEM,
         ],
       },
     ],
@@ -280,11 +283,11 @@ describe("stepCue", () => {
       { state: IDLE, effects: [{ type: "send", draft: ASK }] },
     ],
     [
-      "retrying, no cue: nothing new",
+      "retrying, no cue: nothing for the tap",
       RETRYING,
       finished(null),
       RECENT_CUE,
-      { state: IDLE, effects: [{ type: "send", draft: NOTHING_NEW }] },
+      { state: IDLE, effects: [NOTHING_FOR_TAP] },
     ],
     [
       "generating, a cue repeating what the wearer said: dropped",
@@ -308,6 +311,7 @@ describe("stepCue", () => {
               share: 1,
             },
           },
+          NOTHING_FOR_THEM,
         ],
       },
     ],
@@ -328,6 +332,7 @@ describe("stepCue", () => {
               share: 0.75,
             },
           },
+          NOTHING_FOR_THEM,
         ],
       },
     ],
@@ -364,7 +369,10 @@ describe("stepCue", () => {
       GENERATING_THEM,
       finished(ASK),
       THEM_SAID_MORE,
-      { state: IDLE, effects: [{ type: "drop", dropped: { reason: "stale", draft: ASK } }] },
+      {
+        state: IDLE,
+        effects: [{ type: "drop", dropped: { reason: "stale", draft: ASK } }, NOTHING_FOR_THEM],
+      },
     ],
     [
       "generating, stale result for a request: answered at once",
@@ -442,18 +450,18 @@ describe("stepCue", () => {
       { state: IDLE, effects: [{ type: "send", draft: ASK }] },
     ],
     [
-      "dirty with a request, fresh empty result: nothing new",
+      "dirty with a request, fresh empty result: nothing for the tap",
       DIRTY_REQUEST,
       finished(null),
       {},
-      { state: IDLE, effects: [{ type: "send", draft: NOTHING_NEW }] },
+      { state: IDLE, effects: [NOTHING_FOR_TAP] },
     ],
     [
       "dirty, fresh empty result: nothing",
       DIRTY_THEM,
       finished(null),
       {},
-      { state: IDLE, effects: [] },
+      { state: IDLE, effects: [NOTHING_FOR_THEM] },
     ],
     ["idle, a late result: ignored", IDLE, finished(ASK), {}, { state: IDLE, effects: [] }],
   ])("%s", (_label, state, event, context, expected) => {

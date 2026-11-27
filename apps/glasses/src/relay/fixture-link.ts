@@ -57,15 +57,17 @@ const DONE_DETAILS: Record<SourceStep, string> = {
 type Reply = { message: ServerMessage; afterMs: number; live?: true };
 
 // A cue comes with the decided speaker, or late, once the next line has started, like a cue the
-// relay held back because the previous one was too recent.
+// relay held back because the previous one was too recent. A line of theirs with no cue gets a
+// no_cue with its decided speaker, as the relay says when nothing is coming.
 type ScriptLine = {
   speaker: "me" | "them";
   text: string;
   cue: { cue: Cue; when: "with" | "late" } | null;
 };
 
-// A question that gets a cue, the wearer reading it out, a plain statement of the wearer's, an
-// objection that gets a recovery, a line whose cue is late, and a line that gets none.
+// A question that gets a cue, the wearer reading it out, a plain statement of the wearer's, a
+// plain statement of theirs that gets none, an objection that gets a recovery, a line whose cue
+// is late, and a line that gets none.
 const FIXTURE_LIVE_SCRIPT: readonly ScriptLine[] = [
   {
     speaker: "them",
@@ -85,6 +87,7 @@ const FIXTURE_LIVE_SCRIPT: readonly ScriptLine[] = [
     cue: null,
   },
   { speaker: "me", text: "It runs on the Even G2 with my phone in my pocket.", cue: null },
+  { speaker: "them", text: "We tried smart glasses at the office last year.", cue: null },
   {
     speaker: "them",
     text: "Honestly, glasses like these feel creepy to the people around you.",
@@ -142,6 +145,7 @@ function liveReplies(
     decidedAtMs = startMs + words.length * wordMs + attributionMs;
     at({ type: "heard", speaker, text, final: true }, decidedAtMs);
     if (cue?.when === "with") at({ type: "cue", cue: cue.cue }, decidedAtMs);
+    if (cue === null && speaker === "them") at({ type: "no_cue" }, decidedAtMs);
     if (cue?.when === "late") late = cue.cue;
   }
   return replies;

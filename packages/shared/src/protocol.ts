@@ -73,6 +73,8 @@ export const ServerMessageSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("heard"), speaker: SpeakerSchema, text: Text, final: z.boolean() }),
   z.object({ type: z.literal("cue"), cue: CueSchema }),
+  // The finished turn of the other person, or the wearer's tap, gets no cue.
+  z.object({ type: z.literal("no_cue") }),
   z.object({ type: z.literal("debrief"), debrief: DebriefSchema, plan: ActionPlanSchema }),
 ]);
 export type ServerMessage = z.infer<typeof ServerMessageSchema>;

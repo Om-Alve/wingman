@@ -29,8 +29,11 @@ const RESEARCH_MS = 15_000;
 // starts the next line 1.5 s later.
 const SCRIPT_MS = 15_000;
 const ANSWER_MS = 5000;
-// A turn that gets no cue stays ANALYZING... for 6 s.
-const EARLIER_MS = 12_000;
+// The fixture decides a speaker 900 ms after the line ends. A line of theirs that gets no cue is
+// told so with its speaker, and the lens must leave ANALYZING... within a second of that, not
+// after its 6 s timeout.
+const ATTRIBUTION_MS = 900;
+const NO_CUE_MS = 1000;
 const DISARM_WAIT_MS = 4000;
 // 100 ms of 16 kHz signed 16-bit mono PCM.
 const FRAME_BYTES = 3200;
@@ -49,6 +52,7 @@ const SETTLE_MS = 800;
 const QUESTION = "So what are you building on the glasses?";
 const SAY_TEXT = "I built a coach that shows me the next line to say in a meeting.";
 const STATEMENT = "It runs on the Even G2 with my phone in my pocket.";
+const THEIRS = "We tried smart glasses at the office last year.";
 const OBJECTION = "Honestly, glasses like these feel creepy to the people around you.";
 const RISK_TEXT = "Fair. Nothing is recorded or stored, and I tell people before we start.";
 const LATE = "How would you get it in front of real users?";
@@ -59,6 +63,7 @@ const ASK_LINE = "Your ask:";
 const SAID = "Said. Listen for their answer.";
 const SHOT_STABLE_MS = 600;
 const AUDIO_LINE = /^\[backchannel\] audio sent (\d+) frames (\d+) bytes$/;
+const NO_CUE_LINE = "[backchannel] receive no_cue";
 const EVENT_LINE = /^\[backchannel\] event (\{.*\})$/;
 /** @type {Record<number, string>} */
 const EVENT_INPUTS = {
@@ -313,9 +318,50 @@ try {
     afterStatement.title === LISTENING_TITLE && card(afterStatement).startsWith(ASK_LINE),
     `${describeLens(statement)} => ${describeLens(afterStatement)}`,
   );
+  /**
+   * The lens leaves ANALYZING... for `about` after a no_cue, and how long that took.
+   * @param {number} sinceId
+   * @param {string} about
+   * @param {(line: Lens) => boolean} done
+   */
+  const toldNoCue = async (sinceId, about, done) => {
+    const thinkingAbout = await waitForLens(
+      live,
+      sinceId,
+      (line) => analyzing(line, about),
+      SCRIPT_MS,
+    );
+    const left = await waitForLens(live, thinkingAbout.id, done, SCRIPT_MS);
+    const told = (await logged(thinkingAbout.id, NO_CUE_LINE)).filter(
+      (entry) => entry.id < left.id,
+    );
+    return {
+      thinkingAbout,
+      left,
+      told: told.length,
+      afterNoCueMs: told[0] === undefined ? -1 : left.ts - told[0].ts,
+      analyzingMs: left.ts - thinkingAbout.ts,
+    };
+  };
+  const quiet = await toldNoCue(
+    afterStatement.id,
+    THEIRS,
+    (line) => line.kind === "live" && line.title !== "ANALYZING...",
+  );
+  await shoot(live, "live-02-no-cue.png", SHOT_STABLE_MS);
+  check(
+    `02 their plain statement gets no_cue, and the lens leaves ANALYZING... for LISTENING within ${NO_CUE_MS} ms`,
+    quiet.left.title === LISTENING_TITLE &&
+      card(quiet.left).startsWith(ASK_LINE) &&
+      quiet.told === 1 &&
+      quiet.afterNoCueMs >= 0 &&
+      quiet.afterNoCueMs <= NO_CUE_MS &&
+      quiet.analyzingMs <= ATTRIBUTION_MS + NO_CUE_MS,
+    `${quiet.told} no_cue; ${quiet.afterNoCueMs} ms after it, ${quiet.analyzingMs} ms after ANALYZING...: ${describeLens(quiet.left)}`,
+  );
   const recover = await waitForLens(
     live,
-    afterStatement.id,
+    quiet.left.id,
     (line) => shows(line, "RECOVER - SAY THIS", RISK_TEXT),
     SCRIPT_MS,
   );
@@ -337,19 +383,22 @@ try {
     re(late) === LATE && (late.body[0] ?? "").startsWith("Hearing: And who"),
     describeLens(late),
   );
-  const lastThinking = await waitForLens(live, late.id, (line) => analyzing(line, LAST), SCRIPT_MS);
-  await shoot(live, "live-02-analyzing-last.png", SHOT_STABLE_MS);
-  const earlier = await waitForLens(
-    live,
-    lastThinking.id,
-    (line) => shows(line, "ASK THIS (earlier)", LATE_TEXT),
-    EARLIER_MS,
+  const last = await toldNoCue(
+    late.id,
+    LAST,
+    (line) => line.kind === "live" && line.title !== "ANALYZING...",
   );
+  const earlier = last.left;
   await shoot(live, "live-02-earlier.png", SHOT_STABLE_MS);
   check(
-    "02 once the next line has had its turn, that cue shows as ASK THIS (earlier)",
-    re(earlier) === LATE && earlier.ts - lastThinking.ts >= 5000,
-    `${earlier.ts - lastThinking.ts} ms after ANALYZING...: ${describeLens(earlier)}`,
+    `02 their last line gets no_cue, and within ${NO_CUE_MS} ms the cue before it shows as ASK THIS (earlier)`,
+    shows(earlier, "ASK THIS (earlier)", LATE_TEXT) &&
+      re(earlier) === LATE &&
+      last.told === 1 &&
+      last.afterNoCueMs >= 0 &&
+      last.afterNoCueMs <= NO_CUE_MS &&
+      last.analyzingMs <= ATTRIBUTION_MS + NO_CUE_MS,
+    `${last.told} no_cue; ${last.afterNoCueMs} ms after it, ${last.analyzingMs} ms after ANALYZING...: ${describeLens(earlier)}`,
   );
   lens = earlier;
 

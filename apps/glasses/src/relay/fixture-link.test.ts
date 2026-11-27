@@ -137,6 +137,7 @@ const LISTENING_1: ServerMessage = {
 const QUESTION = "So what are you building on the glasses?";
 const SAID = "I built a coach that shows me the next line to say in meetings.";
 const STATEMENT = "It runs on the Even G2 with my phone in my pocket.";
+const THEIRS = "We tried smart glasses at the office last year.";
 const OBJECTION = "Honestly, glasses like these feel creepy to the people around you.";
 const LATE = "How would you get it in front of real users?";
 const LAST = "And who would pay for it, the team or each person?";
@@ -169,7 +170,8 @@ const interims = (text: string): ServerMessage[] => {
     .map((_, index) => heard("unknown", words.slice(0, index + 1).join(" "), false));
 };
 // The relay's order: the words as unknown while spoken, the line as unknown when the turn ends,
-// then the decided speaker with any cue. The late cue lands after the next line's second word.
+// then the decided speaker with any cue, or no_cue for a line of theirs that gets none. The late
+// cue lands after the next line's second word.
 const CONVERSATION: ServerMessage[] = [
   heard("unknown", "So", false),
   heard("unknown", "So what", false),
@@ -187,6 +189,10 @@ const CONVERSATION: ServerMessage[] = [
   ...interims(STATEMENT),
   heard("unknown", STATEMENT),
   heard("me", STATEMENT),
+  ...interims(THEIRS),
+  heard("unknown", THEIRS),
+  heard("them", THEIRS),
+  { type: "no_cue" },
   ...interims(OBJECTION),
   heard("unknown", OBJECTION),
   heard("them", OBJECTION),
@@ -200,6 +206,7 @@ const CONVERSATION: ServerMessage[] = [
   ...interims(LAST).slice(2),
   heard("unknown", LAST),
   heard("them", LAST),
+  { type: "no_cue" },
 ];
 const LIVE_START: ClientMessage = { type: "live_start", briefId: "brief-tim-cook" };
 
@@ -237,7 +244,7 @@ describe("fixture live conversation", () => {
     const replies = await session().exchange(LIVE_START);
     expect(replies).toEqual([LISTENING_1, ...CONVERSATION]);
     expect(replies.map((message) => ServerMessageSchema.parse(message))).toEqual(replies);
-    expect(replies).toHaveLength(76);
+    expect(replies).toHaveLength(88);
     expect(interims(SAID).at(-1)).toEqual(
       heard("unknown", "I built a coach that shows me the next line to say in", false),
     );
@@ -319,6 +326,34 @@ describe("fixture live conversation", () => {
       link.send({ type: "live_stop" });
       vi.advanceTimersByTime(120_000);
       expect(received.slice(12).map((message) => message.type)).toEqual(["live_state", "debrief"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("no_cue for their plain statement arrives with its decided speaker", () => {
+    vi.useFakeTimers();
+    try {
+      const link = createFixtureLink({
+        now: () => NOW,
+        delayMs: 0,
+        liveStepMs: 1500,
+        wordMs: 300,
+        attributionMs: 900,
+      });
+      const received: Array<{ message: ServerMessage; atMs: number }> = [];
+      let elapsed = 0;
+      link.onMessage((message) => received.push({ message, atMs: elapsed }));
+      link.send(LIVE_START);
+      for (; elapsed < 40_000; elapsed += 100) vi.advanceTimersByTime(100);
+      const ended = received.find(({ message }) => equal(message, heard("unknown", THEIRS)));
+      const decided = received.find(({ message }) => equal(message, heard("them", THEIRS)));
+      const noCues = received.filter(({ message }) => message.type === "no_cue");
+      expect(noCues.map(({ atMs }) => atMs)).toEqual([
+        decided?.atMs,
+        received.find(({ message }) => equal(message, heard("them", LAST)))?.atMs,
+      ]);
+      expect((decided?.atMs ?? 0) - (ended?.atMs ?? 0)).toBe(900);
     } finally {
       vi.useRealTimers();
     }
@@ -644,3 +679,5 @@ describe("fixture link", () => {
     expect(second).toEqual(first);
   });
 });
+
+const equal = (a: ServerMessage, b: ServerMessage) => JSON.stringify(a) === JSON.stringify(b);

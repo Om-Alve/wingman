@@ -932,6 +932,77 @@ describe("heard", () => {
   });
 });
 
+const NO_CUE: ServerMessage = { type: "no_cue" };
+
+describe("no_cue", () => {
+  test("ends ANALYZING for the turn at once and keeps the suggestion on the lens", () => {
+    const awaiting = stateOn(
+      liveOn({
+        cue: shown(SAY_CUE, NOW_MS - 2000, { re: QUESTION }),
+        turn: awaitingTurn("Take your time.", NOW_MS - 900),
+        lastThem: "Take your time.",
+      }),
+    );
+    expect(coachState(liveScreen(awaiting), NOW_MS)).toEqual({
+      kind: "analyzing",
+      about: "Take your time.",
+    });
+    const step = receive(awaiting, NO_CUE);
+    expect(step).toEqual(
+      unchanged(
+        stateOn(
+          liveOn({
+            cue: shown(SAY_CUE, NOW_MS - 2000, { re: QUESTION }),
+            turn: settledTurn("Take your time.", NOW_MS - 900),
+            lastThem: "Take your time.",
+          }),
+        ),
+      ),
+    );
+    expect(coachState(liveScreen(step.state), NOW_MS)).toEqual({
+      kind: "suggestion",
+      cue: SAY_CUE,
+      re: QUESTION,
+    });
+  });
+
+  test("with no suggestion the lens is back to listening", () => {
+    const step = receive(stateOn(liveOn({ turn: awaitingTurn(QUESTION) })), NO_CUE);
+    expect(step).toEqual(unchanged(stateOn(liveOn({ turn: settledTurn(QUESTION) }))));
+    expect(coachState(liveScreen(step.state), NOW_MS)).toEqual({ kind: "listening" });
+  });
+
+  test("after a tap it clears the request and says No line for that", () => {
+    const tapped = stateOn(
+      liveOn({ cueRequestedAtMs: NOW_MS - 1500, turn: settledTurn(QUESTION, NOW_MS - 5000) }),
+    );
+    expect(receive(tapped, NO_CUE)).toEqual(
+      unchanged(
+        stateOn(liveOn({ turn: settledTurn(QUESTION, NOW_MS - 5000) }), {
+          notice: "No line for that",
+        }),
+      ),
+    );
+  });
+
+  test("the notice stays until the next input, which clears it", () => {
+    const told = stateOn(liveOn(), { notice: "No line for that" });
+    expect(tick(told, NOW_MS + 250)).toEqual(
+      unchanged(stateOn(liveOn(), { nowMs: NOW_MS + 250, notice: "No line for that" })),
+    );
+    expect(press(told, "scroll_up")).toEqual(unchanged(stateOn(liveOn())));
+  });
+
+  test("with nothing pending it changes nothing", () => {
+    const state = stateOn(liveOn({ cue: shown(SAY_CUE) }));
+    expect(receive(state, NO_CUE)).toEqual(unchanged(state));
+  });
+
+  test("off the live screen it is ignored", () => {
+    expect(receive(stateOn(TIM_PAGE), NO_CUE)).toEqual(unchanged(stateOn(TIM_PAGE)));
+  });
+});
+
 // Ten content words: offer, ten, pilot, seat, weekly, retention, data, december, launch, plan.
 const PILOT_CUE = {
   id: "cue-pilot",
@@ -1951,6 +2022,7 @@ describe("execute safety", () => {
     heardOf("We have 1,200 weekly Mini App users.", "me"),
     { type: "cue", cue: SAY_CUE },
     { type: "cue", cue: { ...ASK_CUE, risk: true } },
+    { type: "no_cue" },
     { type: "plan", plan: FOLLOW_UP_PLAN },
     { type: "error", code: "upstream_failed", message: "Cue model down" },
     { type: "error", code: "not_found", message: "No conversation" },

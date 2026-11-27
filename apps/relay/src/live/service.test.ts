@@ -30,6 +30,7 @@ type StubStream = {
 type PendingCue = {
   input: CueInput;
   answer(draft: CueDraft | null, who?: Who): Promise<void>;
+  fail(): Promise<void>;
 };
 
 let streams: StubStream[];
@@ -91,11 +92,15 @@ function serviceWith(
     stt: stubStt(),
     llm: {
       cue: (input) =>
-        new Promise((resolve) => {
+        new Promise((resolve, reject) => {
           pendingCues.push({
             input,
             answer: async (draft, who = "them") => {
               resolve({ who, cue: draft });
+              await vi.advanceTimersByTimeAsync(0);
+            },
+            fail: async () => {
+              reject(new Error("cue model down"));
               await vi.advanceTimersByTimeAsync(0);
             },
           });
@@ -218,7 +223,9 @@ describe("live conversation", () => {
       { type: "heard", speaker: "me", text: "Hi Tim, I'm Om. I build apps.", final: true },
       { type: "heard", speaker: "unknown", text: "Nice to meet you.", final: true },
       { type: "heard", speaker: "them", text: "Nice to meet you.", final: true },
+      { type: "no_cue" },
       { type: "heard", speaker: "unknown", text: "Hello?", final: true },
+      { type: "no_cue" },
     ]);
     expect(pendingCues.map(({ input }) => input.turns.at(-1))).toEqual([
       { speaker: "unknown", text: "Hi Tim, I'm Om. I build apps.", voice: 0 },
@@ -353,7 +360,7 @@ describe("live conversation", () => {
       "me",
     ]);
     expect(logged.mock.calls.flat().at(-1)).toBe(
-      "[relay] live conversation ended (stopped) after 0 s: 4 turns (me 2, them 1, unknown 1; decided by role 3, echo 0, model 0, voice 0), cues sent 0, none from the model 0, dropped as repeats of a cue 0, of the wearer's words 0, as stale 0, as not theirs 0, retried 0; audio roles self 5, other 3, unknown 2",
+      "[relay] live conversation ended (stopped) after 0 s: 4 turns (me 2, them 1, unknown 1; decided by role 3, echo 0, model 0, voice 0), cues sent 0, none from the model 0, no_cue sent 0, dropped as repeats of a cue 0, of the wearer's words 0, as stale 0, as not theirs 0, retried 0; audio roles self 5, other 3, unknown 2",
     );
   });
 
@@ -792,22 +799,22 @@ describe("live cues", () => {
     ]);
   });
 
-  test("a request that gets no cue, or a repeat, is answered with nothing new", async () => {
+  test("a request that gets no cue, or a repeat and then nothing, is answered with no_cue", async () => {
     const { sent } = await talking();
     live.requestCue("u1");
     await pendingCues[0]?.answer(null);
+    expect(sent.at(-1)).toEqual({ type: "no_cue" });
     live.requestCue("u1");
-    await pendingCues[1]?.answer({ kind: "steer", text: "nothing new. keep going." });
+    await pendingCues[1]?.answer({ kind: "say", text: "The Swift Student Challenge post, Tim." });
     expect(pendingCues[2]?.input.avoid).toEqual([
-      "Nothing new. Keep going.",
-      "nothing new. keep going.",
+      TIM_BRIEF.opener,
+      "The Swift Student Challenge post, Tim.",
     ]);
+    expect(sent.filter((message) => message.type === "no_cue")).toHaveLength(1);
     await pendingCues[2]?.answer(null);
 
-    expect(cues(sent)).toEqual([
-      { id: "conv-2", kind: "steer", text: "Nothing new. Keep going." },
-      { id: "conv-3", kind: "steer", text: "Nothing new. Keep going." },
-    ]);
+    expect(cues(sent)).toEqual([]);
+    expect(sent.filter((message) => message.type === "no_cue")).toHaveLength(2);
   });
 
   test("a requested cue that repeats what the wearer said is retried once, then covered", async () => {
@@ -879,7 +886,7 @@ describe("live cues", () => {
     ]);
     const ended = logged.mock.calls.flat().find((line) => String(line).includes("ended"));
     expect(ended).toBe(
-      "[relay] live conversation ended (stopped) after 6 s: 4 turns (me 1, them 3, unknown 0; decided by role 0, echo 1, model 2, voice 1), cues sent 1, none from the model 0, dropped as repeats of a cue 1, of the wearer's words 1, as stale 0, as not theirs 0, retried 0; audio roles self 0, other 0, unknown 0",
+      "[relay] live conversation ended (stopped) after 6 s: 4 turns (me 1, them 3, unknown 0; decided by role 0, echo 1, model 2, voice 1), cues sent 1, none from the model 0, no_cue sent 2, dropped as repeats of a cue 1, of the wearer's words 1, as stale 0, as not theirs 0, retried 0; audio roles self 0, other 0, unknown 0",
     );
     expect(JSON.stringify(logged.mock.calls)).not.toContain("Swift");
   });
@@ -945,5 +952,117 @@ describe("live cues", () => {
         atMs: Date.parse("2026-11-26T10:00:00.000Z"),
       },
     ]);
+  });
+});
+
+// What reaches the lens after the opener: decided lines, cues, and no_cue, in order.
+function told(sent: readonly ServerMessage[]): string[] {
+  return sent.slice(2).flatMap((message) => {
+    if (message.type === "heard") return message.speaker === "unknown" ? [] : [message.speaker];
+    if (message.type === "cue") return [`cue ${message.cue.text}`];
+    return message.type === "no_cue" ? ["no_cue"] : [];
+  });
+}
+
+describe("no_cue without a decider", () => {
+  test("their turn the model writes nothing for is told no_cue after its line", async () => {
+    const { sent } = await talking();
+    stream(0).segment(them("Nice to meet you."));
+    await vi.advanceTimersByTimeAsync(250);
+    await pendingCues[0]?.answer(null);
+    expect(told(sent)).toEqual(["them", "no_cue"]);
+  });
+
+  test("a failed cue call is told no_cue", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { sent } = await talking();
+    stream(0).segment(them("What are you building?"));
+    await vi.advanceTimersByTimeAsync(250);
+    await pendingCues[0]?.fail();
+    expect(told(sent)).toEqual(["no_cue"]);
+  });
+
+  test("a cue dropped as a repeat of the wearer's words is told no_cue", async () => {
+    const { sent } = await talking();
+    stream(0).segment(them("Why did you come over?"));
+    await vi.advanceTimersByTimeAsync(250);
+    await pendingCues[0]?.answer({
+      kind: "say",
+      text: "The Swift Student Challenge post made me say hello.",
+    });
+    expect(told(sent)).toEqual(["them", "no_cue"]);
+  });
+
+  test("a cue dropped as not theirs, from an unsure model, is told no_cue", async () => {
+    const { sent } = await talking();
+    stream(0).segment(them("Which team works on student tools?"));
+    await vi.advanceTimersByTimeAsync(250);
+    await pendingCues[0]?.answer({ kind: "ask", text: "Ask what interns ship." }, "unsure");
+    expect(told(sent)).toEqual(["no_cue"]);
+  });
+
+  test("a turn the model reads as the wearer's is not told no_cue, with a cue or without", async () => {
+    const { sent } = await talking();
+    stream(0).segment(them("I ship iOS apps every week."));
+    await vi.advanceTimersByTimeAsync(250);
+    await pendingCues[0]?.answer({ kind: "ask", text: "Ask what interns ship." }, "me");
+    stream(0).segment(them("Mostly in Swift."));
+    await vi.advanceTimersByTimeAsync(250);
+    await pendingCues[1]?.answer(null, "me");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(told(sent)).toEqual(["me", "me"]);
+  });
+
+  test("a stale result is not told no_cue while the newer turn's request runs, and its answer decides", async () => {
+    const { sent } = await talking();
+    stream(0).segment(them("Hello."));
+    await vi.advanceTimersByTimeAsync(250);
+    stream(0).segment(them("Where do you study?"));
+    await pendingCues[0]?.answer({ kind: "say", text: "Good to meet you." });
+    expect(told(sent)).toEqual(["them"]);
+    await vi.advanceTimersByTimeAsync(250);
+    await pendingCues[1]?.answer(null);
+    expect(told(sent)).toEqual(["them", "them", "no_cue"]);
+  });
+
+  test("a cue held for the gap is not told no_cue", async () => {
+    const { sent } = await talking();
+    stream(0).segment(them("Nice to meet you."));
+    await vi.advanceTimersByTimeAsync(250);
+    await pendingCues[0]?.answer({ kind: "ask", text: "Ask about his interns." });
+    stream(0).segment(them("Why not build this into Copilot?"));
+    await vi.advanceTimersByTimeAsync(250);
+    await pendingCues[1]?.answer({ kind: "say", text: "Copilot covers code, not agent runs." });
+    expect(told(sent)).toEqual(["them", "cue Ask about his interns.", "them"]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(told(sent)).toEqual([
+      "them",
+      "cue Ask about his interns.",
+      "them",
+      "cue Copilot covers code, not agent runs.",
+    ]);
+  });
+
+  test("a tap is told no_cue when nothing comes, and not while its retry runs", async () => {
+    const { sent } = await talking();
+    live.requestCue("u1");
+    await pendingCues[0]?.answer({ kind: "say", text: "The Swift Student Challenge post, Tim." });
+    expect(told(sent)).toEqual([]);
+    await pendingCues[1]?.answer({ kind: "ask", text: "Ask what interns ship." });
+    live.requestCue("u1");
+    await pendingCues[2]?.answer(null);
+    expect(told(sent)).toEqual(["cue Ask what interns ship.", "no_cue"]);
+  });
+
+  test("a tap is told no_cue though their newer turn is still to be asked about", async () => {
+    const { sent } = await talking();
+    live.requestCue("u1");
+    stream(0).segment(them("Why not build this into Copilot?"));
+    await vi.advanceTimersByTimeAsync(250);
+    await pendingCues[0]?.answer(null);
+    expect(told(sent)).toEqual(["no_cue"]);
+    await vi.advanceTimersByTimeAsync(250);
+    await pendingCues[1]?.answer({ kind: "say", text: "Copilot covers code, not agent runs." });
+    expect(told(sent)).toEqual(["no_cue", "them", "cue Copilot covers code, not agent runs."]);
   });
 });

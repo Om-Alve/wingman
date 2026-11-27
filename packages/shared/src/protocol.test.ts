@@ -97,6 +97,7 @@ const serverMessages: ByType<ServerMessage> = {
   live_state: { type: "live_state", state: "listening", conversationId: "conv-elena-volkova" },
   heard: { type: "heard", speaker: "them", text: "What are your weekly users?", final: true },
   cue: { type: "cue", cue: FIXTURE_CUES[0] },
+  no_cue: { type: "no_cue" },
   debrief: {
     type: "debrief",
     debrief: FIXTURE_DEBRIEF,
@@ -116,6 +117,13 @@ const serverMessages: ByType<ServerMessage> = {
 };
 
 describe("round trip", () => {
+  test("no_cue carries nothing else, and extra fields are dropped", () => {
+    expect(parseServerMessage('{"type":"no_cue","text":"x"}')).toEqual({
+      ok: true,
+      message: { type: "no_cue" },
+    });
+  });
+
   test("live_start accepts a null brief id", () => {
     const message: ClientMessage = { type: "live_start", briefId: null };
     expect(parseClientMessage(encodeMessage(message))).toEqual({ ok: true, message });

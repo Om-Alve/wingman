@@ -31,13 +31,16 @@ export type DroppedCue =
   | ({ reason: "repeat"; draft: CueDraft } & Repeat)
   | { reason: "stale"; draft: CueDraft };
 
-// avoid lists the lines a retry must not repeat; it is empty for a first attempt.
+// avoid lists the lines a retry must not repeat; it is empty for a first attempt. nothing ends
+// a run that sent no cue with no other run after it, so the lens can stop waiting; requested
+// says the wearer's tap was among what it answered.
 export type CueEffect =
   | { type: "generate"; trigger: CueTrigger; avoid: readonly string[] }
   | { type: "wait"; untilMs: number }
   | { type: "cancel_wait" }
   | { type: "send"; draft: CueDraft }
-  | { type: "drop"; dropped: DroppedCue };
+  | { type: "drop"; dropped: DroppedCue }
+  | { type: "nothing"; requested: boolean };
 
 export type CueContext = {
   nowMs: number;
@@ -51,8 +54,6 @@ export type CueContext = {
 export type CueStep = { state: CueState; effects: CueEffect[] };
 
 export const IDLE: CueState = { kind: "idle" };
-
-export const NOTHING_NEW: CueDraft = { kind: "steer", text: "Nothing new. Keep going." };
 
 export const COVERED: CueDraft = {
   kind: "steer",
@@ -122,8 +123,8 @@ function sendOrHold(draft: CueDraft, requested: boolean, context: CueContext): C
   return { state: { kind: "holding", draft, untilMs }, effects: [{ type: "wait", untilMs }] };
 }
 
-// A request is never left without an answer: an empty one becomes NOTHING_NEW, and a repeat
-// gets one retry that is told what to avoid, then COVERED. Other repeats are dropped.
+// An empty answer sends nothing. A repeat for a request gets one retry that is told what to
+// avoid, then COVERED. Other repeats are dropped.
 function answer(
   run: Run,
   requested: boolean,
@@ -131,12 +132,12 @@ function answer(
   context: CueContext,
 ): CueStep {
   if (draft === null) {
-    return { state: IDLE, effects: requested ? [{ type: "send", draft: NOTHING_NEW }] : [] };
+    return { state: IDLE, effects: [{ type: "nothing", requested }] };
   }
   const repeated = repeatOf(draft.text, context.earlier);
   if (repeated === null) return sendOrHold(draft, requested, context);
   const drop: CueEffect = { type: "drop", dropped: { reason: "repeat", draft, ...repeated } };
-  if (!requested) return { state: IDLE, effects: [drop] };
+  if (!requested) return { state: IDLE, effects: [drop, { type: "nothing", requested: false }] };
   if (run.retried) return { state: IDLE, effects: [drop, { type: "send", draft: COVERED }] };
   const retry = generate("requested", context.themVersion, [repeated.of.text, draft.text]);
   return { state: retry.state, effects: [drop, ...retry.effects] };
@@ -153,7 +154,9 @@ function onFinished(state: CueState, draft: CueDraft | null, context: CueContext
   if (context.themVersion !== state.run.themVersion && state.run.trigger !== "requested") {
     const dropped: CueEffect[] =
       draft === null ? [] : [{ type: "drop", dropped: { reason: "stale", draft } }];
-    if (!dirty && !requested) return { state: IDLE, effects: dropped };
+    if (!dirty && !requested) {
+      return { state: IDLE, effects: [...dropped, { type: "nothing", requested: false }] };
+    }
     const step = generate(requested ? "requested" : "them_spoke", context.themVersion);
     return { state: step.state, effects: [...dropped, ...step.effects] };
   }

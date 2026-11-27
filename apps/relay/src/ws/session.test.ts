@@ -714,12 +714,10 @@ describe("session live conversation", () => {
       [3200, "other"],
       [3200, "other"],
     ]);
-    expect(client.sent.at(-1)).toEqual({
-      type: "heard",
-      speaker: "them",
-      text: "Why Copilot?",
-      final: true,
-    });
+    expect(client.sent.slice(-2)).toEqual([
+      { type: "heard", speaker: "them", text: "Why Copilot?", final: true },
+      { type: "no_cue" },
+    ]);
   });
 
   test("a live_start without roleTagged passes every byte on as audio of unknown role", async () => {

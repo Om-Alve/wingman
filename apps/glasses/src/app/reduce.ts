@@ -706,7 +706,7 @@ function onBrief(state: AppState, brief: Brief): Step {
     : stay(state);
 }
 
-type LiveMessage = Extract<ServerMessage, { type: "live_state" | "heard" | "cue" }>;
+type LiveMessage = Extract<ServerMessage, { type: "live_state" | "heard" | "cue" | "no_cue" }>;
 type HeardMessage = Extract<ServerMessage, { type: "heard" }>;
 
 // The relay sends every word as unknown while it is spoken and when its turn ends, and names
@@ -743,6 +743,8 @@ function onHeard(screen: LiveScreen, message: HeardMessage, nowMs: number): Live
     }
   }
 }
+
+const NO_LINE_NOTICE = "No line for that";
 
 // A session the relay refuses or has lost cannot continue, so it ends without a live_stop.
 const ENDS_LIVE: ReadonlySet<ErrorCode> = new Set(["unauthorized", "not_found"]);
@@ -782,6 +784,19 @@ function onLiveMessage(state: AppState, message: LiveMessage): Step {
       return screen.view.kind === "brief"
         ? goTo(withNotice(state, "New cue - scroll up"), cued)
         : goTo(state, cued);
+    }
+    // Nothing is coming for the turn or the tap, so the lens stops analyzing at once and keeps
+    // any suggestion it shows.
+    case "no_cue": {
+      const { turn } = screen;
+      const ended: LiveScreen = {
+        ...screen,
+        cueRequestedAtMs: null,
+        turn: turn === null ? null : { ...turn, awaiting: false },
+      };
+      return screen.cueRequestedAtMs === null
+        ? goTo(state, ended)
+        : goTo(withNotice(state, NO_LINE_NOTICE), ended);
     }
   }
 }
@@ -869,6 +884,7 @@ function onServer(state: AppState, message: ServerMessage): Step {
     case "live_state":
     case "heard":
     case "cue":
+    case "no_cue":
       return onLiveMessage(state, message);
     case "debrief":
       return onDebrief(state, message.debrief, message.plan);
