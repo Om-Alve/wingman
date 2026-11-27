@@ -394,6 +394,7 @@ function coachDeps(setup: Setup, calls: CallCounter): Omit<RunDeps, "people"> {
   return {
     makeCue: (fetchImpl) =>
       createOpenAiCompatCue({
+        dialect: "azure",
         baseUrl: compat.baseUrl,
         apiKey: compat.apiKey,
         model: compat.cueModel,

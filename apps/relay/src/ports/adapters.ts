@@ -9,7 +9,11 @@ import { createKeptAliveFetch } from "./fetch";
 import { createDecisionGrounding, type GroundingPort } from "./grounding";
 import { createRuleBasedLlm, type LlmPort } from "./llm";
 import { createClaudeLlm } from "./llm-claude";
-import { createOpenAiCompatBrief, createOpenAiCompatCue } from "./llm-openai";
+import {
+  createOpenAiCompatBrief,
+  createOpenAiCompatCue,
+  type OpenAiCompatDialect,
+} from "./llm-openai";
 import { createNotionCleanup, type NotionCleanup } from "./notion-cleanup";
 import { createNotionProfile } from "./profile-notion";
 import {
@@ -68,8 +72,8 @@ export type AdapterConfig = Pick<
   Config,
   "deepgram" | "anthropic" | "openAiCompat" | "exa" | "notion" | "x" | "demoMeeting" | "briefWriter"
 > &
-  // Absent, as in a test that builds services by hand, is the same as no decision model.
-  Partial<Pick<Config, "decision">>;
+  // Absent, as in a test that builds services by hand, is the same as null.
+  Partial<Pick<Config, "decision" | "groq" | "cueProvider">>;
 
 type SttAdapter = { mode: "fake"; port: ScriptedStt } | { mode: "live"; port: SttPort };
 
@@ -112,21 +116,40 @@ function selectLlm(config: AdapterConfig, script: DebriefScript): LlmAdapter {
   };
 }
 
-// An experiment: the OpenAI-compatible endpoint writes briefs, with the rules behind it.
-function selectBriefWriter(config: AdapterConfig, llm: LlmAdapter): LlmAdapter {
+// One model on an OpenAI-compatible host, with everything a request to it needs.
+type CompatModel = {
+  dialect: OpenAiCompatDialect;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  reasoningEffort: string;
+};
+
+function groqModel(config: AdapterConfig): CompatModel | null {
+  return config.groq === undefined || config.groq === null
+    ? null
+    : { dialect: "groq", ...config.groq };
+}
+
+function briefCompatModel(config: AdapterConfig): CompatModel | null {
   const { briefWriter, openAiCompat } = config;
-  if (briefWriter.provider === "claude" || openAiCompat === null) return llm;
-  const { model, reasoningEffort } = briefWriter;
+  if (briefWriter.provider === "groq") return groqModel(config);
+  if (briefWriter.provider === "claude" || openAiCompat === null) return null;
+  const { baseUrl, apiKey } = openAiCompat;
+  return { dialect: "azure", baseUrl, apiKey, ...briefWriter };
+}
+
+// An experiment: an OpenAI-compatible endpoint writes briefs, with the rules behind it.
+function selectBriefWriter(config: AdapterConfig, llm: LlmAdapter): LlmAdapter {
+  const compat = briefCompatModel(config);
+  if (compat === null) return llm;
   return {
     mode: llm.mode,
-    briefModel: `${model} (reasoning ${reasoningEffort || "unset"})`,
+    briefModel: `${compat.model} (reasoning ${compat.reasoningEffort || "unset"})`,
     port: {
       ...llm.port,
       writeBrief: createOpenAiCompatBrief({
-        baseUrl: openAiCompat.baseUrl,
-        apiKey: openAiCompat.apiKey,
-        model,
-        reasoningEffort,
+        ...compat,
         fetchImpl: fetch,
         fallback: createRuleBasedLlm(),
       }),
@@ -134,24 +157,23 @@ function selectBriefWriter(config: AdapterConfig, llm: LlmAdapter): LlmAdapter {
   };
 }
 
+function cueCompatModel(config: AdapterConfig): CompatModel | null {
+  const provider = config.cueProvider ?? (config.openAiCompat === null ? "claude" : "openai");
+  if (provider === "groq") return groqModel(config);
+  if (provider === "claude" || config.openAiCompat === null) return null;
+  const { baseUrl, apiKey, cueModel, reasoningEffort } = config.openAiCompat;
+  return { dialect: "azure", baseUrl, apiKey, model: cueModel, reasoningEffort };
+}
+
 // Cues need the fastest model, so they may come from a different endpoint than the rest of
 // the LLM work.
 function selectCue(config: AdapterConfig, llm: LlmPort): PortAdapter<LlmPort> & { model: string } {
-  if (config.openAiCompat !== null) {
-    const { baseUrl, apiKey, cueModel, reasoningEffort } = config.openAiCompat;
+  const compat = cueCompatModel(config);
+  if (compat !== null) {
     return {
       mode: "live",
-      model: cueModel,
-      port: {
-        ...llm,
-        cue: createOpenAiCompatCue({
-          baseUrl,
-          apiKey,
-          model: cueModel,
-          reasoningEffort,
-          fetchImpl: fetch,
-        }),
-      },
+      model: compat.model,
+      port: { ...llm, cue: createOpenAiCompatCue({ ...compat, fetchImpl: fetch }) },
     };
   }
   if (config.anthropic !== null) return { mode: "live", model: config.anthropic.model, port: llm };

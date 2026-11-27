@@ -17,6 +17,8 @@ describe("parseConfig", () => {
         deepgram: null,
         anthropic: null,
         openAiCompat: null,
+        groq: null,
+        cueProvider: null,
         decision: null,
         exa: null,
         notion: null,
@@ -43,6 +45,8 @@ describe("parseConfig", () => {
         deepgram: null,
         anthropic: null,
         openAiCompat: null,
+        groq: null,
+        cueProvider: null,
         decision: null,
         exa: null,
         notion: null,
@@ -68,6 +72,8 @@ describe("parseConfig", () => {
         deepgram: null,
         anthropic: null,
         openAiCompat: null,
+        groq: null,
+        cueProvider: null,
         decision: null,
         exa: null,
         notion: null,
@@ -93,6 +99,8 @@ describe("parseConfig", () => {
         deepgram: null,
         anthropic: null,
         openAiCompat: null,
+        groq: null,
+        cueProvider: null,
         decision: null,
         exa: null,
         notion: null,
@@ -123,6 +131,8 @@ describe("parseConfig", () => {
         deepgram: null,
         anthropic: null,
         openAiCompat: null,
+        groq: null,
+        cueProvider: null,
         decision: null,
         exa: null,
         notion: null,
@@ -602,7 +612,8 @@ describe("parseConfig brief writer", () => {
   });
 
   test.each([
-    [{ LLM_BRIEF_PROVIDER: "gpt" }, "LLM_BRIEF_PROVIDER must be claude or openai"],
+    [{ LLM_BRIEF_PROVIDER: "gpt" }, "LLM_BRIEF_PROVIDER must be claude, openai, or groq"],
+    [{ LLM_BRIEF_PROVIDER: "groq" }, "LLM_BRIEF_PROVIDER groq needs GROQ_API_KEY"],
     [
       { LLM_BRIEF_PROVIDER: "openai" },
       "LLM_BRIEF_PROVIDER openai needs OPENAI_COMPAT_BASE_URL and OPENAI_COMPAT_API_KEY",
@@ -665,6 +676,72 @@ describe("parseConfig OpenAI-compatible cue model", () => {
     [
       { ...ENDPOINT, LLM_CUE_REASONING_EFFORT: "None!" },
       "LLM_CUE_REASONING_EFFORT must be a reasoning effort such as none or low, or empty",
+    ],
+  ])("rejects %j", (env, problem) => {
+    expect(parseConfig(env)).toEqual({ ok: false, problems: [problem] });
+  });
+});
+
+describe("parseConfig Groq", () => {
+  test("a key alone gives qwen/qwen3.8-27b on Groq with reasoning off, and moves no work to it", () => {
+    const parsed = parseConfig({ GROQ_API_KEY: "groq-test-key" });
+    expect(parsed.ok && parsed.config.groq).toEqual({
+      baseUrl: "https://api.groq.com/openai/v1",
+      apiKey: "groq-test-key",
+      model: "qwen/qwen3.8-27b",
+      reasoningEffort: "none",
+    });
+    expect(parsed.ok && [parsed.config.cueProvider, parsed.config.briefWriter]).toEqual([
+      null,
+      { provider: "claude" },
+    ]);
+  });
+
+  test("the URL, model, and effort can be set, and an empty effort means none is sent", () => {
+    const parsed = parseConfig({
+      GROQ_API_KEY: "groq-test-key",
+      GROQ_BASE_URL: "https://groq.example/openai/v1",
+      GROQ_MODEL: "qwen/qwen3.6-27b",
+      GROQ_REASONING_EFFORT: "",
+    });
+    expect(parsed.ok && parsed.config.groq).toEqual({
+      baseUrl: "https://groq.example/openai/v1",
+      apiKey: "groq-test-key",
+      model: "qwen/qwen3.6-27b",
+      reasoningEffort: "",
+    });
+  });
+
+  test("LLM_CUE_PROVIDER and LLM_BRIEF_PROVIDER pick Groq", () => {
+    const parsed = parseConfig({
+      GROQ_API_KEY: "groq-test-key",
+      LLM_CUE_PROVIDER: "groq",
+      LLM_BRIEF_PROVIDER: "groq",
+    });
+    expect(parsed.ok && [parsed.config.cueProvider, parsed.config.briefWriter]).toEqual([
+      "groq",
+      { provider: "groq" },
+    ]);
+  });
+
+  test.each([
+    [{ LLM_CUE_PROVIDER: "groq" }, "LLM_CUE_PROVIDER groq needs GROQ_API_KEY"],
+    [
+      { LLM_CUE_PROVIDER: "openai" },
+      "LLM_CUE_PROVIDER openai needs OPENAI_COMPAT_BASE_URL and OPENAI_COMPAT_API_KEY",
+    ],
+    [{ LLM_CUE_PROVIDER: "luna" }, "LLM_CUE_PROVIDER must be openai, groq, or claude"],
+    [
+      { GROQ_API_KEY: "groq-test-key", GROQ_REASONING_EFFORT: "off" },
+      "GROQ_REASONING_EFFORT must be one of none, default, minimal, low, medium, high, xhigh, max, or empty",
+    ],
+    [
+      { GROQ_API_KEY: "groq-test-key", GROQ_MODEL: "qwen 3.8" },
+      "GROQ_MODEL must be a Groq model id such as qwen/qwen3.8-27b",
+    ],
+    [
+      { GROQ_API_KEY: "groq-test-key", GROQ_BASE_URL: "http://api.groq.com/openai/v1" },
+      "GROQ_BASE_URL must be an absolute https URL",
     ],
   ])("rejects %j", (env, problem) => {
     expect(parseConfig(env)).toEqual({ ok: false, problems: [problem] });

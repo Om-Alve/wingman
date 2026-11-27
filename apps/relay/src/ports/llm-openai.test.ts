@@ -5,7 +5,11 @@ import { BRIEF_INSTRUCTIONS, BRIEF_JSON_SCHEMA, briefMessage } from "../briefs/p
 import { TIM_BRIEF, TIM_BRIEF_INPUT } from "../testing";
 import type { CueInput } from "./cue";
 import { createRuleBasedLlm } from "./llm";
-import { createOpenAiCompatBrief, createOpenAiCompatCue } from "./llm-openai";
+import {
+  createOpenAiCompatBrief,
+  createOpenAiCompatCue,
+  type OpenAiCompatDialect,
+} from "./llm-openai";
 
 type Captured = { url: string; init: RequestInit };
 
@@ -34,13 +38,18 @@ function reply(content: string | null, status = 200): Response {
   );
 }
 
-function cueWith(answer: () => Promise<Response>, reasoningEffort = "none") {
+function cueWith(
+  answer: () => Promise<Response>,
+  reasoningEffort = "none",
+  dialect: OpenAiCompatDialect = "azure",
+) {
   const calls: Captured[] = [];
   const fetchImpl: typeof fetch = async (url, init) => {
     calls.push({ url: String(url), init: init ?? {} });
     return answer();
   };
   const cue = createOpenAiCompatCue({
+    dialect,
     baseUrl: "https://res.example.services.ai.azure.com/openai/v1/",
     apiKey: "test-api-key",
     model: "luna-hermes",
@@ -101,6 +110,31 @@ describe("OpenAI-compatible cue", () => {
       reasoning_effort: "none",
     });
     expect(messages(calls[0]).map((message) => message.role)).toEqual(["system", "user"]);
+  });
+
+  test("Groq gets a bearer token and hidden reasoning, so no think text reaches the parser", async () => {
+    const { cue, calls } = cueWith(
+      async () => reply("WHO: THEM\nASK: What did you ship?"),
+      "none",
+      "groq",
+    );
+    expect(await cue(INPUT)).toEqual({
+      who: "them",
+      cue: { kind: "ask", text: "What did you ship?" },
+    });
+    expect(calls[0]?.init.headers).toEqual({
+      "Content-Type": "application/json",
+      Authorization: "Bearer test-api-key",
+    });
+    const sent = body(calls[0]);
+    expect(Object.keys(sent)).toEqual([
+      "model",
+      "messages",
+      "max_completion_tokens",
+      "reasoning_effort",
+      "reasoning_format",
+    ]);
+    expect(sent).toMatchObject({ reasoning_effort: "none", reasoning_format: "hidden" });
   });
 
   test("an empty reasoning effort leaves the parameter out", async () => {
@@ -170,6 +204,7 @@ describe("OpenAI-compatible cue", () => {
         signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
       });
     const cue = createOpenAiCompatCue({
+      dialect: "azure",
       baseUrl: "https://res.example/openai/v1",
       apiKey: "test-api-key",
       model: "luna-hermes",
@@ -204,13 +239,18 @@ const BRIEF_ANSWER = {
   lessons: ["Lead with something you built.", "Always wear a tie."],
 };
 
-function briefWith(answer: () => Promise<Response>, timeoutMs?: number) {
+function briefWith(
+  answer: () => Promise<Response>,
+  timeoutMs?: number,
+  dialect: OpenAiCompatDialect = "azure",
+) {
   const calls: Captured[] = [];
   const fetchImpl: typeof fetch = async (url, init) => {
     calls.push({ url: String(url), init: init ?? {} });
     return answer();
   };
   const writeBrief = createOpenAiCompatBrief({
+    dialect,
     baseUrl: "https://res.example.services.ai.azure.com/openai/v1",
     apiKey: "test-api-key",
     model: "luna-hermes",
@@ -242,6 +282,24 @@ describe("OpenAI-compatible brief writer", () => {
       },
       max_completion_tokens: 4000,
       reasoning_effort: "low",
+    });
+  });
+
+  test("Groq gets a bearer token and hidden reasoning next to the same response format", async () => {
+    const { writeBrief, calls } = briefWith(
+      async () => reply(JSON.stringify(BRIEF_ANSWER)),
+      undefined,
+      "groq",
+    );
+    await writeBrief(TIM_BRIEF_INPUT);
+    expect(calls[0]?.init.headers).toEqual({
+      "Content-Type": "application/json",
+      Authorization: "Bearer test-api-key",
+    });
+    expect(body(calls[0])).toMatchObject({
+      response_format: { type: "json_schema" },
+      reasoning_effort: "low",
+      reasoning_format: "hidden",
     });
   });
 

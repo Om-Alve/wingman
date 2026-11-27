@@ -133,6 +133,7 @@ export async function briefsMain(scenarios: Scenario[]): Promise<void> {
     writeBrief:
       briefWriter.provider === "openai" && openAiCompat !== null
         ? createOpenAiCompatBrief({
+            dialect: "azure",
             baseUrl: openAiCompat.baseUrl,
             apiKey: openAiCompat.apiKey,
             model: briefWriter.model,

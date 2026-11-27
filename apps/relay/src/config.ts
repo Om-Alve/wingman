@@ -58,10 +58,24 @@ export type OpenAiCompatConfig = {
   reasoningEffort: string;
 };
 
-// Which model writes briefs. Claude is the default; openai uses the OpenAI-compatible endpoint.
+export type GroqConfig = {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  reasoningEffort: string;
+};
+
+// Which model writes briefs. Claude is the default; openai uses the OpenAI-compatible endpoint,
+// and groq the Groq model.
 export type BriefWriterConfig =
   | { provider: "claude" }
-  | { provider: "openai"; model: string; reasoningEffort: string };
+  | { provider: "openai"; model: string; reasoningEffort: string }
+  | { provider: "groq" };
+
+// Which endpoint writes cues. Claude without a key falls to the rules.
+export const CUE_PROVIDERS = ["openai", "groq", "claude"] as const;
+
+export type CueProvider = (typeof CUE_PROVIDERS)[number];
 
 export type Config = {
   port: number;
@@ -74,6 +88,9 @@ export type Config = {
   deepgram: DeepgramConfig | null;
   anthropic: AnthropicConfig | null;
   openAiCompat: OpenAiCompatConfig | null;
+  groq: GroqConfig | null;
+  // Unset keeps the order cues have always taken: the compatible endpoint, then Claude.
+  cueProvider: CueProvider | null;
   decision: DecisionConfig | null;
   exa: ExaConfig | null;
   notion: NotionConfig | null;
@@ -102,6 +119,24 @@ export const DEFAULT_OWNER_NAME = "Demo Wearer";
 export const DEFAULT_CUE_MODEL = "luna-hermes";
 
 export const DEFAULT_BRIEF_OPENAI_MODEL = "luna-hermes";
+
+export const DEFAULT_GROQ_MODEL = "qwen/qwen3.8-27b";
+
+export const DEFAULT_GROQ_BASE_URL = "https://api.groq.com/openai/v1";
+
+// The values Groq accepted on Nov 27, read from its 400 for an unknown one. "" leaves the
+// parameter out. qwen/qwen3.8-27b did not reason without it, but none says so explicitly.
+const GROQ_REASONING_EFFORTS = [
+  "",
+  "none",
+  "default",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+] as const;
 
 // The fastest current Claude model on the public API.
 export const DEFAULT_ANTHROPIC_MODEL = "claude-haiku-5-5";
@@ -188,6 +223,24 @@ const EnvSchema = z
       .string()
       .regex(/^[a-z]*$/, { error: "must be a reasoning effort such as none or low, or empty" })
       .default("none"),
+    LLM_CUE_PROVIDER: z
+      .enum(CUE_PROVIDERS, { error: "must be openai, groq, or claude" })
+      .optional(),
+    GROQ_BASE_URL: z
+      .url({ protocol: /^https$/, error: "must be an absolute https URL" })
+      .default(DEFAULT_GROQ_BASE_URL),
+    GROQ_API_KEY: z.string().regex(/^\S+$/, { error: "must not contain whitespace" }).optional(),
+    GROQ_MODEL: z
+      .string()
+      .regex(/^[A-Za-z0-9._/-]+$/, {
+        error: `must be a Groq model id such as ${DEFAULT_GROQ_MODEL}`,
+      })
+      .default(DEFAULT_GROQ_MODEL),
+    GROQ_REASONING_EFFORT: z
+      .enum(GROQ_REASONING_EFFORTS, {
+        error: `must be one of ${GROQ_REASONING_EFFORTS.filter((effort) => effort !== "").join(", ")}, or empty`,
+      })
+      .default("none"),
     DECISION_BASE_URL: z
       .url({ protocol: /^https$/, error: "must be an absolute https URL" })
       .optional(),
@@ -270,7 +323,7 @@ const EnvSchema = z
       .default("false")
       .transform((flag) => flag === "1" || flag === "true"),
     LLM_BRIEF_PROVIDER: z
-      .enum(["claude", "openai"], { error: "must be claude or openai" })
+      .enum(["claude", "openai", "groq"], { error: "must be claude, openai, or groq" })
       .default("claude"),
     LLM_BRIEF_MODEL: z
       .string()
@@ -339,6 +392,18 @@ const EnvSchema = z
         message: "openai needs OPENAI_COMPAT_BASE_URL and OPENAI_COMPAT_API_KEY",
       });
     }
+    if (env.LLM_CUE_PROVIDER === "openai" && !compatUrl) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["LLM_CUE_PROVIDER"],
+        message: "openai needs OPENAI_COMPAT_BASE_URL and OPENAI_COMPAT_API_KEY",
+      });
+    }
+    for (const name of ["LLM_CUE_PROVIDER", "LLM_BRIEF_PROVIDER"] as const) {
+      if (env[name] === "groq" && env.GROQ_API_KEY === undefined) {
+        ctx.addIssue({ code: "custom", path: [name], message: "groq needs GROQ_API_KEY" });
+      }
+    }
     if (env.NOTION_TEST_PREFIX !== undefined && !env.DEV_ROUTES) {
       ctx.addIssue({
         code: "custom",
@@ -369,6 +434,12 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     LLM_CUE_MODEL: unlessBlank(env.LLM_CUE_MODEL),
     // An empty effort is meaningful: it leaves the parameter out of the request.
     LLM_CUE_REASONING_EFFORT: env.LLM_CUE_REASONING_EFFORT,
+    LLM_CUE_PROVIDER: unlessBlank(env.LLM_CUE_PROVIDER),
+    GROQ_BASE_URL: unlessBlank(env.GROQ_BASE_URL),
+    GROQ_API_KEY: unlessBlank(env.GROQ_API_KEY),
+    GROQ_MODEL: unlessBlank(env.GROQ_MODEL),
+    // An empty effort is meaningful: it leaves the parameter out of the request.
+    GROQ_REASONING_EFFORT: env.GROQ_REASONING_EFFORT,
     DECISION_BASE_URL: unlessBlank(env.DECISION_BASE_URL),
     DECISION_API_KEY: unlessBlank(env.DECISION_API_KEY),
     DECISION_MODEL: unlessBlank(env.DECISION_MODEL),
@@ -406,6 +477,7 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     ANTHROPIC_BASE_URL: anthropicBaseUrl,
     OPENAI_COMPAT_BASE_URL: compatBaseUrl,
     OPENAI_COMPAT_API_KEY: compatKey,
+    GROQ_API_KEY: groqKey,
     DECISION_BASE_URL: decisionBaseUrl,
     DECISION_API_KEY: decisionKey,
     DECISION_MODEL: decisionModel,
@@ -442,6 +514,16 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
               cueModel: parsed.data.LLM_CUE_MODEL,
               reasoningEffort: parsed.data.LLM_CUE_REASONING_EFFORT,
             },
+      groq:
+        groqKey === undefined
+          ? null
+          : {
+              baseUrl: parsed.data.GROQ_BASE_URL,
+              apiKey: groqKey,
+              model: parsed.data.GROQ_MODEL,
+              reasoningEffort: parsed.data.GROQ_REASONING_EFFORT,
+            },
+      cueProvider: parsed.data.LLM_CUE_PROVIDER ?? null,
       decision:
         decisionBaseUrl === undefined || decisionKey === undefined || decisionModel === undefined
           ? null
@@ -474,13 +556,13 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
       },
       demoMeeting: parsed.data.DEMO_MEETING,
       briefWriter:
-        parsed.data.LLM_BRIEF_PROVIDER === "claude"
-          ? { provider: "claude" }
-          : {
+        parsed.data.LLM_BRIEF_PROVIDER === "openai"
+          ? {
               provider: "openai",
               model: parsed.data.LLM_BRIEF_MODEL,
               reasoningEffort: parsed.data.LLM_BRIEF_REASONING_EFFORT,
-            },
+            }
+          : { provider: parsed.data.LLM_BRIEF_PROVIDER },
     },
   };
 }

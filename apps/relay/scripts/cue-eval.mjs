@@ -135,6 +135,7 @@ function openAiModel(model, reasoningEffort) {
   return {
     label: `${model} (OpenAI-compatible, reasoning_effort ${reasoningEffort === "" ? "omitted" : reasoningEffort})`,
     cue: createOpenAiCompatCue({
+      dialect: "azure",
       baseUrl: openAiCompat.baseUrl,
       apiKey: openAiCompat.apiKey,
       model,
