@@ -27,6 +27,12 @@ describe("the dev say query", () => {
     ]);
   });
 
+  it("reads ?stage= under its own key, apart from ?say=", () => {
+    const params = query(`?stage=${encodeURIComponent(SAY)}`);
+    expect(sendsDuring(devSay(params, true, "stage"), ["fixture"])).toEqual([SAY]);
+    expect(sendsDuring(devSay(params, true), ["fixture"])).toEqual([null]);
+  });
+
   it("does not fire again after the link drops and comes back", () => {
     const say = devSay(query(`?say=${encodeURIComponent(SAY)}`), true);
     expect(sendsDuring(say, ["online", "offline", "connecting", "online"])).toEqual([

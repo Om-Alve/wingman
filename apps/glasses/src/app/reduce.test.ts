@@ -7,6 +7,7 @@ import {
   FIXTURE_DEBRIEF,
   type ServerMessage,
   type SpeakerRole,
+  type StagedBrief,
   togglePlanItem,
 } from "@backchannel/shared";
 import { describe, expect, test } from "vitest";
@@ -128,6 +129,78 @@ describe("home menu", () => {
     ["without a company", { ...ALEX, company: " " }, "Alex Chen, prepare me for our meeting"],
   ] as const)("the Brief item speaks for the wearer %s", (_, person, text) => {
     expect(prepareUtterance(person)).toBe(text);
+  });
+});
+
+const stagedAs = (name: string, briefId: string): StagedBrief => ({
+  briefId,
+  name,
+  company: "Apple",
+  headline: "CEO at Apple",
+  goal: "an internship",
+  createdAt: "2026-11-25T09:58:00.000Z",
+});
+const TIM_STAGED = stagedAs("Tim Cook", "brief-tim-cook");
+const STAGED = [TIM_STAGED, stagedAs("Jony Ive", "brief-jony"), stagedAs("Eddy Cue", "brief-eddy")];
+
+describe("staged briefs on the home menu", () => {
+  test("the two newest follow the meeting's Brief item, by full name", () => {
+    expect(homeMenu({ ...WITH_RECENT, staged: STAGED }).map(homeItemLabel)).toEqual([
+      "Brief Alex",
+      "Ready: Tim Cook",
+      "Ready: Jony Ive",
+      "Speak",
+      "Coach me now",
+      "Recent talks (3)",
+    ]);
+    expect(homeMenu({ ...NO_MEETING, staged: [TIM_STAGED] }).map(homeItemLabel)).toEqual([
+      "Ready: Tim Cook",
+      "Speak",
+      "Coach me now",
+    ]);
+  });
+
+  test("tap opens the staged brief by id, waiting where a spoken brief does", () => {
+    const radar = { ...RADAR, staged: STAGED };
+    const tapped = press(stateOn(homeAt(1), { radar }), "tap");
+    expect(tapped).toEqual({
+      state: stateOn(thinking(homeAt(1), "Opening Tim Cook"), { radar }),
+      effects: [{ type: "send", message: { type: "open_brief", briefId: "brief-tim-cook" } }],
+    });
+    const opened = receive(tapped.state, { type: "brief", brief: TIM_BRIEF });
+    expect(opened).toEqual(unchanged(stateOn(briefOn(homeAt(1), 0, TIM_BRIEF), { radar })));
+  });
+
+  test.each<LinkStatus>(["offline", "connecting"])(
+    "tap while %s sends nothing and says Offline",
+    (link) => {
+      const radar = { ...RADAR, staged: STAGED };
+      expect(press(stateOn(homeAt(1), { radar, link }), "tap")).toEqual(
+        unchanged(stateOn(homeAt(1), { radar, link, notice: "Offline" })),
+      );
+    },
+  );
+
+  test("a brief that is gone goes back home with the relay's notice", () => {
+    const radar = { ...RADAR, staged: STAGED };
+    const tapped = press(stateOn(homeAt(1), { radar }), "tap").state;
+    expect(
+      receive(tapped, { type: "error", code: "not_found", message: 'No brief with id "x"' }),
+    ).toEqual(unchanged(stateOn(homeAt(1), { radar, notice: 'No brief with id "x"' })));
+  });
+
+  test("staging messages never move the lens, whatever screen it is on", () => {
+    const screens: Screen[] = [homeAt(1), timPage(2), thinking(homeAt(0), "Elena")];
+    for (const screen of screens) {
+      const state = stateOn(screen);
+      for (const message of [
+        { type: "stage_progress", stageId: "s1", step: "people", status: "done", detail: "x" },
+        { type: "brief_staged", stageId: "s1", staged: TIM_STAGED },
+        { type: "stage_failed", stageId: "s1", message: "Did not catch that" },
+      ] as const) {
+        expect(receive(state, message)).toEqual(unchanged(state));
+      }
+    }
   });
 });
 

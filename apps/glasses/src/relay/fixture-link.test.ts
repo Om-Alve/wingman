@@ -498,7 +498,9 @@ describe("fixture link", () => {
     link.onMessage((reply) => received.push(reply));
     link.send({ type: "hello", protocol: PROTOCOL_VERSION, deviceToken: "fixture" });
     await settle();
-    expect(received).toEqual([{ type: "snapshot", radar: { nextUp: null, recent: [] } }]);
+    expect(received).toEqual([
+      { type: "snapshot", radar: { nextUp: null, recent: [], staged: [] } },
+    ]);
   });
 
   test("a person with no goal answers with research and the fixture brief without its goal", async () => {
@@ -699,6 +701,83 @@ describe("fixture link", () => {
     ]);
     expect(await link.exchange({ type: "open_brief", briefId: "brief-elena-volkova" })).toEqual([
       { type: "brief", brief: { ...FIXTURE_BRIEF, ifAsked: [...FIXTURE_IF_ASKED] } },
+    ]);
+  });
+
+  test("stage_brief reports under its stageId, then the identity line and a snapshot listing it", async () => {
+    const link = session();
+    const replies = await link.exchange({
+      type: "stage_brief",
+      stageId: "s1",
+      text: "Tim Cook from Apple, I want an internship",
+    });
+    const staged = {
+      briefId: "brief-tim-cook",
+      name: "Tim Cook",
+      company: "Apple",
+      headline: FIXTURE_BRIEF.person.headline,
+      goal: "an internship",
+      createdAt: NOW.toISOString(),
+    };
+    const progress = researchFor(TIM_BRIEF).flatMap((message) =>
+      message.type === "research_progress"
+        ? [{ ...message, type: "stage_progress" as const, stageId: "s1" }]
+        : [],
+    );
+    expect(replies).toEqual([
+      ...progress,
+      { type: "brief_staged", stageId: "s1", staged },
+      { type: "snapshot", radar: { ...fixtureRadar(NOW), staged: [staged] } },
+    ]);
+    expect(replies.every((reply) => ServerMessageSchema.safeParse(reply).success)).toBe(true);
+    expect(
+      replies.some((reply) => reply.type === "research_progress" || reply.type === "brief"),
+    ).toBe(false);
+
+    expect(await link.exchange({ type: "open_brief", briefId: "brief-tim-cook" })).toEqual([
+      { type: "brief", brief: { ...TIM_BRIEF, createdAt: NOW.toISOString() } },
+    ]);
+    expect(
+      await link.exchange({ type: "hello", protocol: PROTOCOL_VERSION, deviceToken: "fixture" }),
+    ).toEqual([{ type: "snapshot", radar: { ...fixtureRadar(NOW), staged: [staged] } }]);
+  });
+
+  test("a staged brief stays openable after a spoken brief for someone else", async () => {
+    const link = session();
+    await link.exchange({ type: "stage_brief", stageId: "s1", text: "Tim Cook" });
+    await link.exchange({ type: "utterance", text: "Elena from TonX" });
+    expect(await link.exchange({ type: "open_brief", briefId: "brief-tim-cook" })).toMatchObject([
+      { type: "brief", brief: { id: "brief-tim-cook" } },
+    ]);
+  });
+
+  test("staging the same person again lists them once, newest first", async () => {
+    const link = session();
+    await link.exchange({ type: "stage_brief", stageId: "s1", text: "Tim Cook" });
+    await link.exchange({ type: "stage_brief", stageId: "s2", text: "Bob from Acme" });
+    const replies = await link.exchange({ type: "stage_brief", stageId: "s3", text: "Tim Cook" });
+    const snapshot = replies.at(-1);
+    if (snapshot?.type !== "snapshot") throw new Error("expected a snapshot last");
+    expect(snapshot.radar.staged.map((brief) => brief.briefId)).toEqual([
+      "brief-tim-cook",
+      "brief-bob",
+    ]);
+  });
+
+  test("a staged sentence that names nobody fails its stage", async () => {
+    expect(await exchange({ type: "stage_brief", stageId: "s1", text: "what time is it" })).toEqual(
+      [{ type: "stage_failed", stageId: "s1", message: "Did not catch that" }],
+    );
+  });
+
+  test("a conversation started from a staged brief carries it into the debrief", async () => {
+    const link = session();
+    await link.exchange({ type: "stage_brief", stageId: "s1", text: "Tim Cook from Apple" });
+    await link.exchange({ type: "live_start", briefId: "brief-tim-cook" }, 20);
+    const replies = await link.exchange({ type: "live_stop" });
+    expect(replies).toMatchObject([
+      { type: "live_state", state: "ended" },
+      { type: "debrief", plan: { title: "Debrief with Tim Cook" } },
     ]);
   });
 

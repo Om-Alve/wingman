@@ -67,12 +67,108 @@
         flex: 1;
         min-width: 12em;
       }
+      #stage:not([hidden]) {
+        display: block;
+        margin-top: 16px;
+      }
+      #stage h3 {
+        margin: 16px 0 6px;
+        font-size: 13px;
+        letter-spacing: 0.1em;
+        color: #7a8f7f;
+      }
+      .help,
+      #stage-link,
+      .empty {
+        color: #7a8f7f;
+        margin: 0 0 8px;
+      }
+      #stage-form {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      #stage-text {
+        flex: 1 1 100%;
+        box-sizing: border-box;
+        min-height: 44px;
+        padding: 8px 10px;
+        font: inherit;
+        font-size: 16px;
+        color: #cfe8d4;
+        background: #121614;
+        border: 1px solid #2a3a2e;
+        border-radius: 6px;
+      }
+      #stage-form button {
+        min-height: 44px;
+        padding: 0 16px;
+        font: inherit;
+        font-weight: bold;
+        color: #0b0d0c;
+        background: #5cff8a;
+        border: 0;
+        border-radius: 6px;
+      }
+      #stage-list,
+      #ready-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      #stage-list li,
+      #ready-list li {
+        padding: 8px 10px;
+        margin: 0 0 6px;
+        border: 1px solid #2a3a2e;
+        border-radius: 6px;
+        overflow-wrap: anywhere;
+      }
+      .said {
+        color: #7a8f7f;
+      }
+      .busy {
+        color: #cfe8d4;
+      }
+      .ready,
+      .identity {
+        color: #5cff8a;
+        font-weight: bold;
+      }
+      .failed {
+        color: #ff8a7a;
+      }
     </style>
   </head>
   <body>
     <h1>Backchannel</h1>
     <p id="status">Loading.</p>
     <pre id="lens"></pre>
+    <section id="stage" hidden>
+      <h2>Prepare a brief</h2>
+      <p class="help">
+        Type who you are about to meet and what you want. Research runs quietly; the glasses
+        stay as they are. Check the name and title below match the right person.
+      </p>
+      <form id="stage-form">
+        <label for="stage-text" hidden>Who and what you want</label>
+        <input
+          id="stage-text"
+          type="text"
+          maxlength="300"
+          autocomplete="off"
+          enterkeyhint="go"
+          placeholder="Tim Cook from Apple, I want an internship"
+        />
+        <button type="submit">Stage brief</button>
+      </form>
+      <p id="stage-link"></p>
+      <ul id="stage-list"></ul>
+      <h3>Ready briefs</h3>
+      <p class="help">The two newest show on the glasses Home screen as Ready: &lt;name&gt;.</p>
+      <ul id="ready-list"></ul>
+      <p id="ready-empty" class="empty">None yet.</p>
+    </section>
     <section>
       <h2>Pairing</h2>
       <form id="pair-form">

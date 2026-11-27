@@ -12,8 +12,10 @@ import {
   type ResearchStatus,
   type ResearchStep,
   type SpeakerRole,
+  type StagedBrief,
   tagFrame,
 } from "@backchannel/shared";
+import type { Staging } from "./staging";
 export const COUNTDOWN_MS = 5000;
 // Prepared answers share a page two at a time: a question line, two answer lines, a blank line.
 export const IF_ASKED_PER_PAGE = 2;
@@ -44,6 +46,12 @@ export type DebriefScreen = {
 };
 export type BaseScreen = HomeScreen | RecentScreen | BriefScreen | DebriefScreen;
 export type ResearchEntry = { step: ResearchStep; status: ResearchStatus; detail: string };
+// A step reported again replaces its entry and keeps its place.
+export function withStep(steps: readonly ResearchEntry[], entry: ResearchEntry): ResearchEntry[] {
+  return steps.some((seen) => seen.step === entry.step)
+    ? steps.map((seen) => (seen.step === entry.step ? entry : seen))
+    : [...steps, entry];
+}
 export type ResearchingScreen = {
   kind: "researching";
   // In the order each step was first reported.
@@ -128,17 +136,23 @@ export type AppState = {
   // The wearer cancelled a research run. Progress carries no run id, so the rest of that run,
   // up to its brief or an error, is dropped instead of reopening the researching screen.
   dismissedResearch: boolean;
+  // Sentences typed on the phone to research ahead of time. The lens never shows them.
+  staging: Staging[];
 };
 
 export type PreviewRow = { kind: "send" } | { kind: "item"; item: PlanItem };
 
 export type HomeItem =
   | { kind: "brief"; person: ContactDossier }
+  | { kind: "staged"; staged: StagedBrief }
   | { kind: "speak" }
   | { kind: "coach" }
   | { kind: "recent"; count: number };
 
-export const EMPTY_RADAR: RadarSnapshot = { nextUp: null, recent: [] };
+export const EMPTY_RADAR: RadarSnapshot = { nextUp: null, recent: [], staged: [] };
+
+// With a meeting, two ready briefs, and recent talks, the menu and the line above it fill the body.
+export const HOME_STAGED_MAX = 2;
 
 export function initialState(nowMs: number, link: LinkStatus): AppState {
   return {
@@ -148,6 +162,7 @@ export function initialState(nowMs: number, link: LinkStatus): AppState {
     link,
     notice: null,
     dismissedResearch: false,
+    staging: [],
   };
 }
 
@@ -241,9 +256,12 @@ export function samePage(before: Brief, page: number, after: Brief): number {
   return briefPages(before)[page]?.kind === "watch" ? count - 1 : clampCursor(page, count);
 }
 
-export function homeMenu({ nextUp, recent }: RadarSnapshot): HomeItem[] {
+export function homeMenu({ nextUp, recent, staged }: RadarSnapshot): HomeItem[] {
   return [
     ...(nextUp === null ? [] : [{ kind: "brief", person: nextUp.dossier } as const]),
+    ...staged
+      .slice(0, HOME_STAGED_MAX)
+      .map((brief) => ({ kind: "staged", staged: brief }) as const),
     { kind: "speak" },
     { kind: "coach" },
     ...(recent.length === 0 ? [] : [{ kind: "recent", count: recent.length } as const]),
@@ -258,6 +276,8 @@ export function homeItemLabel(item: HomeItem): string {
   switch (item.kind) {
     case "brief":
       return `Brief ${firstName(item.person.name)}`;
+    case "staged":
+      return `Ready: ${item.staged.name}`;
     case "speak":
       return "Speak";
     case "coach":

@@ -54,4 +54,24 @@ describe("brief store", () => {
     expect(JSON.parse(JSON.stringify(before))).not.toHaveProperty("ifAsked");
     expect(briefs.get(UID, TIM_BRIEF.id)).toEqual({ ...TIM_BRIEF, ifAsked: [] });
   });
+
+  test("listRecent gives the wearer's newest briefs first, up to the limit, with their answers", () => {
+    const at = (id: string, createdAt: string) => ({ ...TIM_BRIEF, id, createdAt });
+    briefs.save(UID, at("brief-old", "2026-11-24T09:00:00.000Z"));
+    briefs.save(UID, at("brief-new", "2026-11-26T09:00:00.000Z"));
+    briefs.save(UID, at("brief-mid", "2026-11-25T09:00:00.000Z"));
+    briefs.save("u_other", at("brief-theirs", "2026-11-27T09:00:00.000Z"));
+    briefs.save(UID, { ...at("brief-new", "2026-11-26T09:00:00.000Z"), ifAsked: IF_ASKED });
+
+    expect(briefs.listRecent(UID, 2)).toEqual([
+      { ...at("brief-new", "2026-11-26T09:00:00.000Z"), ifAsked: IF_ASKED },
+      { ...at("brief-mid", "2026-11-25T09:00:00.000Z"), ifAsked: [] },
+    ]);
+    expect(briefs.listRecent(UID, 5).map((brief) => brief.id)).toEqual([
+      "brief-new",
+      "brief-mid",
+      "brief-old",
+    ]);
+    expect(briefs.listRecent("u_stranger", 5)).toEqual([]);
+  });
 });
