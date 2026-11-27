@@ -814,7 +814,7 @@ try {
       const heard = startedEntries.find(
         (entry) => entry.message === HEARD_LINE && entry.id > (thinking?.id ?? line.id),
       );
-      // The relay holds any line for the other person until 4 s after the last cue.
+      // A written line waits until 4 s after the last cue; a prepared answer goes at once.
       const before = liveLines
         .filter(
           (shown) =>

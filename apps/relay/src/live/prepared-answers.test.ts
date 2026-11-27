@@ -196,8 +196,8 @@ describe("a turn of theirs that asks a prepared question", () => {
   });
 
   test.each<[string, number, string[], number]>([
-    ["at exactly the match minimum gets the prepared answer", 0.8, [`cue say ${SCALE_ANSWER}`], 0],
-    ["just below it goes to the cue model as before", 0.7999, [], 1],
+    ["at exactly the match minimum gets the prepared answer", 0.9, [`cue say ${SCALE_ANSWER}`], 0],
+    ["just below it goes to the cue model as before", 0.8999, [], 1],
   ])("%s", async (_label, probability, cues, calls) => {
     await start(ANSWERED);
     await theirTurn(SCALE, asks(0, probability));
@@ -232,16 +232,58 @@ describe("a turn of theirs that asks a prepared question", () => {
     ]);
   });
 
-  test("waits out the four-second gap after the last cue, as a written line does", async () => {
+  test("is sent inside the four-second gap after the last cue, replacing it on the lens", async () => {
     await start(ANSWERED);
     await theirTurn("What are you building?", asks(0, 0.1));
     await cueCalls[0]?.answer({ kind: "say", text: "Tell him about the planner." });
     await vi.advanceTimersByTimeAsync(1_000);
     await theirTurn(WHY, asks(1, 0.9));
-    expect(told()).toEqual(["them", "cue say Tell him about the planner.", "them"]);
-    await vi.advanceTimersByTimeAsync(2_999);
-    expect(told()).toHaveLength(3);
+    expect(told()).toEqual([
+      "them",
+      "cue say Tell him about the planner.",
+      "them",
+      `cue say ${WHY_ANSWER}`,
+    ]);
+    expect(sent.filter((message) => message.type === "no_cue")).toEqual([]);
+  });
+
+  test("restarts the gap: a written line ready 3,999 ms after it is held until 4,000 ms", async () => {
+    await start(ANSWERED);
+    await theirTurn("What are you building?", asks(0, 0.1));
+    await cueCalls[0]?.answer({ kind: "say", text: "Tell him about the planner." });
+    await vi.advanceTimersByTimeAsync(1_000);
+    await theirTurn(WHY, asks(1, 0.9));
+    await vi.advanceTimersByTimeAsync(3_000);
+    await theirTurn("And what would you work on?", asks(0, 0.1));
+    await vi.advanceTimersByTimeAsync(999);
+    await cueCalls[1]?.answer({ kind: "say", text: "Ask how big the intern cohort is." });
+    expect(told().at(-1)).toBe("them");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(told().at(-1)).toBe("them");
     await vi.advanceTimersByTimeAsync(1);
+    expect(told().at(-1)).toBe("cue say Ask how big the intern cohort is.");
+  });
+
+  test("replaces a written line held in the gap, which is dropped as stale", async () => {
+    await start(ANSWERED);
+    await theirTurn("What are you building?", asks(0, 0.1));
+    await cueCalls[0]?.answer({ kind: "say", text: "Tell him about the planner." });
+    await vi.advanceTimersByTimeAsync(1_000);
+    await theirTurn("Interesting, go on.", asks(0, 0.1));
+    await cueCalls[1]?.answer({ kind: "ask", text: "Ask what his team ships next." });
+    expect(told()).toEqual(["them", "cue say Tell him about the planner.", "them"]);
+    await theirTurn(WHY, asks(1, 0.9));
+    expect(told()).toEqual([
+      "them",
+      "cue say Tell him about the planner.",
+      "them",
+      "them",
+      `cue say ${WHY_ANSWER}`,
+    ]);
+    expect(dropped).toEqual([
+      { reason: "stale", draft: { kind: "ask", text: "Ask what his team ships next." } },
+    ]);
+    await vi.advanceTimersByTimeAsync(10_000);
     expect(told().at(-1)).toBe(`cue say ${WHY_ANSWER}`);
   });
 

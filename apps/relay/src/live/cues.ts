@@ -15,10 +15,12 @@ export type CueState =
   | { kind: "generating_dirty"; run: Run; next: CueTrigger }
   | { kind: "holding"; draft: CueDraft; untilMs: number };
 
+// prepared is the brief's prepared answer to the question their turn just asked.
 export type CueEvent =
   | { type: "trigger"; trigger: CueTrigger }
   | { type: "gap_ended" }
-  | { type: "finished"; draft: CueDraft | null };
+  | { type: "finished"; draft: CueDraft | null }
+  | { type: "prepared"; draft: CueDraft };
 
 // A line a new cue may say again: a cue the lens showed, or a line the wearer said.
 export type EarlierLine = { from: "cue" | "said"; text: string };
@@ -163,6 +165,16 @@ function onFinished(state: CueState, draft: CueDraft | null, context: CueContext
   return answer(state.run, requested, draft, context);
 }
 
+// A prepared answer is the newest and most relevant line there is, so it goes at once, whatever
+// the gap, and the gap starts again from it. A held cue it would replace at once is dropped as
+// stale, and a running request runs on.
+function onPrepared(state: CueState, draft: CueDraft): CueStep {
+  const send: CueEffect = { type: "send", draft };
+  if (state.kind !== "holding") return { state, effects: [send] };
+  const dropped: CueEffect = { type: "drop", dropped: { reason: "stale", draft: state.draft } };
+  return { state: IDLE, effects: [{ type: "cancel_wait" }, dropped, send] };
+}
+
 export function stepCue(state: CueState, event: CueEvent, context: CueContext): CueStep {
   switch (event.type) {
     case "trigger":
@@ -171,5 +183,7 @@ export function stepCue(state: CueState, event: CueEvent, context: CueContext): 
       return onGapEnded(state);
     case "finished":
       return onFinished(state, event.draft, context);
+    case "prepared":
+      return onPrepared(state, event.draft);
   }
 }

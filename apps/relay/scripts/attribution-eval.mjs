@@ -9,6 +9,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { parseConfig, RELAY_DIR } from "../src/config.ts";
+import { repeatOf } from "../src/live/cues.ts";
 import { createLiveService } from "../src/live/service.ts";
 import { createMicrosoftDecider } from "../src/ports/decider-microsoft.ts";
 import { createKeptAliveFetch } from "../src/ports/fetch.ts";
@@ -27,7 +28,6 @@ const LIVE_CONFIG = {
 const TURN_MS = 15_000;
 const SETTLE_MS = 30;
 const MIN_ATTRIBUTED = 12;
-const REPEAT_SHARE = 0.5;
 
 const rootEnvFile = resolve(RELAY_DIR, "../../.env");
 if (existsSync(rootEnvFile)) process.loadEnvFile(rootEnvFile);
@@ -206,42 +206,6 @@ function readAloud(cue) {
     .filter((word) => word !== "")
     .join(" ")
     .replace(/\s+([,.?!])/g, "$1");
-}
-
-const STOP_WORDS = new Set(
-  "a about after again all also am an and any are as at be because been but by can could did do does for from get got had has have he her here him his how i if in into is it its just let like me my no not now of on or our out she so some than that the their them then there these they this those to too up us very was we were what when where which who why will with would yeah yes you your".split(
-    " ",
-  ),
-);
-
-function stem(word) {
-  let stemmed = word;
-  if (stemmed.length > 4 && stemmed.endsWith("ies")) stemmed = `${stemmed.slice(0, -3)}y`;
-  else if (stemmed.length > 5 && stemmed.endsWith("ing")) stemmed = stemmed.slice(0, -3);
-  else if (stemmed.length > 4 && stemmed.endsWith("ed")) stemmed = stemmed.slice(0, -2);
-  else if (stemmed.length > 3 && stemmed.endsWith("s") && !stemmed.endsWith("ss")) {
-    stemmed = stemmed.slice(0, -1);
-  }
-  return stemmed.length > 3 && stemmed.endsWith("e") ? stemmed.slice(0, -1) : stemmed;
-}
-
-function contentWords(text) {
-  return new Set(
-    text
-      .toLowerCase()
-      .replace(/[^a-z0-9\s]/g, " ")
-      .split(/\s+/)
-      .filter((word) => word.length > 1 && !STOP_WORDS.has(word))
-      .map(stem),
-  );
-}
-
-// The share of the cue's content words that also appear in the earlier line.
-function share(cue, earlier) {
-  const words = contentWords(cue);
-  if (words.size === 0) return 0;
-  const before = contentWords(earlier);
-  return [...words].filter((word) => before.has(word)).length / words.size;
 }
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -425,8 +389,12 @@ function score({ rows, decided }) {
   for (const row of rows) {
     if (row.turn.who === "wearer") said.push(row.text);
     for (const cue of row.cues) {
-      const match = [...shown, ...said].find((line) => share(cue.text, line) >= REPEAT_SHARE);
-      if (match !== undefined) repeats.push({ turn: row.index + 1, cue, match });
+      const earlier = [
+        ...shown.map((text) => ({ from: "cue", text })),
+        ...said.map((text) => ({ from: "said", text })),
+      ];
+      const repeat = repeatOf(cue.text, earlier);
+      if (repeat !== null) repeats.push({ turn: row.index + 1, cue, match: repeat.of.text });
       shown.push(cue.text);
     }
   }
@@ -513,7 +481,7 @@ console.log(
   `attribution eval: cue model ${openAiCompat.cueModel}, decider ${decision === null ? "none (set DECISION_* to compare)" : decision.model}, profile ${wearer === null ? "empty" : `${wearer.name}, ${wearer.summary.length} characters`}, brief for ${BRIEF.person.name} at ${BRIEF.person.company}`,
 );
 console.log(
-  `repeat rule: a cue repeats when ${REPEAT_SHARE * 100}% or more of its content words (lower case, no punctuation, no filler words, plurals and -ing, -ed, -e endings stripped) appear in one earlier cue or one line the wearer said before it`,
+  "repeat rule: the relay's own, so a cue counts as a repeat here exactly when the relay would drop it as one",
 );
 
 const summaries = [];

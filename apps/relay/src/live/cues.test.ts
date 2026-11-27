@@ -469,6 +469,39 @@ describe("stepCue", () => {
   });
 });
 
+describe("stepCue with a prepared answer", () => {
+  const PREPARED: CueDraft = { kind: "say", text: "StudyLoop has 1,200 weekly users." };
+  const prepared: CueEvent = { type: "prepared", draft: PREPARED };
+
+  test.each<[string, CueState, CueStep]>([
+    ["idle: sent at once", IDLE, { state: IDLE, effects: [{ type: "send", draft: PREPARED }] }],
+    [
+      "holding: sent at once, and the held cue dropped as stale",
+      HOLDING,
+      {
+        state: IDLE,
+        effects: [
+          { type: "cancel_wait" },
+          { type: "drop", dropped: { reason: "stale", draft: ASK } },
+          { type: "send", draft: PREPARED },
+        ],
+      },
+    ],
+    [
+      "generating: sent at once, and the request runs on",
+      GENERATING_THEM,
+      { state: GENERATING_THEM, effects: [{ type: "send", draft: PREPARED }] },
+    ],
+    [
+      "dirty: sent at once, and the next request still follows",
+      DIRTY_REQUEST,
+      { state: DIRTY_REQUEST, effects: [{ type: "send", draft: PREPARED }] },
+    ],
+  ])("%s, inside the gap after the last cue", (_label, state, expected) => {
+    expect(stepCue(state, prepared, { ...CONTEXT, ...RECENT_CUE })).toEqual(expected);
+  });
+});
+
 // The owner's session showed variants of one ask and of one self-description again and again.
 const ASK_VARIANTS = [
   "Who should I talk to about the intern program at Cloudflare?",

@@ -163,15 +163,10 @@ type Entry = {
   waits: Waits;
   // When each finished turn ended, for the time to its prepared answer.
   endedAtMs: Map<number, number>;
-  // The prepared questions whose answers a turn has taken, the turn whose line is a prepared
-  // answer still to be written, and the prepared answer on its way to the lens.
+  // The prepared questions whose answers a turn has taken.
   used: Set<number>;
-  prepared: Map<number, PreparedMatch>;
-  offered: Offered | null;
   tally: Tally;
 };
-
-type Offered = PreparedMatch & { text: string; endedAtMs: number };
 
 // What happened over a conversation, logged when it ends. Counts only, never text.
 type Tally = {
@@ -499,23 +494,19 @@ export function createLiveService(deps: LiveDeps): LiveService {
         entry.quiet.add(index);
         waitOn(entry, index, { on: "nothing", why: "unsure" });
         return;
-      // A prepared answer takes the path a written line takes, and the run for the turn sends it
-      // in place of a cue call.
       case "prepared":
       case "line":
       case "ask":
         if (plan.type === "ask") entry.nudge = index;
-        if (plan.type === "prepared") {
-          entry.used.add(plan.index);
-          entry.prepared.set(index, { index: plan.index, probability: plan.probability });
-        }
+        if (plan.type === "prepared") entry.used.add(plan.index);
         if (plan.type !== "ask" && plan.risk) {
           entry.recover.add(index);
           entry.tally.recover += 1;
         }
         settle(entry, index, { speaker: "them", by: "decider" }, true);
-        waitOn(entry, index, { on: "cue", line: true, run: false });
         entry.themVersion++;
+        if (plan.type === "prepared" && sendPrepared(entry, index, plan)) return;
+        waitOn(entry, index, { on: "cue", line: true, run: false });
         dispatch(entry, { type: "trigger", trigger: "them_spoke" });
         return;
       case "fallback":
@@ -623,10 +614,6 @@ export function createLiveService(deps: LiveDeps): LiveService {
 
   function drop(entry: Entry, dropped: Dropped): void {
     entry.tally.dropped[dropKey(dropped)] += 1;
-    if (entry.offered?.text === dropped.draft.text) {
-      entry.tally.prepared.dropped += 1;
-      entry.offered = null;
-    }
     deps.onDropped?.(dropped);
   }
 
@@ -663,44 +650,36 @@ export function createLiveService(deps: LiveDeps): LiveService {
     const kind = target === null || entry.judging !== null ? undefined : entry.kinds.get(target);
     if (entry.judging !== null && trigger === "them_spoke") entry.asked.add(entry.judging);
     settleByVoice(entry, false);
-    const prepared = preparedAnswer(entry, target, avoid);
-    const written: Promise<CueAnswer | null> =
-      prepared !== null
-        ? Promise.resolve(prepared)
-        : deps.llm
-            .cue({
-              goal: conversation.brief?.goal ?? "",
-              wearer: conversation.wearer,
-              brief: conversation.brief,
-              turns: conversation.turns
-                .slice(0, target === null ? ended : target + 1)
-                .map(({ speaker, text }, index) => ({
-                  speaker,
-                  text,
-                  voice: entry.facts[index]?.voice ?? null,
-                })),
-              cues: conversation.cues.map(({ cue }) => ({ kind: cue.kind, text: cue.text })),
-              avoid: [...avoid],
-              voiceSays:
-                target === null
-                  ? null
-                  : trustedSide(entry.voices, entry.facts[target]?.voice ?? null),
-              trigger,
-              ...(kind === undefined ? {} : { kind }),
-              ...(target !== null && target === entry.nudge ? { askNow: true } : {}),
-            })
-            .catch((cause: unknown): CueAnswer | null => {
-              console.warn(
-                `[relay] live cue failed: ${cause instanceof Error ? cause.constructor.name : typeof cause}`,
-              );
-              return null;
-            });
-    written.then((answer) => {
-      if (prepared === null) {
-        console.log(
-          `[relay] live cue (${trigger}) ${answer?.cue?.kind ?? "none"} in ${deps.nowMs() - startedMs} ms`,
+    const written: Promise<CueAnswer | null> = deps.llm
+      .cue({
+        goal: conversation.brief?.goal ?? "",
+        wearer: conversation.wearer,
+        brief: conversation.brief,
+        turns: conversation.turns
+          .slice(0, target === null ? ended : target + 1)
+          .map(({ speaker, text }, index) => ({
+            speaker,
+            text,
+            voice: entry.facts[index]?.voice ?? null,
+          })),
+        cues: conversation.cues.map(({ cue }) => ({ kind: cue.kind, text: cue.text })),
+        avoid: [...avoid],
+        voiceSays:
+          target === null ? null : trustedSide(entry.voices, entry.facts[target]?.voice ?? null),
+        trigger,
+        ...(kind === undefined ? {} : { kind }),
+        ...(target !== null && target === entry.nudge ? { askNow: true } : {}),
+      })
+      .catch((cause: unknown): CueAnswer | null => {
+        console.warn(
+          `[relay] live cue failed: ${cause instanceof Error ? cause.constructor.name : typeof cause}`,
         );
-      }
+        return null;
+      });
+    written.then((answer) => {
+      console.log(
+        `[relay] live cue (${trigger}) ${answer?.cue?.kind ?? "none"} in ${deps.nowMs() - startedMs} ms`,
+      );
       if (!isActive(entry)) return;
       const judged = entry.judging;
       entry.judging = null;
@@ -759,25 +738,30 @@ export function createLiveService(deps: LiveDeps): LiveService {
     themSpoke(entry);
   }
 
-  // The prepared answer planned for the turn a run is about, as the line a model would write. One
-  // the repeat rule drops leaves the run to the cue model, so the turn still gets a line.
-  function preparedAnswer(
+  // The prepared answer to the question a turn of theirs asks goes to the lens at once, with no
+  // cue call. One the repeat rule drops leaves the turn to the cue model, so it still gets a line.
+  function sendPrepared(
     entry: Entry,
-    target: number | null,
-    avoid: readonly string[],
-  ): CueAnswer | null {
-    const pick = target === null ? undefined : entry.prepared.get(target);
-    if (target === null || pick === undefined) return null;
-    entry.prepared.delete(target);
+    index: number,
+    pick: PreparedMatch & { risk: boolean },
+  ): boolean {
     const item = entry.conversation.brief?.ifAsked?.[pick.index];
-    if (item === undefined || avoid.length > 0) return null;
+    if (item === undefined) return false;
     const draft: CueDraft = { kind: "say", text: item.answer };
-    const endedAtMs = entry.endedAtMs.get(target) ?? deps.nowMs();
-    entry.offered = { ...pick, text: draft.text, endedAtMs };
     const repeat = repeatOf(draft.text, earlierLines(entry));
-    if (repeat === null) return { who: "them", cue: draft };
-    drop(entry, { reason: "repeat", draft, ...repeat });
-    return null;
+    if (repeat !== null) {
+      entry.tally.prepared.dropped += 1;
+      drop(entry, { reason: "repeat", draft, ...repeat });
+      return false;
+    }
+    entry.handled.add(index);
+    entry.tally.prepared.sent += 1;
+    const endedAtMs = entry.endedAtMs.get(index) ?? deps.nowMs();
+    console.log(
+      `[relay] live prepared answer to question ${pick.index + 1} (${pick.probability.toFixed(2)}) sent ${deps.nowMs() - endedAtMs} ms after the turn ended`,
+    );
+    dispatch(entry, { type: "prepared", draft: pick.risk ? { ...draft, risk: true } : draft });
+    return true;
   }
 
   function usableDraft(
@@ -808,14 +792,6 @@ export function createLiveService(deps: LiveDeps): LiveService {
     };
     entry.conversation.cues.push({ cue, atMs: deps.nowMs() });
     entry.tally.sent += 1;
-    if (entry.offered?.text === draft.text) {
-      const { index, probability, endedAtMs } = entry.offered;
-      entry.tally.prepared.sent += 1;
-      entry.offered = null;
-      console.log(
-        `[relay] live prepared answer to question ${index + 1} (${probability.toFixed(2)}) sent ${deps.nowMs() - endedAtMs} ms after the turn ended`,
-      );
-    }
     entry.sink?.send({ type: "cue", cue });
     note(entry, { type: "cue" });
   }
@@ -934,8 +910,6 @@ export function createLiveService(deps: LiveDeps): LiveService {
       waits: NO_WAITS,
       endedAtMs: new Map(),
       used: new Set(),
-      prepared: new Map(),
-      offered: null,
       tally: structuredClone(EMPTY_TALLY),
     };
     active.set(uid, entry);

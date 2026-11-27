@@ -64,7 +64,7 @@ export const DECIDER_SPEAKER_MIN = 0.9;
 export const DECIDER_NEED_MIN = 0.6;
 export const DECIDER_RISK_MIN = 0.5;
 export const DECIDER_ASK_MADE_MAX = 0.3;
-export const DECIDER_MATCH_MIN = 0.8;
+export const DECIDER_MATCH_MIN = 0.9;
 
 // Null is no decision or no match: a timeout, an error, or an answer that could not be read.
 // warm opens the connection before the first turn needs it, and never fails.

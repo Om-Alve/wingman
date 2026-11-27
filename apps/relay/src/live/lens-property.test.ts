@@ -241,7 +241,7 @@ async function runSequence(seed: number): Promise<Run> {
       call.reject();
     } else {
       const index = Math.floor(rng() * call.input.questions.length);
-      const probability = pick([0.95, 0.8, 0.7999, 0.3]);
+      const probability = pick([0.95, 0.9, 0.8999, 0.3]);
       const answer =
         roll < 0.15
           ? null
