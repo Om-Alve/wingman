@@ -3,6 +3,7 @@ import {
   type ClientMessage,
   encodeMessage,
   FIXTURE_DEBRIEF,
+  identityLine,
   parseClientMessage,
   type ServerMessage,
   type SpeakerRole,
@@ -17,7 +18,7 @@ import { createServices, type Services } from "../services";
 import { ALEX, ELENA, fakeDeps } from "../testing";
 import { wireRelay } from "../wiring";
 import { Hub, sessionDeps } from "./hub";
-import { type SessionDeps, sttHints } from "./session";
+import { type SessionDeps, STAGING_LIMIT, sttHints } from "./session";
 
 const DEMO_TOKEN = "tok_demo";
 const OTHER_TOKEN = "tok_other";
@@ -147,6 +148,7 @@ describe("session before hello", () => {
         radar: {
           nextUp: { startsAtIso: "2026-11-25T10:08:00.000Z", dossier: ALEX },
           recent: [],
+          staged: [],
         },
       },
     ]);
@@ -461,6 +463,146 @@ describe("session briefs", () => {
 
     expect(client.sent).toEqual([
       { type: "error", code: "upstream_failed", message: "Research failed" },
+    ]);
+    expect(logged).toHaveBeenCalledTimes(1);
+    logged.mockRestore();
+  });
+});
+
+function staging(sent: readonly ServerMessage[]): string[] {
+  return sent.map((message) => {
+    switch (message.type) {
+      case "stage_progress":
+        return `${message.stageId} ${message.step} ${message.status}`;
+      case "brief_staged":
+        return `${message.stageId} staged ${identityLine(message.staged)}`;
+      case "stage_failed":
+        return `${message.stageId} failed ${message.message}`;
+      case "snapshot":
+        return `snapshot ${message.radar.staged.map((brief) => brief.name).join(", ")}`;
+      default:
+        return message.type;
+    }
+  });
+}
+
+const STAGE_STARTED = SIX_STARTED.map((step) => `s1 ${step}`);
+const STAGE_DONE = SIX_DONE.map((step) => `s1 ${step}`);
+
+describe("session staged briefs", () => {
+  test("a staged sentence streams its own progress, then the identity line, then a snapshot listing it", async () => {
+    const client = await readySession();
+    await client.receive({ type: "stage_brief", stageId: "s1", text: TIM_UTTERANCE });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(staging(client.sent)).toEqual([
+      ...STAGE_STARTED,
+      ...STAGE_DONE,
+      "s1 writing started",
+      "s1 writing done",
+      "s1 staged Tim Cook \u2014 CEO of Apple",
+      "snapshot Tim Cook",
+    ]);
+    const staged = client.sent.find((message) => message.type === "brief_staged");
+    if (staged?.type !== "brief_staged") throw new Error("expected brief_staged");
+    expect(staged.staged).toMatchObject({
+      name: "Tim Cook",
+      company: "Apple",
+      goal: "an internship",
+    });
+    expect(storedBriefs()).toEqual({ count: 1 });
+  });
+
+  test("opening a staged brief answers with the brief and its prepared answers at once", async () => {
+    const client = await readySession();
+    await client.receive({ type: "stage_brief", stageId: "s1", text: TIM_UTTERANCE });
+    await vi.advanceTimersByTimeAsync(0);
+    const staged = client.sent.find((message) => message.type === "brief_staged");
+    if (staged?.type !== "brief_staged") throw new Error("expected brief_staged");
+    client.sent.length = 0;
+
+    await client.receive({ type: "open_brief", briefId: staged.staged.briefId });
+    expect(kinds(client.sent)).toEqual(["brief Tim Cook, 2 answers"]);
+  });
+
+  test("a staged brief survives a reconnect in the next hello's snapshot", async () => {
+    const client = await readySession();
+    await client.receive({ type: "stage_brief", stageId: "s1", text: TIM_UTTERANCE });
+    await vi.advanceTimersByTimeAsync(0);
+    hub.disconnect(client.session);
+
+    const again = connect();
+    await again.receive({ type: "hello", protocol: 1, deviceToken: DEMO_TOKEN });
+    expect(staging(again.sent)).toEqual(["snapshot Tim Cook"]);
+  });
+
+  test("a staged brief still lands in the store when its session closes mid-research", async () => {
+    services.fakes.research?.set({ delayMs: 500 });
+    const client = await readySession();
+    await client.receive({ type: "stage_brief", stageId: "s1", text: TIM_UTTERANCE });
+    await vi.advanceTimersByTimeAsync(100);
+    hub.disconnect(client.session);
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(staging(client.sent)).toEqual(STAGE_STARTED);
+    expect(storedBriefs()).toEqual({ count: 1 });
+  });
+
+  test("a sentence that names nobody fails its stage, and nothing is stored", async () => {
+    const client = await readySession();
+    await client.receive({ type: "stage_brief", stageId: "s1", text: "the quick brown fox" });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(staging(client.sent)).toEqual(["s1 failed Did not catch that"]);
+    expect(storedBriefs()).toEqual({ count: 0 });
+  });
+
+  test("staging runs beside a spoken brief without cancelling it", async () => {
+    services.fakes.research?.set({ delayMs: 500 });
+    const client = await readySession();
+    await client.receive({ type: "utterance", text: ELENA_UTTERANCE });
+    await client.receive({ type: "stage_brief", stageId: "s1", text: TIM_UTTERANCE });
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(kinds(client.sent).filter((kind) => kind.startsWith("brief "))).toEqual([
+      "brief Elena Volkova, 0 answers",
+      "brief Elena Volkova, 2 answers",
+    ]);
+    expect(staging(client.sent)).toContain("s1 staged Tim Cook \u2014 CEO of Apple");
+    expect(storedBriefs()).toEqual({ count: 2 });
+  });
+
+  test("past the limit a stage fails at once, and a repeated stageId starts nothing", async () => {
+    services.fakes.research?.set({ delayMs: 500 });
+    const client = await readySession();
+    for (let n = 1; n <= STAGING_LIMIT; n++) {
+      await client.receive({ type: "stage_brief", stageId: `s${n}`, text: TIM_UTTERANCE });
+    }
+    await client.receive({ type: "stage_brief", stageId: "s1", text: TIM_UTTERANCE });
+    await client.receive({ type: "stage_brief", stageId: "s9", text: TIM_UTTERANCE });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(staging(client.sent).filter((line) => line.includes("failed"))).toEqual([
+      "s9 failed Too many briefs in progress",
+    ]);
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(storedBriefs()).toEqual({ count: STAGING_LIMIT });
+    await client.receive({ type: "stage_brief", stageId: "s10", text: TIM_UTTERANCE });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(staging(client.sent)).toContain("s10 staged Tim Cook \u2014 CEO of Apple");
+  });
+
+  test("research that fails is logged and fails the stage, without an error on the lens", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    useDeps({
+      briefs: { run: () => Promise.reject(new Error("db locked")), get: () => null },
+    });
+    const client = await readySession();
+    await client.receive({ type: "stage_brief", stageId: "s1", text: TIM_UTTERANCE });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(client.sent).toEqual([
+      { type: "stage_failed", stageId: "s1", message: "Research failed" },
     ]);
     expect(logged).toHaveBeenCalledTimes(1);
     logged.mockRestore();
@@ -1024,6 +1166,7 @@ describe("session execute", () => {
         radar: {
           nextUp: { startsAtIso: "2026-11-25T10:08:00.000Z", dossier: ALEX },
           recent: [],
+          staged: [],
         },
       },
     ]);
@@ -1087,6 +1230,7 @@ describe("hub", () => {
               atIso: "2026-11-25T09:30:00.000Z",
             },
           ],
+          staged: [],
         },
       },
     ]);

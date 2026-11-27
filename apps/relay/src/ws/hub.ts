@@ -2,12 +2,14 @@ import type { ServerMessage } from "@backchannel/shared";
 import type { PlanExecution } from "../plans/execution";
 import { buildRadar } from "../radar";
 import type { Services } from "../services";
+import { createBriefStore } from "../stores/briefs";
 import { Session, type SessionDeps, type SessionIO } from "./session";
 
 export function sessionDeps(
   services: Services,
   execution: Pick<PlanExecution, "execute">,
 ): SessionDeps {
+  const briefStore = createBriefStore(services.db);
   return {
     authenticate: (deviceToken) => services.pairing.authenticate(deviceToken),
     contacts: services.contacts,
@@ -17,7 +19,7 @@ export function sessionDeps(
     briefs: services.briefs,
     live: services.live,
     debriefs: services.debriefs,
-    radar: (uid) => buildRadar(services, uid, services.now()),
+    radar: (uid) => buildRadar({ ...services, briefStore }, uid, services.now()),
   };
 }
 

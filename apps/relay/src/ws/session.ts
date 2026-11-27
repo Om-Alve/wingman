@@ -5,6 +5,7 @@ import {
   type ParseResult,
   type RadarSnapshot,
   type ServerMessage,
+  stagedBrief,
   untagFrame,
 } from "@backchannel/shared";
 import type { BriefIntent, BriefService } from "../briefs/service";
@@ -34,6 +35,12 @@ export const AUDIO_FRAME_LIMIT_BYTES = 64 * 1024;
 // 60 seconds of 16 kHz, 16-bit, mono PCM.
 export const AUDIO_STREAM_LIMIT_BYTES = 60 * 16_000 * 2;
 const HINT_LIMIT = 50;
+// Staged briefs researching at once for one session, so a form sent over and over cannot fan
+// out research without bound.
+export const STAGING_LIMIT = 3;
+// A staged brief is not cancelled when its session closes: it is stored, and the next hello's
+// snapshot lists it.
+const NEVER_ABORTED = new AbortController().signal;
 
 type AudioState =
   | { kind: "idle" }
@@ -47,6 +54,8 @@ type ReadyState = {
   research: AbortController | null;
   // Every debrief this session started. Aborting it leaves their results for the next hello.
   debriefs: AbortController;
+  // The stageIds still researching up to their brief.
+  staging: Set<string>;
 };
 
 type SessionState = { kind: "awaiting_hello" } | ReadyState | { kind: "closed" };
@@ -62,6 +71,7 @@ type ReadyContext = Pick<
   send(message: ServerMessage): void;
   startBrief(intent: BriefIntent): void;
   startDebrief(conversationId: string): void;
+  stageBrief(stageId: string, text: string): Reply;
   liveSink(): LiveSink;
 };
 
@@ -167,6 +177,7 @@ const READY_HANDLERS: ReadyHandlers = {
       ? error("not_found", `No brief with id "${briefId}"`)
       : { type: "brief", brief };
   },
+  stage_brief: (ctx, { stageId, text }) => ctx.stageBrief(stageId, text),
 };
 
 function handleReady<T extends keyof MessageOfType>(
@@ -266,6 +277,61 @@ export class Session {
       });
   }
 
+  // A staged brief never touches the lens: its progress and its brief go out under their own
+  // message types, so a screen the wearer is on stays as it is.
+  private stageBrief(ready: ReadyState, stageId: string, text: string): Reply {
+    if (this.state !== ready || ready.staging.has(stageId)) return null;
+    if (ready.staging.size >= STAGING_LIMIT) {
+      return { type: "stage_failed", stageId, message: "Too many briefs in progress" };
+    }
+    ready.staging.add(stageId);
+    void this.runStage(ready, stageId, text).finally(() => ready.staging.delete(stageId));
+    return null;
+  }
+
+  private async runStage(ready: ReadyState, stageId: string, text: string): Promise<void> {
+    const { uid } = ready;
+    const fail = (message: string) => this.deliver({ type: "stage_failed", stageId, message });
+    try {
+      const intents: BriefIntent[] = [];
+      const reply = await this.deps.intents.handleUtterance(uid, text, {
+        startBrief: (intent) => intents.push(intent),
+      });
+      const [intent] = intents;
+      if (intent === undefined) {
+        fail(reply?.type === "error" ? reply.message : "Did not catch that");
+        return;
+      }
+      let staged = false;
+      // The brief is sent again once its prepared answers are written. The store already has
+      // them, so only the first copy is announced.
+      const emit = (message: ServerMessage) => {
+        if (message.type === "research_progress") {
+          const { step, status, detail } = message;
+          this.deliver({ type: "stage_progress", stageId, step, status, detail });
+        } else if (message.type === "brief" && !staged) {
+          staged = true;
+          ready.staging.delete(stageId);
+          this.deliver({ type: "brief_staged", stageId, staged: stagedBrief(message.brief) });
+          void this.pushRadar(uid);
+        }
+      };
+      await this.deps.briefs.run(uid, intent, emit, NEVER_ABORTED);
+      if (!staged) fail("Research failed");
+    } catch (cause) {
+      console.error("[relay] staged brief failed", cause);
+      fail("Research failed");
+    }
+  }
+
+  private async pushRadar(uid: string): Promise<void> {
+    const radar = await this.deps.radar(uid).catch((cause: unknown) => {
+      console.error("[relay] radar after staging failed", cause);
+      return null;
+    });
+    if (radar !== null) this.deliver({ type: "snapshot", radar });
+  }
+
   private startDebrief(ready: ReadyState, conversationId: string): void {
     if (this.state !== ready) return;
     const { signal } = ready.debriefs;
@@ -339,6 +405,7 @@ export class Session {
           send,
           startBrief,
           startDebrief: (conversationId: string) => this.startDebrief(ready, conversationId),
+          stageBrief: (stageId: string, text: string) => this.stageBrief(ready, stageId, text),
           liveSink: () => this.liveSink(ready),
         };
         const reply = await replyTo(ctx, frame.message);
@@ -381,6 +448,7 @@ export class Session {
       audio: { kind: "idle" },
       research: null,
       debriefs: new AbortController(),
+      staging: new Set(),
     };
     this.io.send({ type: "snapshot", radar });
     const debrief = this.deps.debriefs.unsent(auth.uid);

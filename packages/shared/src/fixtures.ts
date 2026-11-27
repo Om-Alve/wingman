@@ -39,6 +39,7 @@ export function fixtureRadar(now: Date): RadarSnapshot {
   return {
     nextUp: { startsAtIso: at(8), dossier: ALEX },
     recent: [],
+    staged: [],
   };
 }
 

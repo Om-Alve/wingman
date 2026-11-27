@@ -8,6 +8,7 @@ import {
   PROTOCOL_VERSION,
   parseClientMessage,
   parseServerMessage,
+  STAGE_TEXT_MAX,
   speakerRoleOf,
   tagFrame,
   untagFrame,
@@ -40,6 +41,20 @@ const clientMessages: ByType<ClientMessage> = {
   live_stop: { type: "live_stop" },
   cue_request: { type: "cue_request" },
   open_brief: { type: "open_brief", briefId: "brief-elena-volkova" },
+  stage_brief: {
+    type: "stage_brief",
+    stageId: "stage-1",
+    text: "Tim Cook from Apple, I want an internship",
+  },
+};
+
+const TIM_STAGED = {
+  briefId: "brief-tim",
+  name: "Tim Cook",
+  company: "Apple",
+  headline: "CEO at Apple",
+  goal: "an internship",
+  createdAt: "2026-11-26T09:00:00.000Z",
 };
 
 const serverMessages: ByType<ServerMessage> = {
@@ -57,6 +72,7 @@ const serverMessages: ByType<ServerMessage> = {
           atIso: "2026-11-26T10:15:00.000Z",
         },
       ],
+      staged: [TIM_STAGED],
     },
   },
   transcript: { type: "transcript", text: "Elena from", final: false },
@@ -88,9 +104,25 @@ const serverMessages: ByType<ServerMessage> = {
       ],
     },
   },
+  stage_progress: {
+    type: "stage_progress",
+    stageId: "stage-1",
+    step: "people",
+    status: "done",
+    detail: "LinkedIn profile found",
+  },
+  brief_staged: { type: "brief_staged", stageId: "stage-1", staged: TIM_STAGED },
+  stage_failed: { type: "stage_failed", stageId: "stage-1", message: "Did not catch that" },
 };
 
 describe("round trip", () => {
+  test("a snapshot from a relay without staging reads as having no staged briefs", () => {
+    expect(parseServerMessage('{"type":"snapshot","radar":{"nextUp":null,"recent":[]}}')).toEqual({
+      ok: true,
+      message: { type: "snapshot", radar: { nextUp: null, recent: [], staged: [] } },
+    });
+  });
+
   test("no_cue carries nothing else, and extra fields are dropped", () => {
     expect(parseServerMessage('{"type":"no_cue","text":"x"}')).toEqual({
       ok: true,
@@ -165,6 +197,12 @@ describe("rejects without throwing", () => {
     ["not an object", "42"],
     ["empty brief id", JSON.stringify({ type: "open_brief", briefId: " " })],
     ["live_start without brief id", JSON.stringify({ type: "live_start" })],
+    ["blank stage text", JSON.stringify({ type: "stage_brief", stageId: "s", text: "  " })],
+    [
+      "stage text over the limit",
+      JSON.stringify({ type: "stage_brief", stageId: "s", text: "x".repeat(STAGE_TEXT_MAX + 1) }),
+    ],
+    ["stage without id", JSON.stringify({ type: "stage_brief", text: "Tim Cook" })],
   ];
 
   test.each(invalidClient)("client: %s", (_label, raw) => {
@@ -217,6 +255,18 @@ describe("rejects without throwing", () => {
         },
       }),
     ],
+    [
+      "snapshot with six staged briefs",
+      JSON.stringify({
+        type: "snapshot",
+        radar: {
+          nextUp: null,
+          recent: [],
+          staged: Array.from({ length: 6 }, (_, i) => ({ ...TIM_STAGED, briefId: `brief-${i}` })),
+        },
+      }),
+    ],
+    ["stage_failed without a message", JSON.stringify({ type: "stage_failed", stageId: "s" })],
   ];
 
   test.each(invalidServer)("server: %s", (_label, raw) => {

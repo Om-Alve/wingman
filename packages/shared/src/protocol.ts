@@ -8,11 +8,14 @@ import {
   SpeakerSchema,
 } from "./coach";
 import { ActionPlanSchema } from "./plan";
-import { RadarSnapshotSchema } from "./radar";
+import { RadarSnapshotSchema, StagedBriefSchema } from "./radar";
 
 export const PROTOCOL_VERSION = 1;
 
 const Text = z.string().trim().min(1);
+
+// A typed sentence naming one person, their company, and the goal.
+export const STAGE_TEXT_MAX = 300;
 
 export const ClientMessageSchema = z.discriminatedUnion("type", [
   z.object({
@@ -36,6 +39,13 @@ export const ClientMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("live_stop") }),
   z.object({ type: z.literal("cue_request") }),
   z.object({ type: z.literal("open_brief"), briefId: Text }),
+  // Research a brief in the background, without taking over the lens. The client picks the
+  // stageId, and every message about the run carries it.
+  z.object({
+    type: z.literal("stage_brief"),
+    stageId: Text,
+    text: Text.max(STAGE_TEXT_MAX),
+  }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 
@@ -75,6 +85,16 @@ export const ServerMessageSchema = z.discriminatedUnion("type", [
   // The finished turn of the other person, or the wearer's tap, gets no cue.
   z.object({ type: z.literal("no_cue") }),
   z.object({ type: z.literal("debrief"), debrief: DebriefSchema, plan: ActionPlanSchema }),
+  z.object({
+    type: z.literal("stage_progress"),
+    stageId: Text,
+    step: ResearchStepSchema,
+    status: ResearchStatusSchema,
+    detail: z.string().trim(),
+  }),
+  // The brief is stored, and a snapshot listing it follows.
+  z.object({ type: z.literal("brief_staged"), stageId: Text, staged: StagedBriefSchema }),
+  z.object({ type: z.literal("stage_failed"), stageId: Text, message: Text }),
 ]);
 export type ServerMessage = z.infer<typeof ServerMessageSchema>;
 
