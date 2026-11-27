@@ -44,7 +44,8 @@ pnpm --filter @backchannel/relay gym:rescore -- <run>
 - `--degrade no_cues|late_3s|always_restate` wraps what the coach sends, to prove the score can tell a worse coach from a better one.
 - `--record` appends a line to `history.tsv`, with the decider mode in its `decider` column.
 - `gym:compare` refuses two runs with no scenario scored in both, and says in its header when the runs differ in decider mode.
-- `gym:show` prints, at each turn, the decider's answer and the plan the coach took, every request that sent nothing and why, each `no_cue`, and the reason for each miss.
+- `gym:show` prints, at each turn, the decider's answer and the plan the coach took, every request that sent nothing and why, each `no_cue` with the coach's reason, and the reason for each miss.
+- The plans are those of the live coach: wearer, line, ask prompt (the other person closes before the wearer has asked), quiet, quiet unsure who spoke, and fallback. A miss on a turn planned as the ask prompt is charged to the prompt, with what became of its line.
 - `gym:rescore` recomputes a run's scores and summary from its stored judgments with no model call, and keeps the first summary as `summary-as-run.md`.
 - `gym:generate` wrote the scenario set. It is kept for provenance and is not rerun. Some win conditions need a fact the wearer's profile lacks, such as a price, so an honest coach cannot reach them.
 

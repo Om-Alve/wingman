@@ -128,7 +128,14 @@ function coachingFigures(focus: readonly StoredConversation[]) {
   const deciderTimes = decisions.flatMap((record) =>
     record.answeredAtMs === null ? [] : [record.answeredAtMs - record.askedAtMs],
   );
-  const plans: Record<TurnPlan["type"], number> = { wearer: 0, line: 0, quiet: 0, fallback: 0 };
+  const plans: Record<TurnPlan["type"], number> = {
+    wearer: 0,
+    line: 0,
+    ask: 0,
+    quiet: 0,
+    quiet_unsure: 0,
+    fallback: 0,
+  };
   for (const record of decisions) if (record.plan !== null) plans[record.plan] += 1;
   const theirs = focus.flatMap((row) =>
     row.turns
@@ -367,7 +374,7 @@ export function callLines(metrics: Metrics): string[] {
     ...(metrics.deciderCallsPerConversation === null || metrics.deciderCallsPerConversation === 0
       ? []
       : [
-          `- Decider plans: wearer ${plans.wearer}, line ${plans.line}, quiet ${plans.quiet}, fallback ${plans.fallback}`,
+          `- Decider plans: wearer ${plans.wearer}, line ${plans.line}, ask prompt ${plans.ask}, quiet ${plans.quiet}, quiet unsure who ${plans.quiet_unsure}, fallback ${plans.fallback}`,
         ]),
     `- Their turns that ended in no_cue: ${metrics.noCueTurns} of ${metrics.theirTurns}, median ${ms(metrics.noCueMedianMs)} from the end of the turn, with recognition time`,
   ];

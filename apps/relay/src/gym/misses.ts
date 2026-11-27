@@ -7,6 +7,8 @@ import { DROP_REASONS } from "./tracking";
 // Why a turn of the other person that needed a cue got none in time, from what the coach did.
 export const MISS_REASONS = [
   "planned_quiet",
+  "planned_quiet_unsure",
+  "ask_prompt",
   "taken_for_wearer",
   "nothing",
   "call_failed",
@@ -19,6 +21,8 @@ export type MissReason = (typeof MISS_REASONS)[number];
 
 export const MISS_TITLES: Record<MissReason, string> = {
   planned_quiet: "decider planned quiet",
+  planned_quiet_unsure: "decider planned quiet, unsure who spoke",
+  ask_prompt: "the ask prompt got no line in time",
   taken_for_wearer: "taken for the wearer's turn",
   nothing: "cue model returned nothing",
   call_failed: "cue call failed",
@@ -60,12 +64,25 @@ function askReason(ask: Ask): { reason: MissReason; detail: string } {
   return { reason: "other", detail: ask.sent ? "sent, not shown" : "held, never sent" };
 }
 
+type Decided = MissInput["decisions"][number] | undefined;
+
+function takenFor(decided: Decided): string {
+  const probability = decided?.decision?.speakerProbability.toFixed(2);
+  if (probability === undefined) return "by the coach";
+  if (decided?.plan === "wearer") return `by the decider at ${probability}`;
+  if (decided?.plan === "quiet_unsure") {
+    return `by the voice map, the decider unsure at ${decided.decision?.speaker} ${probability}`;
+  }
+  return "by the coach";
+}
+
 // The reason closest to the lens wins: a cue that came late, then a turn the coach gave to the
-// wearer, then the last cue request about the turn, then the decider's quiet plan.
-function reasonOf(
+// wearer, then the last cue request about the turn, then the decider's quiet plans.
+function coachReason(
   row: MissInput,
   turn: TurnRecord,
   late: readonly CueRecord[],
+  decided: Decided,
 ): { reason: MissReason; detail: string } {
   const [first] = late;
   if (first !== undefined) {
@@ -75,23 +92,37 @@ function reasonOf(
       detail: first.latencyMs === null ? "" : `by ${seconds(first.latencyMs - allowed)}`,
     };
   }
-  const decided = lastOf(row.decisions, (record) => record.turn === turn.index);
-  if (turn.decidedSpeaker === "me") {
-    const sure = decided?.plan === "wearer" ? decided.decision?.speakerProbability : undefined;
-    return {
-      reason: "taken_for_wearer",
-      detail: sure === undefined ? "by the coach" : `by the decider at ${sure.toFixed(2)}`,
-    };
-  }
+  if (turn.decidedSpeaker === "me")
+    return { reason: "taken_for_wearer", detail: takenFor(decided) };
   const ask = lastOf(row.asks, (candidate) => candidate.followsTurn === turn.index);
   if (ask !== undefined) return askReason(ask);
-  if (decided?.plan === "quiet" && decided.decision !== null) {
-    return { reason: "planned_quiet", detail: `need ${decided.decision.needsLine.toFixed(2)}` };
+  const decision = decided?.decision ?? null;
+  if (decision !== null && decided?.plan === "quiet") {
+    return { reason: "planned_quiet", detail: `need ${decision.needsLine.toFixed(2)}` };
+  }
+  if (decision !== null && decided?.plan === "quiet_unsure") {
+    return {
+      reason: "planned_quiet_unsure",
+      detail: `need ${decision.needsLine.toFixed(2)}, ${decision.speaker} ${decision.speakerProbability.toFixed(2)}`,
+    };
   }
   return {
     reason: "no_request",
     detail: decided === undefined ? "" : `decider plan ${decided.plan ?? "none"}`,
   };
+}
+
+// A turn planned as the ask prompt is charged to the prompt, with what became of its line.
+function reasonOf(
+  row: MissInput,
+  turn: TurnRecord,
+  late: readonly CueRecord[],
+): { reason: MissReason; detail: string } {
+  const decided = lastOf(row.decisions, (record) => record.turn === turn.index);
+  const found = coachReason(row, turn, late, decided);
+  if (decided?.plan !== "ask") return found;
+  const detail = [MISS_TITLES[found.reason], found.detail].filter((part) => part !== "");
+  return { reason: "ask_prompt", detail: detail.join(", ") };
 }
 
 // Turns of the other person that needed a cue, as the score counts them (the judge's need, or a

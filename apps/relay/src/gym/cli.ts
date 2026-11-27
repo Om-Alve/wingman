@@ -154,7 +154,7 @@ const StoredRowSchema = z.looseObject({
     .array(z.looseObject({ dropped: z.enum(DROP_REASONS).nullable().default(null) }))
     .default([]),
   decisions: z.array(z.looseObject({})).default([]),
-  noCues: z.array(z.looseObject({})).default([]),
+  noCues: z.array(z.looseObject({ why: z.string().nullable().default(null) })).default([]),
   calls: z.looseObject({
     people: z.number(),
     cue: z.number(),
@@ -389,7 +389,7 @@ function describeDecision(record: DecisionRecord): string {
   const read =
     decision === null
       ? "no decision"
-      : `${decision.speaker} ${decision.speakerProbability.toFixed(2)}, ${decision.kind}, need ${decision.needsLine.toFixed(2)}, against ${decision.turnedAgainst.toFixed(2)}`;
+      : `${decision.speaker} ${decision.speakerProbability.toFixed(2)}, ${decision.kind}, need ${decision.needsLine.toFixed(2)}, against ${decision.turnedAgainst.toFixed(2)}, ask made ${Number.isFinite(decision.askMade) ? decision.askMade.toFixed(2) : "-"}`;
   const answered =
     record.answeredAtMs === null ? "no answer" : `in ${record.answeredAtMs - record.askedAtMs} ms`;
   return `decider ${read}, ${answered}: plan ${record.plan ?? "none"}`;
@@ -452,7 +452,9 @@ function showConversation(row: StoredConversation, scenario: Scenario | undefine
     }
     for (const noCue of row.noCues) {
       if (noCue.turn === turn.index)
-        lines.push(`  -- no_cue at ${(noCue.atMs / 1000).toFixed(1)} s`);
+        lines.push(
+          `  -- no_cue at ${(noCue.atMs / 1000).toFixed(1)} s${noCue.why === null ? "" : ` (${noCue.why})`}`,
+        );
     }
     row.cues.forEach((cue, index) => {
       if (cue.followsTurn !== turn.index) return;

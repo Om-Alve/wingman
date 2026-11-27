@@ -25,7 +25,8 @@ test("a cue belongs to the newest unclaimed request that wrote it", () => {
   expect(askOfCue(asks, A)).toBe(3);
   expect(askOfCue([ask(1, A), ask(5, A, true)], A)).toBe(0);
   expect(askOfCue([ask(1, A), { ...ask(5, A), dropped: "stale" }], A)).toBe(0);
-  expect(askOfCue(asks, { kind: "say", text: A.text })).toBe(null);
+  expect(askOfCue(asks, { kind: "say", text: A.text })).toBe(3);
+  expect(askOfCue(asks, { kind: "say", text: "Something else." })).toBe(null);
   expect(askOfCue([], A)).toBe(null);
 });
 

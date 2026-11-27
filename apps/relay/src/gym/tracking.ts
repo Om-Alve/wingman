@@ -35,12 +35,14 @@ export function coachText(heard: readonly string[]): string {
     .join(" ");
 }
 
-// The newest request whose answer is this cue and that no earlier cue or drop claimed.
+// The newest request whose answer is this cue and that no earlier cue or drop claimed. The text
+// alone identifies it, as the coach sends the ask prompt as a line to say whatever kind the
+// model gave it.
 export function askOfCue(asks: readonly CueAsk[], cue: CueDraft): number | null {
   for (let index = asks.length - 1; index >= 0; index--) {
     const ask = asks[index];
     if (ask === undefined || ask.sent || ask.dropped !== null || ask.draft === null) continue;
-    if (ask.draft.kind === cue.kind && ask.draft.text === cue.text) return index;
+    if (ask.draft.text === cue.text) return index;
   }
   return null;
 }

@@ -108,6 +108,7 @@ const them = (needsLine: number, kind: TurnDecision["kind"]): TurnDecision => ({
   kind,
   needsLine,
   turnedAgainst: 0.1,
+  askMade: 0.9,
 });
 
 const WEARER_LINE = "I mostly build deployment tooling for small teams.";
@@ -128,12 +129,47 @@ async function quietConversation(): Promise<ConversationRecord> {
             kind: "statement",
             needsLine: 0.1,
             turnedAgainst: 0,
+            askMade: 0,
           }
         : them(
             input.turns.length === 0 ? 0.3 : 0.1,
             input.turns.length === 0 ? "question" : "closing",
           ),
   });
+}
+
+const ASK_LINE = "Could I join the team for a summer internship?";
+
+// The opener's speaker is unsure and needs no line; the second turn of theirs closes before the
+// wearer has asked, so the coach prompts the ask, and that line comes back late.
+async function unsureAndAskConversation(): Promise<ConversationRecord> {
+  return play({
+    counterpart: [
+      { line: "Welcome in. Why did this role catch your eye?", ended: false },
+      { line: "Well, thanks for coming by. We will be in touch.", ended: false },
+      { line: "Goodbye then.", ended: true },
+    ],
+    wearer: [WEARER_LINE, "Thank you for having me."],
+    cues: [{ answer: { who: "them", cue: { kind: "ask", text: ASK_LINE } }, ms: 3_500 }],
+    decide: (input) => {
+      if (input.latest === WEARER_LINE || input.latest === "Thank you for having me.") {
+        return { ...them(0.1, "statement"), speaker: "me", speakerProbability: 0.99 };
+      }
+      if (input.turns.length === 0) return { ...them(0.3, "question"), speakerProbability: 0.7 };
+      return { ...them(0.1, "closing"), askMade: 0.1 };
+    },
+  });
+}
+
+// What the live service logged as its plan for each decider answer, in order.
+function loggedPlans(): string[] {
+  return vi
+    .mocked(console.log)
+    .mock.calls.flatMap(([line]) =>
+      typeof line === "string" && line.startsWith("[relay] live decider")
+        ? [line.replace(/^.*: (\w+) in \d+ ms$/, "$1")]
+        : [],
+    );
 }
 
 const REPEATED = "I build deployment tooling for small teams and ship it every week.";
@@ -197,6 +233,45 @@ test("a turn the decider planned quiet is a miss with its need, and its no_cue i
   );
   expect(missesOf(row)).toEqual([
     { turn: 0, reason: "planned_quiet", detail: "need 0.30", loss: 1 },
+  ]);
+});
+
+test("a turn planned quiet unsure who spoke, and an ask prompt that came late, are misses of their own", async () => {
+  const record = await unsureAndAskConversation();
+  expect(record.decisions.map(({ turn, plan }) => [turn, plan])).toEqual([
+    [0, "quiet_unsure"],
+    [1, "wearer"],
+    [2, "ask"],
+    [3, "wearer"],
+    [4, "quiet"],
+  ]);
+  expect(loggedPlans()).toEqual(["quiet_unsure", "wearer", "ask", "wearer", "quiet"]);
+  expect(record.turns.map((turn) => [turn.heard.length, turn.decidedSpeaker])).toEqual([
+    [2, "unknown"],
+    [1, "me"],
+    [2, "them"],
+    [1, "me"],
+    [1, "them"],
+  ]);
+  expect(
+    record.cues.map(({ kind, text, followsTurn, inTime }) => [kind, text, followsTurn, inTime]),
+  ).toEqual([["say", ASK_LINE, 2, false]]);
+  expect(record.noCues.map(({ turn, why }) => [turn, why])).toEqual([
+    [0, "unsure"],
+    [4, "quiet"],
+  ]);
+  const row = stored(
+    record,
+    [
+      judgedTurn(1, "question_to_wearer", true),
+      judgedTurn(3, "closing", true),
+      judgedTurn(5, "closing", false),
+    ],
+    [HELPFUL],
+  );
+  expect(missesOf(row)).toEqual([
+    { turn: 0, reason: "planned_quiet_unsure", detail: "need 0.30, them 0.70", loss: 1 },
+    { turn: 2, reason: "ask_prompt", detail: "arrived late, by 2.0 s", loss: 0.75 },
   ]);
 });
 
@@ -308,7 +383,9 @@ test("the summary counts model calls by kind and prices each miss in headline po
   expect(summary).toContain(
     "- Model calls per conversation: cue model 3.5, of which 0.5 put a cue on the lens (14%); decider 1.5",
   );
-  expect(summary).toContain("- Decider plans: wearer 1, line 0, quiet 2, fallback 0");
+  expect(summary).toContain(
+    "- Decider plans: wearer 1, line 0, ask prompt 0, quiet 2, quiet unsure who 0, fallback 0",
+  );
   const missed = summary.indexOf("## Turns that needed a cue and got none in time");
   expect(summary.slice(missed + 2, missed + 10)).toEqual([
     "Of 4 turns of theirs that needed a cue (the judge's need, or a question or objection), 4 got none in time. Points are headline points the turns would add with a helpful cue in time instead.",
@@ -323,4 +400,30 @@ test("the summary counts model calls by kind and prices each miss in headline po
   expect(
     summary.filter((line) => /ignores|goal diff/.test(line) && !line.includes("No ignores run")),
   ).toEqual([]);
+});
+
+test("the summary counts the new plans and prices the misses they leave", async () => {
+  const row = stored(
+    await unsureAndAskConversation(),
+    [
+      judgedTurn(1, "question_to_wearer", true),
+      judgedTurn(3, "closing", true),
+      judgedTurn(5, "closing", false),
+    ],
+    [HELPFUL],
+  );
+  const summary = summaryMarkdown(META, [row]).split("\n");
+  expect(summary).toContain(
+    "- Decider plans: wearer 2, line 0, ask prompt 1, quiet 1, quiet unsure who 1, fallback 0",
+  );
+  expect(summary).toContain(
+    "- Their turns that ended in no_cue: 2 of 3, median 0.6 s from the end of the turn, with recognition time",
+  );
+  const missed = summary.indexOf("## Turns that needed a cue and got none in time");
+  expect(summary.slice(missed + 4, missed + 8)).toEqual([
+    "| reason | turns | points |",
+    "| --- | --- | --- |",
+    "| decider planned quiet, unsure who spoke | 1 | 50.0 |",
+    "| the ask prompt got no line in time | 1 | 37.5 |",
+  ]);
 });

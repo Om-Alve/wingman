@@ -3,9 +3,10 @@ import { writeBriefByRules } from "../briefs/draft";
 import { coverageOf, sourcesOf } from "../briefs/service";
 import type { LiveConfig } from "../config";
 import { planTurn, type TurnPlan } from "../live/decider";
+import type { NoLine } from "../live/lens";
 import { createLiveService } from "../live/service";
 import type { CueAnswer, CueDraft, CueInput } from "../ports/cue";
-import type { DeciderPort, TurnDecision } from "../ports/decider";
+import { DECIDER_NEED_MIN, type DeciderPort, type TurnDecision } from "../ports/decider";
 import type { CueFunction } from "../ports/llm-openai";
 import type { Finding, PersonFinding, WearerProfile } from "../ports/research";
 import type { LiveSegment, SttPort } from "../ports/stt";
@@ -49,9 +50,9 @@ export type DecisionRecord = {
   plan: TurnPlan["type"] | null;
 };
 
-// A no_cue message, credited to the newest turn that had ended when it arrived, since the lens
-// stops waiting on that turn.
-export type NoCueRecord = { atMs: number; turn: number | null };
+// A turn whose wait on the lens a no_cue ended, with the coach's reason. One message can end the
+// waits of several turns.
+export type NoCueRecord = { atMs: number; turn: number | null; why: NoLine | null };
 
 export type TurnRecord = {
   index: number;
@@ -239,19 +240,27 @@ function gymStt(): { port: SttPort; opened: Promise<Feed> } {
 
 const other = (who: Who): Who => (who === "wearer" ? "counterpart" : "wearer");
 
-// The coach announces the side it settles on while handling the decider's answer: the wearer's
-// for the wearer plan, theirs for a line or quiet. With no announcement it fell back to the
-// combined cue call, unless the turn was already theirs, which the decider cannot overrule.
+// The plan the coach made of the decider's answer, worked out again from the answer and from the
+// side the coach announced while handling it. The voice map the coach consults is not visible
+// here, but it only matters when it disagrees with a sure decider: then the coach announces no
+// side for a line (it falls back to the combined call) or the voice's side when no line is
+// needed (quiet_unsure), never the side the decider named. askable says no earlier turn of the
+// conversation was planned as the ask prompt.
 export function planOf(
   before: Speaker | null,
   after: Speaker | null,
   decision: TurnDecision | null,
+  askable: boolean,
 ): TurnPlan["type"] {
-  if (decision === null) return "fallback";
+  if (before === "me") return "wearer";
+  const known = before === "them" ? "them" : null;
+  const plan = planTurn(known, null, decision, askable).type;
+  if (decision === null || known !== null) return plan;
+  const side =
+    plan === "wearer" ? "me" : plan === "quiet_unsure" || plan === "fallback" ? null : "them";
   const announced = after !== before ? after : null;
-  if (announced === "me") return "wearer";
-  if (announced === "them" || before === "them") return planTurn("them", null, decision).type;
-  return "fallback";
+  if (side === null || announced === side) return plan;
+  return decision.needsLine < DECIDER_NEED_MIN ? "quiet_unsure" : "fallback";
 }
 
 // The last cue to arrive since the wearer last spoke and in time for this reply.
@@ -291,7 +300,6 @@ export async function runConversation(
   const noCues: NoCueRecord[] = [];
   const cueErrors: string[] = [];
   let feeding: TurnRecord | null = null;
-  let newestEnded: number | null = null;
   let stopped = false;
   let ids = 0;
 
@@ -348,9 +356,10 @@ export async function runConversation(
             record.decision = decision;
             const turn = record.turn === null ? undefined : turns[record.turn];
             const before = turn?.decidedSpeaker ?? null;
+            const askable = !decisions.some((earlier) => earlier.plan === "ask");
             const timer = setTimeout(() => {
               timers.delete(timer);
-              record.plan = planOf(before, turn?.decidedSpeaker ?? null, decision);
+              record.plan = planOf(before, turn?.decidedSpeaker ?? null, decision, askable);
             }, 0);
             timers.add(timer);
             return decision;
@@ -394,10 +403,6 @@ export async function runConversation(
         if (message.final) heard(message.speaker, message.text);
         return;
       }
-      if (message.type === "no_cue") {
-        noCues.push({ atMs: Math.round(now()), turn: newestEnded });
-        return;
-      }
       if (message.type !== "cue") return;
       const { id, kind, text } = message.cue;
       const index = askOfCue(asks, { kind, text });
@@ -439,6 +444,11 @@ export async function runConversation(
       if (ask === undefined) cueErrors.push("dropped cue matched no request");
       else ask.dropped = dropReasonOf(dropped);
     },
+    onOutcome(outcome) {
+      if (outcome.by !== "no_cue") return;
+      const turn = outcome.item === "tap" ? null : (coachToGym[outcome.item] ?? null);
+      noCues.push({ atMs: Math.round(now()), turn, why: outcome.why });
+    },
     profile: { wearerProfile: async () => wearer },
     briefs: { get: () => brief },
     contacts: { listAll: () => [] },
@@ -478,10 +488,7 @@ export async function runConversation(
       if (said === "" && !last) continue;
       if (said !== "" && coachText(turn.heard) === "") coachToGym.push(index);
       turn.heard.push(said);
-      if (last) {
-        turn.endedAtMs = Math.round(now());
-        newestEnded = index;
-      }
+      if (last) turn.endedAtMs = Math.round(now());
       feeding = turn;
       feed({ speaker: id, text: said, final: true, turnEnd: last });
       feeding = null;
