@@ -800,7 +800,7 @@ describe("session live conversation", () => {
       LISTENING,
       {
         type: "cue",
-        cue: { id: "id_2", kind: "say", text: "Introduce yourself and say why you came over." },
+        cue: { id: "id_2", kind: "say", text: "Intro yourself, why you came" },
       },
     ]);
   });
@@ -830,7 +830,7 @@ describe("session live conversation", () => {
         cue: {
           id: "id_3",
           kind: "say",
-          text: "Computer science student at the University of Dubai, graduating in June 2027.",
+          text: "Computer science student at University",
         },
       },
     ]);

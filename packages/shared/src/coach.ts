@@ -23,7 +23,15 @@ export const IF_ASKED_LIMITS = {
   answerLines: 2,
 } as const;
 
+// The wire limit for any cue, prepared answers and stored cues included.
 export const CUE_MAX_CHARS = 140;
+
+// A live cue is a memory cue the wearer takes in at a glance and says in their own words, such
+// as "Cite 40ms p95 proof". The model is asked for MEMORY_CUE_WORDS; a longer line is cut down
+// to fit MEMORY_CUE_MAX_WORDS and MEMORY_CUE_MAX_CHARS.
+export const MEMORY_CUE_WORDS = { min: 3, max: 5 } as const;
+export const MEMORY_CUE_MAX_WORDS = 6;
+export const MEMORY_CUE_MAX_CHARS = 48;
 
 export const DEBRIEF_LIMITS = {
   wentWell: 3,

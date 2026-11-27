@@ -1,4 +1,13 @@
-import { type Brief, CUE_MAX_CHARS, type Cue, type Speaker } from "@backchannel/shared";
+import {
+  type Brief,
+  CUE_MAX_CHARS,
+  type Cue,
+  MEMORY_CUE_MAX_CHARS,
+  MEMORY_CUE_MAX_WORDS,
+  MEMORY_CUE_WORDS,
+  type Speaker,
+} from "@backchannel/shared";
+import { contentWords } from "../live/words";
 import { tidy } from "../text";
 import type { TurnKind } from "./decider";
 import type { WearerProfile } from "./research";
@@ -56,38 +65,45 @@ export const CUE_PROMPT_LIMITS = {
   wearerLineChars: 200,
 };
 
-const DEFAULT_OPENER = "Introduce yourself and say why you came over.";
+const DEFAULT_OPENER = "Intro yourself, why you came";
+
+const CUE_LENGTH = `${MEMORY_CUE_WORDS.min} to ${MEMORY_CUE_WORDS.max} words`;
 
 const CUE_INTRO = [
   "You are coaching someone through a live face-to-face conversation.",
-  "They wear smart glasses and can glance at one short line.",
+  `They wear smart glasses and glance at a memory cue of ${CUE_LENGTH} while keeping eye contact, then say the point in their own words.`,
   "The wearer is the person in the profile, pursuing the goal stated in the message. The other person is the one the brief describes.",
 ];
 
 const CUE_RULES = [
-  "Give the single most useful line: what they should say or ask next, a fact from the brief worth using now, or a nudge back to the goal.",
+  "Give the single most useful cue: a point or proof to make, a question to ask, a fact from the brief worth using now, or a nudge back to the goal.",
   "Prefer a cue that responds to what the other person just said, a follow-up question about it or a link between it and the wearer's profile, over restating who the wearer is.",
-  "When the other person asks the wearer a question, the cue is a SAY that answers it, with something from the profile the wearer has not said yet. Never turn their question back on them.",
-  "Use at most 110 characters, in plain ASCII.",
-  "Write a SAY cue in the wearer's own first-person voice, ready to speak.",
-  "Every claim about the wearer must come from the profile, word for word where numbers and names are concerned.",
-  "If the profile does not support an answer, the cue must say so honestly rather than bluff.",
+  "When the other person asks the wearer a question, the cue is a SAY naming the point from the profile that answers it, one the wearer has not made yet. Never turn their question back on them.",
+  `Write ${CUE_LENGTH}, never more than ${MEMORY_CUE_MAX_WORDS}, in plain ASCII. Write a telegraphic memory trigger, not a sentence to read aloud: drop articles, pronouns, and filler, and keep the key name, number, or noun.`,
+  "A SAY names the point or proof to make, led by a verb, such as Cite 40ms p95 proof, Mention Stripe migration win, or Admit gap, pivot to Python.",
+  "An ASK names the question's topic, such as Ask their Q3 bottleneck or Ask about team roadmap.",
+  "A FACT is one fact from the brief, such as Ex-Stripe, led payments or Posted on Rust rewrite.",
+  "A STEER is a short tactical nudge, such as Make the internship ask or Slow down, answer directly.",
+  "Every claim about the wearer must come from the profile, word for word where numbers and names are concerned. Never invent a fact, number, tool, or experience for the wearer.",
+  "If the profile does not support an answer, the cue must say so honestly rather than bluff, such as Admit gap, offer to learn.",
   "Never answer for the wearer about an experience the profile cannot know, such as whether they saw, attended, read, or enjoyed something. Give a STEER or NONE instead.",
   "Never suggest something the wearer has already said or asked, and never repeat an earlier cue, even in new words.",
   "The brief's opener and ask are fair to suggest until the wearer has said them.",
   "Once the ask has been made, do not suggest it again unless the other person avoided it, and then say so in a STEER.",
 ];
 
+const CUE_LINE = "SAY: <point>, ASK: <topic>, FACT: <fact>, STEER: <nudge>, or NONE.";
+
 export const CUE_SYSTEM = [
   ...CUE_INTRO,
   "Answer in exactly two lines.",
   "Line 1 says who spoke the newest transcript line: WHO: ME for the wearer, WHO: THEM for the other person, or WHO: UNSURE.",
   "Speech recognition often mishears words and often cannot tell the two voices apart, so transcript labels can be wrong. Decide from content.",
-  "A line that states the wearer's background, makes the wearer's ask, asks the other person to repeat or explain something, answers a question the other person asked the wearer, or repeats a line the lens showed or something the wearer said before, even with a few words changed, is the wearer's.",
+  "A line that states the wearer's background, makes the wearer's ask, asks the other person to repeat or explain something, answers a question the other person asked the wearer, repeats a line the lens showed, works the key words of a cue the lens showed into a sentence, or repeats something the wearer said before, even with a few words changed, is the wearer's.",
   "A line that explains the other person's own work, or asks the wearer about themselves, is the other person's.",
   "Speakers usually take turns, so a short reply such as Right or Sure just after the other person spoke is usually the wearer's.",
   "A voice note, when given, says whose lines the recogniser's voice for the newest line has carried lately. It is usually right but can be wrong.",
-  "Line 2 is the cue: SAY: <line>, ASK: <question>, FACT: <fact>, STEER: <nudge>, or NONE.",
+  `Line 2 is the cue: ${CUE_LINE}`,
   ...CUE_RULES,
   "Unless the wearer asked for a cue, answer NONE when the newest line is the wearer's, when the wearer is doing fine, or when nothing new was said.",
   "When the wearer asked for a cue, answer NONE only if nothing at all would help.",
@@ -99,9 +115,9 @@ const OPENING_ASK_RULE =
 const CUE_WRITE_LINES = [
   ...CUE_INTRO,
   "The other person said the newest transcript line, and the message says what kind of line it is.",
-  "Answer in one line: SAY: <line>, ASK: <question>, FACT: <fact>, STEER: <nudge>, or NONE.",
+  `Answer in one line: ${CUE_LINE}`,
   ...CUE_RULES,
-  "When they raise an objection, the cue is a SAY that answers that objection with evidence from the profile, or concedes honestly.",
+  "When they raise an objection, the cue is a SAY naming the evidence from the profile that answers it, or an honest concession, such as Concede, ask their metric.",
   OPENING_ASK_RULE,
   "Answer NONE only if nothing at all would help.",
 ];
@@ -127,9 +143,11 @@ const TRIGGER_LINES: Record<CueTrigger, string> = {
 };
 
 const KIND_LINES: Record<TurnKind, string> = {
-  question: "The other person just asked the wearer a question. Write a SAY that answers it.",
-  objection: "The other person just raised an objection. Write a SAY that answers it.",
-  opening: "The other person just gave the wearer an opening for the ask. Write the ask.",
+  question:
+    "The other person just asked the wearer a question. Write a SAY naming the point that answers it.",
+  objection:
+    "The other person just raised an objection. Write a SAY naming the point that answers it.",
+  opening: "The other person just gave the wearer an opening for the ask. Write a cue for the ask.",
   statement: "The other person just said something the wearer should respond to.",
   closing: "The other person is wrapping up. Help the wearer secure the next step.",
 };
@@ -138,10 +156,10 @@ const SPECULATIVE_LINE =
   "The other person just finished speaking. Write the line the wearer needs now.";
 
 const EARLY_LINE =
-  "Early in the conversation, the other person just invited the wearer to talk. Do not make the ask yet. If they named a problem or time pressure, write a SAY that acknowledges it first. Otherwise write a SAY that answers them with the brief's opener or a one-sentence reason for coming over.";
+  "Early in the conversation, the other person just invited the wearer to talk. Do not make the ask yet. If they named a problem or time pressure, write a SAY that cues acknowledging it first. Otherwise write a SAY that cues the brief's opener or the reason for coming over.";
 
 const ASK_NOW_LINE =
-  "The other person is wrapping up, and the wearer has not made the ask yet. Write one SAY, a single sentence that makes the ask now, in words the wearer has not used.";
+  "The other person is wrapping up, and the wearer has not made the ask yet. Write one SAY that cues the ask now, in words the wearer has not used.";
 
 function nowLine(input: CueInput): string {
   if (input.askNow === true) return ASK_NOW_LINE;
@@ -276,14 +294,90 @@ export function cutCue(text: string, maxChars = CUE_MAX_CHARS): string {
   return text.slice(0, lastSpace > 0 ? lastSpace : maxChars).trimEnd();
 }
 
+// Words a memory cue does without. Negations, prepositions, and question words stay, since
+// dropping them changes what the cue says.
+const DROPPABLE = new Set([
+  "a",
+  "an",
+  "the",
+  "i",
+  "i'm",
+  "i've",
+  "me",
+  "my",
+  "we",
+  "you",
+  "your",
+  "he",
+  "she",
+  "it",
+  "it's",
+  "they",
+  "that",
+  "which",
+  "is",
+  "are",
+  "was",
+  "were",
+  "be",
+  "been",
+  "has",
+  "have",
+  "had",
+  "do",
+  "does",
+  "did",
+  "could",
+  "would",
+  "should",
+  "can",
+  "will",
+  "really",
+  "very",
+  "just",
+  "so",
+  "also",
+]);
+
+const CLAUSE_END = /[,;:.!?]$/;
+
+const plainWord = (word: string) => word.toLowerCase().replace(/^[^a-z0-9']+|[^a-z0-9']+$/g, "");
+
+// A line that fits a memory cue is kept as written. A longer one, such as a model that wrote a
+// sentence anyway, loses its filler and ends at its first clause of at least the minimum words,
+// or at the maximum, so it still reads at a glance.
+export function memoryCue(text: string): string {
+  const words = text.split(" ").filter((word) => word !== "");
+  if (words.length <= MEMORY_CUE_MAX_WORDS && text.length <= MEMORY_CUE_MAX_CHARS) return text;
+  const kept: string[] = [];
+  for (const word of words.filter((candidate) => !DROPPABLE.has(plainWord(candidate)))) {
+    kept.push(word);
+    if (kept.length === MEMORY_CUE_WORDS.max) break;
+    if (kept.length >= MEMORY_CUE_WORDS.min && CLAUSE_END.test(word)) break;
+  }
+  const cue = cutCue(kept.join(" "), MEMORY_CUE_MAX_CHARS).replace(/[,;:.]+$/, "");
+  return `${cue.charAt(0).toUpperCase()}${cue.slice(1)}`;
+}
+
+// The verbs a memory cue leads with, as in "Cite 40ms p95 proof". They tell the wearer what to
+// do with the point and are not said aloud, so repeats and echoes are matched on the rest.
+const CUE_VERBS = contentWords(
+  "acknowledge admit answer bring cite compare concede flag highlight keep link make mention name note offer pivot probe push raise say share slow stress thank tie",
+);
+
+export function cueKeyWords(text: string): Set<string> {
+  return new Set([...contentWords(text)].filter((word) => !CUE_VERBS.has(word)));
+}
+
 export function cleanCueText(text: string): string {
-  return cutCue(toPrintableAscii(text));
+  return memoryCue(toPrintableAscii(text));
 }
 
 const CUE_KINDS: ReadonlyArray<Cue["kind"]> = ["say", "ask", "fact", "steer"];
 const LABELLED = /^(say|ask|fact|steer)\s*:\s*(.*)$/i;
 const NONE = /^none[.!]?$/i;
 const WRAPPING_QUOTE = /^(["'`])(.*)\1$/;
+const BULLET = /^[-*\s]+/;
 
 function unwrap(text: string): string {
   return text.trim().replace(WRAPPING_QUOTE, "$2").trim();
@@ -292,13 +386,13 @@ function unwrap(text: string): string {
 export function parseCueLine(raw: string): ParsedCue | null {
   const line = raw.split(/\r?\n/).find((candidate) => candidate.trim() !== "");
   if (line === undefined) return null;
-  const bare = unwrap(toPrintableAscii(line).replace(/^-+\s*/, ""));
+  const bare = unwrap(toPrintableAscii(line).replace(BULLET, ""));
   if (NONE.test(bare)) return { type: "none" };
   const labelled = LABELLED.exec(bare);
   if (labelled === null) return null;
   const [, label = "", body = ""] = labelled;
   const kind = CUE_KINDS.find((candidate) => candidate === label.toLowerCase());
-  const text = cutCue(unwrap(body));
+  const text = memoryCue(unwrap(body));
   if (kind === undefined || text === "") return null;
   return { type: "cue", cue: { kind, text } };
 }
@@ -306,7 +400,7 @@ export function parseCueLine(raw: string): ParsedCue | null {
 const WHO_LINE = /^who\s*:\s*(me|them|unsure)[.!]?$/i;
 
 function whoOf(line: string): Who | null {
-  const match = WHO_LINE.exec(unwrap(toPrintableAscii(line).replace(/^-+\s*/, "")));
+  const match = WHO_LINE.exec(unwrap(toPrintableAscii(line).replace(BULLET, "")));
   const who = match?.[1]?.toLowerCase();
   return who === "me" || who === "them" || who === "unsure" ? who : null;
 }
@@ -326,9 +420,10 @@ export function parseCueAnswer(raw: string): CueAnswer | null {
 
 const ANGLE_PREFIX = /^(?:you|me|say|angle)\s*:\s*/i;
 
+// Lines compare as the cues they make, so a brief line matches the cue cut from it.
 function said(lines: readonly string[], text: string): boolean {
-  const wanted = text.toLowerCase();
-  return lines.some((line) => line.toLowerCase() === wanted);
+  const wanted = cleanCueText(text).toLowerCase();
+  return lines.some((line) => cleanCueText(line).toLowerCase() === wanted);
 }
 
 function draft(kind: Cue["kind"], text: string): CueDraft | null {
@@ -369,12 +464,12 @@ function cueFromTurns(input: CueInput): CueDraft | null {
       brief?.ask ?? "",
     ]
       .filter((line) => line !== "")
-      .find((line) => !said(used, cleanCueText(line)));
+      .find((line) => !said(used, line));
     if (answer !== undefined) return draft("say", answer);
   }
   if (trigger === "them_spoke") return null;
-  if (brief !== null && brief.ask !== "" && !said(used, cleanCueText(brief.ask))) {
+  if (brief !== null && brief.ask !== "" && !said(used, brief.ask)) {
     return draft("ask", brief.ask);
   }
-  return goal === "" ? null : draft("steer", `Bring it back to: ${goal}`);
+  return goal === "" ? null : draft("steer", `Goal: ${goal}`);
 }

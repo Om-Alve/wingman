@@ -8,9 +8,11 @@ import {
   type CueInput,
   type CueTurn,
   cueByRules,
+  cueKeyWords,
   cueSystem,
   cueUserMessage,
   cutCue,
+  memoryCue,
   type ParsedCue,
   parseCueAnswer,
   parseCueLine,
@@ -62,12 +64,19 @@ describe("parseCueLine", () => {
     expect(parseCueLine(raw)).toEqual(expected);
   });
 
-  test("a long cue is cut at 140 characters on a word boundary", () => {
+  test("a sentence the model wrote anyway is cut to a memory cue", () => {
+    expect(parseCueLine("SAY: I built StudyLoop, which has 1,200 weekly users.")).toEqual({
+      type: "cue",
+      cue: { kind: "say", text: "Built StudyLoop, 1,200 weekly users" },
+    });
+  });
+
+  test("a rambling cue is cut to five words", () => {
     const words = Array.from({ length: 40 }, (_, n) => `word${n}`).join(" ");
-    const parsed = parseCueLine(`SAY: ${words}`);
-    const text = parsed?.type === "cue" ? parsed.cue.text : "";
-    expect(text.length).toBeLessThanOrEqual(140);
-    expect(text).toBe(words.slice(0, words.lastIndexOf(" ", 140)));
+    expect(parseCueLine(`SAY: ${words}`)).toEqual({
+      type: "cue",
+      cue: { kind: "say", text: "Word0 word1 word2 word3 word4" },
+    });
   });
 });
 
@@ -114,6 +123,70 @@ describe("CUE_SYSTEM", () => {
     expect(CUE_SYSTEM).toContain(
       "Once the ask has been made, do not suggest it again unless the other person avoided it, and then say so in a STEER.",
     );
+  });
+});
+
+describe("memory cue prompts", () => {
+  test.each([
+    ["CUE_SYSTEM", CUE_SYSTEM],
+    ["CUE_WRITE_SYSTEM", CUE_WRITE_SYSTEM],
+    ["CUE_EARLY_SYSTEM", CUE_EARLY_SYSTEM],
+  ])("%s asks for a 3 to 5 word memory cue by kind, grounded in the profile", (_name, system) => {
+    for (const rule of [
+      "glance at a memory cue of 3 to 5 words while keeping eye contact, then say the point in their own words.",
+      "Write 3 to 5 words, never more than 6, in plain ASCII. Write a telegraphic memory trigger, not a sentence to read aloud",
+      "A SAY names the point or proof to make, led by a verb, such as Cite 40ms p95 proof",
+      "An ASK names the question's topic, such as Ask their Q3 bottleneck",
+      "A FACT is one fact from the brief, such as Ex-Stripe, led payments",
+      "A STEER is a short tactical nudge, such as Make the internship ask",
+      "Never invent a fact, number, tool, or experience for the wearer.",
+      "SAY: <point>, ASK: <topic>, FACT: <fact>, STEER: <nudge>, or NONE.",
+    ]) {
+      expect(system).toContain(rule);
+    }
+    expect(system).not.toContain("first-person voice");
+    expect(system).not.toContain("110 characters");
+  });
+});
+
+describe("memoryCue", () => {
+  test.each([
+    ["a five-word cue is kept as written", "Cite 40ms p95 proof", "Cite 40ms p95 proof"],
+    [
+      "a six-word cue is kept as written",
+      "Admit gap, pivot to Python now",
+      "Admit gap, pivot to Python now",
+    ],
+    [
+      "a sentence loses filler and ends at its first full clause",
+      "StudyLoop has 1,200 weekly users, the shipping record he asks for.",
+      "StudyLoop 1,200 weekly users",
+    ],
+    [
+      "negations and prepositions stay",
+      "I have not shipped anything in Rust yet, but I learn fast.",
+      "Not shipped anything in Rust",
+    ],
+    [
+      "a question keeps its mark",
+      "What would your team want from an intern?",
+      "What team want from intern?",
+    ],
+    [
+      "six long words are cut to 48 characters",
+      "Internationalization infrastructure modernization accomplishments documented comprehensively",
+      "Internationalization infrastructure",
+    ],
+  ])("%s", (_label, text, expected) => {
+    expect(memoryCue(text)).toBe(expected);
+  });
+});
+
+describe("cueKeyWords", () => {
+  test("drops the verb a cue leads with and filler, keeping names and numbers", () => {
+    expect([...cueKeyWords("Cite 40ms p95 proof")]).toEqual(["40m", "p95", "proof"]);
+    expect([...cueKeyWords("Mention Stripe migration win")]).toEqual(["strip", "migration", "win"]);
+    expect([...cueKeyWords("Ask about their Q3 budget")]).toEqual(["q3", "budget"]);
   });
 });
 
@@ -166,17 +239,17 @@ describe("cueByRules", () => {
     [
       "a request before they spoke says the opener",
       {},
-      { kind: "say", text: "Tim, the Swift Student Challenge post made me want to say hello." },
+      { kind: "say", text: "Tim, Swift Student Challenge post" },
     ],
     [
       "with no brief, a request before they spoke says a plain introduction",
       { brief: null, goal: "" },
-      { kind: "say", text: "Introduce yourself and say why you came over." },
+      { kind: "say", text: "Intro yourself, why you came" },
     ],
     [
       "a question from them says the first angle line without its prefix",
       { turns: [said("them", null, "What have you built?")], trigger: "them_spoke" },
-      { kind: "say", text: "StudyLoop has 1,200 weekly users, the shipping record he asks for." },
+      { kind: "say", text: "StudyLoop 1,200 weekly users" },
     ],
     [
       "a question with no angle says the ask",
@@ -185,7 +258,7 @@ describe("cueByRules", () => {
         turns: [said("them", null, "How can I help?")],
         trigger: "them_spoke",
       },
-      { kind: "say", text: "Could I apply for a software engineering internship next summer?" },
+      { kind: "say", text: "Apply for software engineering internship" },
     ],
     [
       "a question after the angle line was cued says the next answer not cued yet",
@@ -215,17 +288,15 @@ describe("cueByRules", () => {
     [
       "a request after a statement asks the ask",
       { turns: [said("them", null, "Nice to meet you.")] },
-      { kind: "ask", text: "Could I apply for a software engineering internship next summer?" },
+      { kind: "ask", text: "Apply for software engineering internship" },
     ],
     [
       "a request after the ask was used steers back to the goal",
       {
         turns: [said("them", null, "Nice to meet you.")],
-        cues: [
-          { kind: "ask", text: "Could I apply for a software engineering internship next summer?" },
-        ],
+        cues: [{ kind: "ask", text: "Apply for software engineering internship" }],
       },
-      { kind: "steer", text: "Bring it back to: an internship" },
+      { kind: "steer", text: "Goal: an internship" },
     ],
     [
       "a request with no brief and no goal gets nothing",
@@ -264,7 +335,7 @@ describe("cueByRules", () => {
       who: "them",
       cue: {
         kind: "say",
-        text: "StudyLoop has 1,200 weekly users, the shipping record he asks for.",
+        text: "StudyLoop 1,200 weekly users",
       },
     });
   });
@@ -276,7 +347,7 @@ describe("cueByRules", () => {
         turns: [said("them", null, "Nice to meet you.")],
         avoid: ["Could I apply for a software engineering internship next summer?"],
       }).cue,
-    ).toEqual({ kind: "steer", text: "Bring it back to: an internship" });
+    ).toEqual({ kind: "steer", text: "Goal: an internship" });
   });
 });
 
@@ -394,11 +465,11 @@ describe("cue prompt", () => {
     expect(CUE_WRITE_SYSTEM).not.toContain("WHO");
     expect(cueUserMessage(input).split("\n").slice(0, 2)).toEqual([
       "Goal: an internship",
-      "Now: The other person just raised an objection. Write a SAY that answers it.",
+      "Now: The other person just raised an objection. Write a SAY naming the point that answers it.",
     ]);
   });
 
-  test("a close before the ask tells the model to write the one sentence that makes it", () => {
+  test("a close before the ask tells the model to cue the ask", () => {
     const input: CueInput = {
       ...INPUT,
       turns: [said("them", 1, "Great to meet you, I have to run.")],
@@ -409,7 +480,7 @@ describe("cue prompt", () => {
     expect(cueSystem(input)).toBe(CUE_WRITE_SYSTEM);
     expect(cueUserMessage(input).split("\n").slice(0, 2)).toEqual([
       "Goal: an internship",
-      "Now: The other person is wrapping up, and the wearer has not made the ask yet. Write one SAY, a single sentence that makes the ask now, in words the wearer has not used.",
+      "Now: The other person is wrapping up, and the wearer has not made the ask yet. Write one SAY that cues the ask now, in words the wearer has not used.",
     ]);
   });
 
@@ -462,7 +533,7 @@ describe("cue prompt", () => {
     expect(cueSystem({ ...input, early: undefined })).toBe(CUE_WRITE_SYSTEM);
     expect(cueUserMessage(input).split("\n").slice(0, 2)).toEqual([
       "Goal: an internship",
-      "Now: Early in the conversation, the other person just invited the wearer to talk. Do not make the ask yet. If they named a problem or time pressure, write a SAY that acknowledges it first. Otherwise write a SAY that answers them with the brief's opener or a one-sentence reason for coming over.",
+      "Now: Early in the conversation, the other person just invited the wearer to talk. Do not make the ask yet. If they named a problem or time pressure, write a SAY that cues acknowledging it first. Otherwise write a SAY that cues the brief's opener or the reason for coming over.",
     ]);
   });
 
