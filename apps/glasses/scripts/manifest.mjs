@@ -12,7 +12,7 @@ export const BUILD_MODE = "production";
 
 /**
  * @typedef {{ name: "network"; desc: string; whitelist: string[] }
- *   | { name: "g2-microphone" | "camera"; desc: string }} Permission
+ *   | { name: "g2-microphone"; desc: string }} Permission
  */
 /**
  * @typedef {{
@@ -89,10 +89,6 @@ export function buildManifest({ relayUrl, version, sdkVersion, dev }) {
         {
           name: "g2-microphone",
           desc: "Listens to the conversation you are in so the coach can suggest what to say next.",
-        },
-        {
-          name: "camera",
-          desc: "Scans a badge or QR code with the phone camera to start a brief on that person.",
         },
       ],
       supported_languages: ["en"],

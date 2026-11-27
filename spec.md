@@ -82,7 +82,6 @@ Track 04, AI Assistants and Work. Listed services used: Claude, Notion, Google C
 - LinkedIn and X block direct scraping. Research goes through Exa's index and the official X API. A person with little public footprint gets a thin brief.
 - The brief takes tens of seconds, not two. The lens shows progress.
 - A cue arrives about two seconds after the other person stops speaking. Both numbers are estimates until measured with live keys.
-- The simulator cannot use the phone camera. Badge scanning needs a real phone.
 
 ## Architecture
 

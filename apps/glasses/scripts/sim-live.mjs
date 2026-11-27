@@ -163,10 +163,9 @@ try {
   );
   await shoot(live, "live-00-home.png");
   check(
-    "00 home with no meeting shows the prompt and Speak, Coach me now, Scan badge",
+    "00 home with no meeting shows the prompt and Speak, Coach me now",
     lens.title === HOME_TITLE &&
-      lens.body.join(" / ") ===
-        [NO_MEETING_LINE, "> Speak", "  Coach me now", "  Scan badge"].join(" / "),
+      lens.body.join(" / ") === [NO_MEETING_LINE, "> Speak", "  Coach me now"].join(" / "),
     describeLens(lens),
   );
   const coachFrom = lens.id;
@@ -611,12 +610,11 @@ try {
         "Last: Tim - Progress",
         "> Speak",
         "  Coach me now",
-        "  Scan badge",
         "  Recent talks (1)",
       ].join(" / "),
     describeLens(lens),
   );
-  lens = await gesture(live, lens.id, ["down", "down", "down", "click"]);
+  lens = await gesture(live, lens.id, ["down", "down", "click"]);
   await shoot(live, "live-10-recent.png");
   check(
     "10 down three times and click open the recent talks",

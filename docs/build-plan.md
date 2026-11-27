@@ -148,7 +148,7 @@ In every run the second brief, for a different person and goal, quoted a lesson 
 | C6 relay side | The Mini App's coach endpoints are on `main`. The bot's recap message is built and has never run against Telegram. |
 | C8 | The plugin packs. The relay is not deployed. `docs/demo-script.md` holds the demo. |
 | Never run against the real service | The Telegram bot and Mini App, the X API. |
-| Never run on hardware | Everything. Badge scanning, real tap events, glyph coverage, and the speaker tag need a phone and glasses. |
+| Never run on hardware | Everything. Real tap events, glyph coverage, and the speaker tag need a phone and glasses. |
 | Not built | The Gmail follow-up draft and the calendar hold in the debrief. |
 | D1 | On `main`. With `DECISION_*` set and a live cue model, `Microsoft-Decision-1.1` decides each finished turn before the cue model writes. Never run with real speech or on hardware. |
 | L3b1 | On `main`. A brief carries up to four prepared answers, shown as `IF ASKED` pages between the say page and the watch page. Nothing in the live conversation uses them yet. |

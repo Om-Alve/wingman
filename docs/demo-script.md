@@ -40,7 +40,6 @@ A three-minute run that shows the whole loop: a brief, live coaching, a debrief,
 - A brief takes 8 to 13 seconds. Research finishes in under 2 seconds. The rest is the model writing.
 - A cue arrives about 3 seconds after the other person stops: 0.6 seconds for their line to be recognised and 2.2 to 3.6 seconds more for the cue. Measured with synthetic voices and clean pauses, and in a scripted walk. A real room is slower.
 - This script has never been run start to finish with two people speaking. The automated walk scripts the speech, and the real-audio test runs at the relay without the lens.
-- The simulator cannot use the phone camera, so badge scanning cannot be shown there.
 - X posts are not included. The adapter exists and has never run against the X API.
 
 ## If something goes wrong

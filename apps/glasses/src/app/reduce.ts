@@ -11,7 +11,6 @@ import {
   togglePlanItem,
 } from "@backchannel/shared";
 import type { InputType } from "../input/input";
-import type { ScanResult } from "../scan/scan";
 import { cueStale, hearing, requestPending, turnAwaiting, usedOver } from "./coach";
 import {
   type AppState,
@@ -39,7 +38,6 @@ import {
   type RecentScreen,
   type ResearchEntry,
   type ResearchingScreen,
-  type ScanningScreen,
   type Screen,
   STALE_TICK_MS,
   samePage,
@@ -53,17 +51,13 @@ export type AppEvent =
   | { type: "server"; message: ServerMessage }
   | { type: "tick"; nowMs: number }
   | { type: "link"; status: LinkStatus }
-  | { type: "mic_failed" }
-  // The dev page's image picker asks for a scan without a tap on the Scan badge item.
-  | { type: "scan_start" }
-  | { type: "scan_result"; result: ScanResult };
+  | { type: "mic_failed" };
 
 export type Effect =
   | { type: "send"; message: ClientMessage }
   | { type: "mic"; open: boolean }
   | { type: "exit" }
-  | { type: "reconnect" }
-  | { type: "scan" };
+  | { type: "reconnect" };
 
 export type Step = { state: AppState; effects: Effect[] };
 
@@ -95,12 +89,6 @@ function startListening(state: AppState, from: BaseScreen): Step {
     ...OPEN_MIC,
   ]);
 }
-
-// Same rule as Send: the brief that a scan leads to needs a live link.
-const startScan: Gesture<HomeScreen> = (state, screen) =>
-  canSend(state.link)
-    ? goTo(state, { kind: "scanning", returnTo: screen }, [{ type: "scan" }])
-    : stay(withNotice(state, "Offline"));
 
 // The wearer's own words would only name the person again, so the item speaks for them.
 function prepareFor(state: AppState, screen: HomeScreen, person: ContactDossier): Step {
@@ -165,8 +153,6 @@ const activateHomeItem: Gesture<HomeScreen> = (state, screen) => {
       return startListening(state, screen);
     case "coach":
       return startLive(state, null, screen);
-    case "scan":
-      return startScan(state, screen);
     case "recent":
       return goTo(state, { kind: "recent", cursor: 0 });
     case undefined:
@@ -377,7 +363,6 @@ const GESTURES: {
   preview: Gestures<PreviewScreen>;
   holding: Gestures<PreviewScreen>;
   countdown: Gestures<CountdownScreen>;
-  scanning: Gestures<ScanningScreen>;
   live_cue: Gestures<LiveScreen>;
   live_brief: Gestures<LiveScreen>;
   ending: Gestures<LiveScreen>;
@@ -427,9 +412,6 @@ const GESTURES: {
     hold_start: cancelCountdown,
     foreground_exit: cancelCountdown,
     exit: cancelCountdown,
-  },
-  scanning: {
-    double_tap: (state, screen) => goTo(state, screen.returnTo),
   },
   live_cue: { ...LIVE_COMMON, tap: requestCue },
   live_brief: LIVE_COMMON,
@@ -499,8 +481,6 @@ function onGesture(state: AppState, input: InputType): Step {
       );
     case "countdown":
       return run(GESTURES.countdown[input], state, screen);
-    case "scanning":
-      return run(GESTURES.scanning[input], state, screen);
     case "live":
       return runConfirmable(
         liveGestures(screen)[input],
@@ -611,7 +591,6 @@ function onTick(state: AppState, nowMs: number): Step {
     case "listening":
     case "researching":
     case "preview":
-    case "scanning":
       return stay(ticked);
   }
 }
@@ -648,8 +627,6 @@ function clampScreen(screen: Screen, radar: RadarSnapshot): Screen {
     case "live":
     case "wrapping":
       return { ...screen, returnTo: clampBase(screen.returnTo, radar) };
-    case "scanning":
-      return { ...screen, returnTo: clampHome(screen.returnTo, radar) };
   }
 }
 
@@ -690,7 +667,6 @@ function onResearchProgress(state: AppState, entry: ResearchEntry): Step {
       return leaveTo(state, { kind: "researching", steps: [entry], returnTo: baseOf(screen) });
     case "preview":
     case "countdown":
-    case "scanning":
     case "live":
     case "wrapping":
     case "debrief":
@@ -743,8 +719,6 @@ function refreshScreen(screen: Screen, brief: Brief): Screen {
     case "countdown":
     case "wrapping":
       return { ...screen, returnTo: refreshBase(screen.returnTo, brief) };
-    case "scanning":
-      return screen;
   }
 }
 
@@ -876,7 +850,6 @@ function onError(state: AppState, code: ErrorCode, notice: string): Step {
     case "brief":
     case "preview":
     case "countdown":
-    case "scanning":
     case "debrief":
       return stay(noticed);
   }
@@ -984,36 +957,6 @@ function onMicFailed(state: AppState): Step {
     : stay(state);
 }
 
-// A result that lands after the wearer left the scanning screen is dropped. A handle is sent as
-// an utterance from the listening screen, so the relay's answer moves the lens as it does after
-// voice.
-function onScanResult(state: AppState, result: ScanResult): Step {
-  const { screen } = state;
-  if (screen.kind !== "scanning") return stay(state);
-  switch (result.kind) {
-    case "handle": {
-      if (!canSend(state.link)) return goTo(withNotice(state, "Offline"), screen.returnTo);
-      const text = `@${result.handle}`;
-      return goTo(
-        state,
-        { kind: "listening", phase: "thinking", transcript: text, returnTo: screen.returnTo },
-        [{ type: "send", message: { type: "utterance", text } }],
-      );
-    }
-    case "no_code":
-      return goTo(withNotice(state, "No Telegram QR found"), screen.returnTo);
-    case "cancelled":
-      return goTo(state, screen.returnTo);
-    case "failed":
-      return goTo(withNotice(state, "Camera unavailable"), screen.returnTo);
-  }
-}
-
-function onScanStart(state: AppState): Step {
-  const { screen } = state;
-  return screen.kind === "home" ? startScan({ ...state, notice: null }, screen) : stay(state);
-}
-
 export function reduce(state: AppState, event: AppEvent): Step {
   switch (event.type) {
     case "input":
@@ -1026,9 +969,5 @@ export function reduce(state: AppState, event: AppEvent): Step {
       return onLink(state, event.status);
     case "mic_failed":
       return onMicFailed(state);
-    case "scan_start":
-      return onScanStart(state);
-    case "scan_result":
-      return onScanResult(state, event.result);
   }
 }

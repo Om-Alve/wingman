@@ -69,8 +69,6 @@ export type CountdownScreen = {
   endsAtMs: number;
   returnTo: BaseScreen;
 };
-// The phone camera is open. Only this screen accepts a scan result.
-export type ScanningScreen = { kind: "scanning"; returnTo: HomeScreen };
 export type LiveView = { kind: "cue" } | { kind: "brief"; page: number };
 // earlier: the other person has said more since this cue arrived, so it answers an older line.
 // re: their newest line when the cue arrived. usedAtMs: when the wearer said it.
@@ -109,7 +107,6 @@ export type Screen =
   | ResearchingScreen
   | PreviewScreen
   | CountdownScreen
-  | ScanningScreen
   | LiveScreen
   | WrappingScreen;
 
@@ -139,7 +136,6 @@ export type HomeItem =
   | { kind: "brief"; person: ContactDossier }
   | { kind: "speak" }
   | { kind: "coach" }
-  | { kind: "scan" }
   | { kind: "recent"; count: number };
 
 export const EMPTY_RADAR: RadarSnapshot = { nextUp: null, recent: [] };
@@ -175,7 +171,6 @@ export function micOpen(screen: Screen): boolean {
     case "researching":
     case "preview":
     case "countdown":
-    case "scanning":
     case "wrapping":
     case "debrief":
       return false;
@@ -211,7 +206,6 @@ export function baseOf(screen: Screen): BaseScreen {
     case "researching":
     case "preview":
     case "countdown":
-    case "scanning":
     case "live":
     case "wrapping":
       return screen.returnTo;
@@ -252,7 +246,6 @@ export function homeMenu({ nextUp, recent }: RadarSnapshot): HomeItem[] {
     ...(nextUp === null ? [] : [{ kind: "brief", person: nextUp.dossier } as const]),
     { kind: "speak" },
     { kind: "coach" },
-    { kind: "scan" },
     ...(recent.length === 0 ? [] : [{ kind: "recent", count: recent.length } as const]),
   ];
 }
@@ -269,8 +262,6 @@ export function homeItemLabel(item: HomeItem): string {
       return "Speak";
     case "coach":
       return "Coach me now";
-    case "scan":
-      return "Scan badge";
     case "recent":
       return `Recent talks (${item.count})`;
   }

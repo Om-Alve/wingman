@@ -608,12 +608,6 @@ function previewContent(screen: PreviewScreen): Content {
   };
 }
 
-const SCANNING: Content = {
-  title: "SCAN BADGE",
-  body: ["Point your phone at the QR code", "on their badge or Telegram profile."],
-  hint: "2xTap cancel",
-};
-
 const BAR_CELLS = 10;
 
 function countdownContent(nowMs: number, screen: CountdownScreen): Content {
@@ -652,8 +646,6 @@ function screenContent(state: AppState): Content {
       return previewContent(screen);
     case "countdown":
       return countdownContent(state.nowMs, screen);
-    case "scanning":
-      return SCANNING;
     case "live":
       return liveContent(state.nowMs, screen);
     case "wrapping":

@@ -67,12 +67,6 @@
         flex: 1;
         min-width: 12em;
       }
-      #scan-image:not([hidden]) {
-        display: flex;
-        gap: 8px;
-        align-items: center;
-        margin-top: 12px;
-      }
     </style>
   </head>
   <body>
@@ -95,10 +89,6 @@
       <label for="typed-text">Typed transcript (dev)</label>
       <input id="typed-text" type="text" autocomplete="off" />
       <button type="submit">Send</button>
-    </form>
-    <form id="scan-image" hidden>
-      <label for="scan-file">Scan from image (dev)</label>
-      <input id="scan-file" type="file" accept="image/*" />
     </form>
     <script type="module" src="/src/main.ts"></script>
   </body>

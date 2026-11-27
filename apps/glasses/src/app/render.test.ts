@@ -50,7 +50,7 @@ const HOME_HINT = "Tap choose  Hold speak  2xTap exit";
 const NO_MEETING_LINE = "Say who you are about to meet and what you want.";
 
 describe("home", () => {
-  test("with a next meeting and recent talks, every line fits: next, last, and five items", () => {
+  test("with a next meeting and recent talks, every line fits: next, last, and four items", () => {
     expect(lens(stateOn({ kind: "home", cursor: 0 }, { radar: WITH_RECENT }))).toEqual({
       title: "BACKCHANNEL",
       body: [
@@ -59,7 +59,6 @@ describe("home", () => {
         "> Brief Alex",
         "  Speak",
         "  Coach me now",
-        "  Scan badge",
         "  Recent talks (3)",
       ],
       hint: HOME_HINT,
@@ -72,25 +71,23 @@ describe("home", () => {
       "  Brief Alex",
       "  Speak",
       "> Coach me now",
-      "  Scan badge",
     ]);
   });
 
   test("with recent talks only, the first line asks who the wearer is about to meet", () => {
-    expect(lens(stateOn({ kind: "home", cursor: 3 }, { radar: RECENT_ONLY })).body).toEqual([
+    expect(lens(stateOn({ kind: "home", cursor: 2 }, { radar: RECENT_ONLY })).body).toEqual([
       NO_MEETING_LINE,
       "Last: Elena - Progress",
       "  Speak",
       "  Coach me now",
-      "  Scan badge",
       "> Recent talks (3)",
     ]);
   });
 
-  test("with neither, it is the prompt and three items", () => {
+  test("with neither, it is the prompt and two items", () => {
     expect(lens(stateOn({ kind: "home", cursor: 0 }, { radar: NO_MEETING }))).toEqual({
       title: "BACKCHANNEL",
-      body: [NO_MEETING_LINE, "> Speak", "  Coach me now", "  Scan badge"],
+      body: [NO_MEETING_LINE, "> Speak", "  Coach me now"],
       hint: HOME_HINT,
     });
   });
@@ -157,33 +154,6 @@ describe("recent talks", () => {
     ["2025-12-31T12:00:00.000Z", "Dec 31"],
   ])("a talk at %s reads %s", (atIso, day) => {
     expect(relativeDay(atIso, NOW_MS)).toBe(day);
-  });
-});
-
-describe("scanning", () => {
-  const scanning: Screen = { kind: "scanning", returnTo: { kind: "home", cursor: 1 } };
-
-  test("asks the wearer to point the phone at the code", () => {
-    expect(lens(stateOn(scanning))).toEqual({
-      title: "SCAN BADGE",
-      body: ["Point your phone at the QR code", "on their badge or Telegram profile."],
-      hint: "2xTap cancel",
-    });
-  });
-
-  test("uses the home page's boxes, so opening it is a text upgrade", () => {
-    const home = render(stateOn({ kind: "home", cursor: 1 }));
-    const page = render(stateOn(scanning));
-    expect(page.captureId).toBe(home.captureId);
-    expect(page.texts.map(({ content: _, ...box }) => box)).toEqual([
-      { id: 1, name: "title", x: 0, y: 0, width: 576, height: 36 },
-      { id: 2, name: "body", x: 0, y: 40, width: 576, height: 192 },
-      { id: 3, name: "hint", x: 0, y: 252, width: 576, height: 36 },
-    ]);
-    expect(home.texts.map(({ content: _, ...box }) => box)).toEqual(
-      page.texts.map(({ content: _, ...box }) => box),
-    );
-    expect(diffPage(home, page).kind).toBe("upgrade");
   });
 });
 
@@ -1410,7 +1380,6 @@ const EVERY_SCREEN: Screen[] = [
   previewOf(FOLLOW_UP, 4),
   countdownOf(FOLLOW_UP_PLAN, 5000),
   countdownOf(FOLLOW_UP_PLAN, 0),
-  { kind: "scanning", returnTo: { kind: "home", cursor: 1 } },
   researchingOf(SOURCES_STARTED),
   briefOf(FIXTURE_BRIEF, 0),
   briefOf(FIXTURE_BRIEF, 3),
@@ -1518,13 +1487,7 @@ describe("link status", () => {
     (link) => {
       expect(lens(stateOn(homeScreen, { link }))).toEqual({
         title: "BACKCHANNEL",
-        body: [
-          "NEXT (8m): ALEX CHEN - SEQUOIA",
-          "> Brief Alex",
-          "  Speak",
-          "  Coach me now",
-          "  Scan badge",
-        ],
+        body: ["NEXT (8m): ALEX CHEN - SEQUOIA", "> Brief Alex", "  Speak", "  Coach me now"],
         hint: "Offline. Reconnecting...",
       });
     },

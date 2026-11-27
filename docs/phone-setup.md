@@ -39,7 +39,7 @@ Unverified. Per the Even Hub private testing docs:
 2. On the phone, open the Even Hub tab, then Me, Apps, Private builds, and tap Install.
 3. Launch it from the phone app. Only beta and published builds appear in the glasses menu.
 
-The app asks for the microphone and camera permissions the first time it uses them.
+The app asks for the microphone permission the first time it uses it.
 
 ## Pair with the relay
 
@@ -51,7 +51,6 @@ Unverified: how the Even app shows the plugin's phone page.
 
 ## What the simulator cannot test
 
-- The phone camera. Badge and QR scans need a real phone.
 - Real glyph coverage. The simulator font is not the glasses font, so check every screen on the lens.
 - Real tap events. Ring and temple timing, double taps, and long presses that the system claims for its menu.
 - Permission prompts, locking the phone, and Wi-Fi drops.

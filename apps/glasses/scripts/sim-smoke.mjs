@@ -130,29 +130,25 @@ try {
     writeFileSync(path.join(SIM_DIR, "01-home.png"), await waitForStableLens(sim));
     check("01 home title", lens.title === "BACKCHANNEL", describe(lens));
     check(
-      "01 home shows the next meeting, then the four items with the cursor on Brief Alex",
+      "01 home shows the next meeting, then the three items with the cursor on Brief Alex",
       lens.body.join(" / ") ===
-        [
-          "NEXT (8m): ALEX CHEN - SEQUOIA",
-          "> Brief Alex",
-          "  Speak",
-          "  Coach me now",
-          "  Scan badge",
-        ].join(" / ") && lens.hint === "Tap choose  Hold speak  2xTap exit",
+        ["NEXT (8m): ALEX CHEN - SEQUOIA", "> Brief Alex", "  Speak", "  Coach me now"].join(
+          " / ",
+        ) && lens.hint === "Tap choose  Hold speak  2xTap exit",
       `${lens.body.join(" / ")} | ${lens.hint}`,
     );
   }
 
   {
-    const { lens } = await step("02-home-scan-item.png", ["down", "down", "down"], () => true);
+    const { lens } = await step("02-home-last-item.png", ["down", "down"], () => true);
     check(
-      "02 down three times reaches the last item, Scan badge",
-      selected(lens) === "> Scan badge",
+      "02 down twice reaches the last item, Coach me now",
+      selected(lens) === "> Coach me now",
       selected(lens),
     );
-    const back = await step("02-home-speak-item.png", ["up", "up"], () => true);
+    const back = await step("02-home-speak-item.png", ["up"], () => true);
     check(
-      "02 up twice puts the cursor on Speak and the lens stays lit",
+      "02 up once puts the cursor on Speak and the lens stays lit",
       selected(back.lens) === "> Speak" && litPixelCount(back.png) > 0,
       `${selected(back.lens)}; ${litPixelCount(back.png)} lit pixels`,
     );

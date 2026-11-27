@@ -11,7 +11,6 @@ import {
 } from "@backchannel/shared";
 import { describe, expect, test } from "vitest";
 import type { InputType } from "../input/input";
-import type { ScanResult } from "../scan/scan";
 import { coachState } from "./coach";
 import { type AppEvent, type Effect, reduce, type Step } from "./reduce";
 import { render } from "./render";
@@ -33,7 +32,6 @@ import {
   prepareUtterance,
   type ResearchEntry,
   type ResearchingScreen,
-  type ScanningScreen,
   type Screen,
   STALE_TICK_MS,
   shouldForwardAudio,
@@ -108,7 +106,6 @@ const progressOf = (entry: ResearchEntry): ServerMessage => ({
 const BRIEF_MESSAGE: ServerMessage = { type: "brief", brief: FIXTURE_BRIEF };
 
 const unchanged = (state: AppState): Step => ({ state, effects: [] });
-const SCAN: Effect[] = [{ type: "scan" }];
 const RECONNECT: Effect[] = [{ type: "reconnect" }];
 const PAUSED = "Cancelled (app was paused)";
 
@@ -117,11 +114,11 @@ describe("home menu", () => {
     [
       "a next meeting and recent talks",
       WITH_RECENT,
-      ["Brief Alex", "Speak", "Coach me now", "Scan badge", "Recent talks (3)"],
+      ["Brief Alex", "Speak", "Coach me now", "Recent talks (3)"],
     ],
-    ["a next meeting only", RADAR, ["Brief Alex", "Speak", "Coach me now", "Scan badge"]],
-    ["recent talks only", RECENT_ONLY, ["Speak", "Coach me now", "Scan badge", "Recent talks (3)"]],
-    ["neither", NO_MEETING, ["Speak", "Coach me now", "Scan badge"]],
+    ["a next meeting only", RADAR, ["Brief Alex", "Speak", "Coach me now"]],
+    ["recent talks only", RECENT_ONLY, ["Speak", "Coach me now", "Recent talks (3)"]],
+    ["neither", NO_MEETING, ["Speak", "Coach me now"]],
   ] as const)("with %s", (_, radar, labels) => {
     expect(homeMenu(radar).map(homeItemLabel)).toEqual(labels);
   });
@@ -137,8 +134,8 @@ describe("home menu", () => {
 describe("home gestures", () => {
   test.each([
     ["scroll_down moves down", homeAt(0), "scroll_down", homeAt(1)],
-    ["scroll_down clamps at the last item", homeAt(3), "scroll_down", homeAt(3)],
-    ["scroll_up moves up", homeAt(3), "scroll_up", homeAt(2)],
+    ["scroll_down clamps at the last item", homeAt(2), "scroll_down", homeAt(2)],
+    ["scroll_up moves up", homeAt(2), "scroll_up", homeAt(1)],
     ["scroll_up clamps at the first item", homeAt(0), "scroll_up", homeAt(0)],
   ] as const)("%s", (_, from, input, to) => {
     expect(press(stateOn(from), input)).toEqual({ state: stateOn(to), effects: [] });
@@ -194,7 +191,7 @@ describe("home gestures", () => {
   );
 
   test("tap on Recent talks opens the list on the newest", () => {
-    const state = stateOn(homeAt(4), { radar: WITH_RECENT });
+    const state = stateOn(homeAt(3), { radar: WITH_RECENT });
     expect(press(state, "tap")).toEqual(
       unchanged(stateOn({ kind: "recent", cursor: 0 }, { radar: WITH_RECENT })),
     );
@@ -255,10 +252,10 @@ describe("recent talks", () => {
 
   test("double_tap returns home on Recent talks", () => {
     expect(press(on(2), "double_tap")).toEqual(
-      unchanged(stateOn(homeAt(4), { radar: WITH_RECENT })),
+      unchanged(stateOn(homeAt(3), { radar: WITH_RECENT })),
     );
     expect(press(stateOn(recentAt(1), { radar: RECENT_ONLY }), "double_tap")).toEqual(
-      unchanged(stateOn(homeAt(3), { radar: RECENT_ONLY })),
+      unchanged(stateOn(homeAt(2), { radar: RECENT_ONLY })),
     );
   });
 
@@ -347,11 +344,11 @@ describe("notice", () => {
 describe("server messages", () => {
   test("snapshot replaces the radar and clamps the home cursor", () => {
     expect(
-      receive(stateOn(homeAt(3)), {
+      receive(stateOn(homeAt(2)), {
         type: "snapshot",
         radar: NO_MEETING,
       }),
-    ).toEqual(unchanged(stateOn(homeAt(2), { radar: NO_MEETING })));
+    ).toEqual(unchanged(stateOn(homeAt(1), { radar: NO_MEETING })));
   });
 
   test("transcript updates the listening screen", () => {
@@ -528,7 +525,6 @@ describe("research_progress", () => {
   test.each<[string, Screen]>([
     ["the preview", previewOf()],
     ["a countdown", countdown()],
-    ["scanning", { kind: "scanning", returnTo: homeAt(1) }],
   ])("on %s it is ignored", (_, screen) => {
     expect(receive(stateOn(screen), progressOf(PEOPLE_STARTED))).toEqual(
       unchanged(stateOn(screen)),
@@ -616,11 +612,11 @@ describe("research_progress", () => {
 
   test("a snapshot clamps the home screen it returns to", () => {
     expect(
-      receive(stateOn(researching(homeAt(3), [PEOPLE_STARTED])), {
+      receive(stateOn(researching(homeAt(2), [PEOPLE_STARTED])), {
         type: "snapshot",
         radar: NO_MEETING,
       }),
-    ).toEqual(unchanged(stateOn(researching(homeAt(2), [PEOPLE_STARTED]), { radar: NO_MEETING })));
+    ).toEqual(unchanged(stateOn(researching(homeAt(1), [PEOPLE_STARTED]), { radar: NO_MEETING })));
   });
 
   test("researching forwards no audio", () => {
@@ -647,7 +643,6 @@ describe("brief arrives", () => {
     ["recording", recording(homeAt(1), "Tim")],
     ["the preview", previewOf()],
     ["a countdown", countdown()],
-    ["scanning", { kind: "scanning", returnTo: homeAt(1) }],
   ])("on %s it is ignored", (_, screen) => {
     expect(receive(stateOn(screen), BRIEF_MESSAGE)).toEqual(unchanged(stateOn(screen)));
   });
@@ -867,8 +862,8 @@ describe("brief gestures", () => {
 
   test("a snapshot clamps the home screen behind a brief", () => {
     expect(
-      receive(stateOn(briefOn(homeAt(3), 1)), { type: "snapshot", radar: NO_MEETING }),
-    ).toEqual(unchanged(stateOn(briefOn(homeAt(2), 1), { radar: NO_MEETING })));
+      receive(stateOn(briefOn(homeAt(2), 1)), { type: "snapshot", radar: NO_MEETING }),
+    ).toEqual(unchanged(stateOn(briefOn(homeAt(1), 1), { radar: NO_MEETING })));
   });
 });
 
@@ -1620,10 +1615,10 @@ describe("other messages while live", () => {
   });
 
   test("a snapshot clamps the home screen behind the brief the conversation returns to", () => {
-    const screen = liveOn({ returnTo: briefOn(homeAt(3), 0, TIM_BRIEF) });
+    const screen = liveOn({ returnTo: briefOn(homeAt(2), 0, TIM_BRIEF) });
     expect(receive(stateOn(screen), { type: "snapshot", radar: NO_MEETING })).toEqual(
       unchanged(
-        stateOn(liveOn({ returnTo: briefOn(homeAt(2), 0, TIM_BRIEF) }), { radar: NO_MEETING }),
+        stateOn(liveOn({ returnTo: briefOn(homeAt(1), 0, TIM_BRIEF) }), { radar: NO_MEETING }),
       ),
     );
   });
@@ -1702,7 +1697,6 @@ describe("wrapping up", () => {
     ["another debrief", debriefOn({ page: 2 })],
     ["the preview", previewOf({ plan: DEBRIEF_PLAN, returnTo: debriefOn() })],
     ["a countdown", countdown()],
-    ["scanning", { kind: "scanning", returnTo: homeAt(1) }],
   ])("a debrief on %s is ignored", (_, screen) => {
     expect(receive(stateOn(screen), DEBRIEF_MESSAGE)).toEqual(unchanged(stateOn(screen)));
   });
@@ -2559,153 +2553,5 @@ describe("mic_failed", () => {
   ])("on %s it changes nothing", (_, screen) => {
     const state = stateOn(screen, { notice: "Sent 2/2" });
     expect(micFailed(state)).toEqual(unchanged(stateOn(screen, { notice: "Sent 2/2" })));
-  });
-});
-
-describe("scan badge", () => {
-  const scanning = (returnTo = homeAt(3)): ScanningScreen => ({ kind: "scanning", returnTo });
-  const result = (state: AppState, scanned: ScanResult): Step =>
-    reduce(state, { type: "scan_result", result: scanned });
-  const ELENA_HANDLE: ScanResult = { kind: "handle", handle: "elena_tonx" };
-  const UTTERANCE: Effect[] = [
-    { type: "send", message: { type: "utterance", text: "@elena_tonx" } },
-  ];
-
-  test("tap on Scan badge opens the scanning screen and asks for a scan", () => {
-    expect(press(stateOn(homeAt(3), { notice: "Sent 2/2" }), "tap")).toEqual({
-      state: stateOn(scanning(homeAt(3))),
-      effects: SCAN,
-    });
-  });
-
-  test("tap on Scan badge with the fixture link also scans", () => {
-    expect(press(stateOn(homeAt(3), { link: "fixture" }), "tap")).toEqual({
-      state: stateOn(scanning(homeAt(3)), { link: "fixture" }),
-      effects: SCAN,
-    });
-  });
-
-  test.each<LinkStatus>(["offline", "connecting"])(
-    "tap on Scan badge while %s stays home and says Offline",
-    (status) => {
-      expect(press(stateOn(homeAt(3), { link: status }), "tap")).toEqual(
-        unchanged(stateOn(homeAt(3), { link: status, notice: "Offline" })),
-      );
-    },
-  );
-
-  test("tap on Scan badge while unpaired does nothing, because only double tap works unpaired", () => {
-    const state = stateOn(homeAt(3), { link: "unpaired" });
-    expect(press(state, "tap")).toEqual(unchanged(state));
-  });
-
-  test("double_tap while scanning returns home on Scan badge", () => {
-    expect(press(stateOn(scanning()), "double_tap")).toEqual(unchanged(stateOn(homeAt(3))));
-  });
-
-  test.each(["tap", "scroll_up", "scroll_down", "hold_start", "hold_end", "exit"] as const)(
-    "%s while scanning does nothing",
-    (input) => {
-      expect(press(stateOn(scanning()), input)).toEqual(unchanged(stateOn(scanning())));
-    },
-  );
-
-  test("a handle is sent as an utterance and waits on the thinking screen", () => {
-    expect(result(stateOn(scanning()), ELENA_HANDLE)).toEqual({
-      state: stateOn(thinking(homeAt(3), "@elena_tonx")),
-      effects: UTTERANCE,
-    });
-  });
-
-  test("no_code returns home and says no Telegram QR was found", () => {
-    expect(result(stateOn(scanning()), { kind: "no_code" })).toEqual(
-      unchanged(stateOn(homeAt(3), { notice: "No Telegram QR found" })),
-    );
-  });
-
-  test("cancelled returns home with no notice", () => {
-    expect(result(stateOn(scanning()), { kind: "cancelled" })).toEqual(
-      unchanged(stateOn(homeAt(3))),
-    );
-  });
-
-  test("failed returns home and says the camera is unavailable", () => {
-    expect(result(stateOn(scanning()), { kind: "failed" })).toEqual(
-      unchanged(stateOn(homeAt(3), { notice: "Camera unavailable" })),
-    );
-  });
-
-  test.each<LinkStatus>(["offline", "connecting", "unpaired"])(
-    "a handle that arrives while %s looks nothing up and says Offline",
-    (status) => {
-      expect(result(stateOn(scanning(), { link: status }), ELENA_HANDLE)).toEqual(
-        unchanged(stateOn(homeAt(3), { link: status, notice: "Offline" })),
-      );
-    },
-  );
-
-  test("a result that arrives after the wearer cancelled is ignored", () => {
-    const cancelled = press(stateOn(scanning()), "double_tap").state;
-    for (const late of [ELENA_HANDLE, { kind: "no_code" }, { kind: "failed" }] as const) {
-      expect(result(cancelled, late)).toEqual(unchanged(stateOn(homeAt(3))));
-    }
-  });
-
-  test.each<[string, Screen]>([
-    ["home", homeAt(3)],
-    ["thinking", thinking(homeAt(3), "@elena_tonx")],
-    ["the preview", previewOf()],
-    ["a countdown", countdown()],
-  ])("a handle on %s changes nothing", (_, screen) => {
-    expect(result(stateOn(screen), ELENA_HANDLE)).toEqual(unchanged(stateOn(screen)));
-  });
-
-  test("the relay's research after a scan opens the researching screen, as after voice", () => {
-    const waiting = result(stateOn(scanning()), ELENA_HANDLE).state;
-    expect(receive(waiting, progressOf(PEOPLE_STARTED))).toEqual(
-      unchanged(stateOn(researching(homeAt(3), [PEOPLE_STARTED]))),
-    );
-  });
-
-  test("the relay's error after a scan returns home with its message", () => {
-    const waiting = result(stateOn(scanning()), ELENA_HANDLE).state;
-    expect(
-      receive(waiting, { type: "error", code: "not_found", message: 'No match for "@elena_tonx"' }),
-    ).toEqual(unchanged(stateOn(homeAt(3), { notice: 'No match for "@elena_tonx"' })));
-  });
-
-  test("double_tap while waiting for the relay returns home", () => {
-    const waiting = result(stateOn(scanning()), ELENA_HANDLE).state;
-    expect(press(waiting, "double_tap")).toEqual(unchanged(stateOn(homeAt(3))));
-  });
-
-  test("a snapshot while scanning clamps the home screen it returns to", () => {
-    expect(receive(stateOn(scanning(homeAt(3))), { type: "snapshot", radar: NO_MEETING })).toEqual(
-      unchanged(stateOn(scanning(homeAt(2)), { radar: NO_MEETING })),
-    );
-  });
-
-  test("scan_start at home does what a tap on Scan badge does, from any item", () => {
-    expect(reduce(stateOn(homeAt(0), { notice: "Sent 2/2" }), { type: "scan_start" })).toEqual({
-      state: stateOn(scanning(homeAt(0))),
-      effects: SCAN,
-    });
-    expect(reduce(stateOn(homeAt(0), { link: "offline" }), { type: "scan_start" })).toEqual(
-      unchanged(stateOn(homeAt(0), { link: "offline", notice: "Offline" })),
-    );
-  });
-
-  test.each<[string, Screen]>([
-    ["scanning", scanning()],
-    ["the preview", previewOf()],
-  ])("scan_start on %s changes nothing", (_, screen) => {
-    expect(reduce(stateOn(screen), { type: "scan_start" })).toEqual(unchanged(stateOn(screen)));
-  });
-
-  test.each<[string, Screen]>([
-    ["scanning", scanning()],
-    ["thinking after a scan", thinking(homeAt(3), "@elena_tonx")],
-  ])("%s forwards no audio", (_, screen) => {
-    expect(shouldForwardAudio(stateOn(screen))).toBe(false);
   });
 });
