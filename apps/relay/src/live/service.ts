@@ -519,7 +519,10 @@ export function createLiveService(deps: LiveDeps): LiveService {
     );
     entry.tally.planned[plan.type] += 1;
     console.log(describeDecision(decision, match, voice, plan, ms));
-    if (plan.type !== "line") discardSpeculation(entry, index);
+    // A line that holds the ask back needs words the speculative draft was not told to use.
+    if (plan.type !== "line" || holdsAsk(entry, index, plan.kind)) {
+      discardSpeculation(entry, index);
+    }
     switch (plan.type) {
       case "wearer":
         settle(entry, index, { speaker: "me", by: "decider" }, true);
@@ -756,6 +759,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
       }));
     const cues = conversation.cues.map(({ cue }) => ({ kind: cue.kind, text: cue.text }));
     const avoidAll = experiment("avoid") && (kind !== undefined || speculative);
+    const early = holdsAsk(entry, target, kind);
     const said = turns.filter((turn) => turn.speaker === "me").slice(-2);
     return {
       goal: conversation.brief?.goal ?? "",
@@ -773,7 +777,17 @@ export function createLiveService(deps: LiveDeps): LiveService {
       ...(target !== null && target === entry.nudge ? { askNow: true } : {}),
       ...(avoidAll ? { avoidAll: true } : {}),
       ...(speculative ? { speculative: true } : {}),
+      ...(early ? { early: true } : {}),
     };
+  }
+
+  // Under the opener experiment, the other person's first or second turn that opens the
+  // conversation to the wearer, or asks them something, holds the ask back.
+  function holdsAsk(entry: Entry, target: number | null, kind: TurnKind | undefined): boolean {
+    if (!experiment("opener") || target === null) return false;
+    if (kind !== "opening" && kind !== "question") return false;
+    const before = entry.conversation.turns.slice(0, target);
+    return before.filter((turn) => turn.speaker === "them").length < 2;
   }
 
   function callCue(input: CueInput): Promise<CueAnswer | null> {

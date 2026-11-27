@@ -803,6 +803,8 @@ try {
 
     // A prepared answer the relay sent reaches the lens within a second of the line it answers
     // being shown as theirs. The walk passes when no prepared question was asked: briefs vary.
+    // It is timed by the messages the lens received, since the wearer may be on a brief page
+    // when it lands, and the lens shows the cue only on returning to the cue view.
     const prepared = preparedAnswers(firstPages);
     const preparedSent = relayLog().flatMap((line) => {
       const match = PREPARED_SENT.exec(line);
@@ -814,15 +816,15 @@ try {
     const preparedShown = liveLines.flatMap((line) => {
       const item = prepared.find(({ answer }) => spaced(answer) === spaced(cueText(line)));
       if (!showsCurrentCue(line) || item === undefined) return [];
-      // The turn's line is first shown as ANALYZING... about it; the next heard decides it.
-      const about = reText(line) ?? "-";
-      const thinking = liveLines.find((shown) => {
-        const text = aboutText(shown) ?? "";
-        return text !== "" && (about.startsWith(text) || text.startsWith(about));
-      });
-      const heard = startedEntries.find(
-        (entry) => entry.message === HEARD_LINE && entry.id > (thinking?.id ?? line.id),
+      // The cue on the lens came in the last cue message before it, and the relay sends the
+      // decided line it answers just before that message.
+      const received = startedEntries.filter(
+        (entry) => entry.message === CUE_LINE && entry.id < line.id,
       );
+      const cue = received.at(-1);
+      const heard = startedEntries
+        .filter((entry) => entry.message === HEARD_LINE && entry.id < (cue?.id ?? -1))
+        .at(-1);
       // A written line waits until 4 s after the last cue; a prepared answer goes at once.
       const before = liveLines
         .filter(
@@ -834,7 +836,8 @@ try {
         {
           line,
           item,
-          ms: heard === undefined || heard.id > line.id ? -1 : line.ts - heard.ts,
+          ms: heard === undefined || cue === undefined ? -1 : cue.ts - heard.ts,
+          shownMs: heard === undefined ? -1 : line.ts - heard.ts,
           afterCueMs: before === undefined ? null : line.ts - before.ts,
         },
       ];
@@ -842,13 +845,13 @@ try {
     const firstShown = preparedShown.filter(
       (shown, at) => preparedShown.findIndex((other) => other.item === shown.item) === at,
     );
-    for (const { ms } of firstShown) timed("decided heard to prepared answer on the lens", ms);
+    for (const { ms } of firstShown) timed("decided heard to prepared answer at the lens", ms);
     console.log(
       `\nPrepared answers: ${prepared.length} in the brief; the relay sent ${preparedSent.map(({ question, probability, ms }) => `question ${question} at ${probability}, ${ms} ms after the turn ended`).join("; ") || "none"}`,
     );
-    for (const { line, item, ms } of firstShown) {
+    for (const { line, item, ms, shownMs } of firstShown) {
       console.log(
-        `  Them: ${reText(line) ?? "?"}\n  ${line.title}: ${item.answer} (${ms} ms after the decided line)`,
+        `  Them: ${reText(line) ?? "?"}\n  ${line.title}: ${item.answer} (at the lens ${ms} ms after the decided line, on the cue view ${shownMs} ms after it)`,
       );
     }
     check(
@@ -857,7 +860,7 @@ try {
         firstShown.every(({ ms }) => ms >= 0 && ms <= PREPARED_MS),
       preparedSent.length === 0
         ? "no prepared question was asked in this run"
-        : `${preparedSent.length} sent, ${firstShown.length} shown: ${firstShown.map(({ ms, afterCueMs }) => `${ms} ms, ${afterCueMs === null ? "the first cue" : `${afterCueMs} ms after the cue before it`}`).join("; ")}`,
+        : `${preparedSent.length} sent, ${firstShown.length} shown: ${firstShown.map(({ ms, shownMs, afterCueMs }) => `${ms} ms (on the cue view ${shownMs} ms), ${afterCueMs === null ? "the first cue" : `${afterCueMs} ms after the cue before it`}`).join("; ")}`,
     );
 
     const objectionAt = liveLines.findIndex((line) => mentions(line, OBJECTION));

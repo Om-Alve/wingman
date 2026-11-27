@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { TIM_BRIEF } from "../testing";
 import {
+  CUE_EARLY_SYSTEM,
   CUE_SYSTEM,
   CUE_WRITE_SYSTEM,
   type CueAnswer,
@@ -443,6 +444,26 @@ describe("cue prompt", () => {
       "Do not repeat any of these, even in new words:",
     );
     expect(cueUserMessage({ ...input, avoidAll: true })).not.toContain("Your last cue repeated");
+  });
+
+  test("an early opening tells the model to hold the ask back, without the rule that makes it", () => {
+    const input: CueInput = {
+      ...INPUT,
+      turns: [said("them", 1, "What did you want to discuss?")],
+      trigger: "them_spoke",
+      kind: "opening",
+      early: true,
+    };
+    expect(cueSystem(input)).toBe(CUE_EARLY_SYSTEM);
+    expect(CUE_WRITE_SYSTEM).toContain(
+      "When they give the wearer an opening, the cue makes the ask",
+    );
+    expect(CUE_EARLY_SYSTEM).not.toContain("the cue makes the ask");
+    expect(cueSystem({ ...input, early: undefined })).toBe(CUE_WRITE_SYSTEM);
+    expect(cueUserMessage(input).split("\n").slice(0, 2)).toEqual([
+      "Goal: an internship",
+      "Now: Early in the conversation, the other person just invited the wearer to talk. Do not make the ask yet. If they named a problem or time pressure, write a SAY that acknowledges it first. Otherwise write a SAY that answers them with the brief's opener or a one-sentence reason for coming over.",
+    ]);
   });
 
   test("the profile is cut to 1,500 characters", () => {

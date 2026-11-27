@@ -403,3 +403,63 @@ describe("need", () => {
     ]);
   });
 });
+
+describe("opener", () => {
+  const LINES = ["Say you liked the keynote.", "Mention StudyLoop.", "Ask about interns."];
+
+  // Three turns of theirs of the given kinds, with a wearer turn after each, each line answered.
+  async function threeTurns(on: Experiment[], kinds: TurnDecision["kind"][]): Promise<void> {
+    await start(on);
+    for (const [at, kind] of kinds.entries()) {
+      say(1, `Their turn ${at + 1}, what brings you here?`);
+      await decisions.at(-1)?.answer(decided({ kind }));
+      await cueCalls.at(-1)?.answer({ kind: "say", text: LINES[at] ?? "" });
+      say(0, `My reply ${at + 1} about planners.`);
+      await decisions.at(-1)?.answer(decided({ speaker: "me" }));
+      await vi.advanceTimersByTimeAsync(5_000);
+    }
+  }
+
+  const requests = () => cueCalls.map(({ input }) => [input.kind, input.early]);
+
+  test("on: their first and second turns that open or ask hold the ask back, the third does not", async () => {
+    await threeTurns(["opener"], ["opening", "question", "opening"]);
+    expect(requests()).toEqual([
+      ["opening", true],
+      ["question", true],
+      ["opening", undefined],
+    ]);
+  });
+
+  test("off: no turn holds the ask back", async () => {
+    await threeTurns([], ["opening", "question", "opening"]);
+    expect(requests()).toEqual([
+      ["opening", undefined],
+      ["question", undefined],
+      ["opening", undefined],
+    ]);
+  });
+
+  test("on: an early statement or objection is written as before", async () => {
+    await threeTurns(["opener"], ["statement", "objection"]);
+    expect(requests()).toEqual([
+      ["statement", undefined],
+      ["objection", undefined],
+    ]);
+  });
+
+  test("with speculate: an early opening discards its draft and writes the line that holds the ask", async () => {
+    await start(["speculate", "opener"]);
+    say(1, "What did you want to discuss?");
+    await cueCalls[0]?.answer({ kind: "ask", text: "Could I apply for the internship?" });
+    await decisions[0]?.answer(decided({ kind: "opening" }));
+    expect(cueCalls.map(({ input }) => [input.speculative, input.early])).toEqual([
+      [true, undefined],
+      [undefined, true],
+    ]);
+    await cueCalls[1]?.answer({ kind: "say", text: "I loved the Swift keynote this morning." });
+    expect(told()).toEqual(["them", "cue say I loved the Swift keynote this morning."]);
+    live.stop("u1");
+    expect(endLine()).toMatch(/; speculative writes started 1, kept 0, discarded 1$/);
+  });
+});

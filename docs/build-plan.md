@@ -156,6 +156,7 @@ In every run the second brief, for a different person and goal, quoted a lesson 
 | D2 | On `main`. A voice id the coach trusts overrules the decider's speaker. The relay sends `no_cue` when a turn or a tap gets nothing, and the lens leaves `ANALYZING...` at once. A line on a turn that has gone against the wearer shows as `RECOVER - SAY THIS`. |
 | D3 | On `main`. Every turn the lens shows as waiting, and every tap, ends in exactly one cue, `no_cue`, or line shown as the wearer's, decided in one place and checked over 600 random sequences. A turn that needs no line makes no cue call, even when the speaker is unsure. When the other person closes before the wearer has made the ask, the coach prompts it once. `sim:loop` passes every check but the objection's cue, which the repeat rule still drops in most runs. |
 | L3b2 | With `DECISION_*` set and a brief with prepared answers, a second decision request beside each turn's decision asks which prepared question the turn asks. A turn of theirs that asks one at 0.8 or more gets its prepared answer as the cue, with no cue-model call, once per answer. The live conversation reads answers that arrive after it started from the store. The prepared answer still waits out the four-second gap after the last cue, which in `sim:loop` made it as late as a written cue. |
+| H1 | A prepared answer goes to the lens as soon as its turn is decided, replacing any cue there, and the four-second gap starts again from it. A turn matches a prepared question only at 0.9 or more. Four candidate changes to the live coach sit behind `COACH_EXPERIMENTS`, all off by default: `speculate`, `avoid`, `need`, and `opener`. None has been scored by the gym. |
 
 Measured on Nov 27 in unit D1. The decision model reads a finished turn and answers who spoke it, what kind of turn it is, and the probability that the wearer needs a line. `eval:decider` scores it on 96 simulated gym conversations with the gym judge's labels, split by scenario into a tuning half and a holdout half. A fragment is one piece of a turn as the gym's recogniser cut it, with its recognition errors. The coach acts on a decision when its speaker probability is at least 0.9, and writes a line when the need is at least 0.6.
 
@@ -335,6 +336,40 @@ The second run failed in condition (c) without the decider, which this unit does
 | 4 | The objection, as "Why wouldn't GitHub Copilot just build this?", at 0.99 | 2,621 ms | 2,241 ms | Yes, the prepared answer, as RECOVER |
 
 For the objection, the prepared answer was ready 0.36 to 0.39 s after the turn ended and then waited out the four-second gap after the cue for the walk's tap, which landed just before the objection. The new check that a sent prepared answer is on the lens within 1 s of its decided line fails in every run that sent one for the objection. The one answer not held, in run 4, reached the lens 2 ms after its line; its decision and match took 1,080 ms. That answer replied to "What does it do?" with what the wearer builds at TurboML, so a match at 0.82 was wrong on live speech. In an earlier run the prepared answer shared half its words with the tap's cue, the repeat rule dropped it, and the cue model's line was dropped too.
+
+Measured on Nov 27 in unit H1. A prepared answer is now sent as soon as its turn is decided, and the relay matches at 0.9. `eval:decider -- --match` at 0.9:
+
+| Each answer sent at most once | Tuning half | Holdout half |
+| --- | --- | --- |
+| At 0.8, before | 9 sent, precision 100%, recall 9 of 11, 81.8% | 3 sent, 100%, 3 of 9, 33.3% |
+| At 0.9, now | 6 sent, precision 100%, recall 6 of 11, 54.5% | 3 sent, 100%, 3 of 9, 33.3% |
+
+Recall falls by 3 of 11 on the tuning half and not at all on the holdout half. The match took a median of 346 ms and 338 ms.
+
+`eval:attribution` now uses the relay's own repeat rule. The four candidates are each behind `COACH_EXPERIMENTS`: `speculate` writes the line while the decider decides the turn, `avoid` tells every write request the wearer's last two lines and the cues shown and retries a repeated planned line once, `need` also writes a line at a need of 0.45 or when the turn went against the wearer at 0.5, and `opener` tells the writer to hold the ask back on the other person's first or second turn that opens or asks. Ranges are over the three speaker-id conditions with the decider, and over the runs:
+
+| Switches, runs | Attributed | Cue model calls | End of a turn to a written cue, median | To a prepared answer | Dropped as repeats | Retries | Speculative kept, discarded | Passed |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| None, 2 | 11 to 14 | 4 to 6 | 1.9 to 2.4 s | 349 to 374 ms | 0 to 2 | 0 | - | 1 of 2 |
+| `speculate`, 1 | 13 to 14 | 11 to 13 | 1.5 to 2.0 s | 378 to 440 ms | 0 to 1 | 0 | 2 to 4, 7 to 8 | 1 of 1 |
+| `avoid`, 2 | 11 to 14 | 4 to 6 | 1.8 to 2.2 s | 362 to 408 ms | 0 | 0 | - | 1 of 2 |
+| `need`, 2 | 14 | 6 to 7 | 1.8 to 2.0 s | 361 to 410 ms | 0 to 1 | 0 | - | 0 of 2 |
+| `opener`, 1 | 13 to 14 | 4 to 5 | 1.8 to 2.1 s | 354 to 359 ms | 0 | 0 | - | 1 of 1 |
+| All four, 2 | 14 | 13 to 17 | 1.4 to 2.5 s | 387 to 473 ms, none in one condition | 0 to 2 | 0 to 1 | 2 to 4, 5 to 9 | 1 of 2 |
+
+Every failure is in code no switch reaches. Twice, with no switch and with `avoid`, condition (b) attributed 11 of 14 with the decider: one voice id for everyone sends most turns to the combined cue call, which named the wearer's "Right." and "Sorry, it's loud in here" as the other person's. Three times the mode without the decider put one cue on a wearer's turn. No configuration showed a repeat.
+
+`sim:loop`, three runs with no switch and two with all four:
+
+| Run | Switches | Prepared answer: end of turn to sent, decided line to the lens | The objection's cue | Cue model calls | Speculative kept, discarded | Failed checks |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | None | None asked: this brief predicted no Copilot question | None: the repeat rule dropped the written line | 6 | - | The objection |
+| 2 | None | 353 ms, then shown on returning from the brief page | The prepared answer | 5 | - | The prepared-answer check, measured from the wearer's scroll |
+| 3 | None | 356 ms, 0 ms | The prepared answer, 357 ms after its line appeared | 4 | - | None |
+| 4 | All four | 507 ms, 0 ms | The prepared answer, 917 ms | 14 | 1, 8 | None |
+| 5 | All four | 350 ms, 0 ms | The prepared answer, 350 ms | 14 | 1, 8 | None |
+
+In run 2 the answer arrived while the walk had the brief page up, and the check timed the lens line shown after the walk scrolled back. The check now times the cue message the lens received. With all four switches, `speculate` wrote a line for all 9 turns, since nothing in the walk names the wearer's turns before the decider does, and kept 1. That line reached the lens 1.0 to 1.2 s after its decision. `need` turned the other person's "Speed is not a moat ... I'll connect you by email" turn, at need 0.23 to 0.34 and against 0.57 to 0.70, into a `RECOVER` line in both runs. Without the switch the same turn was quiet or prompted the ask, so on a close that went against the wearer `need` takes the place of the ask. `avoid` retried once in the 12 eval conversations it could act in, and that retry gave a cue; no planned line was dropped as a repeat in the walk. `opener` changed the request for the first question, "What does it do?", but the line read like the line without it, and neither script has an early opening that invites the ask.
 
 Measured on Nov 26 after unit P1, which changed how cues are scheduled and how the debrief is laid out.
 

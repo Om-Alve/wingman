@@ -36,6 +36,9 @@ export type CueInput = {
   // Set when the line is written while the decider still decides the newest turn, under the
   // speculate experiment. The model only writes the line, as with a kind, without knowing it.
   speculative?: true;
+  // Set under the opener experiment when the other person's first or second turn opens or asks,
+  // so the line holds the ask back.
+  early?: true;
 };
 
 // The model's reading of who spoke the newest turn.
@@ -90,16 +93,26 @@ export const CUE_SYSTEM = [
   "When the wearer asked for a cue, answer NONE only if nothing at all would help.",
 ].join(" ");
 
-// Who spoke is already decided, and the wearer needs a line, so the model only writes it.
-export const CUE_WRITE_SYSTEM = [
+const OPENING_ASK_RULE =
+  "When they give the wearer an opening, the cue makes the ask, in words the wearer has not used yet.";
+
+const CUE_WRITE_LINES = [
   ...CUE_INTRO,
   "The other person said the newest transcript line, and the message says what kind of line it is.",
   "Answer in one line: SAY: <line>, ASK: <question>, FACT: <fact>, STEER: <nudge>, or NONE.",
   ...CUE_RULES,
   "When they raise an objection, the cue is a SAY that answers that objection with evidence from the profile, or concedes honestly.",
-  "When they give the wearer an opening, the cue makes the ask, in words the wearer has not used yet.",
+  OPENING_ASK_RULE,
   "Answer NONE only if nothing at all would help.",
-].join(" ");
+];
+
+// Who spoke is already decided, and the wearer needs a line, so the model only writes it.
+export const CUE_WRITE_SYSTEM = CUE_WRITE_LINES.join(" ");
+
+// The same, early in the conversation under the opener experiment, where the ask waits.
+export const CUE_EARLY_SYSTEM = CUE_WRITE_LINES.filter((line) => line !== OPENING_ASK_RULE).join(
+  " ",
+);
 
 const VOICE_NOTES: Record<"me" | "them", string> = {
   me: "the wearer's recent lines",
@@ -124,16 +137,21 @@ const KIND_LINES: Record<TurnKind, string> = {
 const SPECULATIVE_LINE =
   "The other person just finished speaking. Write the line the wearer needs now.";
 
+const EARLY_LINE =
+  "Early in the conversation, the other person just invited the wearer to talk. Do not make the ask yet. If they named a problem or time pressure, write a SAY that acknowledges it first. Otherwise write a SAY that answers them with the brief's opener or a one-sentence reason for coming over.";
+
 const ASK_NOW_LINE =
   "The other person is wrapping up, and the wearer has not made the ask yet. Write one SAY, a single sentence that makes the ask now, in words the wearer has not used.";
 
 function nowLine(input: CueInput): string {
   if (input.askNow === true) return ASK_NOW_LINE;
+  if (input.early === true) return EARLY_LINE;
   if (input.kind !== undefined) return KIND_LINES[input.kind];
   return input.speculative === true ? SPECULATIVE_LINE : TRIGGER_LINES[input.trigger];
 }
 
 export function cueSystem(input: CueInput): string {
+  if (input.early === true) return CUE_EARLY_SYSTEM;
   return input.kind === undefined && input.speculative !== true ? CUE_SYSTEM : CUE_WRITE_SYSTEM;
 }
 
