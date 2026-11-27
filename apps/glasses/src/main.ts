@@ -158,6 +158,7 @@ async function main(): Promise<void> {
   // Frames per speakerRole value as the SDK delivered it, logged when a conversation ends.
   let rolesSeen: Record<string, number> = {};
   let say = devSay(params, import.meta.env.DEV);
+  let devStage = devSay(params, import.meta.env.DEV, "stage");
   let stagesSent = 0;
 
   const openMic = async () => {
@@ -217,10 +218,18 @@ async function main(): Promise<void> {
 
   const sendTyped = (text: string) => connection.send({ type: "utterance", text });
 
+  const stageTyped = (text: string) => {
+    stagesSent += 1;
+    dispatch({ type: "stage", stageId: `stage-${Date.now().toString(36)}-${stagesSent}`, text });
+  };
+
   const sayWhenReady = (link: LinkStatus) => {
     const step = sayOnLink(say, link);
     say = step.say;
     if (step.send !== null) sendTyped(step.send);
+    const staged = sayOnLink(devStage, link);
+    devStage = staged.say;
+    if (staged.send !== null) stageTyped(staged.send);
   };
 
   const connectFixture = (): Connection => {
@@ -320,9 +329,7 @@ async function main(): Promise<void> {
     stageForm.addEventListener("submit", (submit) => {
       submit.preventDefault();
       if (stageField.value.trim() === "") return;
-      stagesSent += 1;
-      const stageId = `stage-${Date.now().toString(36)}-${stagesSent}`;
-      dispatch({ type: "stage", stageId, text: stageField.value });
+      stageTyped(stageField.value);
       stageField.value = "";
     });
   }

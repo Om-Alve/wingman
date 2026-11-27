@@ -1,10 +1,11 @@
 import type { LinkStatus } from "./state";
 
-// Dev builds accept ?say=<text>, which a script uses to ask for a brief without a microphone.
+// Dev builds accept ?say=<text>, which a script uses to ask for a brief without a microphone,
+// and ?stage=<text>, which types it into the phone's Prepare a brief form.
 export type DevSay = { kind: "waiting"; text: string } | { kind: "spent" };
 
-export function devSay(params: URLSearchParams, dev: boolean): DevSay {
-  const text = params.get("say")?.trim() ?? "";
+export function devSay(params: URLSearchParams, dev: boolean, key = "say"): DevSay {
+  const text = params.get(key)?.trim() ?? "";
   return dev && text !== "" ? { kind: "waiting", text } : { kind: "spent" };
 }
 

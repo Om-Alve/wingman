@@ -144,18 +144,6 @@
     <h1>Backchannel</h1>
     <p id="status">Loading.</p>
     <pre id="lens"></pre>
-    <section>
-      <h2>Pairing</h2>
-      <form id="pair-form">
-        <label for="relay-url">Relay URL</label>
-        <input id="relay-url" type="text" inputmode="url" autocomplete="off" />
-        <label for="pair-code">Code</label>
-        <input id="pair-code" type="text" inputmode="numeric" maxlength="6" autocomplete="off" />
-        <button type="submit">Pair</button>
-        <button type="button" id="unpair" disabled>Unpair</button>
-      </form>
-      <p id="pair-status">Not paired</p>
-    </section>
     <section id="stage" hidden>
       <h2>Prepare a brief</h2>
       <p class="help">
@@ -177,9 +165,21 @@
       <p id="stage-link"></p>
       <ul id="stage-list"></ul>
       <h3>Ready briefs</h3>
-      <p class="help">Open one from the glasses Home screen: Ready: &lt;name&gt;.</p>
+      <p class="help">The two newest show on the glasses Home screen as Ready: &lt;name&gt;.</p>
       <ul id="ready-list"></ul>
       <p id="ready-empty" class="empty">None yet.</p>
+    </section>
+    <section>
+      <h2>Pairing</h2>
+      <form id="pair-form">
+        <label for="relay-url">Relay URL</label>
+        <input id="relay-url" type="text" inputmode="url" autocomplete="off" />
+        <label for="pair-code">Code</label>
+        <input id="pair-code" type="text" inputmode="numeric" maxlength="6" autocomplete="off" />
+        <button type="submit">Pair</button>
+        <button type="button" id="unpair" disabled>Unpair</button>
+      </form>
+      <p id="pair-status">Not paired</p>
     </section>
     <form id="typed" hidden>
       <label for="typed-text">Typed transcript (dev)</label>

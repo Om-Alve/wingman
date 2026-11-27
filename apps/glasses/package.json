@@ -12,6 +12,7 @@
     "sim:smoke": "node scripts/sim-smoke.mjs",
     "sim:relay": "node scripts/sim-relay.mjs",
     "sim:brief": "node scripts/sim-brief.mjs",
+    "sim:stage": "node scripts/sim-stage.mjs",
     "sim:live": "node scripts/sim-live.mjs",
     "sim:brief-live": "node scripts/sim-brief-live.mjs",
     "sim:loop": "node scripts/sim-loop.mjs",
