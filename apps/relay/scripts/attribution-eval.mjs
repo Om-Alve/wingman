@@ -235,6 +235,7 @@ const profile = createNotionProfile({
   now: () => new Date(),
 });
 const modelCue = createOpenAiCompatCue({
+  dialect: "azure",
   baseUrl: openAiCompat.baseUrl,
   apiKey: openAiCompat.apiKey,
   model: openAiCompat.cueModel,

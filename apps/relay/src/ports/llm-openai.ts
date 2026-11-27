@@ -10,7 +10,26 @@ import {
 import { type CueAnswer, type CueInput, cueSystem, cueUserMessage, parseCueAnswer } from "./cue";
 import type { LlmPort } from "./llm";
 
+// How each OpenAI-compatible host takes its key, and what it needs in every request.
+type Dialect = {
+  headers: (apiKey: string) => Record<string, string>;
+  body: Record<string, unknown>;
+};
+
+const DIALECTS = {
+  azure: { headers: (apiKey) => ({ "api-key": apiKey }), body: {} },
+  // Groq's raw format writes <think> text into the answer the parsers read. Hidden drops the
+  // reasoning even when an effort above none turns it on.
+  groq: {
+    headers: (apiKey) => ({ Authorization: `Bearer ${apiKey}` }),
+    body: { reasoning_format: "hidden" },
+  },
+} as const satisfies Record<string, Dialect>;
+
+export type OpenAiCompatDialect = keyof typeof DIALECTS;
+
 export type OpenAiCompatCueOptions = {
+  dialect: OpenAiCompatDialect;
   baseUrl: string;
   apiKey: string;
   model: string;
@@ -37,6 +56,7 @@ export function chatCompletionsUrl(baseUrl: string): string {
 }
 
 export function cueRequestBody(
+  dialect: OpenAiCompatDialect,
   model: string,
   reasoningEffort: string,
   input: CueInput,
@@ -49,7 +69,12 @@ export function cueRequestBody(
     ],
     max_completion_tokens: MAX_COMPLETION_TOKENS,
     ...(reasoningEffort === "" ? {} : { reasoning_effort: reasoningEffort }),
+    ...DIALECTS[dialect].body,
   };
+}
+
+function requestHeaders(dialect: OpenAiCompatDialect, apiKey: string): Record<string, string> {
+  return { "Content-Type": "application/json", ...DIALECTS[dialect].headers(apiKey) };
 }
 
 function describeError(error: unknown): string {
@@ -57,15 +82,15 @@ function describeError(error: unknown): string {
 }
 
 export function createOpenAiCompatCue(options: OpenAiCompatCueOptions): CueFunction {
-  const { apiKey, model, reasoningEffort, fetchImpl } = options;
+  const { dialect, apiKey, model, reasoningEffort, fetchImpl } = options;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const url = chatCompletionsUrl(options.baseUrl);
 
   async function request(input: CueInput, signal: AbortSignal): Promise<Outcome> {
     const response = await fetchImpl(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "api-key": apiKey },
-      body: JSON.stringify(cueRequestBody(model, reasoningEffort, input)),
+      headers: requestHeaders(dialect, apiKey),
+      body: JSON.stringify(cueRequestBody(dialect, model, reasoningEffort, input)),
       signal,
     });
     if (!response.ok) return { ok: false, reason: `HTTP ${response.status}` };
@@ -95,6 +120,7 @@ export function createOpenAiCompatCue(options: OpenAiCompatCueOptions): CueFunct
 }
 
 export type OpenAiCompatBriefOptions = {
+  dialect: OpenAiCompatDialect;
   baseUrl: string;
   apiKey: string;
   model: string;
@@ -118,6 +144,7 @@ const BRIEF_RESPONSE_FORMAT = {
 // Of a JSON schema response format, a forced tool call, and JSON in plain text, all three
 // answered on this deployment; the response format came first and needs no extra prompt.
 export function briefRequestBody(
+  dialect: OpenAiCompatDialect,
   model: string,
   reasoningEffort: string,
   input: BriefInput,
@@ -131,6 +158,7 @@ export function briefRequestBody(
     response_format: BRIEF_RESPONSE_FORMAT,
     max_completion_tokens: BRIEF_MAX_COMPLETION_TOKENS,
     ...(reasoningEffort === "" ? {} : { reasoning_effort: reasoningEffort }),
+    ...DIALECTS[dialect].body,
   };
 }
 
@@ -143,15 +171,15 @@ function parseJson(text: string): { ok: true; value: unknown } | { ok: false } {
 }
 
 export function createOpenAiCompatBrief(options: OpenAiCompatBriefOptions): LlmPort["writeBrief"] {
-  const { apiKey, model, reasoningEffort, fetchImpl, fallback } = options;
+  const { dialect, apiKey, model, reasoningEffort, fetchImpl, fallback } = options;
   const timeoutMs = options.timeoutMs ?? DEFAULT_BRIEF_TIMEOUT_MS;
   const url = chatCompletionsUrl(options.baseUrl);
 
   async function request(input: BriefInput, signal: AbortSignal): Promise<BriefReading> {
     const response = await fetchImpl(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "api-key": apiKey },
-      body: JSON.stringify(briefRequestBody(model, reasoningEffort, input)),
+      headers: requestHeaders(dialect, apiKey),
+      body: JSON.stringify(briefRequestBody(dialect, model, reasoningEffort, input)),
       signal,
     });
     if (!response.ok) return { ok: false, reason: `HTTP ${response.status}` };

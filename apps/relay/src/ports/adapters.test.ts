@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { fakeDeps } from "../testing";
 import { type AdapterConfig, createAdapters } from "./adapters";
 
@@ -116,6 +116,88 @@ describe("createAdapters brief writer", () => {
       briefWriter: { provider: "openai", model: "luna-hermes", reasoningEffort: "low" },
     });
     expect([openai.briefModel, openai.modes.llm]).toEqual(["luna-hermes (reasoning low)", "fake"]);
+  });
+
+  test("LLM_BRIEF_PROVIDER=groq moves briefs to the Groq model at its effort", () => {
+    const groq = adaptersFor({
+      ...OFFLINE,
+      groq: {
+        baseUrl: "https://api.groq.example/openai/v1",
+        apiKey: "groq-test-key",
+        model: "qwen/qwen3.8-27b",
+        reasoningEffort: "none",
+      },
+      briefWriter: { provider: "groq" },
+    });
+    expect(groq.briefModel).toBe("qwen/qwen3.8-27b (reasoning none)");
+  });
+});
+
+describe("createAdapters cue", () => {
+  const COMPAT = {
+    baseUrl: "https://res.example/openai/v1",
+    apiKey: "compat-test-key",
+    cueModel: "luna-hermes",
+    reasoningEffort: "none",
+  };
+  const GROQ = {
+    baseUrl: "https://api.groq.example/openai/v1",
+    apiKey: "groq-test-key",
+    model: "qwen/qwen3.8-27b",
+    reasoningEffort: "none",
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  test("without LLM_CUE_PROVIDER cues keep the old order, and a Groq key alone changes nothing", () => {
+    const cueOf = (config: AdapterConfig) => {
+      const adapters = adaptersFor(config);
+      return [adapters.cueModel, adapters.modes.cue];
+    };
+    expect(cueOf(OFFLINE)).toEqual(["rules", "fake"]);
+    expect(cueOf({ ...OFFLINE, groq: GROQ })).toEqual(["rules", "fake"]);
+    expect(cueOf({ ...OFFLINE, openAiCompat: COMPAT, groq: GROQ })).toEqual([
+      "luna-hermes",
+      "live",
+    ]);
+    expect(cueOf({ ...OFFLINE, openAiCompat: COMPAT, groq: GROQ, cueProvider: "claude" })).toEqual([
+      "rules",
+      "fake",
+    ]);
+  });
+
+  test("LLM_CUE_PROVIDER=groq asks Groq with a bearer token", async () => {
+    const urls: string[] = [];
+    const headers: unknown[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      urls.push(url);
+      headers.push(init.headers);
+      return Response.json({ choices: [{ message: { content: "WHO: THEM\nNONE" } }] });
+    });
+    const adapters = adaptersFor({
+      ...OFFLINE,
+      openAiCompat: COMPAT,
+      groq: GROQ,
+      cueProvider: "groq",
+    });
+    expect([adapters.cueModel, adapters.modes.cue]).toEqual(["qwen/qwen3.8-27b", "live"]);
+    const answer = await adapters.ports.llm.cue({
+      goal: "an internship",
+      wearer: null,
+      brief: null,
+      turns: [{ speaker: "unknown", text: "So what do you work on?", voice: 1 }],
+      cues: [],
+      avoid: [],
+      voiceSays: null,
+      trigger: "them_spoke",
+    });
+    expect(answer).toEqual({ who: "them", cue: null });
+    expect(urls).toEqual(["https://api.groq.example/openai/v1/chat/completions"]);
+    expect(headers).toEqual([
+      { "Content-Type": "application/json", Authorization: "Bearer groq-test-key" },
+    ]);
   });
 });
 
