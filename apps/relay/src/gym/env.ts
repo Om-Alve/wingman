@@ -9,6 +9,8 @@ export const GYM_DIR = resolve(RELAY_DIR, "gym");
 export const SCENARIOS_FILE = resolve(GYM_DIR, "scenarios.json");
 export const RUNS_DIR = resolve(GYM_DIR, "runs");
 export const HISTORY_FILE = resolve(GYM_DIR, "history.tsv");
+export const FROZEN_FILE = resolve(GYM_DIR, "frozen-dev.json");
+export const BRIEFS_FILE = resolve(GYM_DIR, "briefs-dev.json");
 
 const GymEnvSchema = z.object({
   GYM_PEOPLE_MODEL: z

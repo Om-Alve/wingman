@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import type { TurnDecision } from "../ports/decider";
+import { planOf } from "./coach";
 import { SCENARIOS_FILE } from "./env";
-import { goalFor, planOf } from "./run";
+import { goalFor } from "./run";
 import { ScenarioSetSchema } from "./scenario";
 
 const scenarios = ScenarioSetSchema.parse(JSON.parse(readFileSync(SCENARIOS_FILE, "utf8")));

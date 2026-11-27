@@ -25,7 +25,10 @@
     "gym:run": "tsx scripts/gym-run.mjs",
     "gym:compare": "tsx scripts/gym-compare.mjs",
     "gym:show": "tsx scripts/gym-show.mjs",
-    "gym:rescore": "tsx scripts/gym-rescore.mjs"
+    "gym:rescore": "tsx scripts/gym-rescore.mjs",
+    "gym:rejudge": "tsx scripts/gym-rejudge.mjs",
+    "gym:freeze": "tsx scripts/gym-freeze.mjs",
+    "gym:briefs": "tsx scripts/gym-briefs.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.13.0",

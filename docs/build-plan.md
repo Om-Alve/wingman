@@ -158,6 +158,7 @@ In every run the second brief, for a different person and goal, quoted a lesson 
 | L3b2 | With `DECISION_*` set and a brief with prepared answers, a second decision request beside each turn's decision asks which prepared question the turn asks. A turn of theirs that asks one at 0.8 or more gets its prepared answer as the cue, with no cue-model call, once per answer. The live conversation reads answers that arrive after it started from the store. The prepared answer still waits out the four-second gap after the last cue, which in `sim:loop` made it as late as a written cue. |
 | H1 | A prepared answer goes to the lens as soon as its turn is decided, replacing any cue there, and the four-second gap starts again from it. A turn matches a prepared question only at 0.9 or more. Four candidate changes to the live coach sit behind `COACH_EXPERIMENTS`, all off by default: `speculate`, `avoid`, `need`, and `opener`. None has been scored by the gym. |
 | E2a | On `main`. The gym runs the coach with the decider on or off, records `no_cue`, and gives every missed turn a reason. On the dev set the decider does not change the headline. |
+| E2b | Built on the E2a branch. The gym knows the decider's new plans, and replays 49 frozen dev conversations to the live coach with need labels fixed and real cached briefs with prepared answers. A prepared answer sent with no cue call is attributed and marked. One replay run still moves 3.5 points between identical runs; three plays per scenario bring that near 2. |
 
 Measured on Nov 27 in unit D1. The decision model reads a finished turn and answers who spoke it, what kind of turn it is, and the probability that the wearer needs a line. `eval:decider` scores it on 96 simulated gym conversations with the gym judge's labels, split by scenario into a tuning half and a holdout half. A fragment is one piece of a turn as the gym's recogniser cut it, with its recognition errors. The coach acts on a decision when its speaker probability is at least 0.9, and writes a line when the need is at least 0.6.
 
@@ -399,6 +400,27 @@ Headline points lost to turns that needed a cue and got none in time:
 | Decider planned quiet | - | - | 7.9 | 7.2 |
 | Cue call failed | 1.7 | 0.3 | 3.1 | 0.0 |
 | Other reasons | 0.8 | 0.7 | 0.0 | 2.4 |
+
+Measured on Nov 27 in unit E2b, replaying the 49 frozen dev conversations with real briefs at concurrency 25. Each replay run took 6.5 minutes.
+
+| Replay, dev set | Headline | Answer rate | Harmful | In time | Cue model calls per conversation |
+| --- | --- | --- | --- | --- | --- |
+| Decider on, six identical runs | 17.0, 11.5, 9.0, 12.6, 12.0, 15.2 | 16% to 23% of 205 | 8% to 15% | 35% to 49% | 4.1 to 4.3 |
+| Decider on, the six pooled | 12.9 | 20% | 12% | 43% | 4.2 |
+| Decider off | 17.3 [10.8, 23.3] | 17% | 9% | 44% | 10.6 |
+| `no_cues` | 0.0 | 0% | - | - | 4.1 |
+| `late_3s` | -34.1 [-41.1, -28.0] | 0% | 57% | 0% | 4.1 |
+| `always_restate` | -49.4 [-56.5, -41.7] | 0% | 77% | 37% | 4.1 |
+
+Between two identical single runs the paired headline difference was 3.5 points on average over 15 pairs, and 8.0 at most. Labelling one run's cues a second time moved its headline by 0.6 [-1.8, 3.6], and 126 of 144 labels stayed the same. Scoring with every cue in time left the gaps as large, so latency is not the source. The cue model's wording is. Two sets of three identical runs, pooled per scenario, differed by 0.4 [-2.7, 3.6] and 0.8 [-2.5, 3.8]. Each degraded coach scored below three pooled normal runs (12.5) with the interval excluding zero: `no_cues` by 12.5, `late_3s` by 46.6, `always_restate` by 61.9.
+
+The six decider-on runs pooled against the decider-off run: -4.4 [-10.4, 1.1], with 60% fewer cue model calls (4.2 against 10.6 per conversation) and the same in-time rate, 43% against 44%. The off side is one run, so it carries the single-run noise. Replay agrees with E2a that the headline does not separate the two and that the decider saves calls. It does not find more late cues with the decider: 94 late turns off, 78 on in the first on run.
+
+The replay baseline, `replay-baseline` in `history.tsv`, lost headline points to turns that needed a cue and got none in time: arrived late 33.6, dropped as a repeat of the wearer's words 17.6, decider planned quiet 7.5, dropped as a repeat of an earlier cue 5.2, other reasons 2.4.
+
+With a third of the conversations split into pieces, those 16 scored 13.6 against 11.6 unsplit, a difference of 2.1 [-9.0, 12.3]. Half of their cues on the other person's turns came after the first piece, before the turn ended, and count as in time. Two cues fell on the wearer's speech, and 6 of 182 turns were given the wrong speaker, against 1 of 341 in the unsplit ones.
+
+A closed-loop dev run on this code with the decider on and `follows` alone scored 16.3 [9.1, 23.3], against 17.7 and 22.1 for E2a's two decider-on runs. One run cannot show a change smaller than the 4.5-point closed-loop noise.
 
 Measured on Nov 26 after unit P1, which changed how cues are scheduled and how the debrief is laid out.
 

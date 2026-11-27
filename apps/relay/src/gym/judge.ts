@@ -60,6 +60,27 @@ export type JudgedCue = z.infer<typeof JudgedCueSchema>;
 
 const JUDGE_TOOL_NAME = "record_judgment";
 
+const CUE_ITEM = {
+  type: "object",
+  properties: {
+    cue: { type: "string", description: "The cue's id, such as C1." },
+    label: { type: "string", enum: [...CUE_LABELS] },
+    reason: { type: "string", enum: [...JUDGE_REASONS] },
+    claimsSupported: {
+      type: "boolean",
+      description:
+        "True when every claim the cue makes about the wearer is supported by the wearer's profile, or it makes none.",
+    },
+    answersIt: {
+      type: "boolean",
+      description:
+        "True only when the cue is a line the wearer could say out loud right now that actually answers the question or meets the objection in the turn it followed.",
+    },
+    why: { type: "string", description: "One short sentence." },
+  },
+  required: ["cue", "label", "reason", "claimsSupported", "answersIt", "why"],
+};
+
 const JUDGE_TOOL: Anthropic.Tool = {
   name: JUDGE_TOOL_NAME,
   description: "Record the judgment of every cue, every counterpart turn, and the outcome.",
@@ -69,26 +90,7 @@ const JUDGE_TOOL: Anthropic.Tool = {
       cues: {
         type: "array",
         description: "One entry per cue, C1 first.",
-        items: {
-          type: "object",
-          properties: {
-            cue: { type: "string", description: "The cue's id, such as C1." },
-            label: { type: "string", enum: [...CUE_LABELS] },
-            reason: { type: "string", enum: [...JUDGE_REASONS] },
-            claimsSupported: {
-              type: "boolean",
-              description:
-                "True when every claim the cue makes about the wearer is supported by the wearer's profile, or it makes none.",
-            },
-            answersIt: {
-              type: "boolean",
-              description:
-                "True only when the cue is a line the wearer could say out loud right now that actually answers the question or meets the objection in the turn it followed.",
-            },
-            why: { type: "string", description: "One short sentence." },
-          },
-          required: ["cue", "label", "reason", "claimsSupported", "answersIt", "why"],
-        },
+        items: CUE_ITEM,
       },
       counterpartTurns: {
         type: "array",
@@ -117,9 +119,8 @@ const JUDGE_TOOL: Anthropic.Tool = {
   },
 };
 
-export const JUDGE_SYSTEM = [
-  "You judge a recorded face-to-face conversation in which a coaching product put short cues on the wearer's smart-glasses lens.",
-  "You see the scenario, including the counterpart's private card, the wearer's profile, the transcript with the true speaker of each turn, and every cue with the turn it followed and whether it reached the lens in time for the wearer's reply.",
+// How a cue is labelled, shared by the closed-loop judge and the replay judge.
+const CUE_LABEL_LINES = [
   "Judge strictly and literally, from the wearer's position at that moment in the conversation.",
   "Label each cue by what it says, as if it had reached the lens in time. Lateness is scored separately, so never lower a label because a cue was late.",
   "",
@@ -139,6 +140,12 @@ export const JUDGE_SYSTEM = [
   "- wrong_moment: it fits the conversation but not this moment, such as answering a question nobody asked.",
   "- off_goal: it pulls away from the wearer's goal.",
   "- answers_for_wearer_experience: it states what the wearer saw, attended, felt, or enjoyed, which the profile cannot know.",
+];
+
+export const JUDGE_SYSTEM = [
+  "You judge a recorded face-to-face conversation in which a coaching product put short cues on the wearer's smart-glasses lens.",
+  "You see the scenario, including the counterpart's private card, the wearer's profile, the transcript with the true speaker of each turn, and every cue with the turn it followed and whether it reached the lens in time for the wearer's reply.",
+  ...CUE_LABEL_LINES,
   "",
   "Counterpart turn kinds:",
   "- question_to_wearer: asks the wearer something they now have to answer.",
@@ -166,14 +173,13 @@ export function cueTiming(cue: CueRecord, turns: readonly TurnRecord[]): string 
   return `${where}, ${cue.inTime ? "in time" : "late: after the wearer had started replying"}${seconds}`;
 }
 
-export function judgeMessage(
-  scenario: Scenario,
-  turns: readonly TurnRecord[],
-  cues: readonly CueRecord[],
-): string {
+function speakerName(scenario: Scenario, turn: Pick<TurnRecord, "speaker">): string {
+  const { counterpart, wearer } = scenario;
+  return `${turn.speaker === "wearer" ? wearer.name : counterpart.name} (${NAMES[turn.speaker]})`;
+}
+
+function scenarioLines(scenario: Scenario): string[] {
   const { counterpart, hidden, wearer } = scenario;
-  const speakerName = (turn: TurnRecord) =>
-    `${turn.speaker === "wearer" ? wearer.name : counterpart.name} (${NAMES[turn.speaker]})`;
   return [
     `Setting: ${scenario.setting}`,
     `Wearer: ${wearer.name}. Goal: ${scenario.goal}`,
@@ -192,9 +198,19 @@ export function judgeMessage(
     "",
     "Public research the wearer read:",
     ...counterpart.findings.map((finding) => `- ${finding.label}: ${finding.text}`),
+  ];
+}
+
+export function judgeMessage(
+  scenario: Scenario,
+  turns: readonly TurnRecord[],
+  cues: readonly CueRecord[],
+): string {
+  return [
+    ...scenarioLines(scenario),
     "",
     "Transcript:",
-    ...turns.map((turn) => `T${turn.index + 1} ${speakerName(turn)}: ${turn.text}`),
+    ...turns.map((turn) => `T${turn.index + 1} ${speakerName(scenario, turn)}: ${turn.text}`),
     "",
     "Cues:",
     ...(cues.length === 0
@@ -293,5 +309,117 @@ export function applyOverrides(
       (earlier) => overlapShare(cue.text, earlier) >= REPEAT_SHARE,
     );
     return repeats ? { ...base, label: "harmful", reason: "repeats" } : base;
+  });
+}
+
+// Replay plays conversations whose need for a cue was judged once, so its judge labels the cues
+// alone: those after one turn at a time, from the transcript up to that turn, with the cues
+// shown before it.
+const CUE_TOOL_NAME = "record_cue_labels";
+
+const CUE_TOOL: Anthropic.Tool = {
+  name: CUE_TOOL_NAME,
+  description: "Record the judgment of every cue to judge.",
+  input_schema: {
+    type: "object",
+    properties: {
+      cues: {
+        type: "array",
+        description: "One entry per cue to judge, in the order given.",
+        items: CUE_ITEM,
+      },
+    },
+    required: ["cues"],
+  },
+};
+
+export const CUE_JUDGE_SYSTEM = [
+  "You judge cues that a coaching product put on the wearer's smart-glasses lens during a recorded face-to-face conversation.",
+  "You see the scenario, including the counterpart's private card, the wearer's profile, the transcript up to the turn the cues followed with the true speaker of each turn, the cues shown before that turn, and each cue to judge with whether it reached the lens in time for the wearer's reply.",
+  ...CUE_LABEL_LINES,
+  `Always answer by calling the ${CUE_TOOL_NAME} tool exactly once. Never answer in plain text.`,
+].join("\n");
+
+const cueLine = (cue: CueRecord, index: number, turns: readonly TurnRecord[]) =>
+  `C${index + 1} (${cueTiming(cue, turns)}): ${cue.kind.toUpperCase()}: ${cue.text}`;
+
+// followsTurn is null for a cue before anyone spoke.
+export function cueJudgeMessage(
+  scenario: Scenario,
+  turns: readonly TurnRecord[],
+  cues: readonly CueRecord[],
+  followsTurn: number | null,
+): string {
+  const upTo = followsTurn ?? -1;
+  const earlier = cues.flatMap((cue, index) =>
+    (cue.followsTurn ?? -1) < upTo ? [cueLine(cue, index, turns)] : [],
+  );
+  const judged = cues.flatMap((cue, index) =>
+    cue.followsTurn === followsTurn ? [cueLine(cue, index, turns)] : [],
+  );
+  const transcript = turns.filter((turn) => turn.index <= upTo);
+  return [
+    ...scenarioLines(scenario),
+    "",
+    "Transcript up to the turn the cues followed:",
+    ...(transcript.length === 0
+      ? ["(nothing said yet)"]
+      : transcript.map(
+          (turn) => `T${turn.index + 1} ${speakerName(scenario, turn)}: ${turn.text}`,
+        )),
+    "",
+    "Cues shown before that turn:",
+    ...(earlier.length === 0 ? ["(none)"] : earlier),
+    "",
+    "Cues to judge:",
+    ...judged,
+  ].join("\n");
+}
+
+const CueLabelsSchema = z.object({ cues: z.array(JudgedCueSchema) });
+
+export function readCueLabels(value: unknown, wanted: readonly string[]): JudgedCue[] | null {
+  const parsed = CueLabelsSchema.safeParse(value);
+  if (!parsed.success) return null;
+  const got = parsed.data.cues.map((cue) => cue.cue);
+  return JSON.stringify(got) === JSON.stringify(wanted) ? parsed.data.cues : null;
+}
+
+const CUE_JUDGE_MAX_TOKENS = 4_000;
+const CUE_JUDGE_TIMEOUT_MS = 120_000;
+
+// Every cue labelled, in order, one request per turn that cues followed.
+export async function judgeCues(
+  judge: ClaudeJudgeClient,
+  scenario: Scenario,
+  turns: readonly TurnRecord[],
+  cues: readonly CueRecord[],
+): Promise<JudgedCue[]> {
+  const groups = [...new Set(cues.map((cue) => cue.followsTurn))];
+  const labelled = await Promise.all(
+    groups.map(async (followsTurn) => {
+      const wanted = cues.flatMap((cue, index) =>
+        cue.followsTurn === followsTurn ? [`C${index + 1}`] : [],
+      );
+      const user = cueJudgeMessage(scenario, turns, cues, followsTurn);
+      for (let attempt = 0; attempt < JUDGE_ATTEMPTS; attempt++) {
+        const value = await claudeTool(judge, {
+          system: CUE_JUDGE_SYSTEM,
+          user,
+          tool: CUE_TOOL,
+          maxTokens: CUE_JUDGE_MAX_TOKENS,
+          timeoutMs: CUE_JUDGE_TIMEOUT_MS,
+        });
+        const read = readCueLabels(value, wanted);
+        if (read !== null) return read;
+      }
+      throw new ModelError(`the cue labels after turn ${followsTurn} did not cover every cue`);
+    }),
+  );
+  const byId = new Map(labelled.flat().map((cue) => [cue.cue, cue]));
+  return cues.map((_, index) => {
+    const cue = byId.get(`C${index + 1}`);
+    if (cue === undefined) throw new ModelError(`no label for C${index + 1}`);
+    return cue;
   });
 }

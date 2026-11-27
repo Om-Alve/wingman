@@ -36,6 +36,7 @@ function cue(
     receivedAtMs,
     latencyMs: 2_600,
     inTime,
+    prepared: false,
   };
 }
 

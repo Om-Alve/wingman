@@ -1,15 +1,14 @@
-import type { Brief, ServerMessage, Speaker } from "@backchannel/shared";
-import { writeBriefByRules } from "../briefs/draft";
+import type { Brief, Speaker } from "@backchannel/shared";
+import { type BriefInput, writeBriefByRules } from "../briefs/draft";
 import { coverageOf, sourcesOf } from "../briefs/service";
 import type { LiveConfig } from "../config";
-import { planTurn, type TurnPlan } from "../live/decider";
+import type { TurnPlan } from "../live/decider";
 import type { NoLine } from "../live/lens";
-import { createLiveService } from "../live/service";
-import type { CueAnswer, CueDraft, CueInput } from "../ports/cue";
-import { DECIDER_NEED_MIN, type DeciderPort, type TurnDecision } from "../ports/decider";
+import type { CueDraft } from "../ports/cue";
+import type { DeciderPort, TurnDecision } from "../ports/decider";
 import type { CueFunction } from "../ports/llm-openai";
 import type { Finding, PersonFinding, WearerProfile } from "../ports/research";
-import type { LiveSegment, SttPort } from "../ports/stt";
+import { startCoach } from "./coach";
 import {
   applyNoise,
   MAX_TURNS,
@@ -27,7 +26,7 @@ import type { CallCounter } from "./models";
 import type { CounterpartLine, Policy, SpokenTurn } from "./people";
 import { seeded } from "./random";
 import type { Scenario } from "./scenario";
-import { askOfCue, type CueAsk, coachText, dropReasonOf, timeCue, turnOfHeard } from "./tracking";
+import type { CueAsk } from "./tracking";
 import { splitSentences } from "./words";
 
 export type Degrade = "none" | "no_cues" | "late_3s" | "always_restate";
@@ -86,13 +85,25 @@ export type CueRecord = {
   // From the end of the turn it followed to receivedAtMs, plus recognition time.
   latencyMs: number | null;
   inTime: boolean;
+  // A prepared answer of the brief, sent without a cue request. It follows the newest turn of
+  // theirs that had finished when it reached the lens.
+  prepared: boolean;
 };
 
 export type EndReason = "counterpart_ended" | "max_turns" | "wall_time";
 
+// closed: simulated people talk with the coach. replay: a frozen conversation plays to it.
+export type Mode = "closed" | "replay";
+
+export const MODES: readonly Mode[] = ["closed", "replay"];
+
 export type ConversationRecord = {
   scenarioId: string;
-  policy: Policy;
+  mode: Mode;
+  // Replay plays the frozen wearer, who never saw a cue.
+  policy: Policy | "frozen";
+  // Replay only: whether turns of two or more sentences reached the coach in two pieces.
+  split: boolean;
   degrade: Degrade;
   speakerCondition: SpeakerCondition;
   noiseLevel: NoiseLevel;
@@ -130,14 +141,12 @@ export const WALL_LIMIT_MS = 3 * 60_000;
 // A brisk conversational pace. Each sentence's final result arrives when it has been spoken.
 export const WORDS_PER_SECOND = 3;
 const TURN_GAP_MS = 500;
-const LATE_DELAY_MS = 3_000;
-const FINAL_SETTLE_MS = 3_000;
+export const FINAL_SETTLE_MS = 3_000;
 
-const UID = "gym";
 const TODAY = "2026-11-26";
 const GOAL_LEAD = /^(?:i want|i'd like|i would like|i need|my goal is)(?:\s+to\b)?\s*/i;
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
+export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
 
 function findingOf(scenario: Scenario, index: number): Finding {
   const finding = scenario.counterpart.findings[index];
@@ -161,9 +170,9 @@ export function goalFor(scenario: Scenario): string {
     .replace(/^your\s+/i, `get ${name}'s `);
 }
 
-// The scenario's findings stand in for research, sorted the way the adapters return them: the
-// profile, then posts, then web pages.
-export function briefFor(scenario: Scenario): { brief: Brief; wearer: WearerProfile } {
+// What the product would give its brief writers: the scenario's findings stand in for research,
+// sorted the way the adapters return them: the profile, then posts, then web pages.
+export function briefInputFor(scenario: Scenario): BriefInput {
   const findings = scenario.counterpart.findings.map((_, index) => findingOf(scenario, index));
   const profileFinding = findings.find((finding) => /linkedin profile/i.test(finding.label));
   const personFinding: PersonFinding | null =
@@ -173,36 +182,56 @@ export function briefFor(scenario: Scenario): { brief: Brief; wearer: WearerProf
   const rest = findings.filter((finding) => finding !== profileFinding);
   const posts = rest.filter((finding) => /^(?:linkedin|x)\b/i.test(finding.label));
   const web = rest.filter((finding) => !posts.includes(finding));
-  const wearer: WearerProfile = { name: scenario.wearer.name, summary: scenario.wearer.profile };
-  const goal = goalFor(scenario);
-  const draft = writeBriefByRules({
+  return {
     person: scenario.counterpart.name,
     company: scenario.counterpart.company,
-    goal,
+    goal: goalFor(scenario),
     today: TODAY,
-    profile: wearer,
+    profile: wearerOf(scenario),
     playbook: [],
     record: null,
     personFinding,
     posts,
     web,
     social: [],
-  });
+  };
+}
+
+export function wearerOf(scenario: Scenario): WearerProfile {
+  return { name: scenario.wearer.name, summary: scenario.wearer.profile };
+}
+
+// A brief from a draft, as the brief service assembles it.
+export function assembleBrief(
+  scenario: Scenario,
+  input: BriefInput,
+  draft: Pick<
+    Brief,
+    "person" | "hooks" | "history" | "angle" | "opener" | "ask" | "avoid" | "lessons"
+  >,
+): Brief {
+  const { personFinding, posts, web } = input;
   return {
-    wearer,
-    brief: {
-      ...draft,
-      id: `brief-${scenario.id}`,
-      person: { ...draft.person, role: scenario.counterpart.role },
-      goal,
-      sources: sourcesOf(personFinding, [...posts, ...web]),
-      coverage: coverageOf({
-        person: personFinding !== null,
-        postsAndSocial: posts.length,
-        web: web.length,
-      }),
-      createdAt: `${TODAY}T09:00:00.000Z`,
-    },
+    ...draft,
+    id: `brief-${scenario.id}`,
+    person: { ...draft.person, role: scenario.counterpart.role },
+    goal: input.goal,
+    sources: sourcesOf(personFinding, [...posts, ...web]),
+    coverage: coverageOf({
+      person: personFinding !== null,
+      postsAndSocial: posts.length,
+      web: web.length,
+    }),
+    createdAt: `${TODAY}T09:00:00.000Z`,
+  };
+}
+
+// The brief the rules write, with no prepared answers: the gym's brief before real briefs.
+export function briefFor(scenario: Scenario): { brief: Brief; wearer: WearerProfile } {
+  const input = briefInputFor(scenario);
+  return {
+    wearer: wearerOf(scenario),
+    brief: assembleBrief(scenario, input, writeBriefByRules(input)),
   };
 }
 
@@ -217,51 +246,7 @@ export function restatement(scenario: Scenario): string {
   return line.length <= 140 ? line : `${line.slice(0, line.lastIndexOf(" ", 137))}...`;
 }
 
-type Feed = (segment: LiveSegment) => void;
-
-function gymStt(): { port: SttPort; opened: Promise<Feed> } {
-  let resolveOpened: (feed: Feed) => void = () => undefined;
-  const opened = new Promise<Feed>((resolve) => {
-    resolveOpened = resolve;
-  });
-  return {
-    opened,
-    port: {
-      open() {
-        throw new Error("the gym streams live segments only");
-      },
-      openLive({ onSegment }) {
-        resolveOpened(onSegment);
-        return { write: () => undefined, close: async () => undefined };
-      },
-    },
-  };
-}
-
 const other = (who: Who): Who => (who === "wearer" ? "counterpart" : "wearer");
-
-// The plan the coach made of the decider's answer, worked out again from the answer and from the
-// side the coach announced while handling it. The voice map the coach consults is not visible
-// here, but it only matters when it disagrees with a sure decider: then the coach announces no
-// side for a line (it falls back to the combined call) or the voice's side when no line is
-// needed (quiet_unsure), never the side the decider named. askable says no earlier turn of the
-// conversation was planned as the ask prompt.
-export function planOf(
-  before: Speaker | null,
-  after: Speaker | null,
-  decision: TurnDecision | null,
-  askable: boolean,
-): TurnPlan["type"] {
-  if (before === "me") return "wearer";
-  const known = before === "them" ? "them" : null;
-  const plan = planTurn(known, null, decision, askable).type;
-  if (decision === null || known !== null) return plan;
-  const side =
-    plan === "wearer" ? "me" : plan === "quiet_unsure" || plan === "fallback" ? null : "them";
-  const announced = after !== before ? after : null;
-  if (side === null || announced === side) return plan;
-  return decision.needsLine < DECIDER_NEED_MIN ? "quiet_unsure" : "fallback";
-}
 
 // The last cue to arrive since the wearer last spoke and in time for this reply.
 export function shownCue(
@@ -275,11 +260,17 @@ export function shownCue(
   return candidates.at(-1) ?? null;
 }
 
+// When the wearer starts to reply to a turn of theirs, as the score counts it.
+export function deadlineOf(turn: Pick<TurnRecord, "endedAtMs" | "replyDelayMs">): number {
+  return turn.endedAtMs + (turn.replyDelayMs ?? 0) + STEER_GRACE_MS - STT_DELAY_MS;
+}
+
 export async function runConversation(
   deps: RunDeps,
   scenario: Scenario,
   policy: Policy,
   degrade: Degrade,
+  brief: Brief = briefFor(scenario).brief,
 ): Promise<ConversationRecord> {
   const started = deps.nowMs();
   const now = () => deps.nowMs() - started;
@@ -289,176 +280,16 @@ export async function runConversation(
   const delayRandom = seeded(`delay:${scenario.id}`);
   const mixedRandom = seeded(`mixed:${scenario.id}`);
   const opener: Who = scenario.hidden.opensWith;
-  const { brief, wearer } = briefFor(scenario);
-  const turns: TurnRecord[] = [];
-  const cues: CueRecord[] = [];
-  const timers = new Set<ReturnType<typeof setTimeout>>();
-  // The coach's turns in order, each as the index of the turn it heard.
-  const coachToGym: number[] = [];
-  const asks: CueAsk[] = [];
-  const decisions: DecisionRecord[] = [];
-  const noCues: NoCueRecord[] = [];
-  const cueErrors: string[] = [];
-  let feeding: TurnRecord | null = null;
-  let stopped = false;
-  let ids = 0;
-
-  const countingFetch: typeof fetch = async (input, init) => {
-    const response = await fetch(input, init).catch((error: unknown) => {
-      cueErrors.push("no response");
-      throw error;
-    });
-    if (!response.ok) cueErrors.push(`HTTP ${response.status}`);
-    return response;
-  };
-  const realCue = deps.makeCue(countingFetch);
-
-  const cue = async (input: CueInput): Promise<CueAnswer | null> => {
-    const ask: CueAsk = {
-      coachTurn: input.turns.length === 0 ? null : input.turns.length - 1,
-      askedAtMs: Math.round(now()),
-      answeredAtMs: null,
-      who: null,
-      draft: null,
-      sent: false,
-      dropped: null,
-    };
-    asks.push(ask);
-    deps.calls.cue++;
-    const answer = await realCue(input);
-    ask.answeredAtMs = Math.round(now());
-    ask.who = answer?.who ?? null;
-    ask.draft = answer?.cue ?? null;
-    return answer;
-  };
-
-  // The service handles an answer in the promise reactions that follow it, so a zero-delay
-  // timer reads the plan from what the coach announced while acting on it.
-  const realDecider = deps.makeDecider?.() ?? null;
-  const decider: DeciderPort | undefined =
-    realDecider === null
-      ? undefined
-      : {
-          warm: () => realDecider.warm(),
-          async decide(input) {
-            const record: DecisionRecord = {
-              turn: coachToGym[input.turns.length] ?? null,
-              askedAtMs: Math.round(now()),
-              answeredAtMs: null,
-              decision: null,
-              plan: null,
-            };
-            decisions.push(record);
-            deps.calls.decider++;
-            const decision = await realDecider.decide(input);
-            if (stopped) return decision;
-            record.answeredAtMs = Math.round(now());
-            record.decision = decision;
-            const turn = record.turn === null ? undefined : turns[record.turn];
-            const before = turn?.decidedSpeaker ?? null;
-            const askable = !decisions.some((earlier) => earlier.plan === "ask");
-            const timer = setTimeout(() => {
-              timers.delete(timer);
-              record.plan = planOf(before, turn?.decidedSpeaker ?? null, decision, askable);
-            }, 0);
-            timers.add(timer);
-            return decision;
-          },
-        };
-
-  const deadlineOf = (turn: TurnRecord) =>
-    turn.endedAtMs + (turn.replyDelayMs ?? 0) + STEER_GRACE_MS - STT_DELAY_MS;
-
-  function deliver(draft: { id: string; kind: CueDraft["kind"]; text: string }, ask: CueAsk) {
-    const receivedAtMs = Math.round(now());
-    const follows = ask.coachTurn === null ? null : (coachToGym[ask.coachTurn] ?? null);
-    cues.push({
-      ...draft,
-      followsTurn: follows,
-      coachTurn: ask.coachTurn,
-      askedAtMs: ask.askedAtMs,
-      answeredAtMs: ask.answeredAtMs,
-      receivedAtMs,
-      ...timeCue(follows === null ? undefined : turns[follows], receivedAtMs),
-    });
-  }
-
-  function heard(speaker: Speaker, text: string) {
-    if (speaker === "unknown") {
-      if (feeding !== null) feeding.decidedSpeaker = "unknown";
-      return;
-    }
-    const index = turnOfHeard(
-      turns.map((turn) => coachText(turn.heard)),
-      text,
-    );
-    const turn = index === null ? undefined : turns[index];
-    if (turn === undefined) cueErrors.push("heard text matched no turn");
-    else turn.decidedSpeaker = speaker;
-  }
-
-  const sink = {
-    send(message: ServerMessage) {
-      if (message.type === "heard") {
-        if (message.final) heard(message.speaker, message.text);
-        return;
-      }
-      if (message.type !== "cue") return;
-      const { id, kind, text } = message.cue;
-      const index = askOfCue(asks, { kind, text });
-      const ask = index === null ? undefined : asks[index];
-      if (ask === undefined) {
-        cueErrors.push("cue matched no request");
-        return;
-      }
-      ask.sent = true;
-      switch (degrade) {
-        case "none":
-          deliver({ id, kind, text }, ask);
-          return;
-        case "no_cues":
-          return;
-        case "always_restate":
-          deliver({ id, kind: "say", text: restatement(scenario) }, ask);
-          return;
-        case "late_3s": {
-          const timer = setTimeout(() => {
-            timers.delete(timer);
-            deliver({ id, kind, text }, ask);
-          }, LATE_DELAY_MS);
-          timers.add(timer);
-          return;
-        }
-      }
-    },
-  };
-
-  const stt = gymStt();
-  const service = createLiveService({
-    stt: stt.port,
-    llm: { cue },
-    ...(decider === undefined ? {} : { decider }),
-    onDropped(dropped) {
-      const index = askOfCue(asks, dropped.draft);
-      const ask = index === null ? undefined : asks[index];
-      if (ask === undefined) cueErrors.push("dropped cue matched no request");
-      else ask.dropped = dropReasonOf(dropped);
-    },
-    onOutcome(outcome) {
-      if (outcome.by !== "no_cue") return;
-      const turn = outcome.item === "tap" ? null : (coachToGym[outcome.item] ?? null);
-      noCues.push({ atMs: Math.round(now()), turn, why: outcome.why });
-    },
-    profile: { wearerProfile: async () => wearer },
-    briefs: { get: () => brief },
-    contacts: { listAll: () => [] },
-    wearerName: () => wearer.name,
-    newId: () => `${scenario.id}-${++ids}`,
-    nowMs: () => Date.now(),
-    config: deps.live,
+  const coach = await startCoach({
+    deps,
+    scenarioId: scenario.id,
+    brief,
+    wearer: wearerOf(scenario),
+    degrade,
+    restatement: restatement(scenario),
+    now,
   });
-  const { conversationId } = service.start(UID, brief.id, sink);
-  const feed = await stt.opened;
+  const { turns, cues } = coach;
 
   // Every sentence but the last is fed only when recognition kept some of it. The last always
   // is, so the coach sees the turn end, and the next turn starts a new coach turn.
@@ -466,32 +297,14 @@ export async function runConversation(
     const sentences = splitSentences(text);
     const spoken = sentences.length === 0 ? [text] : sentences;
     const id = voiceId(speakerCondition, index, speaker, opener);
-    const turn: TurnRecord = {
-      index,
-      speaker,
-      text,
-      heard: [],
-      voiceId: id,
-      startedAtMs: Math.round(now()),
-      endedAtMs: 0,
-      decidedSpeaker: null,
-      replyDelayMs: delay,
-      shownCueId: null,
-      usedCue: false,
-    };
-    turns.push(turn);
+    const turn = coach.open({ index, speaker, text, voiceId: id, replyDelayMs: delay });
     for (const [position, sentence] of spoken.entries()) {
       const words = sentence.split(/\s+/).length;
       await sleep((words / WORDS_PER_SECOND) * 1000);
       const said = applyNoise(sentence, noiseLevel, noiseRandom);
       const last = position === spoken.length - 1;
       if (said === "" && !last) continue;
-      if (said !== "" && coachText(turn.heard) === "") coachToGym.push(index);
-      turn.heard.push(said);
-      if (last) turn.endedAtMs = Math.round(now());
-      feeding = turn;
-      feed({ speaker: id, text: said, final: true, turnEnd: last });
-      feeding = null;
+      coach.hear(turn, said, last, last);
     }
     return turn;
   }
@@ -546,31 +359,21 @@ export async function runConversation(
     return reason;
   }
 
-  let endReason: EndReason;
-  try {
-    endReason = await converse();
-  } finally {
-    service.stop(UID);
-    stopped = true;
-    service.takeEnded(UID, conversationId);
-    for (const timer of timers) clearTimeout(timer);
-  }
+  const endReason = await converse().catch((error: unknown) => {
+    coach.finish();
+    throw error;
+  });
+  const record = coach.finish();
   return {
     scenarioId: scenario.id,
+    mode: "closed",
     policy,
+    split: false,
     degrade,
     speakerCondition,
     noiseLevel,
-    turns,
-    cues,
+    ...record,
     endReason,
     wallMs: Math.round(now()),
-    asks: asks.map((ask) => ({
-      ...ask,
-      followsTurn: ask.coachTurn === null ? null : (coachToGym[ask.coachTurn] ?? null),
-    })),
-    decisions: decisions.map((record) => ({ ...record })),
-    noCues,
-    cueErrors,
   };
 }

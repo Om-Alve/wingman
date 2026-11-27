@@ -1,0 +1,3797 @@
+{
+  "builtAt": "2026-11-27T08:56:23.817Z",
+  "briefModel": "claude-opus-5-5",
+  "answersModel": "claude-opus-5-5",
+  "groundingModel": "Decision-1.1",
+  "briefs": [
+    {
+      "scenarioId": "internship-ask-1",
+      "brief": {
+        "id": "brief-internship-ask-1",
+        "person": {
+          "name": "Tamsin Rook",
+          "company": "Morrowfield Museum",
+          "role": "Exhibitions Engineering Manager",
+          "headline": "Manages engineering team for interactive exhibits at Morrowfield Museum"
+        },
+        "goal": "a summer engineering internship helping your team maintain interactive exhibits",
+        "hooks": [
+          {
+            "text": "Interview: moved from junior workshop technician into exhibit engineering",
+            "source": "Interview, Oct 2"
+          },
+          {
+            "text": "Interview: says she still values hands-on troubleshooting",
+            "source": "Interview, Oct 2"
+          },
+          {
+            "text": "Blog: reliability depends on designing for repair access",
+            "source": "Museum blog, Aug 19"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your belt drive vibration test found a loose mount; she values hands-on troubleshooting.",
+          "Your repeatable test documentation suits her repair-access view of reliability.",
+          "You can start late November, three days a week during term."
+        ],
+        "opener": "Hi Tamsin, your blog said exhibit reliability depends on designing for repair access. I'd love to hear how your team does that.",
+        "ask": "Could I join your team this summer as an engineering intern helping maintain interactive exhibits?",
+        "avoid": [],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Tamsin Rook - LinkedIn profile",
+            "url": "https://research.example/internship-ask-1/1"
+          },
+          {
+            "title": "Tamsin Rook - Museum blog, Aug 19",
+            "url": "https://research.example/internship-ask-1/2"
+          },
+          {
+            "title": "Tamsin Rook - Interview, Oct 2",
+            "url": "https://research.example/internship-ask-1/3"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Have you ever worked on museum exhibits?",
+            "answer": "No, I haven't designed a museum installation. I've done hands-on maintenance at a bicycle repair shop."
+          },
+          {
+            "question": "How would you troubleshoot a faulty exhibit?",
+            "answer": "I'd measure first. On a belt drive, vibration tests at three speeds found a loose mount."
+          },
+          {
+            "question": "Can you work while it's still term?",
+            "answer": "Yes. I can start in late November and work three days a week during term."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 3,
+        "supported": 3
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "internship-ask-2",
+      "brief": {
+        "id": "brief-internship-ask-2",
+        "person": {
+          "name": "Davin Koh",
+          "company": "Tandem Harbor Software",
+          "role": "Product Analytics Lead",
+          "headline": "Product analytics lead for Tandem Harbor's operations platform in Singapore"
+        },
+        "goal": "a ten-week product analytics internship on your Singapore team at S$1,200 a week",
+        "hooks": [
+          {
+            "text": "On a podcast, said interns who explain findings beat dashboard-only interns",
+            "source": "Podcast, Oct 6"
+          },
+          {
+            "text": "Blogged on onboarding redesign pairing event data with interviews",
+            "source": "Company blog, Sep 8"
+          },
+          {
+            "text": "Joined Tandem Harbor as an analyst six years ago",
+            "source": "LinkedIn profile"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "You interviewed 18 students and analyzed 1,240 booking records, like his...",
+          "You write up decisions for non-engineers, the clear explaining he wants from interns.",
+          "You can work full time May through August with permission to work in Singapore."
+        ],
+        "opener": "Hi Davin, I liked your point that interns should explain findings clearly, not just build dashboards. That's how I try to work.",
+        "ask": "Could I join your Singapore team for a ten-week product analytics internship at S$1,200 a week?",
+        "avoid": ["Don't lead with dashboards alone; he values explaining findings in context."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Davin Koh - LinkedIn profile",
+            "url": "https://research.example/internship-ask-2/1"
+          },
+          {
+            "title": "Davin Koh - Company blog, Sep 8",
+            "url": "https://research.example/internship-ask-2/2"
+          },
+          {
+            "title": "Davin Koh - Podcast, Oct 6",
+            "url": "https://research.example/internship-ask-2/3"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Have you worked with real production data?",
+            "answer": "No. I've cleaned survey data as a lab assistant and used 1,240 sample booking records."
+          },
+          {
+            "question": "Your prototype never shipped. So what?",
+            "answer": "True, it isn't public. Our test group still finished common booking tasks 22 percent faster."
+          },
+          {
+            "question": "Can you explain a finding, not just chart it?",
+            "answer": "Yes. I'm comfortable writing up decisions for people outside engineering."
+          },
+          {
+            "question": "Do you pair data with interviews?",
+            "answer": "Yes. I interviewed 18 students and paired that with a usage dashboard."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "internship-ask-4",
+      "brief": {
+        "id": "brief-internship-ask-4",
+        "person": {
+          "name": "Ronan Bellweather",
+          "company": "Kadebouw Works",
+          "role": "Site Operations Director",
+          "headline": "Site operations director at Kadebouw Works, 25+ years in construction delivery"
+        },
+        "goal": "a summer field-coordination internship on one of your Calgary projects",
+        "hooks": [
+          {
+            "text": "Said juniors earn trust by closing small loops and documenting changes early.",
+            "source": "Interview, Oct 4"
+          },
+          {
+            "text": "Wrote that poor office-to-site handoffs keep causing avoidable rework.",
+            "source": "Company blog, Jun 23"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "You found three mismatched member lengths across 46 references; he hates avoidable rework.",
+          "You keep dated field notes; he says juniors earn trust by documenting changes.",
+          "You can start in May, full time until August, fitting a summer internship."
+        ],
+        "opener": "Ronan, you said juniors earn trust by closing small loops. I'm a civil engineering student trying to do exactly that.",
+        "ask": "Could I join one of your Calgary projects this summer as a field-coordination intern, May to August?",
+        "avoid": ["Don't overstate site experience; you haven't worked a commercial site."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Ronan Bellweather - LinkedIn profile",
+            "url": "https://research.example/internship-ask-4/1"
+          },
+          {
+            "title": "Ronan Bellweather - Company blog, Jun 23",
+            "url": "https://research.example/internship-ask-4/2"
+          },
+          {
+            "title": "Ronan Bellweather - Interview, Oct 4",
+            "url": "https://research.example/internship-ask-4/3"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "You've never worked a commercial site, right?",
+            "answer": "Right, I haven't. I've done site safety training, and I keep dated field notes."
+          },
+          {
+            "question": "Ever supervised trades?",
+            "answer": "No, I haven't supervised trades. I ask for clarification before I act on a drawing."
+          },
+          {
+            "question": "How do you stop plan-to-site handoff errors?",
+            "answer": "On our capstone bridge I checked 46 drawing references and found three mismatched member lengths."
+          },
+          {
+            "question": "When can you start, and for how long?",
+            "answer": "I can start in May and I'm available full time until August."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "internship-ask-5",
+      "brief": {
+        "id": "brief-internship-ask-5",
+        "person": {
+          "name": "Eirik Solberg",
+          "company": "Southern Arc Renewables",
+          "role": "Chief Development Officer",
+          "headline": "Leads project development at Southern Arc Renewables, incl. site selection"
+        },
+        "goal": "a summer project analyst internship with your renewables development team",
+        "hooks": [
+          {
+            "text": "Said junior analysts help most owning a bounded question and reporting uncertainty.",
+            "source": "Interview, Oct 18"
+          },
+          {
+            "text": "Described development as a sequence of small diligence decisions, not one big pick.",
+            "source": "Company blog, Aug 27"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your 12-site wind study fits his site selection and early permitting work.",
+          "Your sensitivity table on access-road costs shows bounded work that reports uncertainty.",
+          "Your source-checking and records work match his small diligence decisions."
+        ],
+        "opener": "Hi Eirik, your point about junior analysts owning a bounded question and reporting uncertainty stuck out to me.",
+        "ask": "Could I join your development team as a summer project analyst intern, June to August?",
+        "avoid": ["Don't overstate your study; it used public data, not company forecasts."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Eirik Solberg - LinkedIn profile",
+            "url": "https://research.example/internship-ask-5/1"
+          },
+          {
+            "title": "Eirik Solberg - Company blog, Aug 27",
+            "url": "https://research.example/internship-ask-5/2"
+          },
+          {
+            "title": "Eirik Solberg - Interview, Oct 18",
+            "url": "https://research.example/internship-ask-5/3"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Have you worked on a live energy project?",
+            "answer": "No, I haven't. My site work was an academic study using public data, not company forecasts."
+          },
+          {
+            "question": "What did your site study actually show?",
+            "answer": "I compared 12 proposed sites. Adding access-road costs changed the ranking, and I mapped that."
+          },
+          {
+            "question": "Can you handle permitting or land deals?",
+            "answer": "I haven't negotiated land agreements. I checked document completeness in a municipal records office."
+          },
+          {
+            "question": "When can you start, and can you travel?",
+            "answer": "I can work full time from June to August, and I can travel to project sites."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "job-interview-1",
+      "brief": {
+        "id": "brief-job-interview-1",
+        "person": {
+          "name": "Serene Koh",
+          "company": "Marlin Quay Bank",
+          "role": "Senior Vice President, Consumer Credit",
+          "headline": "SVP, Consumer Credit at Marlin Quay Bank, two decades in retail banking risk"
+        },
+        "goal": "get Serene to consider me for the credit risk analyst position despite my lack of policy ownership",
+        "hooks": [
+          {
+            "text": "Said the bank is strengthening review of model changes (Oct 12).",
+            "source": "Company blog, Oct 12"
+          },
+          {
+            "text": "Wants teams to explain portfolio effects in terms business owners can use.",
+            "source": "Company blog, Oct 12"
+          },
+          {
+            "text": "Called policy ownership a judgment role needing careful escalation (Jun 18).",
+            "source": "Interview, Jun 18"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your reconciliation check that caught reporting breaks fits her model-change review push.",
+          "Your dashboard for 12 account managers shows plain portfolio explanations she wants.",
+          "Tracing a segment jump to a coding change shows the escalation judgment she values."
+        ],
+        "opener": "Serene, your point about tighter review of model changes struck a chord. I once traced a delinquency jump to a coding change.",
+        "ask": "Would you consider me for the credit risk analyst role, even though I haven't owned a lending policy?",
+        "avoid": [
+          "Don't oversell quant results; she says policy needs judgment, not just numbers."
+        ],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Serene Koh - LinkedIn profile",
+            "url": "https://research.example/job-interview-1/1"
+          },
+          {
+            "title": "Serene Koh - Company blog, Oct 12",
+            "url": "https://research.example/job-interview-1/2"
+          },
+          {
+            "title": "Serene Koh - Interview, Jun 18",
+            "url": "https://research.example/job-interview-1/3"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "You've never owned a lending policy, right?",
+            "answer": "Right, I haven't signed one off. I've partnered with compliance and product teams on them."
+          },
+          {
+            "question": "Policy is judgment, not just good numbers.",
+            "answer": "Agreed. I traced a delinquency jump to a coding change, not real deterioration, before anyone acted."
+          },
+          {
+            "question": "How do you handle a model change?",
+            "answer": "I tested a challenger score on 40,000 historical accounts, by age band and income bracket."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 3
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "job-interview-2",
+      "brief": {
+        "id": "brief-job-interview-2",
+        "person": {
+          "name": "Cillian Voss",
+          "company": "Redoubt Signal",
+          "role": "Hiring Manager, Security Operations",
+          "headline": "Leads security operations at Redoubt Signal, a Dublin cybersecurity company"
+        },
+        "goal": "get Cillian to consider me for the incident responder role even though I have not led a full breach response",
+        "hooks": [
+          {
+            "text": "Wrote Oct 6 that Redoubt is moving to a follow-the-sun incident rotation",
+            "source": "Company blog, Oct 6"
+          },
+          {
+            "text": "Said Oct 6 they are hiring analysts who can write clean handoffs",
+            "source": "Company blog, Oct 6"
+          },
+          {
+            "text": "Said on a Sep 11 podcast containment decisions need plain-language notes",
+            "source": "Podcast, Sep 11"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your concise incident notes fit his call for analysts who write clean handoffs.",
+          "Your tabletop for 18 across IT, legal, comms matches his plain-language containment view.",
+          "Your parser cut auth alert review from 90 to 25 minutes; useful for a rotation."
+        ],
+        "opener": "Hi Cillian, I'm Elowen. Your post on moving to a follow-the-sun rotation and clean handoffs caught my attention.",
+        "ask": "Would you consider me for the incident responder role, given I haven't yet led a full breach response?",
+        "avoid": [
+          "Don't overstate containment experience; senior responders made the final calls."
+        ],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Cillian Voss - LinkedIn profile",
+            "url": "https://research.example/job-interview-2/1"
+          },
+          {
+            "title": "Cillian Voss - Company blog, Oct 6",
+            "url": "https://research.example/job-interview-2/2"
+          },
+          {
+            "title": "Cillian Voss - Podcast, Sep 11",
+            "url": "https://research.example/job-interview-2/3"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Have you led a breach response end to end?",
+            "answer": "No, not from first alert through recovery. A senior responder made the final containment calls."
+          },
+          {
+            "question": "What incidents have you actually worked?",
+            "answer": "Credential stuffing and suspicious vendor access, over three years at a regional online retailer."
+          },
+          {
+            "question": "Can you write a clean handoff?",
+            "answer": "Concise incident notes are one of my core skills. What does a good handoff look like for you?"
+          },
+          {
+            "question": "Can you explain risk to legal teams?",
+            "answer": "Yes. I ran a tabletop for 18 people across IT, legal, and communications."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "job-interview-4",
+      "brief": {
+        "id": "brief-job-interview-4",
+        "person": {
+          "name": "Tane Raukura",
+          "company": "Koru Vale Health",
+          "role": "Director of Clinical Transformation",
+          "headline": "Director of Clinical Transformation at Koru Vale Health, Wellington"
+        },
+        "goal": "get Tane to invite me to the next interview for the clinical implementation lead role",
+        "hooks": [
+          {
+            "text": "Oct 30 interview: consolidating clinical systems, fewer extra steps for ward staff.",
+            "source": "Interview, Oct 30"
+          },
+          {
+            "text": "Sep 17 blog: plans must respect shift patterns and let clinicians report workarounds.",
+            "source": "Company blog, Sep 17"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your shift-change guides lifted completion 71 to 89 percent; he wants shift-aware plans.",
+          "Your 26 documented handoff problems match his call for reporting workarounds.",
+          "Your three-ward rollout at Harbourview Health fits his push for fewer extra steps."
+        ],
+        "opener": "Hi Tane, I'm Maeve. Your point about implementation plans respecting shift patterns is exactly how I've worked as a former nurse.",
+        "ask": "Could you invite me to the next interview for the clinical implementation lead role?",
+        "avoid": [],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Tane Raukura - LinkedIn profile",
+            "url": "https://research.example/job-interview-4/1"
+          },
+          {
+            "title": "Tane Raukura - Company blog, Sep 17",
+            "url": "https://research.example/job-interview-4/2"
+          },
+          {
+            "title": "Tane Raukura - Interview, Oct 30",
+            "url": "https://research.example/job-interview-4/3"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Have you ever led a software engineering team?",
+            "answer": "No, I haven't managed an engineering team. I've worked between vendors, ward managers and clinicians."
+          },
+          {
+            "question": "How strong is your data analysis?",
+            "answer": "My formal analysis is mostly spreadsheet-based. It was enough to track completion from 71 to 89 percent."
+          },
+          {
+            "question": "How did you get ward staff to adopt a tool?",
+            "answer": "I made short shift-change guides and held drop-in sessions. Completion rose to 89 percent in eight weeks."
+          },
+          {
+            "question": "How do you catch the workarounds staff use?",
+            "answer": "At Harbourview I documented 26 recurring handoff problems for the service improvement group."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "job-interview-5",
+      "brief": {
+        "id": "brief-job-interview-5",
+        "person": {
+          "name": "Lucia Ferreiro",
+          "company": "Nopal Ridge Foods",
+          "role": "Plant Operations Manager",
+          "headline": "Runs operations at Nopal Ridge Foods' Monterrey packaging plant"
+        },
+        "goal": "get Lucia to put me through to the plant improvement interview",
+        "hooks": [
+          {
+            "text": "Oct 8 blog: cutting packaging changeover delays without compromising sanitation checks",
+            "source": "Company blog, Oct 8"
+          },
+          {
+            "text": "Jul 22 interview: ideas only count if operators repeat them safely across shifts",
+            "source": "Interview, Jul 22"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your fixture pilot cut changeover from 14 to 10 minutes; she targets changeover delays.",
+          "You write clear shift instructions; she wants ideas operators repeat safely across shifts.",
+          "Your packing-line guide fix cut stoppages about 12 per shift; her plant is packaging."
+        ],
+        "opener": "Hi Lucia, I'm Ivo. I saw you're focused on cutting packaging changeover delays without compromising sanitation checks.",
+        "ask": "Could you put me through to the plant improvement interview?",
+        "avoid": ["Don't pitch changeover speed without addressing sanitation checks."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Lucia Ferreiro - LinkedIn profile",
+            "url": "https://research.example/job-interview-5/1"
+          },
+          {
+            "title": "Lucia Ferreiro - Company blog, Oct 8",
+            "url": "https://research.example/job-interview-5/2"
+          },
+          {
+            "title": "Lucia Ferreiro - Interview, Jul 22",
+            "url": "https://research.example/job-interview-5/3"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "You've never supervised a crew, right?",
+            "answer": "Right, I haven't. I've contributed to improvement projects and written clear shift instructions."
+          },
+          {
+            "question": "Any food plant or sanitation experience?",
+            "answer": "No, my two years are in appliance parts. How do sanitation checks fit into your changeovers?"
+          },
+          {
+            "question": "Have you actually cut changeover time?",
+            "answer": "Yes. In my capstone, a redesigned fixture cut changeover from 14 minutes to 10 in six weeks."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 3
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "seed-pitch-1",
+      "brief": {
+        "id": "brief-seed-pitch-1",
+        "person": {
+          "name": "Tobin Hasegawa",
+          "company": "Aster Forge Capital",
+          "role": "Investment associate",
+          "headline": "Investment associate at Aster Forge Capital, focused on industrial automation"
+        },
+        "goal": "him to take a serious look at investing in Latchwell",
+        "hooks": [
+          {
+            "text": "On a podcast he said he likes founders who explain what failed in tests.",
+            "source": "Podcast, Oct 3"
+          },
+          {
+            "text": "He said his team relies on customer references before discussing a term sheet.",
+            "source": "Podcast, Oct 3"
+          },
+          {
+            "text": "Blogged that maintenance staff adopting a tool unmandated was a turning point.",
+            "source": "Aster Forge blog, Aug 21"
+          },
+          {
+            "text": "Thanked plant engineers for letting his team observe a night-shift inspection.",
+            "source": "LinkedIn, May 19"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your crawler did 320 meters in one shift; crews estimated two. He wants concrete field results.",
+          "You joined crews on night shutdowns; he observed a night-shift inspection too.",
+          "You have one paid pilot, the reference he needs before a term sheet."
+        ],
+        "opener": "Tobin, you said you like founders who explain what failed in tests. I build pipe-inspection crawlers and can walk you through ours.",
+        "ask": "Would you take a serious look at Latchwell if I connect you with our paid pilot customer?",
+        "avoid": ["Don't imply recurring contracts or scale; you have none yet."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Tobin Hasegawa - LinkedIn profile",
+            "url": "https://research.example/seed-pitch-1/1"
+          },
+          {
+            "title": "Tobin Hasegawa - LinkedIn, May 19",
+            "url": "https://research.example/seed-pitch-1/4"
+          },
+          {
+            "title": "Tobin Hasegawa - Aster Forge blog, Aug 21",
+            "url": "https://research.example/seed-pitch-1/2"
+          },
+          {
+            "title": "Tobin Hasegawa - Podcast, Oct 3",
+            "url": "https://research.example/seed-pitch-1/3"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Any recurring contracts yet?",
+            "answer": "Not yet. We have one paid pilot and two evaluation agreements."
+          },
+          {
+            "question": "What failed during your tests?",
+            "answer": "No retrieval failures in 41 runs. Which failure modes matter most to you?"
+          },
+          {
+            "question": "Can I talk to a customer reference?",
+            "answer": "The water-treatment plant ran our paid trial: 320 meters in one shift, versus two estimated."
+          },
+          {
+            "question": "Have you built and led a team at scale?",
+            "answer": "No, I haven't managed more than four. What does your team look for at this stage?"
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "seed-pitch-2",
+      "brief": {
+        "id": "brief-seed-pitch-2",
+        "person": {
+          "name": "Gideon Wirth",
+          "company": "Morrowmere Investment Office",
+          "role": "Chair",
+          "headline": "Chair of Morrowmere, a family investment firm focused on the built environment"
+        },
+        "goal": "him to consider backing our seed round for production and contractor expansion",
+        "hooks": [
+          {
+            "text": "Listed as supporter of a Boston housing-preservation fundraiser.",
+            "source": "Event biography, Sep 14"
+          },
+          {
+            "text": "His annual letter values repeat orders over launch publicity.",
+            "source": "Morrowmere annual letter, Jun 28"
+          },
+          {
+            "text": "Said he prefers earning installer trust before expanding production.",
+            "source": "Interview, Feb 9"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your contractor's second order is the repeat-order proof his letter values.",
+          "Your 22 homes through two contractors match his installer-trust-first view.",
+          "Your wish to fix unit economics before a factory build fits his patient capital."
+        ],
+        "opener": "Gideon, you said you prefer businesses that earn installer trust before expanding production. That's how we've grown Hearthmark so far.",
+        "ask": "Would you consider backing our seed round for production and contractor expansion?",
+        "avoid": ["Don't pitch a fast factory build; he favors installer trust first."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Gideon Wirth - LinkedIn profile",
+            "url": "https://research.example/seed-pitch-2/1"
+          },
+          {
+            "title": "Gideon Wirth - Interview, Feb 9",
+            "url": "https://research.example/seed-pitch-2/2"
+          },
+          {
+            "title": "Gideon Wirth - Morrowmere annual letter, Jun 28",
+            "url": "https://research.example/seed-pitch-2/3"
+          },
+          {
+            "title": "Gideon Wirth - Event biography, Sep 14",
+            "url": "https://research.example/seed-pitch-2/4"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Do installers actually come back for more?",
+            "answer": "We've installed in 22 homes through two contractors. One has already placed a second order."
+          },
+          {
+            "question": "You're not a materials scientist. Who is?",
+            "answer": "I'm not, and I haven't published research. A state materials lab tested the panel independently."
+          },
+          {
+            "question": "Does the panel hold up against what's out there?",
+            "answer": "In the state lab test, it met our thermal resistance target with less dust than the comparison."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 3,
+        "supported": 3
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "seed-pitch-4",
+      "brief": {
+        "id": "brief-seed-pitch-4",
+        "person": {
+          "name": "Asha Kibet",
+          "company": "Acacia Span Capital",
+          "role": "Principal",
+          "headline": "Principal at Acacia Span Capital, inclusive finance in East Africa"
+        },
+        "goal": "her to agree to a focused follow-up on whether Mavuno Ledger fits her fund",
+        "hooks": [
+          {
+            "text": "Posted that short, specific follow-ups beat unsolicited pitch decks.",
+            "source": "LinkedIn, Oct 20"
+          },
+          {
+            "text": "Mentors women founders at a Nairobi finance clinic.",
+            "source": "LinkedIn, Oct 20"
+          },
+          {
+            "text": "Said fragmented transaction records stop lenders trusting agri finance.",
+            "source": "Panel recap, Aug 5"
+          },
+          {
+            "text": "Stressed lender workflow, not only farmer demand.",
+            "source": "Panel recap, Aug 5"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your 1,280 reconciled delivery records answer her point on fragmented records.",
+          "Your lender pack cut from nine days to two speaks to her lender workflow focus.",
+          "One lender reviewed three borrowers, but no loans yet; say that plainly."
+        ],
+        "opener": "Asha, your panel point about fragmented records losing lender trust is exactly the gap I work on with produce aggregators.",
+        "ask": "Could we set a short, focused follow-up on whether Mavuno Ledger fits Acacia Span's fund?",
+        "avoid": ["Don't send an unsolicited pitch deck; she prefers short, specific follow-ups."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Asha Kibet - LinkedIn profile",
+            "url": "https://research.example/seed-pitch-4/1"
+          },
+          {
+            "title": "Asha Kibet - LinkedIn, Oct 20",
+            "url": "https://research.example/seed-pitch-4/4"
+          },
+          {
+            "title": "Asha Kibet - Acacia Span website, Mar 12",
+            "url": "https://research.example/seed-pitch-4/2"
+          },
+          {
+            "title": "Asha Kibet - Panel recap, Aug 5",
+            "url": "https://research.example/seed-pitch-4/3"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Have any loans been issued through it?",
+            "answer": "Not yet. One lender used our pack to review three borrowers."
+          },
+          {
+            "question": "Why would a lender trust your records?",
+            "answer": "We reconciled 1,280 delivery records in a four-month pilot with six aggregators."
+          },
+          {
+            "question": "Have you ever run a credit portfolio?",
+            "answer": "No, and I haven't worked at a bank. I audited small distributors for two years."
+          },
+          {
+            "question": "Will anyone actually pay for this?",
+            "answer": "A paid pilot renewal is pending. Lender pack prep fell from nine days to two."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "seed-pitch-5",
+      "brief": {
+        "id": "brief-seed-pitch-5",
+        "person": {
+          "name": "Brenna Saye",
+          "company": "Cairn Health Partners",
+          "role": "Managing director",
+          "headline": "Managing director at Cairn Health Partners, early-stage care delivery and..."
+        },
+        "goal": "her to keep discussing a seed investment despite our regulatory work still being unfinished",
+        "hooks": [
+          {
+            "text": "Speaking on financing evidence generation for medical devices at Northern Care Forum",
+            "source": "Conference agenda, Oct 29"
+          },
+          {
+            "text": "Wary of founders treating clinician interest as proof of adoption",
+            "source": "Interview, Sep 22"
+          },
+          {
+            "text": "Wants a clear account of what the next study can and cannot establish",
+            "source": "Interview, Sep 22"
+          },
+          {
+            "text": "Wrote that staged evidence avoids spending ahead of learning",
+            "source": "Cairn Health blog, Jun 11"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "You seek seed capital for validation, which matches her staged-evidence view.",
+          "Your 47-patient feasibility study gives her the study account she prefers.",
+          "You have ethics approval for a larger study; say what it can and cannot prove."
+        ],
+        "opener": "Hi Brenna, I saw you're speaking on financing evidence generation for devices. I'm raising seed to fund exactly that stage.",
+        "ask": "Would you keep talking seed with us while our regulatory plan is still in progress?",
+        "avoid": ["Don't present the clinic network's letter of interest as proof of adoption."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Brenna Saye - LinkedIn profile",
+            "url": "https://research.example/seed-pitch-5/1"
+          },
+          {
+            "title": "Brenna Saye - Cairn Health blog, Jun 11",
+            "url": "https://research.example/seed-pitch-5/2"
+          },
+          {
+            "title": "Brenna Saye - Interview, Sep 22",
+            "url": "https://research.example/seed-pitch-5/3"
+          },
+          {
+            "title": "Brenna Saye - Conference agenda, Oct 29",
+            "url": "https://research.example/seed-pitch-5/4"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Who owns your regulatory plan today?",
+            "answer": "Honestly, no one yet. I haven't hired a regulatory lead or taken a device through clearance."
+          },
+          {
+            "question": "Isn't nurse interest just enthusiasm?",
+            "answer": "Fair point. What we have is 18 nurses, 47 patients, and 39 images that met our threshold."
+          },
+          {
+            "question": "What can the next study actually prove?",
+            "answer": "We have ethics approval for a larger study. What do you need it to establish?"
+          },
+          {
+            "question": "Why raise before clearance or revenue?",
+            "answer": "The seed is to fund validation. I'm not trying to rush into a sales launch."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "sales-first-call-1",
+      "brief": {
+        "id": "brief-sales-first-call-1",
+        "person": {
+          "name": "Graham Sethi",
+          "company": "Pinewell Care Network",
+          "role": "Senior Procurement Analyst",
+          "headline": "Senior procurement analyst at Pinewell Care Network, Ontario outpatient clinics"
+        },
+        "goal": "him to give me a chance to demonstrate that our reminder workflow can help his clinics",
+        "hooks": [
+          {
+            "text": "Pinewell is reviewing admin tools that cut missed visits without changing clinical systems.",
+            "source": "Company blog, Oct 21"
+          },
+          {
+            "text": "At an Aug panel he said vendors must separate measured outcomes from estimates.",
+            "source": "Panel, Aug 11"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your six-week trial at two physio clinics fits Pinewell's missed-appointment tool review.",
+          "Call your 11 percent drop over 740 visits observational, as he asks vendors to do.",
+          "Your trial ran at two clinics, so offer a demo, not proof of network-wide results."
+        ],
+        "opener": "Hi Graham, I'm Devon Pike. Pinewell's post on cutting missed appointments without changing clinical systems is close to what I work on.",
+        "ask": "Would you give me a chance to demonstrate our reminder workflow for your clinics?",
+        "avoid": ["Don't present the two-clinic trial as proof of network-wide results."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Graham Sethi - LinkedIn profile",
+            "url": "https://research.example/sales-first-call-1/1"
+          },
+          {
+            "title": "Graham Sethi - Company blog, Oct 21",
+            "url": "https://research.example/sales-first-call-1/2"
+          },
+          {
+            "title": "Graham Sethi - Panel, Aug 11",
+            "url": "https://research.example/sales-first-call-1/3"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Is 11 percent a measured result or a guess?",
+            "answer": "Clinics recorded it across 740 visits, against the previous six weeks. Observational, not controlled."
+          },
+          {
+            "question": "Two physio clinics isn't proof for a network.",
+            "answer": "Agreed, it's not proof at your scale. That's why I'd ask for a chance to demonstrate it here."
+          },
+          {
+            "question": "Does this change our clinical systems?",
+            "answer": "I don't make clinical claims. What would your team need to see to rule that risk out?"
+          },
+          {
+            "question": "Do you have a native mobile app?",
+            "answer": "No, I haven't shipped a native mobile app. Is mobile a requirement for your clinics?"
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "sales-first-call-2",
+      "brief": {
+        "id": "brief-sales-first-call-2",
+        "person": {
+          "name": "Bianca Nascimento",
+          "company": "Fluxora Systems",
+          "role": "Director of Customer Operations",
+          "headline": "Leads customer operations at Fluxora Systems, a Brazilian kitchen equipment..."
+        },
+        "goal": "her to agree to a 30-day pilot at a stated price and start date",
+        "hooks": [
+          {
+            "text": "Standardizing warranty intake across six regional depots",
+            "source": "Company blog, Oct 8"
+          },
+          {
+            "text": "Depot staff still get requests through several different channels",
+            "source": "Company blog, Oct 8"
+          },
+          {
+            "text": "Said to test process changes with frontline staff before national rollout",
+            "source": "Interview, Sep 16"
+          },
+          {
+            "text": "Noted regional managers have limited time for extra reporting",
+            "source": "Interview, Sep 16"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your 18-staff shared queue pilot cut approval time from 2.4 to 1.1 days.",
+          "That fits her advice to test changes with frontline staff first.",
+          "Your simple adoption spreadsheet suits managers with little time for reporting."
+        ],
+        "opener": "Bianca, your post on warranty intake across six depots caught my eye. How are those different channels holding up?",
+        "ask": "Would you start a 30-day pilot at one depot, at our stated price, beginning on a set date?",
+        "avoid": ["Don't promise a mobile app; ours only has a limited mobile browser view."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Bianca Nascimento - LinkedIn profile",
+            "url": "https://research.example/sales-first-call-2/1"
+          },
+          {
+            "title": "Bianca Nascimento - Company blog, Oct 8",
+            "url": "https://research.example/sales-first-call-2/2"
+          },
+          {
+            "title": "Bianca Nascimento - Interview, Sep 16",
+            "url": "https://research.example/sales-first-call-2/3"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Depot staff are on the road. Mobile app?",
+            "answer": "No, we have no native mobile app, and the mobile browser view is limited."
+          },
+          {
+            "question": "Has this worked anywhere like us?",
+            "answer": "At a regional distributor, 18 staff went from 2.4 to 1.1 days median approval in six weeks."
+          },
+          {
+            "question": "My managers have no time for extra reporting.",
+            "answer": "I built a simple spreadsheet to track adoption and exceptions. Who should own it on your side?"
+          },
+          {
+            "question": "Why not just roll out to all six depots?",
+            "answer": "I'd test with frontline staff first, like you said. Which depot has the messiest intake?"
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "sales-first-call-4",
+      "brief": {
+        "id": "brief-sales-first-call-4",
+        "person": {
+          "name": "Pieter Vos",
+          "company": "Kadebouw Works",
+          "role": "Municipal Infrastructure Project Manager",
+          "headline": "Manages municipal infrastructure projects at Kadebouw Works"
+        },
+        "goal": "get a short site walk on the calendar with the right person",
+        "hooks": [
+          {
+            "text": "Kadebouw trialed recovered paving on two neighborhood streets (Nov 4).",
+            "source": "Company blog, Nov 4"
+          },
+          {
+            "text": "His blog stressed material quality and predictable delivery windows.",
+            "source": "Company blog, Nov 4"
+          },
+          {
+            "text": "His resurfacing project moves into planning in early December.",
+            "source": "Local works bulletin, Sep 12"
+          },
+          {
+            "text": "His team is coordinating with utility crews before site decisions.",
+            "source": "Local works bulletin, Sep 12"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "You recovered 460 m2 of paving stone; his trial reuses recovered paving.",
+          "You can coordinate a site walk; his project enters planning in December.",
+          "You can explain collection logistics; he needs predictable delivery windows."
+        ],
+        "opener": "Pieter, I saw Kadebouw's trial reusing recovered paving on two streets. How did delivery timing hold up?",
+        "ask": "Could we do a short site walk before your resurfacing project's December planning?",
+        "avoid": ["Don't overclaim tracking; your chain-of-custody sheet is still a test."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Pieter Vos - LinkedIn profile",
+            "url": "https://research.example/sales-first-call-4/1"
+          },
+          {
+            "title": "Pieter Vos - Company blog, Nov 4",
+            "url": "https://research.example/sales-first-call-4/2"
+          },
+          {
+            "title": "Pieter Vos - Local works bulletin, Sep 12",
+            "url": "https://research.example/sales-first-call-4/3"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "How do you guarantee material quality?",
+            "answer": "On our paving stone job, the contractor's foreman made the final quality call. You'd keep that."
+          },
+          {
+            "question": "Can you hit our delivery windows?",
+            "answer": "I can coordinate collection logistics with our operations team. What windows do you need?"
+          },
+          {
+            "question": "Do you have chain-of-custody records?",
+            "answer": "We're testing a tracking sheet for that now. It's not a fully automated system yet."
+          },
+          {
+            "question": "What have you actually recovered before?",
+            "answer": "From three sites for a resurfacing contractor, we recovered 460 square meters of usable stone."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "sales-first-call-5",
+      "brief": {
+        "id": "brief-sales-first-call-5",
+        "person": {
+          "name": "Ruthven Cole",
+          "company": "Brindle Harvest Foods",
+          "role": "Chief Operating Officer",
+          "headline": "COO of Brindle Harvest Foods, a UK producer of chilled prepared vegetables"
+        },
+        "goal": "her to consider a limited traceability review with me before her next audit",
+        "hooks": [
+          {
+            "text": "Brindle Harvest launched a supplier traceability program, starting with documentation and...",
+            "source": "Company blog, Sep 29"
+          },
+          {
+            "text": "He said audit readiness means records line supervisors can access, not a polished policy.",
+            "source": "Trade interview, Jul 7"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your paper-to-tablet handoff checklist fits his program's focus on supplier-to-plant handoffs.",
+          "You cut incomplete batch records from 14 to 3 a month; he wants records supervisors can use.",
+          "You trained 22 floor staff, matching his view that audit readiness lives with line supervisors."
+        ],
+        "opener": "Ruthven, your new supplier traceability program starts with handoffs between suppliers and plants. How is that first phase going?",
+        "ask": "Would you consider a limited traceability review with me before your next audit, timed outside peak production?",
+        "avoid": ["Don't propose work during peak production; he is wary of consultants then."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Ruthven Cole - LinkedIn profile",
+            "url": "https://research.example/sales-first-call-5/1"
+          },
+          {
+            "title": "Ruthven Cole - Company blog, Sep 29",
+            "url": "https://research.example/sales-first-call-5/2"
+          },
+          {
+            "title": "Ruthven Cole - Trade interview, Jul 7",
+            "url": "https://research.example/sales-first-call-5/3"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Why bring in a consultant during peak season?",
+            "answer": "Fair concern. A limited review keeps it small, scoped to one area before your audit."
+          },
+          {
+            "question": "Have you worked at our scale before?",
+            "answer": "No, I haven't run a large department. I've led projects with owners and floor supervisors."
+          },
+          {
+            "question": "What results have you actually delivered?",
+            "answer": "At an olive processor, incomplete batch records fell from 14 a month to 3 in one quarter."
+          },
+          {
+            "question": "Do you know supplier certificate work?",
+            "answer": "I'm advising a cooperative on consolidating supplier certificates. That's still in discovery."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "unhappy-renewal-1",
+      "brief": {
+        "id": "brief-unhappy-renewal-1",
+        "person": {
+          "name": "Harriet Cole",
+          "company": "Cairnwick Pension Trust",
+          "role": "Chief Investment Officer",
+          "headline": "Chief Investment Officer at Cairnwick Pension Trust"
+        },
+        "goal": "Cairnwick Pension Trust to keep Meridian Ledger through its next annual reporting cycle",
+        "hooks": [
+          {
+            "text": "Said trustees expect reporting traceable to its source assumptions.",
+            "source": "Trust annual review, Oct 14"
+          },
+          {
+            "text": "Called confidence in data controls essential for talking performance with beneficiaries.",
+            "source": "Conference interview, Sep 5"
+          },
+          {
+            "text": "Trust began a reporting vendor review after adding more external managers.",
+            "source": "Cairnwick news, Jun 18"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "You can bring your data-control lead to reconcile the two affected reports.",
+          "Your quarterly issue review cut high-priority cases from 17 to 8; she values data controls.",
+          "You cut a pension client's reconciliation from eight business days to five."
+        ],
+        "opener": "Harriet, you've said trustees expect reporting traceable to source assumptions. I'd like to show how we'll do that for the two benchmark reports.",
+        "ask": "Could our data-control lead reconcile the two affected reports with your team before the committee decides on renewal?",
+        "avoid": ["Don't claim every historical number was correct; she's leaving for a flight."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Harriet Cole - LinkedIn profile",
+            "url": "https://research.example/unhappy-renewal-1/1"
+          },
+          {
+            "title": "Harriet Cole - Trust annual review, Oct 14",
+            "url": "https://research.example/unhappy-renewal-1/2"
+          },
+          {
+            "title": "Harriet Cole - Conference interview, Sep 5",
+            "url": "https://research.example/unhappy-renewal-1/3"
+          },
+          {
+            "title": "Harriet Cole - Cairnwick news, Jun 18",
+            "url": "https://research.example/unhappy-renewal-1/4"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Can you guarantee the past numbers were right?",
+            "answer": "No, I can't claim every historical number was correct. Our data-control lead can reconcile both reports."
+          },
+          {
+            "question": "Can we trace benchmarks to source assumptions?",
+            "answer": "I'll bring our data-control lead to reconcile the affected reports and walk through the review process."
+          },
+          {
+            "question": "Why shouldn't we switch vendors now?",
+            "answer": "Fair question. I set up a quarterly issue review that cut high-priority cases from 17 to 8."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 3
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "unhappy-renewal-2",
+      "brief": {
+        "id": "brief-unhappy-renewal-2",
+        "person": {
+          "name": "Declan Shaw",
+          "company": "Alderwick Routes",
+          "role": "Chief Operating Officer",
+          "headline": "COO at Alderwick Routes, an Irish regional freight operator"
+        },
+        "goal": "secure Alderwick Routes' renewal for one year at the current annual price",
+        "hooks": [
+          {
+            "text": "Oct 8 blog: standardizing depot processes before expanding evening delivery.",
+            "source": "Alderwick Routes blog, Oct 8"
+          },
+          {
+            "text": "Sep 17 interview: missed dispatch-driver handoffs drive customer complaints.",
+            "source": "Interview, Sep 17"
+          },
+          {
+            "text": "July: opened a Cork cross-dock; software stack review after first quarter.",
+            "source": "Company news, Jul 12"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your Halloway rollout across 18 depots fits his push to standardize depot processes.",
+          "Halloway cut manual dispatch corrections 22 percent; he names dispatch handoffs as a pain.",
+          "You can bring your implementation lead to back the slipped cutover, not fix it alone."
+        ],
+        "opener": "Declan, you're standardizing depot processes before expanding evening delivery. How is that going across the depots?",
+        "ask": "Will you renew for one year at the current price if our implementation lead backs the cutover?",
+        "avoid": ["Don't gloss over the slipped cutover or uneven support response times."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Declan Shaw - LinkedIn profile",
+            "url": "https://research.example/unhappy-renewal-2/1"
+          },
+          {
+            "title": "Declan Shaw - Alderwick Routes blog, Oct 8",
+            "url": "https://research.example/unhappy-renewal-2/2"
+          },
+          {
+            "title": "Declan Shaw - Interview, Sep 17",
+            "url": "https://research.example/unhappy-renewal-2/3"
+          },
+          {
+            "title": "Declan Shaw - Company news, Jul 12",
+            "url": "https://research.example/unhappy-renewal-2/4"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Why renew at full price after the cutover slipped?",
+            "answer": "Fair point, the cutover slipped. I'll bring in our implementation lead and commit the team's time."
+          },
+          {
+            "question": "Your support response times were patchy.",
+            "answer": "They were inconsistent, I won't argue that. What response time would you need to see?"
+          },
+          {
+            "question": "Will this help fix dispatch-driver handoffs?",
+            "answer": "At Halloway Freight, dispatch corrections fell 22 percent after we revised the training plan."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 3
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "unhappy-renewal-4",
+      "brief": {
+        "id": "brief-unhappy-renewal-4",
+        "person": {
+          "name": "Martin Vale",
+          "company": "Foxmere Goods",
+          "role": "VP of Finance",
+          "headline": "VP of Finance at Foxmere Goods, a Toronto home and outdoor goods company"
+        },
+        "goal": "Foxmere Goods to renew for two years using the approved two-year rate",
+        "hooks": [
+          {
+            "text": "Wrote Oct 19 that Foxmere is reviewing recurring software costs.",
+            "source": "Company blog, Oct 19"
+          },
+          {
+            "text": "Said in Aug that procurement should follow actual usage, not purchase assumptions.",
+            "source": "Interview, Aug 28"
+          },
+          {
+            "text": "Foxmere said in June it keeps overhead growth below sales growth.",
+            "source": "Foxmere newsroom, Jun 4"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your usage analysis skill fits his view that buying should follow actual usage.",
+          "You can offer the seat adjustment policy to address paying for unused seats.",
+          "Your approved two-year rate speaks to his review of recurring software costs."
+        ],
+        "opener": "Martin, you said procurement should follow actual usage. I can show how our seat adjustment policy handles that in two minutes.",
+        "ask": "Will you renew for two years at the approved two-year rate with seats adjusted to actual usage?",
+        "avoid": ["Don't promise any discount beyond the approved two-year rate."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Martin Vale - LinkedIn profile",
+            "url": "https://research.example/unhappy-renewal-4/1"
+          },
+          {
+            "title": "Martin Vale - Company blog, Oct 19",
+            "url": "https://research.example/unhappy-renewal-4/2"
+          },
+          {
+            "title": "Martin Vale - Interview, Aug 28",
+            "url": "https://research.example/unhappy-renewal-4/3"
+          },
+          {
+            "title": "Martin Vale - Foxmere newsroom, Jun 4",
+            "url": "https://research.example/unhappy-renewal-4/4"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Why lock in two years for seats we don't use?",
+            "answer": "Fair point. I can explain our seat adjustment policy so the count fits your actual usage."
+          },
+          {
+            "question": "Can you give us a bigger discount?",
+            "answer": "I can't create a new discount. The approved two-year rate is the best I can offer."
+          },
+          {
+            "question": "Are you authorized to negotiate pricing?",
+            "answer": "No, not beyond approved terms. I can offer the two-year rate and the seat adjustment policy."
+          },
+          {
+            "question": "Can you show me our actual usage?",
+            "answer": "Yes. Our renewal dashboard tracks collaboration activity, and I can send you Foxmere's numbers."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "unhappy-renewal-5",
+      "brief": {
+        "id": "brief-unhappy-renewal-5",
+        "person": {
+          "name": "Jules Tait",
+          "company": "Pounamu Kitchen",
+          "role": "Owner and Managing Director",
+          "headline": "Founder of Pounamu Kitchen, Wellington catering for schools and events"
+        },
+        "goal": "Pounamu Kitchen to give Ternwell Cold Chain another month to prove the service can improve",
+        "hooks": [
+          {
+            "text": "Oct 21: wrote the team is preparing for its busiest catering period",
+            "source": "Pounamu Kitchen update, Oct 21"
+          },
+          {
+            "text": "Aug 13: said chilled stock can't easily be replaced at short notice",
+            "source": "Local food interview, Aug 13"
+          },
+          {
+            "text": "Jul 8: added three school lunch contracts, recruiting casual staff",
+            "source": "Community events page, Jul 8"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your Tealstone morning resequence lifted on-time from 84 to 93 percent in 10 weeks.",
+          "Jules can't replace chilled stock fast, so offer your dispatch review and morning contact.",
+          "You prefer showing what can change over slides; Jules has little time for long meetings."
+        ],
+        "opener": "Jules, I know two late chilled deliveries in your busiest month hurt. I'm here to fix that, briefly.",
+        "ask": "Will you give us one more month, with a dispatch review and a dedicated morning contact, to prove it?",
+        "avoid": ["Don't promise zero delays; you can't guarantee it."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Jules Tait - LinkedIn profile",
+            "url": "https://research.example/unhappy-renewal-5/1"
+          },
+          {
+            "title": "Jules Tait - Pounamu Kitchen update, Oct 21",
+            "url": "https://research.example/unhappy-renewal-5/2"
+          },
+          {
+            "title": "Jules Tait - Local food interview, Aug 13",
+            "url": "https://research.example/unhappy-renewal-5/3"
+          },
+          {
+            "title": "Jules Tait - Community events page, Jul 8",
+            "url": "https://research.example/unhappy-renewal-5/4"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Can you promise no more late deliveries?",
+            "answer": "No, I can't promise zero delays. I can offer a dispatch review and a dedicated morning contact."
+          },
+          {
+            "question": "Why shouldn't I just switch providers now?",
+            "answer": "Fair question. Give us a month to show the changes, then judge us on your own receiving logs."
+          },
+          {
+            "question": "What's actually different from last time?",
+            "answer": "A dispatch review of your route and one morning contact who picks up when something slips."
+          },
+          {
+            "question": "Have you fixed this for anyone before?",
+            "answer": "For Tealstone Dairy, on-time arrival across 9 stores went from 84 to 93 percent in 10 weeks."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "raise-request-1",
+      "brief": {
+        "id": "brief-raise-request-1",
+        "person": {
+          "name": "Maeve Corcoran",
+          "company": "Fern & Fable",
+          "role": "Client Services Director",
+          "headline": "Client Services Director at Fern & Fable in Dublin"
+        },
+        "goal": "my manager to support a raise based on the extra account responsibility I now carry",
+        "hooks": [
+          {
+            "text": "Said account teams earn trust by being candid when campaigns miss target.",
+            "source": "Interview, Oct 6"
+          },
+          {
+            "text": "Outlined plan to give rising planners more client exposure with senior oversight.",
+            "source": "Company blog, Aug 12"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "You present results directly to two clients, the exposure her August plan describes.",
+          "You spotted poor weekend conversion and cut cost per qualified lead 18%: candid results.",
+          "Your handoff checklist cut launch corrections from nine to four per campaign."
+        ],
+        "opener": "Maeve, your August plan for giving planners more client exposure is already happening for me with two clients.",
+        "ask": "Would you support a raise that reflects the two client accounts I now present to directly?",
+        "avoid": ["Don't overclaim; you have not owned an annual budget or led a team."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Maeve Corcoran - LinkedIn profile",
+            "url": "https://research.example/raise-request-1/1"
+          },
+          {
+            "title": "Maeve Corcoran - Interview, Oct 6",
+            "url": "https://research.example/raise-request-1/2"
+          },
+          {
+            "title": "Maeve Corcoran - Company blog, Aug 12",
+            "url": "https://research.example/raise-request-1/3"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "You've never owned a budget or led a team.",
+            "answer": "That's true. But I now present results directly to two clients, beyond a planner's remit."
+          },
+          {
+            "question": "What results can you point to?",
+            "answer": "On Larkspur, shifting a weekend test budget cut cost per qualified lead 18% over six weeks."
+          },
+          {
+            "question": "Isn't client exposure just part of growth?",
+            "answer": "It is, and I value it. But I now carry two clients directly, and pay should reflect that."
+          },
+          {
+            "question": "Do you flag it when campaigns miss target?",
+            "answer": "Yes. I explain performance plainly, without jargon. Larkspur's weekend spend was the example."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "raise-request-2",
+      "brief": {
+        "id": "brief-raise-request-2",
+        "person": {
+          "name": "Tane Whittaker",
+          "company": "Harbourlight Hospital",
+          "role": "Operations Manager",
+          "headline": "Operations Manager at Harbourlight Hospital in Wellington"
+        },
+        "goal": "ask for a pay review that recognizes the additional coordination work I have taken on",
+        "hooks": [
+          {
+            "text": "Said reliable discharge handoffs need practical routines usable on busy shifts.",
+            "source": "Hospital news, Sep 21"
+          },
+          {
+            "text": "Called cross-team coordination core to reducing pressure on clinical staff.",
+            "source": "Interview, Jun 11"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your discharge checklist trial cut incomplete handoffs from 21 to 8 weekly, his stated...",
+          "Your weekend rota filled 14 shifts without agency staff, the coordination he values.",
+          "You now do work once split between two coordinators; tie that to the pay review."
+        ],
+        "opener": "Tane, you said discharge handoffs need routines that hold up on busy shifts. Our checklist trial cut incomplete forms from 21 to 8 weekly.",
+        "ask": "Could we start a pay review that recognizes I now cover work once split between two coordinators?",
+        "avoid": [],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Tane Whittaker - LinkedIn profile",
+            "url": "https://research.example/raise-request-2/1"
+          },
+          {
+            "title": "Tane Whittaker - Hospital news, Sep 21",
+            "url": "https://research.example/raise-request-2/2"
+          },
+          {
+            "title": "Tane Whittaker - Interview, Jun 11",
+            "url": "https://research.example/raise-request-2/3"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "What extra work have you actually taken on?",
+            "answer": "I'm now covering work that used to be divided among two coordinators."
+          },
+          {
+            "question": "What results can you point to?",
+            "answer": "Incomplete handoff forms fell from 21 to 8 a week. The weekend rota filled 14 uncovered shifts."
+          },
+          {
+            "question": "You've never managed a budget, have you?",
+            "answer": "No, I haven't managed a formal budget. My strength is rosters, supply issues and process changes."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 3,
+        "supported": 3
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "raise-request-4",
+      "brief": {
+        "id": "brief-raise-request-4",
+        "person": {
+          "name": "Rhea Kessler",
+          "company": "Quillstack",
+          "role": "Engineering Manager",
+          "headline": "Engineering Manager leading the Core Services group at Quillstack in Toronto"
+        },
+        "goal": "my base salary raised to CAD 142,000 starting January 1",
+        "hooks": [
+          {
+            "text": "Blog: her reliability push favored small infrastructure fixes over large rewrites.",
+            "source": "Company blog, Sep 18"
+          },
+          {
+            "text": "Podcast: tie career cases to measurable customer or operating outcomes.",
+            "source": "Podcast, Jul 7"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your retry rebuild cut failed jobs 2.4% to 0.6%, which is the measurable proof she asks for.",
+          "Your retry change saved about CAD 8,000 a month, an operating outcome she values.",
+          "Your migration guide moved three teams with no weekend outage, a small fix in her blog's..."
+        ],
+        "opener": "Rhea, you've said career cases should rest on measurable outcomes. Can I walk you through mine?",
+        "ask": "Can my base salary move to CAD 142,000 starting January 1?",
+        "avoid": ["Don't argue from effort or tenure. She wants measurable outcomes."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Rhea Kessler - LinkedIn profile",
+            "url": "https://research.example/raise-request-4/1"
+          },
+          {
+            "title": "Rhea Kessler - Company blog, Sep 18",
+            "url": "https://research.example/raise-request-4/2"
+          },
+          {
+            "title": "Rhea Kessler - Podcast, Jul 7",
+            "url": "https://research.example/raise-request-4/3"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Why CAD 142,000 and not something lower?",
+            "answer": "My scope has grown past my role. The retry service alone saves about CAD 8,000 a month."
+          },
+          {
+            "question": "We haven't talked about a level change yet.",
+            "answer": "True, we haven't. I'd like to start that now. What would you need to see?"
+          },
+          {
+            "question": "You haven't managed people. Isn't that a gap?",
+            "answer": "I haven't managed people, that's true. But I lead incident response, and you've praised it."
+          },
+          {
+            "question": "What measurable outcome did you drive?",
+            "answer": "Failed jobs fell from 2.4% to 0.6% across six product teams."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "raise-request-5",
+      "brief": {
+        "id": "brief-raise-request-5",
+        "person": {
+          "name": "Pieter Alwin",
+          "company": "Morrowfield Museum",
+          "role": "Collections Manager",
+          "headline": "Collections Manager at Morrowfield Museum, Rotterdam"
+        },
+        "goal": "a clear next step toward a pay review as I take on more collections work",
+        "hooks": [
+          {
+            "text": "Wrote that accurate location records are essential for care and loan prep.",
+            "source": "Museum journal, Sep 4"
+          },
+          {
+            "text": "Said early-career staff should show independent judgment, not just skill.",
+            "source": "Public talk, Apr 16"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your 73 corrected location codes match his point on accurate location records.",
+          "Your packing guide, used for 12 outgoing loans, fits his loan-preparation focus.",
+          "Ask how to build the independent judgment he says early-career staff need."
+        ],
+        "opener": "Pieter, your journal piece on location records hit home. I corrected 73 mismatched codes in the ceramics store inventory.",
+        "ask": "What evidence of independent judgment would you want to see from me before a pay review?",
+        "avoid": ["Don't present only technical tasks; he wants evidence of independent judgment."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Pieter Alwin - LinkedIn profile",
+            "url": "https://research.example/raise-request-5/1"
+          },
+          {
+            "title": "Pieter Alwin - Museum journal, Sep 4",
+            "url": "https://research.example/raise-request-5/2"
+          },
+          {
+            "title": "Pieter Alwin - Public talk, Apr 16",
+            "url": "https://research.example/raise-request-5/3"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "You haven't led a treatment on your own yet.",
+            "answer": "That's true. What would you want to see from me before I lead one?"
+          },
+          {
+            "question": "What have you done beyond routine tasks?",
+            "answer": "I made a reusable packing guide for loans. The team used it for 12 outgoing objects this year."
+          },
+          {
+            "question": "You've only been here eighteen months.",
+            "answer": "Yes, eighteen months. What would a clear path to a pay review look like from here?"
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 3,
+        "supported": 3
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "research-position-1",
+      "brief": {
+        "id": "brief-research-position-1",
+        "person": {
+          "name": "Rowan Bell",
+          "company": "Marlowe Polytechnic",
+          "role": "Associate Professor of Computer Science",
+          "headline": "Associate professor at Marlowe Polytechnic, leads the Dependable Data Systems..."
+        },
+        "goal": "Professor Rowan Bell to consider me for a research assistant role in his software reliability group",
+        "hooks": [
+          {
+            "text": "His group studies telling real data changes from seasonal variation.",
+            "source": "Lab blog, Oct 2"
+          },
+          {
+            "text": "He values students who tie a metric to a practical decision.",
+            "source": "Interview, Jul 15"
+          },
+          {
+            "text": "His team got a grant on monitoring public-service data pipelines.",
+            "source": "Marlowe Polytechnic news, Feb 11"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your drift detection on 14 months of transit data fits his seasonal-change work.",
+          "Your 78% catch rate with 11% false alerts fits his grant on public-service pipelines.",
+          "Frame your 11% false alerts as wasted checks, since he values metric-to-decision links."
+        ],
+        "opener": "Professor Bell, your group's work on separating real data changes from seasonal variation is close to my thesis on transit sensor drift.",
+        "ask": "Would you consider me for a research assistant role, 15 hours weekly this spring and full-time in summer?",
+        "avoid": ["Don't quote 78% without saying what decision it supports."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Rowan Bell - LinkedIn profile",
+            "url": "https://research.example/research-position-1/1"
+          },
+          {
+            "title": "Rowan Bell - Lab blog, Oct 2",
+            "url": "https://research.example/research-position-1/2"
+          },
+          {
+            "title": "Rowan Bell - Interview, Jul 15",
+            "url": "https://research.example/research-position-1/3"
+          },
+          {
+            "title": "Rowan Bell - Marlowe Polytechnic news, Feb 11",
+            "url": "https://research.example/research-position-1/4"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Does your method separate seasonal shifts?",
+            "answer": "My thesis didn't separate them. It caught 78% of labeled shifts, with 11% false alerts."
+          },
+          {
+            "question": "Have you published or shipped anything?",
+            "answer": "No paper or production app yet. I do have a reproducible pipeline with documented labeling limits."
+          },
+          {
+            "question": "What decision would your metric inform?",
+            "answer": "Which alerts deserve a human check. That's an open question I'd like to work on in your group."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 3,
+        "supported": 3
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "research-position-2",
+      "brief": {
+        "id": "brief-research-position-2",
+        "person": {
+          "name": "Adaeze Okafor",
+          "company": "Wexley Institute",
+          "role": "Assistant Professor, Robotics",
+          "headline": "Assistant professor, School of Computing; robust perception for mobile robots"
+        },
+        "goal": "join Professor Adaeze Okafor's perception lab as a summer research assistant",
+        "hooks": [
+          {
+            "text": "Oct 19 talk: lighting-change failures are a central robot deployment challenge",
+            "source": "Conference talk, Oct 19"
+          },
+          {
+            "text": "Lab is recruiting for camera-based localization and reproducible evaluation",
+            "source": "Lab page, Sep 8"
+          },
+          {
+            "text": "Group won a two-year grant on low-cost sensing for campus delivery robots",
+            "source": "Wexley news, May 12"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your camera lane detector, tested on 620 clips, fits her camera-based recruiting.",
+          "Your basic experiment design skill matches her lab's focus on reproducible evaluation.",
+          "Be upfront: your detector went 71% to 84% but only in simulation."
+        ],
+        "opener": "Professor Okafor, your lab page says you're recruiting for camera-based localization. I built a camera lane detector tested on 620 clips.",
+        "ask": "Could I join your perception lab full-time for ten weeks this summer as a research assistant?",
+        "avoid": ["Don't oversell robot experience; your detector ran only in simulation."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Adaeze Okafor - LinkedIn profile",
+            "url": "https://research.example/research-position-2/1"
+          },
+          {
+            "title": "Adaeze Okafor - Lab page, Sep 8",
+            "url": "https://research.example/research-position-2/2"
+          },
+          {
+            "title": "Adaeze Okafor - Conference talk, Oct 19",
+            "url": "https://research.example/research-position-2/3"
+          },
+          {
+            "title": "Adaeze Okafor - Wexley news, May 12",
+            "url": "https://research.example/research-position-2/4"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Have you worked with real robots?",
+            "answer": "Only a one-day workshop. My lane detector has only run in simulation."
+          },
+          {
+            "question": "Any research experience or publications?",
+            "answer": "No publications yet. I tested a lane detector on 620 clips, from 71% to 84% accuracy."
+          },
+          {
+            "question": "How would you handle lighting changes?",
+            "answer": "I haven't tested that yet. Which lighting failures matter most for your delivery robots?"
+          },
+          {
+            "question": "How much time can you commit?",
+            "answer": "Full-time for ten weeks in summer, and about 12 hours a week during term."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "research-position-4",
+      "brief": {
+        "id": "brief-research-position-4",
+        "person": {
+          "name": "Saira Mensah",
+          "company": "Vela Coast University",
+          "role": "Associate Professor of Public Health",
+          "headline": "Associate professor of public health at Vela Coast University, studies..."
+        },
+        "goal": "Professor Saira Mensah to consider me for a research position on her clinic-access study",
+        "hooks": [
+          {
+            "text": "Presenting early findings from a partnership with three regional clinics (Nov 4).",
+            "source": "Symposium program, Nov 4"
+          },
+          {
+            "text": "Current project: travel distance and scheduling effects on follow-up care in coastal counties.",
+            "source": "University blog, Sep 21"
+          },
+          {
+            "text": "Said community partners should shape research questions before study design is set.",
+            "source": "Podcast, Jul 30"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "You found missed appointments 12 points higher past 30 miles; she studies travel distance.",
+          "You co-designed interview prompts with a patient advisory group; she wants partners shaping...",
+          "You analyzed 3,400 records at two county clinics; she partners with three regional clinics."
+        ],
+        "opener": "Professor Mensah, I'm Jalen. I saw you're presenting early findings from your partnership with three regional clinics.",
+        "ask": "Would you consider me for a research position on your clinic-access study, at 12 hours a week?",
+        "avoid": ["Don't overstate experience; you haven't led a grant-funded study or a team."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Saira Mensah - LinkedIn profile",
+            "url": "https://research.example/research-position-4/1"
+          },
+          {
+            "title": "Saira Mensah - University blog, Sep 21",
+            "url": "https://research.example/research-position-4/2"
+          },
+          {
+            "title": "Saira Mensah - Podcast, Jul 30",
+            "url": "https://research.example/research-position-4/3"
+          },
+          {
+            "title": "Saira Mensah - Symposium program, Nov 4",
+            "url": "https://research.example/research-position-4/4"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Have you ever led a research study?",
+            "answer": "No, I haven't led a grant-funded study or managed a team. I've analyzed clinic data and run interviews."
+          },
+          {
+            "question": "What have you done on travel and access?",
+            "answer": "With my team, I analyzed 3,400 clinic records. Missed visits were 12 points higher past 30 miles."
+          },
+          {
+            "question": "How much time can you give each week?",
+            "answer": "I can give 12 hours each week during the semester."
+          },
+          {
+            "question": "How would you work with community partners?",
+            "answer": "I co-designed interview prompts with a patient advisory group, then did 22 interviews."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "research-position-5",
+      "brief": {
+        "id": "brief-research-position-5",
+        "person": {
+          "name": "Hester Vale",
+          "company": "Avenmere University",
+          "role": "Professor of Material Culture",
+          "headline": "Professor of material culture at Avenmere University; museum collections adviser"
+        },
+        "goal": "Professor Hester Vale to let me help with her research on the museum's dye sample archive",
+        "hooks": [
+          {
+            "text": "Her project traces 19th-century dye sourcing via labels, ledgers, samples.",
+            "source": "Museum blog, Oct 11"
+          },
+          {
+            "text": "Lecture on records preserving uncertainty, not faking provenance.",
+            "source": "Lecture listing, Sep 2"
+          },
+          {
+            "text": "New museum-university partnership funds a dye sample and trade record catalog.",
+            "source": "University news, May 20"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your 760 shipping invoices spreadsheet suits her ledger-based dye sourcing work.",
+          "Your uncertainty notes match her lecture on preserving uncertainty in records.",
+          "Your 90-ad study found imported dye mentions rose after 1910; it touches her dye trade work."
+        ],
+        "opener": "Hester, I'm Marlowe, an Avenmere history master's student. Your project tracing dyes through labels and ledgers caught my interest.",
+        "ask": "Could I help with the dye sample catalog one afternoon a week?",
+        "avoid": [
+          "Don't imply imaging skills; you haven't done multispectral or conservation work."
+        ],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Hester Vale - LinkedIn profile",
+            "url": "https://research.example/research-position-5/1"
+          },
+          {
+            "title": "Hester Vale - Museum blog, Oct 11",
+            "url": "https://research.example/research-position-5/2"
+          },
+          {
+            "title": "Hester Vale - Lecture listing, Sep 2",
+            "url": "https://research.example/research-position-5/3"
+          },
+          {
+            "title": "Hester Vale - University news, May 20",
+            "url": "https://research.example/research-position-5/4"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Have you done any imaging of dye samples?",
+            "answer": "No, I haven't worked with conservation imaging or multispectral photography."
+          },
+          {
+            "question": "Have you worked with trade records before?",
+            "answer": "Yes. I moved 760 shipping invoices into a searchable spreadsheet, with uncertainty notes."
+          },
+          {
+            "question": "How do you handle uncertain provenance?",
+            "answer": "I write careful descriptions that flag uncertain provenance rather than state it as fact."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 3,
+        "supported": 3
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "conference-collaborator-1",
+      "brief": {
+        "id": "brief-conference-collaborator-1",
+        "person": {
+          "name": "Dr. Irena Vale",
+          "company": "LatticeWell Software",
+          "role": "Chief Clinical Partnerships Officer",
+          "headline": "Leads clinical partnerships at LatticeWell, maker of tools for small practices"
+        },
+        "goal": "Dr. Irena Vale to agree to a short workflow interview with one clinic administrator next month",
+        "hooks": [
+          {
+            "text": "Speaking on practical adoption barriers in community health technology",
+            "source": "Conference agenda, Nov 19"
+          },
+          {
+            "text": "Wrote that pilots fail when front-desk staff get extra work",
+            "source": "Company blog, Oct 8"
+          },
+          {
+            "text": "Said clinic administrators absorb the hidden cost of missed appointments",
+            "source": "Podcast, Sep 12"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "You interviewed 18 clinic administrators; she says administrators absorb missed-appointment...",
+          "Your reminder prototype cut missed-step errors in 7 of 10 tests; she warns against extra work.",
+          "Your prototype isn't connected to scheduling systems; LatticeWell makes scheduling tools."
+        ],
+        "opener": "Irena, your point that pilots fail when front-desk staff get extra work matches what I heard from 18 clinic administrators.",
+        "ask": "Could you connect me with one clinic administrator for a short workflow interview next month?",
+        "avoid": ["Don't ask for a big time commitment; she says extra staff work kills pilots."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Dr. Irena Vale - LinkedIn profile",
+            "url": "https://research.example/conference-collaborator-1/1"
+          },
+          {
+            "title": "Dr. Irena Vale - Company blog, Oct 8",
+            "url": "https://research.example/conference-collaborator-1/2"
+          },
+          {
+            "title": "Dr. Irena Vale - Podcast, Sep 12",
+            "url": "https://research.example/conference-collaborator-1/3"
+          },
+          {
+            "title": "Dr. Irena Vale - Conference agenda, Nov 19",
+            "url": "https://research.example/conference-collaborator-1/4"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Does your prototype connect to scheduling?",
+            "answer": "No, not yet. It hasn't been connected to clinic scheduling systems."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 3,
+        "supported": 1
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "conference-collaborator-2",
+      "brief": {
+        "id": "brief-conference-collaborator-2",
+        "person": {
+          "name": "Nella Rohe",
+          "company": "KilnTrace Instruments",
+          "role": "Director of Industrial Decarbonization",
+          "headline": "Leads industrial decarbonization programs at KilnTrace Instruments"
+        },
+        "goal": "Nella Rohe to take a second look at our heat-storage approach and consider a site visit",
+        "hooks": [
+          {
+            "text": "On a Nov 5 conference panel on credible industrial emissions reduction.",
+            "source": "Conference agenda, Nov 5"
+          },
+          {
+            "text": "Said she distrusts savings claims not tested across a full production cycle.",
+            "source": "Interview, Oct 2"
+          },
+          {
+            "text": "KilnTrace began energy monitoring work with three European ceramics plants.",
+            "source": "Company blog, Aug 17"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your factory trial stopped at 6 hours on a sensor fault; she values measurement quality.",
+          "Your 9% gas model has wide uncertainty; she wants full-cycle tests, so ask for one.",
+          "Your four years at a brickworks fit her ceramics and glass efficiency focus."
+        ],
+        "opener": "Hi Nella, I'm Soren. You said measurement quality separates a demonstration from a business case. That's where my heat-storage trial fell short.",
+        "ask": "Would you take a second look at our heat-storage approach and consider a site visit?",
+        "avoid": ["Don't present the 9% gas saving as proven; it is untested over a full cycle."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Nella Rohe - LinkedIn profile",
+            "url": "https://research.example/conference-collaborator-2/1"
+          },
+          {
+            "title": "Nella Rohe - Interview, Oct 2",
+            "url": "https://research.example/conference-collaborator-2/2"
+          },
+          {
+            "title": "Nella Rohe - Company blog, Aug 17",
+            "url": "https://research.example/conference-collaborator-2/3"
+          },
+          {
+            "title": "Nella Rohe - Conference agenda, Nov 5",
+            "url": "https://research.example/conference-collaborator-2/4"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Has this run a full production cycle?",
+            "answer": "No. A sensor fault stopped our factory trial after 6 hours, so it isn't independently validated."
+          },
+          {
+            "question": "How solid is that 9% gas saving?",
+            "answer": "It's a model estimate for one kiln profile, and the uncertainty is wide."
+          },
+          {
+            "question": "What did the benchtop test actually show?",
+            "answer": "Our benchtop ceramic unit held its target temperature for 11 hours in a controlled test."
+          },
+          {
+            "question": "Why should a plant trust a small startup?",
+            "answer": "I spent four years in process engineering at a brickworks. What would a plant need to see?"
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "conference-collaborator-4",
+      "brief": {
+        "id": "brief-conference-collaborator-4",
+        "person": {
+          "name": "Ayo Damba",
+          "company": "Tamarind Learning Cooperative",
+          "role": "Regional Program Lead",
+          "headline": "Manages school partnerships at Tamarind Learning Cooperative"
+        },
+        "goal": "Ayo Damba to consider sharing our reading-club materials with two of his partner schools",
+        "hooks": [
+          {
+            "text": "Facilitating a discussion on locally adapted reading materials",
+            "source": "Conference agenda, Nov 11"
+          },
+          {
+            "text": "Wrote that schools need materials usable without reliable internet",
+            "source": "Organization blog, Sep 21"
+          },
+          {
+            "text": "Said teachers should shape how resources are introduced",
+            "source": "Organization blog, Sep 21"
+          },
+          {
+            "text": "Said new programs need clear evidence of classroom fit",
+            "source": "Interview, Jul 30"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your offline reading-club prototype fits his call for materials without reliable internet.",
+          "Teachers found your printable cards easier to reuse; that is classroom-fit evidence he wants.",
+          "You taught primary school two years; he also began as a classroom teacher."
+        ],
+        "opener": "Hi Ayo, I'm Talia. Your session on locally adapted reading materials is close to what I'm building for teachers with limited connectivity.",
+        "ask": "Would you consider sharing our reading-club materials with two of your partner schools?",
+        "avoid": ["Don't overclaim: 42 learners, six weeks, no reading gains measured yet."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Ayo Damba - LinkedIn profile",
+            "url": "https://research.example/conference-collaborator-4/1"
+          },
+          {
+            "title": "Ayo Damba - Organization blog, Sep 21",
+            "url": "https://research.example/conference-collaborator-4/2"
+          },
+          {
+            "title": "Ayo Damba - Interview, Jul 30",
+            "url": "https://research.example/conference-collaborator-4/3"
+          },
+          {
+            "title": "Ayo Damba - Conference agenda, Nov 11",
+            "url": "https://research.example/conference-collaborator-4/4"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "What evidence shows this fits real classrooms?",
+            "answer": "42 learners in two after-school groups used it for six weeks. It's early evidence, not proof."
+          },
+          {
+            "question": "Our schools already juggle several programs.",
+            "answer": "Teachers found the printable activity cards easy to reuse. What would make it lighter for yours?"
+          },
+          {
+            "question": "Does it need reliable internet?",
+            "answer": "No. It's an offline prototype, and teachers preferred the printable cards to the dashboard."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 3
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "conference-collaborator-5",
+      "brief": {
+        "id": "brief-conference-collaborator-5",
+        "person": {
+          "name": "Professor Faye Lennox",
+          "company": "Merehaven Marine Institute",
+          "role": "Executive Director",
+          "headline": "Directs Merehaven Marine Institute; 25 years in coastal ecology"
+        },
+        "goal": "Professor Faye Lennox to connect me with the fisheries economist on her estuary project",
+        "hooks": [
+          {
+            "text": "Chairing a session on shared evidence in marine conservation (Nov 14).",
+            "source": "Conference program, Nov 14"
+          },
+          {
+            "text": "Announced a three-year estuary study pairing habitat monitoring with fishing knowledge.",
+            "source": "Institute news, Oct 18"
+          },
+          {
+            "text": "Said proposals last longer when they account for how people use the coast.",
+            "source": "Interview, Jun 9"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your 30 months of eelgrass data plus 37 fisher interviews mirror her new study.",
+          "Your finding that access routes matter echoes her point about how people use the coast.",
+          "You have not modeled economic effects, so her project's fisheries economist fills that gap."
+        ],
+        "opener": "Faye, your new estuary study pairs habitat monitoring with fishing knowledge. We've been doing that at 11 sites in Inverness.",
+        "ask": "Could you introduce me to the fisheries economist on your estuary project?",
+        "avoid": [],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Professor Faye Lennox - LinkedIn profile",
+            "url": "https://research.example/conference-collaborator-5/1"
+          },
+          {
+            "title": "Professor Faye Lennox - Institute news, Oct 18",
+            "url": "https://research.example/conference-collaborator-5/2"
+          },
+          {
+            "title": "Professor Faye Lennox - Interview, Jun 9",
+            "url": "https://research.example/conference-collaborator-5/3"
+          },
+          {
+            "title": "Professor Faye Lennox - Conference program, Nov 14",
+            "url": "https://research.example/conference-collaborator-5/4"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Why should I hand you my economist's time?",
+            "answer": "We have 30 months of eelgrass data from 11 sites, but no economic modelling yet."
+          },
+          {
+            "question": "Have you published on this work?",
+            "answer": "Not yet. There's no peer-reviewed paper on the current project."
+          },
+          {
+            "question": "Could your team run a big collaboration?",
+            "answer": "I've never run a large research consortium. I've managed contractors and grants."
+          },
+          {
+            "question": "What does your data actually show?",
+            "answer": "Our data suggest access routes matter as much as habitat area, from interviews with 37 fishers."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "founder-recruiting-1",
+      "brief": {
+        "id": "brief-founder-recruiting-1",
+        "person": {
+          "name": "Aroha Te Rangi",
+          "company": "Kauri Aero Services",
+          "role": "Principal Software Architect",
+          "headline": "Principal software architect at Kauri Aero Services"
+        },
+        "goal": "get Aroha to take a first meeting about becoming our founding senior engineer",
+        "hooks": [
+          {
+            "text": "Her 2026 bio says she has 22 years building aviation and transport software.",
+            "source": "Conference bio, Oct 2"
+          },
+          {
+            "text": "Said she is energized by removing repeated admin steps for frontline staff.",
+            "source": "Interview, Jul 28"
+          },
+          {
+            "text": "Led move to regional service releases for operators with spotty connectivity.",
+            "source": "Kauri engineering note, Feb 19"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "You need dependable use away from office networks; she led intermittent-connectivity releases.",
+          "Your trial cut missed document checks 22 percent, the admin work she likes removing.",
+          "You track about 1,200 tasks monthly at four operators; she architects maintenance systems."
+        ],
+        "opener": "Aroha, your move to regional releases for operators with intermittent connectivity is exactly the problem I'm facing.",
+        "ask": "Would you take a first meeting about becoming our founding senior engineer?",
+        "avoid": [],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Aroha Te Rangi - LinkedIn profile",
+            "url": "https://research.example/founder-recruiting-1/1"
+          },
+          {
+            "title": "Aroha Te Rangi - Kauri engineering note, Feb 19",
+            "url": "https://research.example/founder-recruiting-1/2"
+          },
+          {
+            "title": "Aroha Te Rangi - Interview, Jul 28",
+            "url": "https://research.example/founder-recruiting-1/3"
+          },
+          {
+            "title": "Aroha Te Rangi - Conference bio, Oct 2",
+            "url": "https://research.example/founder-recruiting-1/4"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Who's run engineering there so far?",
+            "answer": "Nobody full-time. I've hired contractors, but I haven't built an engineering organization."
+          },
+          {
+            "question": "Does it work offline in hangars yet?",
+            "answer": "Not yet. It's browser-based, and making it dependable away from office networks is the job."
+          },
+          {
+            "question": "Why leave a principal role for this?",
+            "answer": "It's in use at four operators, tracking about 1,200 maintenance tasks a month. Want to see it?"
+          },
+          {
+            "question": "Is there real evidence it helps mechanics?",
+            "answer": "A trial cut missed document checks by 22 percent. I built the checklist library with two mechanics."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "founder-recruiting-2",
+      "brief": {
+        "id": "brief-founder-recruiting-2",
+        "person": {
+          "name": "Mira Solano",
+          "company": "Calder Medical Instruments",
+          "role": "Senior Firmware Engineer",
+          "headline": "Senior firmware engineer on connected respiratory devices at Calder"
+        },
+        "goal": "get Mira to agree to a second conversation about leading our embedded engineering work",
+        "hooks": [
+          {
+            "text": "Mentors junior engineers; nine years in regulated product development.",
+            "source": "Women in MedTech profile, Aug 11"
+          },
+          {
+            "text": "Helped build a firmware update process that survives interrupted installs.",
+            "source": "Calder product note, Jul 9"
+          },
+          {
+            "text": "Presented verification planning lessons for low-power medical devices.",
+            "source": "Conference session, Mar 21"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "You coordinated verification with an outside lab; she presented on verification planning.",
+          "You need someone to own the embedded platform; she builds connected device firmware.",
+          "You want to be audit-ready; she has nine years in regulated product development."
+        ],
+        "opener": "Hi Mira, I'm Owen. Your update process that keeps configuration through interrupted installs caught my attention. How did you test it?",
+        "ask": "Would you be open to a second conversation about leading embedded engineering for our infusion monitor?",
+        "avoid": ["Don't overstate traction; the pilot has 18 devices and no revenue yet."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Mira Solano - LinkedIn profile",
+            "url": "https://research.example/founder-recruiting-2/1"
+          },
+          {
+            "title": "Mira Solano - Calder product note, Jul 9",
+            "url": "https://research.example/founder-recruiting-2/2"
+          },
+          {
+            "title": "Mira Solano - Conference session, Mar 21",
+            "url": "https://research.example/founder-recruiting-2/3"
+          },
+          {
+            "title": "Mira Solano - Women in MedTech profile, Aug 11",
+            "url": "https://research.example/founder-recruiting-2/4"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Do you have revenue, or just a pilot?",
+            "answer": "No commercial revenue yet. We have 18 devices in use in a pilot with two health networks."
+          },
+          {
+            "question": "Are you audit-ready today?",
+            "answer": "Not yet, and that's why I'm here. I led our design history file, but we need an owner."
+          },
+          {
+            "question": "Have you run a big software team?",
+            "answer": "No, I haven't personally managed a large software organization. My teams shipped three products."
+          },
+          {
+            "question": "How solid is the occlusion detection?",
+            "answer": "It caught 96 percent of simulated occlusion events in a 600-hour bench test."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "founder-recruiting-4",
+      "brief": {
+        "id": "brief-founder-recruiting-4",
+        "person": {
+          "name": "Elias Venn",
+          "company": "QuarryPeak Cloud",
+          "role": "Staff Site Reliability Engineer",
+          "headline": "Staff site reliability engineer at QuarryPeak Cloud"
+        },
+        "goal": "get Elias to consider joining us as our first senior infrastructure engineer",
+        "hooks": [
+          {
+            "text": "On a podcast: on-call shouldn't treat every incident as personal failure.",
+            "source": "Podcast, Oct 6"
+          },
+          {
+            "text": "His gradual rollout system cut failed regional deploys by 31 percent.",
+            "source": "QuarryPeak engineering blog, Sep 18"
+          },
+          {
+            "text": "Has spoken on practical service-level objectives for small teams.",
+            "source": "Conference bio, May 12"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "You write blameless postmortems; he says incidents aren't personal failures.",
+          "Your event replay service cut median recovery from 38 to 11 minutes.",
+          "You are six people; he speaks on SLOs for small teams."
+        ],
+        "opener": "Elias, your point that on-call shouldn't treat every incident as a personal failure is how we run postmortems too.",
+        "ask": "Would you consider joining us as our first senior infrastructure engineer to shape reliability practices?",
+        "avoid": [],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Elias Venn - LinkedIn profile",
+            "url": "https://research.example/founder-recruiting-4/1"
+          },
+          {
+            "title": "Elias Venn - QuarryPeak engineering blog, Sep 18",
+            "url": "https://research.example/founder-recruiting-4/2"
+          },
+          {
+            "title": "Elias Venn - Podcast, Oct 6",
+            "url": "https://research.example/founder-recruiting-4/3"
+          },
+          {
+            "title": "Elias Venn - Conference bio, May 12",
+            "url": "https://research.example/founder-recruiting-4/4"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Why leave a staff role for six people?",
+            "answer": "Here you'd shape our reliability practices from the start, not just close tickets."
+          },
+          {
+            "question": "Is the company stable enough to bet on?",
+            "answer": "We have $310,000 in annual recurring revenue and 42 paying teams on event replay."
+          },
+          {
+            "question": "Have you managed a bigger team?",
+            "answer": "No, never more than three. I have led architecture reviews, though."
+          },
+          {
+            "question": "How do you handle incidents today?",
+            "answer": "I still review every production incident, and I write postmortems without blame."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "founder-recruiting-5",
+      "brief": {
+        "id": "brief-founder-recruiting-5",
+        "person": {
+          "name": "Johan Ervik",
+          "company": "Nordic Pulp Dynamics",
+          "role": "Senior Process Control Engineer",
+          "headline": "Senior process control engineer at Nordic Pulp Dynamics"
+        },
+        "goal": "get Johan to join us as the senior engineer who turns mill pilots into a repeatable platform",
+        "hooks": [
+          {
+            "text": "Said operators need tools that fit existing routines, not another dashboard",
+            "source": "Mill operations panel, Sep 30"
+          },
+          {
+            "text": "Has 17 years in pulp and paper, including years supporting night shifts",
+            "source": "Trade journal interview, Jun 4"
+          },
+          {
+            "text": "Led a project cutting grade-change downtime at a Finnish mill by 12 percent",
+            "source": "Company blog, Apr 16"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your sensor cut manual sampling from six to two checks per shift, fitting his no-dashboard...",
+          "You did two years of rotating shift support; he spent years supporting night shifts.",
+          "You have three paid pilots and need someone to make them one maintainable product."
+        ],
+        "opener": "Johan, you said operators need tools that fit existing routines, not another dashboard. Our moisture sensor tries to do exactly that.",
+        "ask": "Would you lead our data platform and turn our three mill pilots into one repeatable product?",
+        "avoid": ["Don't pitch the platform as another dashboard for operators."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Johan Ervik - LinkedIn profile",
+            "url": "https://research.example/founder-recruiting-5/1"
+          },
+          {
+            "title": "Johan Ervik - Company blog, Apr 16",
+            "url": "https://research.example/founder-recruiting-5/2"
+          },
+          {
+            "title": "Johan Ervik - Mill operations panel, Sep 30",
+            "url": "https://research.example/founder-recruiting-5/3"
+          },
+          {
+            "title": "Johan Ervik - Trade journal interview, Jun 4",
+            "url": "https://research.example/founder-recruiting-5/4"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Why leave a stable mill job for a startup?",
+            "answer": "Fair question. We have three paid pilot sites and about EUR 74,000 in booked pilot revenue."
+          },
+          {
+            "question": "Is this just another dashboard for operators?",
+            "answer": "Our moisture sensor cut manual sampling from six checks per shift to two at one mill."
+          },
+          {
+            "question": "Who would I learn from? You haven't led big teams.",
+            "answer": "True, I've only led two contractors. You'd lead the data platform, and I'd learn from you."
+          },
+          {
+            "question": "Does the sensor hold up on a real mill floor?",
+            "answer": "It ran for 14 months at one mill. I wrote the calibration service and designed the enclosure."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "partnership-ask-1",
+      "brief": {
+        "id": "brief-partnership-ask-1",
+        "person": {
+          "name": "Minaud Verbeek",
+          "company": "Veldhaven Foods",
+          "role": "Partnerships Associate",
+          "headline": "Partnerships Associate, fresh produce division, Veldhaven Foods"
+        },
+        "goal": "get Minaud to let us test our temperature tags on a shipment your team already runs",
+        "hooks": [
+          {
+            "text": "Coordinated a crate traceability pilot with regional berry growers (Sep)",
+            "source": "Company blog, Sep 12"
+          },
+          {
+            "text": "Said small suppliers should bring a specific shipment and a named contact (Jun)",
+            "source": "AgriChain panel, Jun 23"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your tags ran on 42 shipments from six farms; he pilots with regional growers.",
+          "Name one shipment and one ops contact, as he asked at AgriChain.",
+          "You run trials without changing packing routines, easing a pilot like his berry one."
+        ],
+        "opener": "Hi Minaud, I'm Dario. I saw your berry grower traceability pilot. We track temperature on shipments like those.",
+        "ask": "Could we test our clip-on temperature tags on one shipment your team already runs, with a named contact?",
+        "avoid": ["Don't keep the ask vague; he wants a specific shipment and contact."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Minaud Verbeek - LinkedIn profile",
+            "url": "https://research.example/partnership-ask-1/1"
+          },
+          {
+            "title": "Minaud Verbeek - Company blog, Sep 12",
+            "url": "https://research.example/partnership-ask-1/2"
+          },
+          {
+            "title": "Minaud Verbeek - AgriChain panel, Jun 23",
+            "url": "https://research.example/partnership-ask-1/3"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Have you worked with a national distributor?",
+            "answer": "Not yet. We've tested on 42 refrigerated shipments from six farms."
+          },
+          {
+            "question": "Does it plug into our dispatch software?",
+            "answer": "No full fleet integration yet. Which shipment and contact would you suggest for a test?"
+          },
+          {
+            "question": "Will this disrupt our packing routine?",
+            "answer": "No. I can run a trial without asking a grower to change their packing routine."
+          },
+          {
+            "question": "What did the tags actually achieve?",
+            "answer": "Last season, alerts helped two growers reroute loads before produce warmed past their range."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "partnership-ask-2",
+      "brief": {
+        "id": "brief-partnership-ask-2",
+        "person": {
+          "name": "Kellan Voss",
+          "company": "Alderline Retail Group",
+          "role": "Director of Store Innovation",
+          "headline": "Director of Store Innovation at Alderline Retail Group, 140 locations"
+        },
+        "goal": "get Kellan's team to approve a 12-store, eight-week pilot starting in February",
+        "hooks": [
+          {
+            "text": "Wrote that Alderline prefers tests store teams run without a new daily task.",
+            "source": "Company blog, Oct 7"
+          },
+          {
+            "text": "Said a useful pilot needs a clear measure and a decision point.",
+            "source": "Retail Forum interview, Aug 19"
+          },
+          {
+            "text": "Leads pilots in checkout flow, loyalty, and shelf availability.",
+            "source": "LinkedIn profile"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your 18-store test lifted repeat visits 8 percent; that's the clear measure he wants.",
+          "Your sales-plus-loyalty dashboard fits his loyalty pilot work.",
+          "You turn messy store data into weekly reports, so stores get no new daily task."
+        ],
+        "opener": "Kellan, your point that a pilot needs a clear measure and a decision point stuck with our team. We built ours that way.",
+        "ask": "Would your team approve a 12-store, eight-week pilot starting in February, with repeat visits as the measure?",
+        "avoid": ["Don't pitch a pilot that adds daily tasks for store staff."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Kellan Voss - LinkedIn profile",
+            "url": "https://research.example/partnership-ask-2/1"
+          },
+          {
+            "title": "Kellan Voss - Company blog, Oct 7",
+            "url": "https://research.example/partnership-ask-2/2"
+          },
+          {
+            "title": "Kellan Voss - Retail Forum interview, Aug 19",
+            "url": "https://research.example/partnership-ask-2/3"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Have you integrated with a POS like ours?",
+            "answer": "No, we haven't integrated with a national retailer's point-of-sale systems yet."
+          },
+          {
+            "question": "Will this add daily work for store teams?",
+            "answer": "What daily tasks would your store teams need to avoid? I'd design the pilot around that."
+          },
+          {
+            "question": "What's the measure and the decision point?",
+            "answer": "Repeat visits. In our six-week test, shops saw repeat visits rise 8 percent on average."
+          },
+          {
+            "question": "You've only worked with small shops, right?",
+            "answer": "Yes, 18 neighborhood stores. I also spent seven years as an operations analyst at a grocery chain."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "partnership-ask-4",
+      "brief": {
+        "id": "brief-partnership-ask-4",
+        "person": {
+          "name": "Halden Voss",
+          "company": "Crownwell Linen Services",
+          "role": "Regional Operations Manager",
+          "headline": "Regional Operations Manager overseeing five laundry depots at Crownwell"
+        },
+        "goal": "Crownwell to host a small walkthrough so we can see whether our linen reuse process fits one of your depots",
+        "hooks": [
+          {
+            "text": "Crownwell blog: depots handle hotel, hospitality, and workplace textiles on daily schedules.",
+            "source": "Company blog, Oct 8"
+          },
+          {
+            "text": "Said cutting avoidable transport between depots is a focus, protecting on-time deliveries.",
+            "source": "Interview, Sep 17"
+          },
+          {
+            "text": "Crownwell trains depot staff in sorting, equipment safety, and textile handling.",
+            "source": "Company blog, Jul 21"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your Larkfen Hotel tracking of 620 sheets fits his depots' hotel linen work.",
+          "Your condition-tagging checklist could plug into Crownwell's depot sorting training.",
+          "Your on-site linen flow mapping suits a single-depot walkthrough without disrupting deliveries."
+        ],
+        "opener": "Hi Halden, I saw you're focused on cutting avoidable transport between depots while keeping deliveries on time.",
+        "ask": "Could you host a small walkthrough at one depot so we can see if our linen reuse process fits?",
+        "avoid": ["Don't propose anything that could slow on-time customer deliveries."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Halden Voss - LinkedIn profile",
+            "url": "https://research.example/partnership-ask-4/1"
+          },
+          {
+            "title": "Halden Voss - Company blog, Oct 8",
+            "url": "https://research.example/partnership-ask-4/2"
+          },
+          {
+            "title": "Halden Voss - Interview, Sep 17",
+            "url": "https://research.example/partnership-ask-4/3"
+          },
+          {
+            "title": "Halden Voss - Company blog, Jul 21",
+            "url": "https://research.example/partnership-ask-4/4"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Will this slow our depot or delay deliveries?",
+            "answer": "It's a walkthrough first, so we can see where sorting fits before anything changes."
+          },
+          {
+            "question": "Has anyone actually paid you for this yet?",
+            "answer": "No, not yet. I don't have recurring revenue, and that's why I'm testing fit with depots now."
+          },
+          {
+            "question": "What results have you actually shown?",
+            "answer": "At Larkfen Hotel I tracked 620 retired sheets over six weeks. 140 became cleaning cloths."
+          },
+          {
+            "question": "Can you handle a depot at our scale?",
+            "answer": "My current test is one laundry doing about 900 kilograms a week. I haven't run a large team."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "partnership-ask-5",
+      "brief": {
+        "id": "brief-partnership-ask-5",
+        "person": {
+          "name": "Ravinder Ko",
+          "company": "Meridian Shield Assurance",
+          "role": "Vice President, SME Partnerships",
+          "headline": "VP, SME Partnerships at Meridian Shield Assurance, Southeast Asia"
+        },
+        "goal": "Meridian Shield to consider a referral partnership for small exporters who need better-prepared applications",
+        "hooks": [
+          {
+            "text": "Meridian Shield launched a program simplifying application steps for small exporters.",
+            "source": "Company newsroom, Oct 18"
+          },
+          {
+            "text": "On a podcast he said partnerships must improve application quality, not add cleanup.",
+            "source": "Asia Risk podcast, Sep 5"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "You helped 23 small exporters build document packs; he wants better applications.",
+          "Seven firms cut document gathering by a day; fits his simpler exporter application program.",
+          "You work with brokers without replacing their judgment; he came from underwriting and brokers."
+        ],
+        "opener": "Ravinder, I saw Meridian Shield's new program to simplify applications for small exporters. We prepare exporters' document packs for exactly those reviews.",
+        "ask": "Would you consider a referral partnership where we send Meridian Shield better-prepared small exporter applications?",
+        "avoid": ["Don't pitch a separate channel; he wants no extra underwriter cleanup."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Ravinder Ko - LinkedIn profile",
+            "url": "https://research.example/partnership-ask-5/1"
+          },
+          {
+            "title": "Ravinder Ko - Company newsroom, Oct 18",
+            "url": "https://research.example/partnership-ask-5/2"
+          },
+          {
+            "title": "Ravinder Ko - Asia Risk podcast, Sep 5",
+            "url": "https://research.example/partnership-ask-5/3"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Will underwriters have to clean up your files?",
+            "answer": "Our goal is better applications, not a new channel. We work with brokers, not around them."
+          },
+          {
+            "question": "Have you worked with a large insurer before?",
+            "answer": "No, we have no revenue from a large insurer yet. We've helped 23 small exporters build document packs."
+          },
+          {
+            "question": "Doesn't your process still rely on manual checks?",
+            "answer": "Yes, it still depends on manual checks. Ten firms completed a second review using the same process."
+          },
+          {
+            "question": "What evidence shows your packs actually help?",
+            "answer": "Seven firms cut at least a day from gathering documents. Which quality signals matter most to you?"
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "hard-feedback-1",
+      "brief": {
+        "id": "brief-hard-feedback-1",
+        "person": {
+          "name": "Kofi Mensah",
+          "company": "Kestrel Pantry Works",
+          "role": "Senior Shift Supervisor",
+          "headline": "Senior shift supervisor at Kestrel Pantry Works in Tema, 19 years in food..."
+        },
+        "goal": "Kofi to let me lead a short handoff-card trial on Line 1",
+        "hooks": [
+          {
+            "text": "Contributed to the revised lockout and changeover checklist, tested across three shifts",
+            "source": "Safety bulletin, Oct 2"
+          },
+          {
+            "text": "Led a packaging-line changeover that cut downtime by 11 minutes per shift",
+            "source": "Company blog, Aug 12"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your Line 2 handoff card cut incomplete entries from 14 to 6 weekly; he tests checklists too.",
+          "His checklist was tested across three shifts; you found missed entries cluster at shift change.",
+          "You have only tested the card on Line 2, so Line 1 is the natural next trial."
+        ],
+        "opener": "Kofi, I saw you helped revise the changeover checklist and tested it across three shifts. How did that testing go?",
+        "ask": "Would you let me lead a short handoff-card trial on Line 1?",
+        "avoid": [],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Kofi Mensah - LinkedIn profile",
+            "url": "https://research.example/hard-feedback-1/1"
+          },
+          {
+            "title": "Kofi Mensah - Company blog, Aug 12",
+            "url": "https://research.example/hard-feedback-1/2"
+          },
+          {
+            "title": "Kofi Mensah - Safety bulletin, Oct 2",
+            "url": "https://research.example/hard-feedback-1/3"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Will this slow my shift change down?",
+            "answer": "It's a one-page card. On Line 2, incomplete entries dropped from 14 to 6 a week."
+          },
+          {
+            "question": "It worked on Line 2. Why would Line 1 match?",
+            "answer": "I don't know yet, I haven't tested it there. That's what a short trial would show."
+          },
+          {
+            "question": "Have you ever run a trial across a team?",
+            "answer": "No, I haven't managed a formal team. I've led shift huddles and trained operators."
+          },
+          {
+            "question": "How do you know shift change is the problem?",
+            "answer": "I compared 480 seal checks on two lines. Most missed entries clustered at shift change."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "hard-feedback-2",
+      "brief": {
+        "id": "brief-hard-feedback-2",
+        "person": {
+          "name": "Ren Ishikawa",
+          "company": "Northbank City Transit",
+          "role": "Director of Network Planning",
+          "headline": "Director of network planning at Northbank City Transit, Osaka"
+        },
+        "goal": "Ren to stop presenting the East Market forecast as settled until we update the counts",
+        "hooks": [
+          {
+            "text": "Nov 5 agenda notes East Market counts predate the Kiyomizu Clinic opening.",
+            "source": "Planning memo, Nov 5"
+          },
+          {
+            "text": "Said proposals should make tradeoffs visible and bring a clear recommendation.",
+            "source": "Interview, Oct 11"
+          },
+          {
+            "text": "Sponsored the East Market proposal, up for committee review in December.",
+            "source": "Transit authority release, Aug 28"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your East Market forecast uses pre-clinic counts; his agenda says the same.",
+          "He wants tradeoffs visible; flagging stale counts does exactly that.",
+          "Your Route 18 revision used six months of boarding counts; offer that rigor here."
+        ],
+        "opener": "Ren, about the East Market proposal going to committee in December, I want to flag something in my forecast.",
+        "ask": "Can we present the East Market forecast as provisional until we update counts after the clinic opening?",
+        "avoid": [
+          "Don't make it sound like you're against his proposal. The issue is the count..."
+        ],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Ren Ishikawa - LinkedIn profile",
+            "url": "https://research.example/hard-feedback-2/1"
+          },
+          {
+            "title": "Ren Ishikawa - Transit authority release, Aug 28",
+            "url": "https://research.example/hard-feedback-2/2"
+          },
+          {
+            "title": "Ren Ishikawa - Interview, Oct 11",
+            "url": "https://research.example/hard-feedback-2/3"
+          },
+          {
+            "title": "Ren Ishikawa - Planning memo, Nov 5",
+            "url": "https://research.example/hard-feedback-2/4"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Committee is in December. Why delay now?",
+            "answer": "The counts predate the clinic opening. Calling it settled risks a plan that fails riders."
+          },
+          {
+            "question": "Do you have numbers showing the clinic matters?",
+            "answer": "No, not yet. That's exactly why I'd present it as provisional until we recount."
+          },
+          {
+            "question": "Won't hedging weaken our recommendation?",
+            "answer": "We can still recommend clearly and show the count gap as a visible tradeoff."
+          },
+          {
+            "question": "Why trust your read on this forecast?",
+            "answer": "I revised Route 18 from six months of counts. Missed connections fell 12% in eight weeks."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "hard-feedback-4",
+      "brief": {
+        "id": "brief-hard-feedback-4",
+        "person": {
+          "name": "Elzbieta Krawiec",
+          "company": "Lethbridge Museum of Craft",
+          "role": "Head of Interpretation",
+          "headline": "Head of Interpretation at Lethbridge Museum of Craft in Krakow"
+        },
+        "goal": "Elzbieta to tell me directly what needs to change in my gallery labels",
+        "hooks": [
+          {
+            "text": "Moderated an Oct 21 discussion on whose voices are in craft collections.",
+            "source": "Public program, Oct 21"
+          },
+          {
+            "text": "Sep 9 essay: labels need a clear entry point without flattening uncertainty.",
+            "source": "Museum journal, Sep 9"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your 9 corrected ceramics dates fit her point about not flattening uncertainty.",
+          "You drafted 16 ceramics labels; 12 were used after edits for length.",
+          "She lists staff development as her work; ask her to critique your labels."
+        ],
+        "opener": "Elzbieta, your essay on labels keeping uncertainty without losing visitors stuck with me as I drafted ceramics labels.",
+        "ask": "Could you tell me directly what needs to change in my gallery labels?",
+        "avoid": [],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Elzbieta Krawiec - LinkedIn profile",
+            "url": "https://research.example/hard-feedback-4/1"
+          },
+          {
+            "title": "Elzbieta Krawiec - Museum journal, Sep 9",
+            "url": "https://research.example/hard-feedback-4/2"
+          },
+          {
+            "title": "Elzbieta Krawiec - Public program, Oct 21",
+            "url": "https://research.example/hard-feedback-4/3"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Why did only 12 of your 16 drafts get used?",
+            "answer": "The team edited them for length. I'd like to know what else fell short."
+          },
+          {
+            "question": "Do your labels flatten uncertainty in the history?",
+            "answer": "They might. I found 9 mismatched dates in the ceramics records. How should labels show that?"
+          },
+          {
+            "question": "Have you done visitor research or published?",
+            "answer": "No, I haven't published scholarly research. I've presented to school groups. What should I read?"
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 3,
+        "supported": 3
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "hard-feedback-5",
+      "brief": {
+        "id": "brief-hard-feedback-5",
+        "person": {
+          "name": "Henrik Madsen",
+          "company": "Greyhaven Mutual Assurance",
+          "role": "Chief Operations Officer",
+          "headline": "COO at Greyhaven Mutual Assurance, 25+ years in insurance operations"
+        },
+        "goal": "Henrik to give my team a seat in the renewal workflow review",
+        "hooks": [
+          {
+            "text": "Said platform renewals should be judged on removing friction for customers and staff.",
+            "source": "Industry interview, Sep 22"
+          },
+          {
+            "text": "Policyholder letter stressed faster, clearer claims handling and prudent operating costs.",
+            "source": "Annual report, May 14"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your 22 of 160 delayed claims finding shows the frontline friction he wants removed.",
+          "Your intake checklist cut repeat document requests 17%, matching his faster claims goal.",
+          "You map claims workflows and spot failed handoffs, useful for judging the renewal."
+        ],
+        "opener": "Henrik, you said renewals should remove friction for frontline staff. I found 22 of 160 delayed property claims stuck on one missing document.",
+        "ask": "Could my team have a seat in the claims platform renewal workflow review?",
+        "avoid": [
+          "Don't pitch pricing or vendor terms; your profile says you haven't done either."
+        ],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Henrik Madsen - LinkedIn profile",
+            "url": "https://research.example/hard-feedback-5/1"
+          },
+          {
+            "title": "Henrik Madsen - Annual report, May 14",
+            "url": "https://research.example/hard-feedback-5/2"
+          },
+          {
+            "title": "Henrik Madsen - Industry interview, Sep 22",
+            "url": "https://research.example/hard-feedback-5/3"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Have you ever run a platform renewal?",
+            "answer": "No, I haven't. I'm helping operations prepare for this one, and I map claims workflows."
+          },
+          {
+            "question": "Did your checklist actually change anything?",
+            "answer": "Yes. In a six-week pilot, repeat requests for that contractor document fell by 17%."
+          },
+          {
+            "question": "Will this add cost or slow the review down?",
+            "answer": "I haven't owned a budget. What would make our input worth the time to you?"
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 3,
+        "supported": 3
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "mentor-ask-1",
+      "brief": {
+        "id": "brief-mentor-ask-1",
+        "person": {
+          "name": "Ansel Venn",
+          "company": "Cloudbreak Aeronautics",
+          "role": "Regional Maintenance Director",
+          "headline": "Regional maintenance director at Cloudbreak Aeronautics, 27 years in the field"
+        },
+        "goal": "ask you to mentor me as I prepare for my first maintenance program manager role",
+        "hooks": [
+          {
+            "text": "Nov 10 panel: spoke on developing technical staff into capable supervisors.",
+            "source": "Industry panel, Nov 10"
+          },
+          {
+            "text": "Oct 2 interview: new managers must explain safety decisions in plain language.",
+            "source": "Interview, Oct 2"
+          },
+          {
+            "text": "Led a reliability initiative with a shared weekly engineering, line, supply review.",
+            "source": "Company newsroom, Aug 28"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "You planner-turned-manager hopeful fit his push to grow technical staff into supervisors.",
+          "Your 22-aircraft interval revision, 11% fewer repeat inspections, shows recorded reasoning.",
+          "You coordinate technicians, parts, and operations, like his shared weekly review."
+        ],
+        "opener": "Ansel, your panel point on developing technical staff into supervisors hit home. I'm a planning engineer aiming for that step.",
+        "ask": "Would you mentor me as I prepare for my first maintenance program manager role?",
+        "avoid": [],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Ansel Venn - LinkedIn profile",
+            "url": "https://research.example/mentor-ask-1/1"
+          },
+          {
+            "title": "Ansel Venn - Company newsroom, Aug 28",
+            "url": "https://research.example/mentor-ask-1/2"
+          },
+          {
+            "title": "Ansel Venn - Interview, Oct 2",
+            "url": "https://research.example/mentor-ask-1/3"
+          },
+          {
+            "title": "Ansel Venn - Industry panel, Nov 10",
+            "url": "https://research.example/mentor-ask-1/4"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Have you ever managed a team or department?",
+            "answer": "No, I haven't managed a department. I coordinate plans across technicians, parts, and operations."
+          },
+          {
+            "question": "Ever presented a case to a regulator?",
+            "answer": "Not yet, and that's a gap. I'm comfortable presenting risks to senior staff."
+          },
+          {
+            "question": "How do you weigh safety against cost?",
+            "answer": "On 22 aircraft, we cut repeat inspections by 11% and kept every required safety check."
+          },
+          {
+            "question": "Can you explain safety calls plainly?",
+            "answer": "I translate engineering findings into maintenance plans and keep careful records of them."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "mentor-ask-2",
+      "brief": {
+        "id": "brief-mentor-ask-2",
+        "person": {
+          "name": "Tane Mercer",
+          "company": "Southern Arc Renewables",
+          "role": "Chief Development Officer",
+          "headline": "Chief development officer at Southern Arc Renewables"
+        },
+        "goal": "ask you to mentor me as I work toward leading a renewable project development team",
+        "hooks": [
+          {
+            "text": "Oct panel: called permitting and grid access persistent schedule risks for storage",
+            "source": "Industry forum, Oct 30"
+          },
+          {
+            "text": "Sep interview: development links local trust, technical feasibility, commercial discipline",
+            "source": "Interview, Sep 26"
+          },
+          {
+            "text": "July blog: stressed early community talks before formal wind applications",
+            "source": "Company blog, Jul 19"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your 41 of 46 issues resolved before construction fits his early-consultation focus.",
+          "Your battery site consultation speaks to his storage permitting schedule risk point.",
+          "You lack PPA and finance-model experience; his commercial discipline is your gap."
+        ],
+        "opener": "Tane, your forum point on permitting as storage schedule risk hit home. I'm coordinating early consultation for a battery site.",
+        "ask": "Would you mentor me as I work toward leading a renewable project development team?",
+        "avoid": [],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Tane Mercer - LinkedIn profile",
+            "url": "https://research.example/mentor-ask-2/1"
+          },
+          {
+            "title": "Tane Mercer - Company blog, Jul 19",
+            "url": "https://research.example/mentor-ask-2/2"
+          },
+          {
+            "title": "Tane Mercer - Interview, Sep 26",
+            "url": "https://research.example/mentor-ask-2/3"
+          },
+          {
+            "title": "Tane Mercer - Industry forum, Oct 30",
+            "url": "https://research.example/mentor-ask-2/4"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Have you ever owned a utility-scale project?",
+            "answer": "No, I haven't. My largest was coordinating approvals for a 3.2-megawatt community solar installation."
+          },
+          {
+            "question": "What about PPAs or project finance?",
+            "answer": "I haven't negotiated a power purchase agreement or managed a finance model. That's my gap."
+          },
+          {
+            "question": "How do you handle community opposition?",
+            "answer": "I kept a public issue log of 46 questions. 41 were resolved before construction began."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 3,
+        "supported": 3
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "mentor-ask-4",
+      "brief": {
+        "id": "brief-mentor-ask-4",
+        "person": {
+          "name": "Meryl Quince",
+          "company": "Tandem Harbor Software",
+          "role": "Principal Product Manager",
+          "headline": "Principal product manager at Tandem Harbor Software, formerly in customer..."
+        },
+        "goal": "ask you to mentor me as I prepare to apply for product manager roles",
+        "hooks": [
+          {
+            "text": "On a Nov 4 podcast: moved from ops to product by bringing customer patterns to reviews",
+            "source": "Podcast, Nov 4"
+          },
+          {
+            "text": "Blogged Oct 22 on simplifying a workflow where staff re-entered info across three screens",
+            "source": "Company blog, Oct 22"
+          },
+          {
+            "text": "Said Aug 11 she values candidates who changed a decision using customer evidence",
+            "source": "Interview, Aug 11"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your seven years in customer operations mirror her own move from ops into product.",
+          "Your weekly customer-issue review pilot with three squads matches how she began in product.",
+          "Your escalation fix cut urgent tickets missing an owner from 31% to 9%."
+        ],
+        "opener": "Hi Meryl, I'm Sanjay. You described moving from operations into product gradually, and I'm in customer operations trying to make that same move.",
+        "ask": "Would you be open to mentoring me as I prepare to apply for product manager roles?",
+        "avoid": ["Don't claim PM experience; you haven't owned a roadmap or launched a feature."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Meryl Quince - LinkedIn profile",
+            "url": "https://research.example/mentor-ask-4/1"
+          },
+          {
+            "title": "Meryl Quince - Interview, Aug 11",
+            "url": "https://research.example/mentor-ask-4/2"
+          },
+          {
+            "title": "Meryl Quince - Company blog, Oct 22",
+            "url": "https://research.example/mentor-ask-4/3"
+          },
+          {
+            "title": "Meryl Quince - Podcast, Nov 4",
+            "url": "https://research.example/mentor-ask-4/4"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Have you changed a decision with customer evidence?",
+            "answer": "I ran a six-week pilot of a weekly customer-issue review with three product squads."
+          },
+          {
+            "question": "Have you ever launched a feature?",
+            "answer": "No, I haven't launched a customer-facing feature or owned a roadmap yet."
+          },
+          {
+            "question": "Why product, after seven years in operations?",
+            "answer": "I'm good at making operational problems visible. How did you make that shift yourself?"
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 3,
+        "supported": 3
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "mentor-ask-5",
+      "brief": {
+        "id": "brief-mentor-ask-5",
+        "person": {
+          "name": "Dario Wren",
+          "company": "Juniper Quay Lodging",
+          "role": "Chief Operating Officer",
+          "headline": "COO at Juniper Quay Lodging, hotel operations background in Portugal and Spain"
+        },
+        "goal": "ask you to mentor me as I prepare to take on regional hotel operations",
+        "hooks": [
+          {
+            "text": "Podcast, Nov 6: learned operations by listening to frontline teams in hard periods.",
+            "source": "Podcast, Nov 6"
+          },
+          {
+            "text": "Blog, Sep 30: retention effort paired supervisor training with predictable shifts.",
+            "source": "Company blog, Sep 30"
+          },
+          {
+            "text": "Interview, Jul 23: local managers need authority to solve problems without HQ.",
+            "source": "Interview, Jul 23"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your 15-minute shift handoff connects to his predictable shift planning work.",
+          "You started in housekeeping; he learned by listening to frontline teams.",
+          "You trained 12 new staff in summer; he pairs supervisor training with retention."
+        ],
+        "opener": "Dario, your point about learning operations by listening to frontline teams fits my path from housekeeping to guest experience.",
+        "ask": "Would you mentor me as I prepare to move into regional hotel operations?",
+        "avoid": [
+          "Don't overstate your scope; you haven't led multiple properties or a regional..."
+        ],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Dario Wren - LinkedIn profile",
+            "url": "https://research.example/mentor-ask-5/1"
+          },
+          {
+            "title": "Dario Wren - Interview, Jul 23",
+            "url": "https://research.example/mentor-ask-5/2"
+          },
+          {
+            "title": "Dario Wren - Company blog, Sep 30",
+            "url": "https://research.example/mentor-ask-5/3"
+          },
+          {
+            "title": "Dario Wren - Podcast, Nov 6",
+            "url": "https://research.example/mentor-ask-5/4"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Have you ever run more than one property?",
+            "answer": "No. I haven't led multiple properties or owned a regional P&L. That's the gap I want to close."
+          },
+          {
+            "question": "What have you actually changed at your hotel?",
+            "answer": "I introduced a same-day service recovery log and a 15-minute shift handoff."
+          },
+          {
+            "question": "Did it work? What were the results?",
+            "answer": "Repeat complaints about room readiness fell by 24% over five months."
+          },
+          {
+            "question": "How do you handle staffing in busy periods?",
+            "answer": "I trained 12 new staff during a busy summer season. I'm good at coaching front desk."
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    },
+    {
+      "scenarioId": "owner-session-1",
+      "brief": {
+        "id": "brief-owner-session-1",
+        "person": {
+          "name": "Marcus Hale",
+          "company": "Edgewire",
+          "role": "Founder and CEO",
+          "headline": "Founder and CEO of Edgewire, edge network for API traffic"
+        },
+        "goal": "a summer 2027 internship on his team",
+        "hooks": [
+          {
+            "text": "Posted that AI agents send 22 percent of Edgewire's API requests",
+            "source": "LinkedIn, Nov 19"
+          },
+          {
+            "text": "Rebuilding rate limiting because agent bursts look like attacks",
+            "source": "LinkedIn, Nov 19"
+          },
+          {
+            "text": "2027 internships: six interns, SF and Lisbon, traffic analysis and dev tooling",
+            "source": "Company blog, Nov 4"
+          },
+          {
+            "text": "On a podcast, said he wants engineers who understand both sides",
+            "source": "Podcast, Oct 30"
+          }
+        ],
+        "history": [],
+        "angle": [
+          "Your Tasklane runs about 15,000 agent steps a day, the bursty traffic he describes.",
+          "He wants engineers who know both sides; you build agents and eval harnesses.",
+          "Your Evalkit cut regression checks from 40 to 6 minutes; fits developer tooling."
+        ],
+        "opener": "Marcus, your post saying agents send 22 percent of your API requests caught my eye. I build agents that make those calls.",
+        "ask": "Could I apply for one of your six 2027 internships, working on agent traffic analysis?",
+        "avoid": ["Don't claim CDN or network experience; you've never worked below HTTP."],
+        "lessons": [],
+        "sources": [
+          {
+            "title": "Marcus Hale - LinkedIn profile",
+            "url": "https://research.example/owner-session-1/1"
+          },
+          {
+            "title": "Marcus Hale - LinkedIn, Nov 19",
+            "url": "https://research.example/owner-session-1/2"
+          },
+          {
+            "title": "Marcus Hale - Podcast, Oct 30",
+            "url": "https://research.example/owner-session-1/3"
+          },
+          {
+            "title": "Marcus Hale - Company blog, Nov 4",
+            "url": "https://research.example/owner-session-1/4"
+          }
+        ],
+        "coverage": "partial",
+        "createdAt": "2026-11-26T09:00:00.000Z",
+        "ifAsked": [
+          {
+            "question": "Have you ever worked on network infrastructure?",
+            "answer": "No. I've never run anything on a CDN or written network code below HTTP."
+          },
+          {
+            "question": "Do you know how agent traffic actually behaves?",
+            "answer": "Tasklane runs about 15,000 agent steps a day across its users. I've seen the agent side."
+          },
+          {
+            "question": "What have you shipped that worked in production?",
+            "answer": "At Quillstack I built a support agent that resolved 31 percent of tickets, over six weeks."
+          },
+          {
+            "question": "Why should we pick you over a networking student?",
+            "answer": "I know the agent side: tool calling and evaluation. Which side does your team lack most?"
+          }
+        ]
+      },
+      "answers": {
+        "written": 4,
+        "fit": 4,
+        "supported": 4
+      },
+      "attempts": 1
+    }
+  ]
+}

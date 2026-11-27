@@ -9,17 +9,34 @@ import {
 } from "node:fs";
 import { basename, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
+import type { Brief } from "@backchannel/shared";
 import { z } from "zod";
 import { REPO_ROOT } from "../config";
 import { createMicrosoftDecider } from "../ports/decider-microsoft";
 import { createKeptAliveFetch } from "../ports/fetch";
 import { createOpenAiCompatCue } from "../ports/llm-openai";
-import { HISTORY_FILE, loadGymEnv, RUNS_DIR, SCENARIOS_FILE } from "./env";
-import { applyOverrides, judgeConversation } from "./judge";
+import { briefChoice, CachedBriefsSchema } from "./briefs";
+import {
+  BRIEFS_FILE,
+  FROZEN_FILE,
+  HISTORY_FILE,
+  loadGymEnv,
+  RUNS_DIR,
+  SCENARIOS_FILE,
+} from "./env";
+import { applyOverrides, judgeConversation, judgeCues } from "./judge";
 import { MISS_TITLES, missesOf } from "./misses";
 import { type CallCounter, newCallCounter } from "./models";
 import { counterpartTurn, POLICIES, type Policy, wearerTurn } from "./people";
 import {
+  type FrozenConversation,
+  FrozenSetSchema,
+  replayJudgment,
+  runReplay,
+  splitIds,
+} from "./replay";
+import {
+  BRIEF_CHOICES,
   compareMarkdown,
   HISTORY_HEADER,
   historyLine,
@@ -32,6 +49,7 @@ import {
   DEGRADES,
   type DecisionRecord,
   type Degrade,
+  MODES,
   type RunDeps,
   runConversation,
 } from "./run";
@@ -41,7 +59,13 @@ import { DROP_REASONS } from "./tracking";
 
 const RunArgsSchema = z.object({
   set: z.enum(["dev", "test", "quick"]),
-  policies: z.array(z.enum(POLICIES)).min(1),
+  mode: z.enum(MODES),
+  briefs: z.enum(BRIEF_CHOICES),
+  splitTurns: z.boolean(),
+  // Replay only: how many times each frozen conversation plays in the run.
+  repeats: z.coerce.number().int().min(1).max(10),
+  // Empty in replay, which plays the frozen wearer.
+  policies: z.array(z.enum(POLICIES)),
   scenarios: z.array(z.string()),
   concurrency: z.coerce.number().int().min(1).max(32),
   label: z.string().regex(/^[A-Za-z0-9._-]+$/),
@@ -52,7 +76,23 @@ const RunArgsSchema = z.object({
 type RunArgs = z.infer<typeof RunArgsSchema>;
 
 const USAGE =
-  "usage: gym:run -- --set dev|test|quick --policies follows,ignores [--decider on|off] [--scenarios id,id] [--concurrency n] [--label text] [--record] [--degrade none|no_cues|late_3s|always_restate]";
+  "usage: gym:run -- --set dev|test|quick [--mode closed|replay] [--policies follows,ignores] [--briefs rules|real] [--split-turns] [--repeats n] [--decider on|off] [--scenarios id,id] [--concurrency n] [--label text] [--record] [--degrade none|no_cues|late_3s|always_restate]";
+
+// Closed loop coaches from the rules' brief unless told otherwise, as it always has. Replay
+// coaches from the real brief, the one the product would show.
+function modeProblems(argv: readonly string[], mode: string | undefined): string[] {
+  if (mode !== "replay") {
+    return ["--split-turns", "--repeats"].flatMap((name) =>
+      argv.includes(name) ? [`${name} needs --mode replay`] : [],
+    );
+  }
+  return [
+    ...(argv.includes("--policies")
+      ? ["--policies does not apply to replay, which plays the frozen wearer"]
+      : []),
+    ...(flag(argv, "--set") === "test" ? ["replay has frozen conversations for dev only"] : []),
+  ];
+}
 
 // With a decision model configured, a run must say whether it uses it, so no run scores the
 // decider by accident. Without one there is nothing to turn on.
@@ -86,9 +126,16 @@ function list(value: string | undefined): string[] {
 }
 
 export function parseRunArgs(argv: readonly string[], deciderConfigured: boolean): RunArgs {
+  const mode = flag(argv, "--mode") ?? "closed";
+  const problems = modeProblems(argv, mode);
+  if (problems.length > 0) throw new Error(`${USAGE}\n${problems.join("\n")}`);
   const parsed = RunArgsSchema.safeParse({
     set: flag(argv, "--set"),
-    policies: list(flag(argv, "--policies") ?? "follows,ignores"),
+    mode,
+    briefs: flag(argv, "--briefs") ?? (mode === "replay" ? "real" : "rules"),
+    splitTurns: argv.includes("--split-turns"),
+    repeats: flag(argv, "--repeats") ?? "1",
+    policies: mode === "replay" ? [] : list(flag(argv, "--policies") ?? "follows,ignores"),
     scenarios: list(flag(argv, "--scenarios")),
     concurrency: flag(argv, "--concurrency") ?? "6",
     label: flag(argv, "--label") ?? "run",
@@ -97,10 +144,24 @@ export function parseRunArgs(argv: readonly string[], deciderConfigured: boolean
     decider: deciderFlag(flag(argv, "--decider"), deciderConfigured),
   });
   if (!parsed.success) {
-    const problems = parsed.error.issues.map((issue) => `${issue.path.join(".")} ${issue.message}`);
-    throw new Error(`${USAGE}\n${problems.join("\n")}`);
+    const issues = parsed.error.issues.map((issue) => `${issue.path.join(".")} ${issue.message}`);
+    throw new Error(`${USAGE}\n${issues.join("\n")}`);
+  }
+  if (parsed.data.mode === "closed" && parsed.data.policies.length === 0) {
+    throw new Error(`${USAGE}\n--policies names no policy`);
   }
   return parsed.data;
+}
+
+export function loadFrozen(): Map<string, FrozenConversation> {
+  const set = FrozenSetSchema.parse(JSON.parse(readFileSync(FROZEN_FILE, "utf8")));
+  return new Map(set.conversations.map((conversation) => [conversation.scenarioId, conversation]));
+}
+
+export function loadBriefs(): Map<string, Brief> {
+  if (!existsSync(BRIEFS_FILE)) return new Map();
+  const cached = CachedBriefsSchema.parse(JSON.parse(readFileSync(BRIEFS_FILE, "utf8")));
+  return new Map(cached.briefs.map(({ scenarioId, brief }) => [scenarioId, brief]));
 }
 
 export function loadScenarios(): Scenario[] {
@@ -138,7 +199,10 @@ function stamp(date: Date): string {
 // before the decider was in the gym have no drops, decisions, no_cue records, or decider calls.
 const StoredRowSchema = z.looseObject({
   scenarioId: z.string(),
-  policy: z.enum(POLICIES),
+  mode: z.enum(MODES).default("closed"),
+  policy: z.enum([...POLICIES, "frozen"]),
+  split: z.boolean().default(false),
+  repeat: z.number().int().default(0),
   degrade: z.enum(DEGRADES),
   turns: z.array(z.looseObject({ index: z.number(), speaker: z.enum(["wearer", "counterpart"]) })),
   cues: z.array(
@@ -148,6 +212,7 @@ const StoredRowSchema = z.looseObject({
       coachTurn: z.number().nullable().default(null),
       askedAtMs: z.number().nullable().default(null),
       answeredAtMs: z.number().nullable().default(null),
+      prepared: z.boolean().default(false),
     }),
   ),
   asks: z
@@ -176,9 +241,13 @@ const StoredMetaSchema = z.object({
   commit: z.string(),
   dirty: z.boolean(),
   set: z.string(),
-  policies: z.array(z.enum(POLICIES)),
+  policies: z.array(z.enum([...POLICIES, "frozen"])),
   degrade: z.string(),
   decider: z.enum(DECIDER_MODES).default("off"),
+  mode: z.enum(MODES).default("closed"),
+  briefs: z.enum(BRIEF_CHOICES).default("rules"),
+  splitTurns: z.boolean().default(false),
+  repeats: z.number().int().default(1),
   deciderModel: z.string().nullable().default(null),
   scenarios: z.number(),
   concurrency: z.number(),
@@ -208,6 +277,10 @@ async function pool<T>(items: readonly T[], limit: number, work: (item: T) => Pr
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
 }
 
+type Job =
+  | { scenario: Scenario; mode: "closed"; policy: Policy }
+  | { scenario: Scenario; mode: "replay"; frozen: FrozenConversation; repeat: number };
+
 export async function runMain(argv: readonly string[]): Promise<void> {
   const env = loadGymEnv();
   const { openAiCompat, decision } = env.config;
@@ -215,6 +288,25 @@ export async function runMain(argv: readonly string[]): Promise<void> {
   const args = parseRunArgs(argv, decision !== null);
   const decider = args.decider === "on" ? decision : null;
   const scenarios = selectScenarios(loadScenarios(), args);
+  const frozen = args.mode === "replay" ? loadFrozen() : new Map<string, FrozenConversation>();
+  const cached = args.briefs === "real" ? loadBriefs() : new Map<string, Brief>();
+  // A missing cached brief stops the run before any conversation plays.
+  for (const scenario of scenarios) briefChoice(scenario, args.briefs, cached);
+  const split = args.splitTurns ? splitIds([...frozen.keys()]) : new Set<string>();
+  const jobs: Job[] =
+    args.mode === "replay"
+      ? Array.from({ length: args.repeats }, (_, repeat) =>
+          scenarios.map((scenario): Job => {
+            const conversation = frozen.get(scenario.id);
+            if (conversation === undefined) {
+              throw new Error(`no frozen conversation for ${scenario.id}`);
+            }
+            return { scenario, mode: "replay", frozen: conversation, repeat };
+          }),
+        ).flat()
+      : scenarios.flatMap((scenario) =>
+          args.policies.map((policy): Job => ({ scenario, mode: "closed", policy })),
+        );
   const startedAt = new Date();
   const dir = resolve(RUNS_DIR, `${stamp(startedAt)}-${args.label}`);
   mkdirSync(dir, { recursive: true });
@@ -226,35 +318,43 @@ export async function runMain(argv: readonly string[]): Promise<void> {
     commit: git(["rev-parse", "--short", "HEAD"]),
     dirty: git(["status", "--porcelain"]) !== "",
     set: args.set,
-    policies: args.policies,
+    policies: args.mode === "replay" ? ["frozen"] : args.policies,
     degrade: args.degrade,
     decider: args.decider,
     deciderModel: decider?.model ?? null,
+    mode: args.mode,
+    briefs: args.briefs,
+    splitTurns: args.splitTurns,
+    repeats: args.repeats,
     scenarios: scenarios.length,
     concurrency: args.concurrency,
-    peopleModel: env.peopleModel,
+    peopleModel: args.mode === "replay" ? "none" : env.peopleModel,
     cueModel: openAiCompat.cueModel,
     judgeModel: env.judgeModel,
     wallMs: 0,
     failed: [],
   };
-  const jobs = scenarios.flatMap((scenario) =>
-    args.policies.map((policy) => ({ scenario, policy })),
-  );
   process.stdout.write(
-    `gym: ${jobs.length} conversations (${scenarios.length} scenarios x ${args.policies.join(", ")}), degrade ${args.degrade}, decider ${args.decider}, concurrency ${args.concurrency}\ngym: writing ${dir}\n`,
+    `gym: ${jobs.length} conversations (${args.mode === "replay" ? `${scenarios.length} frozen${args.splitTurns ? `, ${scenarios.filter((scenario) => split.has(scenario.id)).length} split` : ""}` : `${scenarios.length} scenarios x ${args.policies.join(", ")}`}), mode ${args.mode}, briefs ${args.briefs}, degrade ${args.degrade}, decider ${args.decider}, concurrency ${args.concurrency}\ngym: writing ${dir}\n`,
   );
   const rows: StoredConversation[] = [];
   let done = 0;
-  await pool(jobs, args.concurrency, async ({ scenario, policy }) => {
-    const row = await conversation(
+  await pool(jobs, args.concurrency, async (job) => {
+    const { scenario } = job;
+    const policy = job.mode === "replay" ? "frozen" : job.policy;
+    const setup: Setup = {
       env,
       scenario,
-      policy,
-      args.degrade,
-      openAiCompat,
-      decider,
-    ).catch((error: unknown) => {
+      brief: briefChoice(scenario, args.briefs, cached),
+      degrade: args.degrade,
+      compat: openAiCompat,
+      decision: decider,
+    };
+    const played =
+      job.mode === "replay"
+        ? replayConversation(setup, job.frozen, split.has(scenario.id), job.repeat)
+        : closedConversation(setup, job.policy);
+    const row = await played.catch((error: unknown) => {
       meta.failed.push(`${scenario.id} ${policy}: ${describe(error)}`);
       process.stdout.write(`gym: ${scenario.id} ${policy} failed: ${describe(error)}\n`);
       return null;
@@ -280,21 +380,18 @@ export async function runMain(argv: readonly string[]): Promise<void> {
   );
 }
 
-async function conversation(
-  env: ReturnType<typeof loadGymEnv>,
-  scenario: Scenario,
-  policy: Policy,
-  degrade: Degrade,
-  compat: { baseUrl: string; apiKey: string; cueModel: string; reasoningEffort: string },
-  decision: { baseUrl: string; apiKey: string; model: string } | null,
-): Promise<StoredConversation> {
-  const calls: CallCounter = newCallCounter();
-  const luna = env.luna(calls);
-  const deps: RunDeps = {
-    people: {
-      counterpart: (played, spoken) => counterpartTurn(luna, played, spoken),
-      wearer: (played, spoken, cue) => wearerTurn(luna, played, spoken, cue),
-    },
+type Setup = {
+  env: ReturnType<typeof loadGymEnv>;
+  scenario: Scenario;
+  brief: Brief;
+  degrade: Degrade;
+  compat: { baseUrl: string; apiKey: string; cueModel: string; reasoningEffort: string };
+  decision: { baseUrl: string; apiKey: string; model: string } | null;
+};
+
+function coachDeps(setup: Setup, calls: CallCounter): Omit<RunDeps, "people"> {
+  const { compat, decision, env } = setup;
+  return {
     makeCue: (fetchImpl) =>
       createOpenAiCompatCue({
         baseUrl: compat.baseUrl,
@@ -319,10 +416,50 @@ async function conversation(
     calls,
     nowMs: () => performance.now(),
   };
-  const record = await runConversation(deps, scenario, policy, degrade);
-  const base = { ...record, useCase: scenario.useCase, calls };
+}
+
+async function closedConversation(setup: Setup, policy: Policy): Promise<StoredConversation> {
+  const { env, scenario } = setup;
+  const calls: CallCounter = newCallCounter();
+  const luna = env.luna(calls);
+  const deps: RunDeps = {
+    ...coachDeps(setup, calls),
+    people: {
+      counterpart: (played, spoken) => counterpartTurn(luna, played, spoken),
+      wearer: (played, spoken, cue) => wearerTurn(luna, played, spoken, cue),
+    },
+  };
+  const record = await runConversation(deps, scenario, policy, setup.degrade, setup.brief);
+  const base = { ...record, repeat: 0, useCase: scenario.useCase, calls };
   try {
     const judgment = await judgeConversation(env.judge(calls), scenario, record.turns, record.cues);
+    return scored({ ...base, judgment, judgeError: null });
+  } catch (error) {
+    return { ...base, judgment: null, judgeError: describe(error), final: null, score: null };
+  }
+}
+
+// The judge labels the cues only; the frozen labels say which turns needed one.
+async function replayConversation(
+  setup: Setup,
+  conversation: FrozenConversation,
+  split: boolean,
+  repeat: number,
+): Promise<StoredConversation> {
+  const { env, scenario } = setup;
+  const calls: CallCounter = newCallCounter();
+  const record = await runReplay(
+    coachDeps(setup, calls),
+    scenario,
+    conversation,
+    setup.brief,
+    setup.degrade,
+    split,
+  );
+  const base = { ...record, repeat, useCase: scenario.useCase, calls };
+  try {
+    const cues = await judgeCues(env.judge(calls), scenario, record.turns, record.cues);
+    const judgment = replayJudgment(conversation, cues);
     return scored({ ...base, judgment, judgeError: null });
   } catch (error) {
     return { ...base, judgment: null, judgeError: describe(error), final: null, score: null };
@@ -354,6 +491,41 @@ export function rescoreMain(argv: readonly string[]): void {
   );
 }
 
+// Labels a replay run's cues again and writes the result as a new run beside it, so the judge's
+// share of the difference between two runs can be measured.
+export async function rejudgeMain(argv: readonly string[]): Promise<void> {
+  const args = argv.filter((arg) => arg !== "--");
+  const label = flag(args, "--label") ?? "rejudged";
+  const [run] = args.filter((arg, index) => arg !== "--label" && args[index - 1] !== "--label");
+  const dir = runDir(run);
+  const meta = readMeta(dir);
+  if (meta.mode !== "replay") throw new Error(`${basename(dir)} is not a replay run`);
+  const env = loadGymEnv();
+  const scenarios = new Map(loadScenarios().map((scenario) => [scenario.id, scenario]));
+  const rows = readRows(resolve(dir, "conversations.jsonl"));
+  const startedAt = new Date();
+  const out = resolve(RUNS_DIR, `${stamp(startedAt)}-${label}`);
+  mkdirSync(out, { recursive: true });
+  const rejudged: StoredConversation[] = [];
+  await pool(rows, meta.concurrency, async (row) => {
+    const scenario = scenarios.get(row.scenarioId);
+    if (scenario === undefined || row.judgment === null) return;
+    const calls = { ...row.calls };
+    const cues = await judgeCues(env.judge(calls), scenario, row.turns, row.cues);
+    rejudged.push(scored({ ...row, calls, judgment: { ...row.judgment, cues }, judgeError: null }));
+  });
+  const next: RunMeta = { ...meta, label, startedAt: startedAt.toISOString() };
+  writeFileSync(
+    resolve(out, "conversations.jsonl"),
+    rejudged.map((row) => `${JSON.stringify(row)}\n`).join(""),
+  );
+  writeFileSync(resolve(out, "meta.json"), `${JSON.stringify(next, null, 2)}\n`);
+  writeFileSync(resolve(out, "summary.md"), summaryMarkdown(next, rejudged));
+  process.stdout.write(
+    `gym: judged the cues of ${rejudged.length} conversations again. Summary: ${resolve(out, "summary.md")}\n`,
+  );
+}
+
 function runDir(arg: string | undefined): string {
   if (arg === undefined) throw new Error("name a run directory");
   const direct = resolve(arg);
@@ -363,14 +535,28 @@ function runDir(arg: string | undefined): string {
   throw new Error(`no run at ${arg}`);
 }
 
+// Each side is a run, or several runs joined by commas, pooled as repeats of one run. Pooled
+// runs must share their setup.
 export function compareMain(argv: readonly string[]): void {
   const [first, second] = argv.filter((arg) => arg !== "--");
-  const run = (dir: string) => ({
-    name: basename(dir),
-    meta: readMeta(dir),
-    rows: readRows(resolve(dir, "conversations.jsonl")),
-  });
-  process.stdout.write(`${compareMarkdown(run(runDir(first)), run(runDir(second)))}\n`);
+  const side = (arg: string | undefined) => {
+    const dirs = (arg ?? "").split(",").map((name) => runDir(name === "" ? undefined : name));
+    const metas = dirs.map(readMeta);
+    const [meta] = metas;
+    if (meta === undefined) throw new Error("name a run directory");
+    const setup = (one: RunMeta) =>
+      [one.mode, one.decider, one.briefs, one.splitTurns, one.degrade].join(" ");
+    const odd = metas.find((other) => setup(other) !== setup(meta));
+    if (odd !== undefined) {
+      throw new Error(`cannot pool ${odd.label} with ${meta.label}: their setups differ`);
+    }
+    return {
+      name: dirs.map((dir) => basename(dir)).join(","),
+      meta: { ...meta, repeats: metas.reduce((sum, one) => sum + one.repeats, 0) },
+      rows: dirs.flatMap((dir) => readRows(resolve(dir, "conversations.jsonl"))),
+    };
+  };
+  process.stdout.write(`${compareMarkdown(side(first), side(second))}\n`);
 }
 
 export function showMain(argv: readonly string[]): void {
@@ -395,7 +581,7 @@ function describeDecision(record: DecisionRecord): string {
   return `decider ${read}, ${answered}: plan ${record.plan ?? "none"}`;
 }
 
-function showConversation(row: StoredConversation, scenario: Scenario | undefined): string {
+export function showConversation(row: StoredConversation, scenario: Scenario | undefined): string {
   const name = (speaker: "wearer" | "counterpart") =>
     scenario === undefined
       ? speaker
@@ -405,7 +591,7 @@ function showConversation(row: StoredConversation, scenario: Scenario | undefine
   const kinds = new Map(row.judgment?.counterpartTurns.map((turn) => [turn.turn - 1, turn]) ?? []);
   const misses = new Map(missesOf(row).map((miss) => [miss.turn, miss]));
   const lines = [
-    `== ${row.scenarioId} (${row.useCase}), policy ${row.policy}, degrade ${row.degrade}, speaker ids ${row.speakerCondition}, noise ${row.noiseLevel}, decider ${row.decisions.length > 0 ? "on" : "off"}`,
+    `== ${row.scenarioId} (${row.useCase}), ${row.mode === "replay" ? `replay${row.split ? " with split turns" : ""}` : `policy ${row.policy}`}, degrade ${row.degrade}, speaker ids ${row.speakerCondition}, noise ${row.noiseLevel}, decider ${row.decisions.length > 0 ? "on" : "off"}`,
     ...(scenario === undefined
       ? []
       : [
@@ -471,8 +657,10 @@ function showConversation(row: StoredConversation, scenario: Scenario | undefine
           ? `, held ${cue.receivedAtMs - cue.answeredAtMs} ms`
           : "";
       lines.push(
-        `  >> C${index + 1} ${cue.kind.toUpperCase()}: ${cue.text}`,
-        `     [asked ${seconds(cue.askedAtMs)} about coach turn ${cue.coachTurn ?? "-"}, answered ${seconds(cue.answeredAtMs)}, on the lens ${seconds(cue.receivedAtMs)}${held}]`,
+        `  >> C${index + 1} ${cue.kind.toUpperCase()}${cue.prepared ? " (prepared answer)" : ""}: ${cue.text}`,
+        cue.prepared
+          ? `     [no request; on the lens ${seconds(cue.receivedAtMs)}]`
+          : `     [asked ${seconds(cue.askedAtMs)} about coach turn ${cue.coachTurn ?? "-"}, answered ${seconds(cue.answeredAtMs)}, on the lens ${seconds(cue.receivedAtMs)}${held}]`,
         `     [${cue.latencyMs === null ? "-" : `${cue.latencyMs} ms`}, ${cue.inTime ? "in time" : "not in time"}; ${verdictText}]`,
         ...(judgedCue === undefined ? [] : [`     judge: ${judgedCue.why}`]),
       );
@@ -489,7 +677,9 @@ function showConversation(row: StoredConversation, scenario: Scenario | undefine
     `End: ${row.endReason} after ${(row.wallMs / 1000).toFixed(0)} s.`,
     row.judgment === null
       ? `Judge failed: ${row.judgeError}`
-      : `Goal attainment ${row.judgment.goalAttainment}: ${row.judgment.goalReason} Quote: "${row.judgment.goalQuote}"`,
+      : row.judgment.goalAttainment === null
+        ? "Goal attainment is not computed in replay."
+        : `Goal attainment ${row.judgment.goalAttainment}: ${row.judgment.goalReason} Quote: "${row.judgment.goalQuote}"`,
     row.score === null
       ? ""
       : `coachScore ${row.score.coachScore === null ? "-" : row.score.coachScore.toFixed(0)} over ${row.score.scoredTurns} turns; own-speech cues ${row.score.ownSpeechCues}; answered ${row.score.answeredTurns} of ${row.score.questionTurns} questions and objections.`,

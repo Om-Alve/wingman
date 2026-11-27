@@ -4,14 +4,26 @@ import { CUE_LABELS, type CueReason, type FinalCue, JUDGE_REASONS, type Judgment
 import { MISS_REASONS, MISS_TITLES, type MissReason, missesOf } from "./misses";
 import type { CallCounter } from "./models";
 import type { Policy } from "./people";
-import { seeded } from "./random";
-import type { ConversationRecord, DeciderMode } from "./run";
+import { type Random, seeded } from "./random";
+import type { ConversationRecord, DeciderMode, Mode } from "./run";
 import type { UseCase } from "./scenario";
-import { ASKING_KINDS, bootstrapCi, type ConversationScore, mean, percentile } from "./score";
+import {
+  ASKING_KINDS,
+  BOOTSTRAP_ITERATIONS,
+  bootstrapCi,
+  type ConversationScore,
+  mean,
+  percentile,
+} from "./score";
+
+// Replay computes no goal attainment, and its turn needs are the frozen ones.
+export type StoredJudgment = Omit<Judgment, "goalAttainment"> & { goalAttainment: number | null };
 
 export type StoredConversation = ConversationRecord & {
+  // Which play of its frozen conversation this is, in a replay run with repeats.
+  repeat: number;
   useCase: UseCase;
-  judgment: Judgment | null;
+  judgment: StoredJudgment | null;
   judgeError: string | null;
   final: FinalCue[] | null;
   score: ConversationScore | null;
@@ -32,6 +44,10 @@ export type Metrics = {
   goalDiffCi: [number, number] | null;
   pairs: number;
   cues: number;
+  // Prepared answers of the brief that reached the lens, and their median time from the end of
+  // the turn they followed, with recognition time.
+  preparedCues: number;
+  preparedMedianMs: number | null;
   harmfulRate: number | null;
   ownSpeechPerConversation: number | null;
   repeatRate: number | null;
@@ -73,17 +89,39 @@ function judged(rows: readonly StoredConversation[]): StoredConversation[] {
   return rows.filter((row) => row.score !== null && row.final !== null && row.judgment !== null);
 }
 
+// The conversations the headline scores: the wearer follows the coach, or replay plays a frozen
+// wearer to it.
+export const scoresCoach = (row: Pick<StoredConversation, "policy">) =>
+  row.policy === "follows" || row.policy === "frozen";
+
+// The rows the headline scores, by scenario. A run with repeats, or several runs pooled, has
+// more than one row per scenario, and the scenario counts once, at the mean of its rows.
+export function scoredByScenario(
+  rows: readonly StoredConversation[],
+): Map<string, StoredConversation[]> {
+  const groups = new Map<string, StoredConversation[]>();
+  for (const row of rows) {
+    if (!scoresCoach(row) || row.score?.coachScore == null) continue;
+    groups.set(row.scenarioId, [...(groups.get(row.scenarioId) ?? []), row]);
+  }
+  return groups;
+}
+
+const meanScore = (rows: readonly StoredConversation[]) =>
+  mean(rows.map((row) => row.score?.coachScore ?? 0)) ?? 0;
+
 // Cue figures describe the coached conversations, the ones the headline scores.
 function coached(rows: readonly StoredConversation[]): StoredConversation[] {
-  const follows = rows.filter((row) => row.policy === "follows");
+  const follows = rows.filter(scoresCoach);
   return follows.length > 0 ? follows : [...rows];
 }
 
 function goalsBy(rows: readonly StoredConversation[], policy: Policy): Map<string, number> {
   return new Map(
-    rows
-      .filter((row) => row.policy === policy && row.judgment !== null)
-      .map((row) => [row.scenarioId, row.judgment?.goalAttainment ?? 0]),
+    rows.flatMap((row) => {
+      const goal = row.judgment?.goalAttainment ?? null;
+      return row.policy === policy && goal !== null ? [[row.scenarioId, goal] as const] : [];
+    }),
   );
 }
 
@@ -173,9 +211,7 @@ function coachingFigures(focus: readonly StoredConversation[]) {
 export function metricsOf(rows: readonly StoredConversation[]): Metrics {
   const done = judged(rows);
   const focus = coached(done);
-  const scores = focus.flatMap((row) =>
-    row.policy === "follows" && row.score?.coachScore != null ? [row.score.coachScore] : [],
-  );
+  const scores = [...scoredByScenario(focus).values()].map(meanScore);
   const questionTurns = focus.reduce((total, row) => total + (row.score?.questionTurns ?? 0), 0);
   const answered = focus.reduce((total, row) => total + (row.score?.answeredTurns ?? 0), 0);
   const answerLatencies = focus.flatMap((row) => row.score?.answerLatenciesMs ?? []);
@@ -195,6 +231,7 @@ export function metricsOf(rows: readonly StoredConversation[]): Metrics {
       cue.followsTurn !== null && row.turns[cue.followsTurn]?.speaker === "counterpart",
   );
   const latencies = cues.flatMap(({ cue }) => (cue.latencyMs === null ? [] : [cue.latencyMs]));
+  const prepared = cues.filter(({ cue }) => cue.prepared === true);
   const turns = rows.flatMap((row) => row.turns);
   const truth = (turn: (typeof turns)[number]) => (turn.speaker === "wearer" ? "me" : "them");
   const rightSpeaker = turns.filter((turn) => turn.decidedSpeaker === truth(turn)).length;
@@ -228,6 +265,11 @@ export function metricsOf(rows: readonly StoredConversation[]): Metrics {
     goalDiffCi: bootstrapCi(diffs, seeded("goal")),
     pairs: diffs.length,
     cues: cues.length,
+    preparedCues: prepared.length,
+    preparedMedianMs: percentile(
+      prepared.flatMap(({ cue }) => (cue.latencyMs === null ? [] : [cue.latencyMs])),
+      0.5,
+    ),
     harmfulRate: ratio(
       counted((verdict) => verdict.label === "harmful"),
       cues.length,
@@ -329,15 +371,24 @@ export function breakdown(rows: readonly StoredConversation[], group: Group): st
   ];
 }
 
+export type BriefChoice = "rules" | "real";
+
+export const BRIEF_CHOICES: readonly BriefChoice[] = ["rules", "real"];
+
 export type RunMeta = {
   label: string;
   startedAt: string;
   commit: string;
   dirty: boolean;
   set: string;
-  policies: Policy[];
+  policies: Array<Policy | "frozen">;
   degrade: string;
   decider: DeciderMode;
+  mode: Mode;
+  // Which brief the coach got: the rules' brief, or the cached real one with prepared answers.
+  briefs: BriefChoice;
+  splitTurns: boolean;
+  repeats: number;
   // The decision model's deployment when the decider is on.
   deciderModel: string | null;
   scenarios: number;
@@ -350,14 +401,28 @@ export type RunMeta = {
   failed: string[];
 };
 
-export function headlineLines(metrics: Metrics): string[] {
+export function headlineLines(metrics: Metrics, mode: Mode = "closed"): string[] {
   return [
-    `- Headline (mean coachScore under follows, -100 to 100, 0 is a silent coach): ${fmt(metrics.headline)}${ci(metrics.headlineCi)}`,
+    `- Headline (mean coachScore ${mode === "replay" ? "over the frozen conversations" : "under follows"}, -100 to 100, 0 is a silent coach): ${fmt(metrics.headline)}${ci(metrics.headlineCi)}`,
     `- Answer rate on questions and objections: ${pct(metrics.answerRate)} of ${metrics.questionTurns}, median time to suggestion ${ms(metrics.answerMedianMs)}`,
-    metrics.paired
-      ? `- Goal attainment: follows ${fmt(metrics.goalFollows, 2)}, ignores ${fmt(metrics.goalIgnores, 2)}, paired difference ${fmt(metrics.goalDiff, 2)}${ci(metrics.goalDiffCi, 2)} over ${metrics.pairs} pairs`
-      : `- Goal attainment under follows ${fmt(metrics.goalFollows, 2)}. No ignores run, so no goal difference.`,
+    mode === "replay"
+      ? "- Goal attainment is not computed in replay: the frozen wearer never used a cue."
+      : metrics.paired
+        ? `- Goal attainment: follows ${fmt(metrics.goalFollows, 2)}, ignores ${fmt(metrics.goalIgnores, 2)}, paired difference ${fmt(metrics.goalDiff, 2)}${ci(metrics.goalDiffCi, 2)} over ${metrics.pairs} pairs`
+        : `- Goal attainment under follows ${fmt(metrics.goalFollows, 2)}. No ignores run, so no goal difference.`,
   ];
+}
+
+export function modeLine(
+  meta: Pick<RunMeta, "mode" | "briefs" | "splitTurns" | "repeats">,
+): string {
+  const briefs =
+    meta.briefs === "real"
+      ? "real briefs with prepared answers"
+      : "the rules' briefs with no prepared answers";
+  return meta.mode === "replay"
+    ? `Replay of the frozen conversations${meta.repeats > 1 ? `, each played ${meta.repeats} times and scored at the mean` : ""}${meta.splitTurns ? ", with a third of them split into pieces" : ""}, ${briefs}.`
+    : `Closed loop with simulated people, ${briefs}.`;
 }
 
 export function deciderLine(meta: Pick<RunMeta, "decider" | "deciderModel">): string {
@@ -377,6 +442,7 @@ export function callLines(metrics: Metrics): string[] {
           `- Decider plans: wearer ${plans.wearer}, line ${plans.line}, ask prompt ${plans.ask}, quiet ${plans.quiet}, quiet unsure who ${plans.quiet_unsure}, fallback ${plans.fallback}`,
         ]),
     `- Their turns that ended in no_cue: ${metrics.noCueTurns} of ${metrics.theirTurns}, median ${ms(metrics.noCueMedianMs)} from the end of the turn, with recognition time`,
+    `- Prepared answers on the lens: ${metrics.preparedCues}, median ${ms(metrics.preparedMedianMs)} from the end of the turn, with recognition time`,
   ];
 }
 
@@ -408,10 +474,11 @@ export function summaryMarkdown(meta: RunMeta, rows: readonly StoredConversation
     "",
     `Started ${meta.startedAt} on commit ${meta.commit}${meta.dirty ? " (dirty tree)" : ""}. Set ${meta.set}, ${meta.scenarios} scenarios, policies ${meta.policies.join(", ")}, degrade ${meta.degrade}, concurrency ${meta.concurrency}.`,
     `People ${meta.peopleModel}, cues ${meta.cueModel}, judge ${meta.judgeModel}. ${deciderLine(meta)} Wall time ${(meta.wallMs / 60_000).toFixed(1)} min.`,
+    modeLine(meta),
     "",
     "## Headline",
     "",
-    ...headlineLines(metrics),
+    ...headlineLines(metrics, meta.mode),
     `- Harmful cues ${pct(metrics.harmfulRate)}, cues on the wearer's own speech ${fmt(metrics.ownSpeechPerConversation, 2)} per conversation, repeats ${pct(metrics.repeatRate)}, in time ${pct(metrics.inTimeRate)}`,
     `- Cue latency median ${ms(metrics.latencyMedianMs)}, 90th percentile ${ms(metrics.latencyP90Ms)}, over ${metrics.cues} cues`,
     `- Turns attributed to the right speaker: ${pct(metrics.speakerAccuracy)}, to the wrong one ${pct(metrics.speakerWrong)}, never announced ${pct(metrics.speakerAccuracy === null || metrics.speakerWrong === null ? null : 1 - metrics.speakerAccuracy - metrics.speakerWrong)}`,
@@ -419,9 +486,11 @@ export function summaryMarkdown(meta: RunMeta, rows: readonly StoredConversation
     `- Model calls: people ${metrics.calls.people}, cue ${metrics.calls.cue}, decider ${metrics.calls.decider}, judge ${metrics.calls.judge}`,
     ...callLines(metrics),
     "",
-    metrics.paired
-      ? "Cue figures cover the follows conversations. Goal figures pair follows with ignores by scenario."
-      : "Cue figures cover the follows conversations.",
+    meta.mode === "replay"
+      ? "Cue figures cover the replayed conversations. Turn needs are the frozen labels."
+      : metrics.paired
+        ? "Cue figures cover the follows conversations. Goal figures pair follows with ignores by scenario."
+        : "Cue figures cover the follows conversations.",
     "",
     "## Turns that needed a cue and got none in time",
     "",
@@ -504,6 +573,7 @@ export const HISTORY_HEADER = [
   "set",
   "degrade",
   "decider",
+  "mode",
   "conversations",
   "headline",
   "headline_ci",
@@ -531,6 +601,7 @@ export function historyLine(meta: RunMeta, rows: readonly StoredConversation[]):
     meta.set,
     meta.degrade,
     meta.decider,
+    meta.mode,
     String(metrics.conversations),
     fmt(metrics.headline),
     interval(metrics.headlineCi, 1),
@@ -546,44 +617,117 @@ export function historyLine(meta: RunMeta, rows: readonly StoredConversation[]):
   ].join("\t");
 }
 
+export type RateDiff = {
+  a: number | null;
+  b: number | null;
+  diff: number | null;
+  ci: [number, number] | null;
+};
+
 export type Comparison = {
   pairs: number;
   diff: number | null;
   diffCi: [number, number] | null;
   movers: Array<{ scenarioId: string; a: number; b: number }>;
+  // Pooled rates over the scenarios scored in both runs, B minus A, with intervals from
+  // resampling those scenarios.
+  rates: Record<"answer" | "inTime" | "harmful", RateDiff>;
 };
+
+type Counted = { part: number; whole: number };
+
+const RATE_COUNTS: Record<keyof Comparison["rates"], (row: StoredConversation) => Counted> = {
+  answer: (row) => ({
+    part: row.score?.answeredTurns ?? 0,
+    whole: row.score?.questionTurns ?? 0,
+  }),
+  inTime: (row) => {
+    const theirs = row.cues.filter(
+      (cue) => cue.followsTurn !== null && row.turns[cue.followsTurn]?.speaker === "counterpart",
+    );
+    return { part: theirs.filter((cue) => cue.inTime).length, whole: theirs.length };
+  },
+  harmful: (row) => ({
+    part: (row.final ?? []).filter((verdict) => verdict.label === "harmful").length,
+    whole: row.final?.length ?? 0,
+  }),
+};
+
+export function pairedRate(
+  pairs: ReadonlyArray<readonly [Counted, Counted]>,
+  random: Random,
+  iterations = BOOTSTRAP_ITERATIONS,
+): RateDiff {
+  const pooled = (picked: ReadonlyArray<readonly [Counted, Counted]>, side: 0 | 1) => {
+    const total = picked.reduce(
+      (sum, pair) => ({ part: sum.part + pair[side].part, whole: sum.whole + pair[side].whole }),
+      { part: 0, whole: 0 },
+    );
+    return ratio(total.part, total.whole);
+  };
+  const a = pooled(pairs, 0);
+  const b = pooled(pairs, 1);
+  if (pairs.length === 0 || a === null || b === null) return { a, b, diff: null, ci: null };
+  const diffs: number[] = [];
+  for (let iteration = 0; iteration < iterations; iteration++) {
+    const picked = pairs.map(
+      () => pairs[Math.floor(random() * pairs.length)] as readonly [Counted, Counted],
+    );
+    const left = pooled(picked, 0);
+    const right = pooled(picked, 1);
+    if (left !== null && right !== null) diffs.push(right - left);
+  }
+  const low = percentile(diffs, 0.025);
+  const high = percentile(diffs, 0.975);
+  return { a, b, diff: b - a, ci: low === null || high === null ? null : [low, high] };
+}
 
 // Paired by scenario on the follows coachScore: B minus A.
 export function compareRuns(
   a: readonly StoredConversation[],
   b: readonly StoredConversation[],
 ): Comparison {
-  const scoresOf = (rows: readonly StoredConversation[]) =>
-    new Map(
-      rows.flatMap((row) =>
-        row.policy === "follows" && row.score?.coachScore != null
-          ? [[row.scenarioId, row.score.coachScore] as const]
-          : [],
-      ),
-    );
-  const left = scoresOf(a);
-  const right = scoresOf(b);
-  const movers = [...left.entries()].flatMap(([scenarioId, score]) => {
-    const other = right.get(scenarioId);
-    return other === undefined ? [] : [{ scenarioId, a: score, b: other }];
+  const rowsA = scoredByScenario(a);
+  const rowsB = scoredByScenario(b);
+  const movers = [...rowsA.entries()].flatMap(([scenarioId, rows]) => {
+    const other = rowsB.get(scenarioId);
+    return other === undefined ? [] : [{ scenarioId, a: meanScore(rows), b: meanScore(other) }];
   });
   const diffs = movers.map((mover) => mover.b - mover.a);
+  const both = movers.map(
+    ({ scenarioId }) => [rowsA.get(scenarioId) ?? [], rowsB.get(scenarioId) ?? []] as const,
+  );
+  const counted = (rows: readonly StoredConversation[], key: keyof Comparison["rates"]) =>
+    rows.reduce(
+      (sum, row) => {
+        const { part, whole } = RATE_COUNTS[key](row);
+        return { part: sum.part + part, whole: sum.whole + whole };
+      },
+      { part: 0, whole: 0 },
+    );
+  const rate = (key: keyof Comparison["rates"]) =>
+    pairedRate(
+      both.map(([left, right]) => [counted(left, key), counted(right, key)] as const),
+      seeded(`compare-${key}`),
+    );
   return {
     pairs: diffs.length,
     diff: mean(diffs),
     diffCi: bootstrapCi(diffs, seeded("compare")),
     movers: movers.sort((x, y) => y.b - y.a - (x.b - x.a)),
+    rates: { answer: rate("answer"), inTime: rate("inTime"), harmful: rate("harmful") },
   };
 }
 
+const RATE_TITLES: Record<keyof Comparison["rates"], string> = {
+  answer: "Answer rate",
+  inTime: "Cues in time",
+  harmful: "Harmful cues",
+};
+
 export type ComparedRun = {
   name: string;
-  meta: Pick<RunMeta, "decider" | "deciderModel">;
+  meta: Pick<RunMeta, "decider" | "deciderModel" | "mode" | "briefs" | "splitTurns" | "repeats">;
   rows: readonly StoredConversation[];
 };
 
@@ -593,6 +737,11 @@ const modeOf = (meta: ComparedRun["meta"]) =>
 export function compareMarkdown(first: ComparedRun, second: ComparedRun): string {
   const { name: nameA, rows: a } = first;
   const { name: nameB, rows: b } = second;
+  if (first.meta.mode !== second.meta.mode) {
+    throw new Error(
+      `cannot compare ${nameA} (${first.meta.mode}) with ${nameB} (${second.meta.mode}): a replay run and a closed-loop run score different conversations`,
+    );
+  }
   const comparison = compareRuns(a, b);
   if (comparison.pairs === 0) {
     throw new Error(
@@ -661,15 +810,27 @@ export function compareMarkdown(first: ComparedRun, second: ComparedRun): string
     ];
   };
   const sameMode = first.meta.decider === second.meta.decider;
+  const sameSetup =
+    first.meta.briefs === second.meta.briefs &&
+    first.meta.splitTurns === second.meta.splitTurns &&
+    first.meta.repeats === second.meta.repeats;
   return [
     `# Compare A ${nameA} with B ${nameB}`,
     "",
     sameMode
       ? `Decider ${modeOf(first.meta)} in both runs.`
       : `The runs differ in decider mode: A ${modeOf(first.meta)}, B ${modeOf(second.meta)}.`,
+    sameSetup
+      ? modeLine(first.meta)
+      : `The runs differ in setup: A ${modeLine(first.meta)} B ${modeLine(second.meta)}`,
     "",
     `- Headline A ${fmt(metricsA.headline)}${ci(metricsA.headlineCi)}, B ${fmt(metricsB.headline)}${ci(metricsB.headlineCi)}`,
     `- Paired difference B minus A: ${fmt(comparison.diff)}${ci(comparison.diffCi)} over ${comparison.pairs} scenarios`,
+    ...(["answer", "inTime", "harmful"] as const).map((key) => {
+      const { a: rateA, b: rateB, diff, ci: interval } = comparison.rates[key];
+      const points = (value: number) => (100 * value).toFixed(1);
+      return `- ${RATE_TITLES[key]} over the same scenarios: A ${pct(rateA)}, B ${pct(rateB)}, B minus A ${diff === null ? "-" : points(diff)} points${interval === null ? "" : ` [${points(interval[0])}, ${points(interval[1])}]`}`;
+    }),
     `- Answer rate A ${pct(metricsA.answerRate)} (median ${ms(metricsA.answerMedianMs)}), B ${pct(metricsB.answerRate)} (median ${ms(metricsB.answerMedianMs)})`,
     ...(paired
       ? [

@@ -77,6 +77,7 @@ function stored(
   const final = applyOverrides(record.turns, record.cues, cues);
   return {
     ...record,
+    repeat: 0,
     useCase: "job_interview",
     judgment,
     judgeError: null,
@@ -334,6 +335,10 @@ const META: RunMeta = {
   degrade: "none",
   decider: "on",
   deciderModel: "Decision-1.1",
+  mode: "closed",
+  briefs: "rules",
+  splitTurns: false,
+  repeats: 1,
   scenarios: 2,
   concurrency: 2,
   peopleModel: "luna-hermes",
@@ -374,7 +379,7 @@ test("the summary counts model calls by kind and prices each miss in headline po
   ]);
   const headline = summary.indexOf("## Headline");
   expect(summary.slice(headline + 2, headline + 4)).toEqual([
-    "- Headline (mean coachScore under follows, -100 to 100, 0 is a silent coach): 4.2 [0.0, 8.3]",
+    "- Headline (mean coachScore under follows, -100 to 100, 0 is a silent coach): 4.2 [4.2, 4.2]",
     "- Answer rate on questions and objections: 0% of 4, median time to suggestion -",
   ]);
   expect(summary).toContain(

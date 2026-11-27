@@ -11,9 +11,27 @@ Each run plays scenarios from `scenarios.json`. A simulated counterpart and a si
 - Goal attainment, 0 to 3, judged from the counterpart's hidden card, compared between `follows` and `ignores` on the same scenarios.
 - Misses: every turn of the other person that needed a cue (the judge's need, or a question or objection) and got none in time, with one reason from what the coach did. The points of a reason are the headline points its turns would add with a helpful cue in time instead.
 
-A cue belongs to the turn whose cue request produced it, as the coach asked the cue model, even when the coach holds it and sends it later. It is in time when it reached the lens within the wearer's reply delay plus 1.5 s, counted from the end of that turn plus 0.6 s for recognition. A turn's decided speaker is the speaker on the last final `heard` message for it. A `no_cue` message belongs to the newest turn that had ended when it arrived, since the lens stops waiting on that turn.
+A cue belongs to the turn whose cue request produced it, as the coach asked the cue model, even when the coach holds it and sends it later. A prepared answer of the brief, sent with no cue request, belongs to the newest turn of theirs that had finished when it arrived, and is marked `prepared`. A cue is in time when it reached the lens within the wearer's reply delay plus 1.5 s, counted from the end of that turn plus 0.6 s for recognition. A turn's decided speaker is the speaker on the last final `heard` message for it. A `no_cue` belongs to each turn whose wait it ended, as the coach reports it, with the coach's reason.
 
-A miss gets the first reason that applies: a cue for the turn arrived late; the coach gave the turn to the wearer; the last cue request about the turn failed, returned nothing, or had its cue dropped as a repeat of an earlier cue, a repeat of the wearer's words, stale, or not theirs; the decider planned quiet; no request was made. Anything else, such as a request still running when the conversation ended, is `other`. The decider's plan is read from the `heard` message the coach sent while acting on its answer.
+A miss gets the first reason that applies: a cue for the turn arrived late; the coach gave the turn to the wearer; the last cue request about the turn failed, returned nothing, or had its cue dropped as a repeat of an earlier cue, a repeat of the wearer's words, stale, or not theirs; the decider planned quiet, or quiet while unsure who spoke; no request was made. A miss on a turn the decider planned as the ask prompt is charged to the prompt, with the reason it would otherwise have got as its detail. Anything else, such as a request still running when the conversation ended, is `other`. The decider's plan is read from the `heard` message the coach sent while acting on its answer.
+
+## Replay
+
+Two closed-loop runs of the same coach differ by 4 to 6 headline points, because the simulated people write a new conversation every run. Replay removes that. `--mode replay` plays the 49 conversations in `frozen-dev.json` to the real live coach at their recorded times, segment by segment, with their voice ids and recognition noise, and the wearer says the frozen words whatever the lens shows. Only the coach, its models, and the judge vary between runs.
+
+- The frozen conversations are the `ignores` conversations of the baseline run of Nov 27, so the wearer's lines are what the simulated wearer said with no help. `gym:freeze` rebuilds the file from a run folder. It keeps the words, segments, times, voice ids, and the reply delay after each turn of theirs, and nothing about that run's cues.
+- Each turn of theirs carries a need label, its kind and whether it needed a cue, judged once on the frozen conversation with no cues in it. Replay scores with those labels. Its judge labels only the cues, one request per turn that cues followed, from the transcript up to that turn and the cues shown before it, with the same label instructions as the closed-loop judge.
+- Replay coaches from a real brief by default: `briefs-dev.json` holds, per dev scenario, the brief and prepared answers written by the product's own writers and kept by its profile check. `gym:briefs` rebuilds it. `--briefs rules` gives the rules' brief instead, which closed loop still uses by default.
+- The score formula is the same. Goal attainment is not computed: the frozen wearer never used a cue.
+- `--split-turns` delivers every turn with two or more segments as two turns, 1 s apart, for a fixed third of the conversations, as a recogniser that ends a turn mid-thought would. A cue after the first piece belongs to the whole turn and is timed from its end. Report it beside the headline, not in it.
+
+What replay cannot measure:
+
+- The wearer's replies never react to a cue, so a good cue cannot change what happens next, and the conversation cannot go better or worse because of the coach.
+- The need labels come from one judgment by one judge.
+- The conversations were frozen from a run of an older coach, so the other person reacts to what the wearer said under that coach's run, with no cue used.
+- In time is judged against a reply delay drawn for that older run.
+- The cue model and the simulated wearer are the same model, so a cue sometimes says what the frozen wearer says next, which the overlap rule then calls a repeat when the cue arrives after the wearer starts.
 
 ## What it cannot measure
 
@@ -32,6 +50,7 @@ From the repository root, with the OpenAI-compatible endpoint and the Claude end
 ```sh
 pnpm --filter @backchannel/relay gym:run -- --set quick --policies follows,ignores --decider off --label my-change
 pnpm --filter @backchannel/relay gym:run -- --set dev --policies follows --decider on --concurrency 12 --label main-on --record
+pnpm --filter @backchannel/relay gym:run -- --set dev --mode replay --decider on --repeats 3 --concurrency 25 --label my-change
 pnpm --filter @backchannel/relay gym:compare -- <run A> <run B>
 pnpm --filter @backchannel/relay gym:show -- <run> <scenario id> [policy]
 pnpm --filter @backchannel/relay gym:rescore -- <run>
@@ -42,11 +61,14 @@ pnpm --filter @backchannel/relay gym:rescore -- <run>
 - `--policies follows` skips goal attainment against `ignores`. Cue and miss figures need only `follows`.
 - `--scenarios id,id` narrows the set. `--concurrency n` defaults to 6.
 - `--degrade no_cues|late_3s|always_restate` wraps what the coach sends, to prove the score can tell a worse coach from a better one.
-- `--record` appends a line to `history.tsv`, with the decider mode in its `decider` column.
-- `gym:compare` refuses two runs with no scenario scored in both, and says in its header when the runs differ in decider mode.
+- `--record` appends a line to `history.tsv`, with the decider mode in its `decider` column and `closed` or `replay` in its `mode` column.
+- `gym:compare` refuses two runs with no scenario scored in both, and a replay run against a closed-loop one. Its header says when the runs differ in decider mode, briefs, or split turns.
 - `gym:show` prints, at each turn, the decider's answer and the plan the coach took, every request that sent nothing and why, each `no_cue` with the coach's reason, and the reason for each miss.
 - The plans are those of the live coach: wearer, line, ask prompt (the other person closes before the wearer has asked), quiet, quiet unsure who spoke, and fallback. A miss on a turn planned as the ask prompt is charged to the prompt, with what became of its line.
 - `gym:rescore` recomputes a run's scores and summary from its stored judgments with no model call, and keeps the first summary as `summary-as-run.md`.
+- `--mode replay` plays the frozen conversations, with `--briefs real` unless told `--briefs rules`. `--policies` does not apply. `--split-turns` splits a third of them. `--repeats n` plays each one n times and scores each scenario at the mean of its plays. Replay has dev conversations only. One play of the dev set at `--concurrency 25` takes 6.5 minutes and about 870 model calls: 200 cue, 520 decider, and 145 judge calls.
+- `gym:freeze -- <run>` writes `frozen-dev.json` from a run folder, with one judge call per conversation. `gym:briefs` writes `briefs-dev.json`, with the product's brief and answer writers and its profile check. Both files are committed; rebuild them only on purpose, in a commit of their own.
+- `gym:rejudge -- <replay run> --label name` labels the cues of a replay run again and writes the result as a new run, to measure the judge's share of the noise.
 - `gym:generate` wrote the scenario set. It is kept for provenance and is not rerun. Some win conditions need a fact the wearer's profile lacks, such as a price, so an honest coach cannot reach them.
 
 Every run writes `runs/<time>-<label>/`, which git ignores: `conversations.jsonl` with transcripts, cue requests, cues, timings, and judgments, `summary.md`, and `meta.json`. Transcripts are written nowhere else.
@@ -55,7 +77,9 @@ Every run writes `runs/<time>-<label>/`, which git ignores: `conversations.jsonl
 
 The headline section gives the headline with its 95% bootstrap interval, the answer rate, and the goal difference with its interval. Then harmful, own-speech, repeat, and in-time rates, cue latency, and how often the coach announced the right speaker. Then model calls per conversation by kind, cue-model and decider time, the decider's plans, and the turns of theirs that ended in `no_cue`. The miss table follows. The other tables break every figure down by speaker-id condition (`clean`, `merged`, `drifting`), noise level, and use case.
 
-Two identical quick runs differed by 4.3 on the headline. Two identical dev runs with `follows` alone differed by 6.3 with the decider off and 4.5 with it on, with paired intervals from -0.8 to 14.0 and from -4.7 to 13.7. A difference smaller than that is not a result. A use case has four or five scenarios, so its figures move by 15 to 20 points between identical runs. Read a few conversations with `gym:show` before believing any number.
+Closed loop: two identical quick runs differed by 4.3 on the headline. Two identical dev runs with `follows` alone differed by 6.3 with the decider off and 4.5 with it on, with paired intervals from -0.8 to 14.0 and from -4.7 to 13.7. A use case has four or five scenarios, so its figures move by 15 to 20 points between identical runs.
+
+Replay: six identical dev runs, decider on, differed pairwise by 3.5 points on average and 8.0 at most. The judge accounts for little of that (labelling one run's cues again moved it by 0.6), and so does latency (removing timing from the score leaves the gaps). The rest is the cue model writing different lines. Scored at the mean of three plays per scenario, two identical sets differed by 0.4 and 0.8 points, with intervals of about 3.2 points either side. The single runs put the typical gap between two such sets near 2 points, so treat 3 points as the smallest result. Use `--repeats 3`, or pass three runs joined by commas to each side of `gym:compare`. A difference smaller than the noise of the runs you compare is not a result. Read a few conversations with `gym:show` before believing any number.
 
 ## Rules
 
