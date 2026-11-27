@@ -93,6 +93,7 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
     newId: deps.newId,
     nowMs: () => deps.now().getTime(),
     config: config.live,
+    ...(adapters.decider === null ? {} : { decider: adapters.decider }),
   });
   return {
     db,

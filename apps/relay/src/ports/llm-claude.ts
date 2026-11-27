@@ -26,7 +26,7 @@ import {
 import { lessonText } from "../playbook";
 import { comparable, tidy, tidyAll } from "../text";
 import { weekdayName, zonedIso } from "../time-zone";
-import { CUE_SYSTEM, type CueAnswer, cueUserMessage, parseCueAnswer } from "./cue";
+import { type CueAnswer, cueSystem, cueUserMessage, parseCueAnswer } from "./cue";
 import type { FollowUpDraft, FollowUpInput, KnownPerson, LlmPort } from "./llm";
 
 type ResponseBlock = { type: string; text?: string; name?: string; input?: unknown };
@@ -523,7 +523,7 @@ export function createClaudeLlm(options: ClaudeLlmOptions): LlmPort {
           model,
           max_tokens: CUE_MAX_TOKENS,
           output_config: { effort: "low" },
-          system: CUE_SYSTEM,
+          system: cueSystem(input),
           messages: [{ role: "user", content: cueUserMessage(input) }],
         },
         readCue,

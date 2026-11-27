@@ -36,7 +36,7 @@ export const DECISION_WORDING: DecisionWording = {
         name: "wearer",
         side: "me",
         description:
-          "The wearer said it. It fits their background or goal, or answers what the other person just said.",
+          "The wearer said it. It fits their background or goal, answers what the other person just said, or asks the other person to repeat or explain something.",
       },
       {
         name: "other",
@@ -213,6 +213,13 @@ export function createMicrosoftDecider(options: MicrosoftDeciderOptions): Decide
   }
 
   return {
+    // Measured on Nov 27: a cold connection took 2.2 s, past the timeout, and a kept one was
+    // still fast after two idle minutes. Any answer opens it, so this asks for nothing.
+    warm() {
+      void fetchImpl(options.baseUrl, { method: "GET" })
+        .then((response) => response.arrayBuffer())
+        .catch(() => undefined);
+    },
     async decide(input) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);

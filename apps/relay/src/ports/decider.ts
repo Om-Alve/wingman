@@ -42,8 +42,12 @@ export type TurnDecision = {
 export const DECIDER_SPEAKER_MIN = 0.9;
 export const DECIDER_NEED_MIN = 0.6;
 
-// Null is no decision: a timeout, an error, or an answer that could not be read.
-export type DeciderPort = { decide(input: DeciderInput): Promise<TurnDecision | null> };
+// Null is no decision: a timeout, an error, or an answer that could not be read. warm opens the
+// connection before the first turn needs it, and never fails.
+export type DeciderPort = {
+  decide(input: DeciderInput): Promise<TurnDecision | null>;
+  warm(): void;
+};
 
 const QUESTION = /\?\s*$/;
 const OBJECTION = /\b(but|however|not sure|concern|worried|doubt|can't|cannot|won't)\b/i;
@@ -62,6 +66,7 @@ function kindByRules(text: string): TurnKind {
 // before it the fake is no surer than a coin.
 export function createFakeDecider(): DeciderPort {
   return {
+    warm: () => undefined,
     async decide(input) {
       const previous = [...input.turns]
         .reverse()

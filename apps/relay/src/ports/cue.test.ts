@@ -2,10 +2,12 @@ import { describe, expect, test } from "vitest";
 import { TIM_BRIEF } from "../testing";
 import {
   CUE_SYSTEM,
+  CUE_WRITE_SYSTEM,
   type CueAnswer,
   type CueInput,
   type CueTurn,
   cueByRules,
+  cueSystem,
   cueUserMessage,
   cutCue,
   type ParsedCue,
@@ -377,6 +379,22 @@ describe("cue prompt", () => {
         "(nothing yet)",
       ].join("\n"),
     );
+  });
+
+  test("with a decided kind the model only writes the line, told what kind of line it answers", () => {
+    const input: CueInput = {
+      ...INPUT,
+      turns: [said("them", 1, "Why hire a student?")],
+      trigger: "them_spoke",
+      kind: "objection",
+    };
+    expect(cueSystem(input)).toBe(CUE_WRITE_SYSTEM);
+    expect(cueSystem({ ...input, kind: undefined })).toBe(CUE_SYSTEM);
+    expect(CUE_WRITE_SYSTEM).not.toContain("WHO");
+    expect(cueUserMessage(input).split("\n").slice(0, 2)).toEqual([
+      "Goal: an internship",
+      "Now: The other person just raised an objection. Write a SAY that answers it.",
+    ]);
   });
 
   test("the profile is cut to 1,500 characters", () => {

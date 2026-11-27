@@ -250,6 +250,32 @@ const SPEAKER_PIECES_ABSTAIN = {
   ],
 };
 
+// Tried after eval:attribution showed a confident "other" for the wearer asking the founder to
+// repeat something, which no gym conversation contains.
+const SPEAKER_REPEAT_OPTION = {
+  ...SPEAKER_PIECES,
+  options: [
+    {
+      ...SPEAKER_PIECES.options[0],
+      description:
+        "The wearer said it. It fits their background or goal, answers what the other person just said, or asks the other person to repeat or explain something.",
+    },
+    SPEAKER_PIECES.options[1],
+  ],
+};
+
+const SPEAKER_REPEAT_RULE = {
+  ...SPEAKER_PIECES,
+  instructions: `${SPEAKER_PIECES.instructions} A request to repeat or explain what the other person just said comes from the wearer.`,
+};
+
+const TUNED = {
+  ...PROBE,
+  speaker: SPEAKER_PIECES,
+  kind: KIND_OBJECTION_FIRST,
+  needsLine: NEED_STAGED_HARD,
+};
+
 const WORDINGS = {
   probe: PROBE,
   "need-on-the-spot": { ...PROBE, needsLine: NEED_ON_THE_SPOT },
@@ -269,6 +295,9 @@ const WORDINGS = {
     kind: KIND_OBJECTION_FIRST,
     needsLine: NEED_STAGED_HARD,
   },
+  tuned: TUNED,
+  "speaker-repeat-option": { ...TUNED, speaker: SPEAKER_REPEAT_OPTION },
+  "speaker-repeat-rule": { ...TUNED, speaker: SPEAKER_REPEAT_RULE },
   current: DECISION_WORDING,
 };
 
@@ -280,8 +309,11 @@ function percentile(values, p) {
 
 const pct = (part, whole) => (whole === 0 ? "-" : `${((100 * part) / whole).toFixed(1)}%`);
 
+// Each worker opens its connection first, as the live coach does when a conversation starts.
 function deciderFor(adapter, wording, decision) {
-  if (adapter === "fake") return { decide: createFakeDecider().decide, last: () => null };
+  if (adapter === "fake") {
+    return { decide: createFakeDecider().decide, last: () => null, ready: Promise.resolve() };
+  }
   const kept = createKeptAliveFetch();
   let last = { status: 0, ms: 0 };
   const fetchImpl = async (url, init) => {
@@ -291,7 +323,10 @@ function deciderFor(adapter, wording, decision) {
     return response;
   };
   const decider = createMicrosoftDecider({ ...decision, fetchImpl, wording });
-  return { decide: decider.decide, last: () => last };
+  const ready = kept(decision.baseUrl, { method: "GET" })
+    .then((response) => response.arrayBuffer())
+    .catch(() => undefined);
+  return { decide: decider.decide, last: () => last, ready };
 }
 
 const failures = { rateLimited: 0, failed: 0, reasons: new Map() };
@@ -354,6 +389,7 @@ async function runAll(set, conversations, mode, makeDecider, concurrency) {
   await Promise.all(
     Array.from({ length: concurrency }, async () => {
       const decider = makeDecider();
+      await decider.ready;
       while (queue.length > 0) {
         const conversation = queue.shift();
         rows.push(

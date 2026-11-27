@@ -150,6 +150,29 @@ In every run the second brief, for a different person and goal, quoted a lesson 
 | Never run against the real service | The Telegram bot and Mini App, the X API. |
 | Never run on hardware | Everything. Badge scanning, real tap events, glyph coverage, and the speaker tag need a phone and glasses. |
 | Not built | The Gmail follow-up draft and the calendar hold in the debrief. |
+| D1 | Built, not yet on `main`. With `DECISION_*` set and a live cue model, `Microsoft-Decision-1.1` decides each finished turn before the cue model writes. Never run with real speech or on hardware. |
+
+Measured on Nov 27 in unit D1. The decision model reads a finished turn and answers who spoke it, what kind of turn it is, and the probability that the wearer needs a line. `eval:decider` scores it on 96 simulated gym conversations with the gym judge's labels, split by scenario into a tuning half and a holdout half. A fragment is one piece of a turn as the gym's recogniser cut it, with its recognition errors. The coach acts on a decision when its speaker probability is at least 0.9, and writes a line when the need is at least 0.6.
+
+| Holdout half, final wording | Whole turns (492) | Fragments (1,105) |
+| --- | --- | --- |
+| Speaker accuracy | 98.2% | 91.9% |
+| Decided at 0.9, and right of those | 95.3%, 99.1% | 80.6%, 98.2% |
+| Need a line at 0.6: recall, false alarms against the judge | 86.9%, 16.7% | 94.3%, 39.3% |
+| Kind agrees with the judge | 66.4% | 44.4% |
+| Latency, median and 99th percentile | 347 ms, 526 ms | 345 ms, 541 ms |
+
+`eval:attribution` replays the owner's session under three speaker-id conditions with the real cue model. Four runs, each condition with and without the decider:
+
+| Per conversation of 14 turns | Without the decider | With the decider |
+| --- | --- | --- |
+| Turns attributed correctly | 13 to 14 | 14 |
+| Cues on the wearer's turns, repeats | 0, 0 | 0, 0 |
+| Cue model calls | 9 to 11 | 7 to 8 |
+| End of a turn to its decided `heard`, median | 0.8 to 1.8 s | 0.35 s |
+| End of a turn to its cue, median | 1.8 to 2.1 s | 1.6 to 2.3 s |
+
+A cold connection to the decision model took 2.2 s, past the 1.2 s timeout, and a kept one was still fast after two idle minutes, so the relay opens it when a conversation starts. The conversations are written by a model, alternate strictly, and have one judge, so real speech will score lower.
 
 Measured on Nov 26 after unit P1, which changed how cues are scheduled and how the debrief is laid out.
 

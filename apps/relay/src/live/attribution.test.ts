@@ -94,12 +94,16 @@ describe("trustedSide", () => {
     expect(vote(voices, null, "them")).toBe(voices);
   });
 
-  test("only decisions by role, echo, or model teach the map", () => {
+  test("only decisions by role, echo, model, or decider teach the map", () => {
     const voices = votesOf(["me"]);
     const byVoice: Decision = { speaker: "me", by: "voice" };
+    const byOrder: Decision = { speaker: "me", by: "order" };
     const byModel: Decision = { speaker: "me", by: "model" };
+    const byDecider: Decision = { speaker: "me", by: "decider" };
     expect(trustedSide(learn(voices, 1, byVoice), 1)).toBeNull();
+    expect(trustedSide(learn(voices, 1, byOrder), 1)).toBeNull();
     expect(trustedSide(learn(voices, 1, byModel), 1)).toBe("me");
+    expect(trustedSide(learn(voices, 1, byDecider), 1)).toBe("me");
   });
 });
 

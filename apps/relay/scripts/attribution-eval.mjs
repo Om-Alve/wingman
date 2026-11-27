@@ -1,12 +1,16 @@
 // Plays one scripted conversation through the relay's live conversation and its real cue model,
-// in-process and without audio, under three ways the speech recogniser can label voices. It
-// prints every turn and cue, then scores who-said-what and repeated cues. Printing transcript
-// and cue text is the point of this eval; the relay itself never logs them.
+// in-process and without audio, under three ways the speech recogniser can label voices, once
+// without the decider and once with it when DECISION_* is set. It prints every turn and cue,
+// then scores who-said-what, repeated cues, cue model calls, and how long a turn waits for its
+// decided speaker and its cue. Printing transcript and cue text is the point of this eval; the
+// relay itself never logs them.
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { parseConfig, RELAY_DIR } from "../src/config.ts";
 import { createLiveService } from "../src/live/service.ts";
+import { createMicrosoftDecider } from "../src/ports/decider-microsoft.ts";
+import { createKeptAliveFetch } from "../src/ports/fetch.ts";
 import { createOpenAiCompatCue } from "../src/ports/llm-openai.ts";
 import { createNotionProfile } from "../src/ports/profile-notion.ts";
 
@@ -32,7 +36,7 @@ if (!parsed.ok) {
   for (const problem of parsed.problems) console.error(`attribution eval: config: ${problem}`);
   process.exit(2);
 }
-const { openAiCompat, notion } = parsed.config;
+const { openAiCompat, notion, decision } = parsed.config;
 if (openAiCompat === null || notion === null) {
   console.error(
     "attribution eval: needs the cue endpoint (OPENAI_COMPAT_BASE_URL, OPENAI_COMPAT_API_KEY) and the Notion profile (NOTION_TOKEN, NOTION_PROFILE_PAGE_ID). Add them to the repository root .env, then rerun.",
@@ -252,14 +256,44 @@ const modelCue = createOpenAiCompatCue({
   fetchImpl: fetch,
 });
 
-async function runCondition(condition) {
+const decider =
+  decision === null
+    ? null
+    : createMicrosoftDecider({
+        baseUrl: decision.baseUrl,
+        apiKey: decision.apiKey,
+        model: decision.model,
+        fetchImpl: createKeptAliveFetch(),
+      });
+const MODES =
+  decider === null ? ["without the decider"] : ["without the decider", "with the decider"];
+
+async function runCondition(condition, withDecider) {
   const inFlight = new Set();
   const latencies = [];
+  const decisions = [];
   const streams = [];
   const sent = [];
+  const sentAtMs = [];
   let skippedMs = 0;
   let ids = 0;
   const live = createLiveService({
+    ...(withDecider
+      ? {
+          decider: {
+            warm: () => decider.warm(),
+            decide(input) {
+              const started = performance.now();
+              const call = decider.decide(input).finally(() => {
+                decisions.push(Math.round(performance.now() - started));
+                inFlight.delete(call);
+              });
+              inFlight.add(call);
+              return call;
+            },
+          },
+        }
+      : {}),
     stt: {
       open: () => {
         throw new Error("command mode is not used by live conversations");
@@ -289,15 +323,21 @@ async function runCondition(condition) {
     config: LIVE_CONFIG,
   });
 
+  // A decision can start a cue request after the debounce, so each wait ends with one.
   async function settle() {
     await sleep(LIVE_CONFIG.cueDebounceMs + SETTLE_MS);
     while (inFlight.size > 0) {
       await Promise.allSettled([...inFlight]);
-      await sleep(SETTLE_MS);
+      await sleep(LIVE_CONFIG.cueDebounceMs + SETTLE_MS);
     }
   }
 
-  const { conversationId } = live.start(UID, BRIEF.id, { send: (message) => sent.push(message) });
+  const { conversationId } = live.start(UID, BRIEF.id, {
+    send: (message) => {
+      sent.push(message);
+      sentAtMs.push(performance.now());
+    },
+  });
   while (streams.length === 0) await sleep(SETTLE_MS);
   const segment = streams[0];
 
@@ -308,18 +348,33 @@ async function runCondition(condition) {
     const text = turn.echo === true && unread !== null ? readAloud(unread.text) : turn.text;
     if (turn.who === "wearer") unread = null;
     const before = sent.length;
+    const endedMs = performance.now();
     segment({ speaker: condition.voice(turn, index), text, final: true, turnEnd: true });
     await settle();
-    const cues = sent
+    const after = sent
       .slice(before)
-      .flatMap((message) => (message.type === "cue" ? [message.cue] : []));
+      .map((message, at) => ({ message, atMs: sentAtMs[before + at] }));
+    const cues = after.flatMap(({ message }) => (message.type === "cue" ? [message.cue] : []));
     if (cues.length > 0) unread = cues.at(-1);
-    rows.push({ index, turn, text, cues, echoed: text !== turn.text });
+    const decidedHeard = after.find(
+      ({ message }) =>
+        message.type === "heard" && message.speaker !== "unknown" && message.text === text,
+    );
+    const firstCue = after.find(({ message }) => message.type === "cue");
+    rows.push({
+      index,
+      turn,
+      text,
+      cues,
+      echoed: text !== turn.text,
+      heardMs: decidedHeard === undefined ? null : Math.round(decidedHeard.atMs - endedMs),
+      cueMs: firstCue === undefined ? null : Math.round(firstCue.atMs - endedMs),
+    });
   }
   live.stop(UID);
   const ended = live.takeEnded(UID, conversationId);
   const decided = ended?.turns.map((turn) => turn.speaker) ?? [];
-  return { rows, decided, latencies, merged: decided.length !== SCRIPT.length };
+  return { rows, decided, latencies, decisions, merged: decided.length !== SCRIPT.length };
 }
 
 function score({ rows, decided }) {
@@ -340,11 +395,15 @@ function score({ rows, decided }) {
     }
   }
   const missed = rows.filter((row) => row.turn.deserves === true && row.cues.length === 0);
-  return { attributed, wearerCues, repeats, missed };
+  const heardMs = rows.flatMap((row) => (row.heardMs === null ? [] : [row.heardMs]));
+  const cueMs = rows.flatMap((row) => (row.cueMs === null ? [] : [row.cueMs]));
+  return { attributed, wearerCues, repeats, missed, heardMs, cueMs };
 }
 
-function printCondition(condition, result, scored) {
-  console.log(`\n== ${condition.name}`);
+const middle = (values) => (values.length === 0 ? "-" : `${median(values)} ms`);
+
+function printCondition(condition, mode, result, scored) {
+  console.log(`\n== ${condition.name}, ${mode}`);
   console.log(" #  said by  decided  voice  line, then any cue that followed it");
   for (const row of result.rows) {
     const decided = result.decided[row.index] ?? "?";
@@ -371,40 +430,52 @@ function printCondition(condition, result, scored) {
   );
   if (result.latencies.length > 0) {
     console.log(
-      `   model calls ${result.latencies.length}: median ${median(result.latencies)} ms, worst ${Math.max(...result.latencies)} ms`,
+      `   cue model calls ${result.latencies.length}: median ${median(result.latencies)} ms, worst ${Math.max(...result.latencies)} ms`,
     );
   }
+  if (result.decisions.length > 0) {
+    console.log(
+      `   decider calls ${result.decisions.length}: median ${median(result.decisions)} ms, worst ${Math.max(...result.decisions)} ms`,
+    );
+  }
+  console.log(
+    `   end of turn to its decided heard: median ${middle(scored.heardMs)} over ${scored.heardMs.length} turns shown with a speaker; to a cue: median ${middle(scored.cueMs)} over ${scored.cueMs.length} cues`,
+  );
 }
 
 const wearer = await profile.wearerProfile(UID);
 console.log(
-  `attribution eval: cue model ${openAiCompat.cueModel}, profile ${wearer === null ? "empty" : `${wearer.name}, ${wearer.summary.length} characters`}, brief for ${BRIEF.person.name} at ${BRIEF.person.company}`,
+  `attribution eval: cue model ${openAiCompat.cueModel}, decider ${decision === null ? "none (set DECISION_* to compare)" : decision.model}, profile ${wearer === null ? "empty" : `${wearer.name}, ${wearer.summary.length} characters`}, brief for ${BRIEF.person.name} at ${BRIEF.person.company}`,
 );
 console.log(
   `repeat rule: a cue repeats when ${REPEAT_SHARE * 100}% or more of its content words (lower case, no punctuation, no filler words, plurals and -ing, -ed, -e endings stripped) appear in one earlier cue or one line the wearer said before it`,
 );
 
 const summaries = [];
-for (const condition of CONDITIONS) {
-  const result = await runCondition(condition);
-  const scored = score(result);
-  printCondition(condition, result, scored);
-  summaries.push({ condition, scored });
+for (const mode of MODES) {
+  for (const condition of CONDITIONS) {
+    const result = await runCondition(condition, mode === "with the decider");
+    const scored = score(result);
+    printCondition(condition, mode, result, scored);
+    summaries.push({ condition, mode, scored, result });
+  }
 }
 
-console.log("\nsummary  attributed  wearer-turn cues  repeats  missed founder cues");
+console.log(
+  "\nsummary              attributed  wearer-turn cues  repeats  missed founder cues  cue calls  decided heard  cue",
+);
 let passed = true;
-for (const { condition, scored } of summaries) {
+for (const { condition, mode, scored, result } of summaries) {
   const ok =
     scored.attributed >= MIN_ATTRIBUTED && scored.wearerCues === 0 && scored.repeats.length === 0;
   passed &&= ok;
   console.log(
-    `${condition.name.slice(0, 3)}      ${`${scored.attributed}/${SCRIPT.length}`.padStart(10)}  ${String(scored.wearerCues).padStart(16)}  ${String(scored.repeats.length).padStart(7)}  ${String(scored.missed.length).padStart(19)}  ${ok ? "pass" : "FAIL"}`,
+    `${condition.name.slice(0, 3)} ${mode === "with the decider" ? "with   " : "without"}          ${`${scored.attributed}/${SCRIPT.length}`.padStart(10)}  ${String(scored.wearerCues).padStart(16)}  ${String(scored.repeats.length).padStart(7)}  ${String(scored.missed.length).padStart(19)}  ${String(result.latencies.length).padStart(9)}  ${middle(scored.heardMs).padStart(13)}  ${middle(scored.cueMs).padStart(7)}  ${ok ? "pass" : "FAIL"}`,
   );
 }
 console.log(
   passed
     ? "attribution eval: passed"
-    : `attribution eval: failed; every condition needs at least ${MIN_ATTRIBUTED}/${SCRIPT.length} attributed, no cue on a wearer turn, and no repeat`,
+    : `attribution eval: failed; every condition, in each mode, needs at least ${MIN_ATTRIBUTED}/${SCRIPT.length} attributed, no cue on a wearer turn, and no repeat`,
 );
 process.exit(passed ? 0 : 1);

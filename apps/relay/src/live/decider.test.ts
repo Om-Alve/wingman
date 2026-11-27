@@ -1,0 +1,122 @@
+import { describe, expect, test } from "vitest";
+import type { TurnDecision } from "../ports/decider";
+import { TIM_BRIEF } from "../testing";
+import { deciderInput, planTurn, sidesByOrder, type TurnPlan } from "./decider";
+
+const decision = (overrides: Partial<TurnDecision>): TurnDecision => ({
+  speaker: "them",
+  speakerProbability: 0.99,
+  kind: "question",
+  needsLine: 0.95,
+  ...overrides,
+});
+
+describe("planTurn", () => {
+  test.each<[string, "me" | "them" | null, TurnDecision | null, TurnPlan]>([
+    ["no decision", null, null, { type: "fallback" }],
+    ["a turn already the wearer's", "me", decision({}), { type: "wearer" }],
+    ["a tagged turn of theirs with no decision", "them", null, { type: "fallback" }],
+    [
+      "a tagged turn of theirs keeps its side whatever the decider says",
+      "them",
+      decision({ speaker: "me", speakerProbability: 0.99, kind: "objection" }),
+      { type: "line", kind: "objection" },
+    ],
+    [
+      "a tagged turn of theirs that needs no line",
+      "them",
+      decision({ speakerProbability: 0.6, needsLine: 0.2 }),
+      { type: "quiet" },
+    ],
+    [
+      "the wearer at exactly the speaker minimum",
+      null,
+      decision({ speaker: "me", speakerProbability: 0.9 }),
+      { type: "wearer" },
+    ],
+    [
+      "the wearer just below the speaker minimum",
+      null,
+      decision({ speaker: "me", speakerProbability: 0.8999 }),
+      { type: "fallback" },
+    ],
+    [
+      "theirs just below the speaker minimum",
+      null,
+      decision({ speakerProbability: 0.8999 }),
+      { type: "fallback" },
+    ],
+    [
+      "theirs at exactly the need minimum",
+      null,
+      decision({ needsLine: 0.6, kind: "opening" }),
+      { type: "line", kind: "opening" },
+    ],
+    [
+      "theirs just below the need minimum",
+      null,
+      decision({ needsLine: 0.5999 }),
+      { type: "quiet" },
+    ],
+  ])("%s", (_label, known, decided, plan) => {
+    expect(planTurn(known, decided)).toEqual(plan);
+  });
+});
+
+describe("sidesByOrder", () => {
+  test.each<[string, Array<"me" | "them" | "unknown">, Array<"me" | "them">]>([
+    ["nothing to decide", [], []],
+    ["decided turns keep their side", ["me", "them", "them"], ["me", "them", "them"]],
+    [
+      "undecided turns alternate after a decided one",
+      ["them", "unknown", "unknown"],
+      ["them", "me", "them"],
+    ],
+    [
+      "undecided turns before the first decided one alternate back from it",
+      ["unknown", "unknown", "me"],
+      ["me", "them", "me"],
+    ],
+    [
+      "each gap counts from the turn before it",
+      ["me", "unknown", "me", "unknown"],
+      ["me", "them", "me", "them"],
+    ],
+    [
+      "with nothing decided the wearer opened",
+      ["unknown", "unknown", "unknown"],
+      ["me", "them", "me"],
+    ],
+  ])("%s", (_label, speakers, sides) => {
+    expect(sidesByOrder(speakers)).toEqual(sides);
+  });
+});
+
+describe("deciderInput", () => {
+  test("carries the wearer, the goal, the person, earlier turns, the turn, and shown lines", () => {
+    const wearer = { name: "Om Alve", summary: "Builds StudyLoop." };
+    const turns = [
+      { speaker: "me" as const, text: "Hi Tim.", atMs: 0 },
+      { speaker: "unknown" as const, text: "Hello. What do you build?", atMs: 1 },
+      { speaker: "unknown" as const, text: "A planner.", atMs: 2 },
+    ];
+    expect(
+      deciderInput({ wearer, brief: TIM_BRIEF, turns }, 1, ["SAY: Lead with StudyLoop."]),
+    ).toEqual({
+      wearer,
+      goal: "an internship",
+      other: { name: "Tim Cook", role: "CEO", company: "Apple" },
+      turns: [{ speaker: "me", text: "Hi Tim." }],
+      latest: "Hello. What do you build?",
+      shown: ["SAY: Lead with StudyLoop."],
+    });
+    expect(deciderInput({ wearer: null, brief: null, turns }, 0, [])).toEqual({
+      wearer: null,
+      goal: "",
+      other: null,
+      turns: [],
+      latest: "Hi Tim.",
+      shown: [],
+    });
+  });
+});

@@ -96,7 +96,7 @@ describe("Microsoft decider", () => {
           instructions: DECISION_WORDING.speaker.instructions,
           criteria: {
             wearer:
-              "The wearer said it. It fits their background or goal, or answers what the other person just said.",
+              "The wearer said it. It fits their background or goal, answers what the other person just said, or asks the other person to repeat or explain something.",
             other:
               "The other person said it. It fits their role, or asks about or reacts to the wearer.",
           },
@@ -197,6 +197,17 @@ describe("Microsoft decider", () => {
     const { decider } = deciderWith(answer);
     expect(await decider.decide(INPUT)).toBeNull();
     expect(warned.mock.calls).toEqual([[`[relay] decider Decision-1.1 failed: ${reason}`]]);
+  });
+
+  test("warm opens the connection with a GET of the base URL and ignores how it ends", async () => {
+    const { decider, calls } = deciderWith(async () => {
+      throw new TypeError("fetch failed");
+    });
+    decider.warm();
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls.map(({ url, init }) => [url, init])).toEqual([
+      ["https://res.example.services.ai.azure.com/providers/microsoft/v1/", { method: "GET" }],
+    ]);
   });
 
   test("a request that outlasts 1,200 ms is aborted and is no decision", async () => {

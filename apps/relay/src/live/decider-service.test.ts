@@ -1,0 +1,276 @@
+import type { ServerMessage } from "@backchannel/shared";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { CueDraft, CueInput, Who } from "../ports/cue";
+import type { DeciderInput, TurnDecision } from "../ports/decider";
+import type { LiveSegment } from "../ports/stt";
+import { TIM_BRIEF } from "../testing";
+import { createLiveService, type LiveService } from "./service";
+
+const FRAME = new Uint8Array(3200);
+const WEARER = { name: "Om Alve", summary: "Builds StudyLoop in Swift." };
+
+type Pending<Input, Answer> = { input: Input; answer(answer: Answer): Promise<void> };
+
+let segment: (segment: LiveSegment) => void;
+let live: LiveService;
+let sent: ServerMessage[];
+let cueCalls: Array<Pending<CueInput, { draft: CueDraft | null; who?: Who }>>;
+let decisions: Array<Pending<DeciderInput, TurnDecision | null>>;
+let nextId: number;
+let warmed: number;
+
+function pending<Input, Answer, Result>(
+  list: Array<Pending<Input, Answer>>,
+  input: Input,
+  toResult: (answer: Answer) => Result,
+): Promise<Result> {
+  return new Promise((resolve) => {
+    list.push({
+      input,
+      answer: async (answer) => {
+        resolve(toResult(answer));
+        await vi.advanceTimersByTimeAsync(0);
+      },
+    });
+  });
+}
+
+beforeEach(async () => {
+  vi.useFakeTimers({ now: new Date("2026-11-27T10:00:00.000Z") });
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
+  sent = [];
+  cueCalls = [];
+  decisions = [];
+  nextId = 0;
+  warmed = 0;
+  live = createLiveService({
+    stt: {
+      open: () => {
+        throw new Error("command mode is not used by live conversations");
+      },
+      openLive({ onSegment }) {
+        segment = onSegment;
+        return { write: () => undefined, close: async () => undefined };
+      },
+    },
+    llm: {
+      cue: (input) => pending(cueCalls, input, ({ draft, who = "them" }) => ({ who, cue: draft })),
+    },
+    decider: {
+      decide: (input) => pending(decisions, input, (answer) => answer),
+      warm: () => {
+        warmed += 1;
+      },
+    },
+    profile: { wearerProfile: async () => WEARER },
+    briefs: { get: () => TIM_BRIEF },
+    contacts: { listAll: () => [] },
+    wearerName: () => "Om Alve",
+    newId: () => `id-${++nextId}`,
+    nowMs: () => Date.now(),
+    config: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
+  });
+  live.start("u1", TIM_BRIEF.id, { send: (message) => sent.push(message) });
+  await vi.advanceTimersByTimeAsync(0);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+const say = (voice: number, text: string) =>
+  segment({ speaker: voice, text, final: true, turnEnd: true });
+
+const decided = (overrides: Partial<TurnDecision>): TurnDecision => ({
+  speaker: "them",
+  speakerProbability: 0.97,
+  kind: "question",
+  needsLine: 0.9,
+  ...overrides,
+});
+
+const heard = () =>
+  sent.flatMap((message) =>
+    message.type === "heard" && message.speaker !== "unknown"
+      ? [[message.speaker, message.text]]
+      : [],
+  );
+
+const cues = () => sent.flatMap((message) => (message.type === "cue" ? [message.cue.text] : []));
+
+const QUESTION = "Why should we take a student who has never shipped at scale?";
+
+describe("live coach with a decider", () => {
+  test("starting a conversation warms the decider's connection", () => {
+    expect(warmed).toBe(1);
+  });
+
+  test("the decider is asked once per finished turn with what is known, at once", () => {
+    say(0, "Hi Tim, I came over about internships.");
+    expect(decisions.map(({ input }) => input)).toEqual([
+      {
+        wearer: WEARER,
+        goal: "an internship",
+        other: { name: "Tim Cook", role: "CEO", company: "Apple" },
+        turns: [],
+        latest: "Hi Tim, I came over about internships.",
+        shown: [TIM_BRIEF.opener, TIM_BRIEF.ask],
+      },
+    ]);
+  });
+
+  test("the role tag wins: a self turn asks nobody, and an other turn keeps its side", async () => {
+    live.write("u1", FRAME, "self");
+    say(0, "Hi Tim, I came over about internships.");
+    live.write("u1", FRAME, "other");
+    say(0, QUESTION);
+    await decisions[0]?.answer(
+      decided({ speaker: "me", speakerProbability: 0.99, kind: "objection" }),
+    );
+
+    expect(decisions.map(({ input }) => input.latest)).toEqual([QUESTION]);
+    expect(heard()).toEqual([
+      ["me", "Hi Tim, I came over about internships."],
+      ["them", QUESTION],
+    ]);
+    expect(cueCalls.map(({ input }) => input.kind)).toEqual(["objection"]);
+  });
+
+  test("the echo of a shown line wins and asks nobody", async () => {
+    say(0, TIM_BRIEF.opener);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(decisions).toEqual([]);
+    expect(cueCalls).toEqual([]);
+    expect(heard()).toEqual([["me", TIM_BRIEF.opener]]);
+  });
+
+  test("a confident wearer turn is shown as theirs at once and asks for no cue", async () => {
+    say(0, "I built StudyLoop, an iOS planner.");
+    await decisions[0]?.answer(decided({ speaker: "me", speakerProbability: 0.96 }));
+    expect(heard()).toEqual([["me", "I built StudyLoop, an iOS planner."]]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(cueCalls).toEqual([]);
+  });
+
+  test("a confident turn of theirs that needs a line is shown at once, then the cue model writes the line for its kind", async () => {
+    say(1, QUESTION);
+    await decisions[0]?.answer(decided({ kind: "objection", needsLine: 0.91 }));
+    expect(heard()).toEqual([["them", QUESTION]]);
+    expect(cueCalls.map(({ input }) => [input.trigger, input.kind, input.turns])).toEqual([
+      ["them_spoke", "objection", [{ speaker: "them", text: QUESTION, voice: 1 }]],
+    ]);
+    await cueCalls[0]?.answer({
+      draft: { kind: "say", text: "StudyLoop has 1,200 weekly users." },
+    });
+    expect(cues()).toEqual(["StudyLoop has 1,200 weekly users."]);
+  });
+
+  test("a confident turn of theirs that needs no line is shown and stays quiet", async () => {
+    say(1, "We build developer tools for students.");
+    await decisions[0]?.answer(decided({ kind: "statement", needsLine: 0.2 }));
+    expect(heard()).toEqual([["them", "We build developer tools for students."]]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(cueCalls).toEqual([]);
+    expect(cues()).toEqual([]);
+  });
+
+  test.each<[string, TurnDecision | null]>([
+    ["a decider below the speaker minimum", decided({ speakerProbability: 0.7 })],
+    ["a decider that gave no decision", null],
+  ])("%s falls back to the combined cue call", async (_label, decision) => {
+    say(1, QUESTION);
+    await decisions[0]?.answer(decision);
+    expect(heard()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(249);
+    expect(cueCalls).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(cueCalls.map(({ input }) => [input.trigger, input.kind, input.turns.at(-1)])).toEqual([
+      ["them_spoke", undefined, { speaker: "unknown", text: QUESTION, voice: 1 }],
+    ]);
+    await cueCalls[0]?.answer({ draft: { kind: "say", text: "I ship every week." }, who: "them" });
+    expect(heard()).toEqual([["them", QUESTION]]);
+    expect(cues()).toEqual(["I ship every week."]);
+  });
+
+  test("a tap asks for a line for their latest turn though it needed none", async () => {
+    say(1, "We build developer tools for students.");
+    await decisions[0]?.answer(decided({ kind: "statement", needsLine: 0.1 }));
+    say(0, "Nice.");
+    await decisions[1]?.answer(decided({ speaker: "me", speakerProbability: 0.95 }));
+    live.requestCue("u1");
+    expect(
+      cueCalls.map(({ input }) => [input.trigger, input.kind, input.turns.at(-1)?.text]),
+    ).toEqual([["requested", "statement", "We build developer tools for students."]]);
+    await cueCalls[0]?.answer({ draft: { kind: "ask", text: "Which tools do interns work on?" } });
+    expect(cues()).toEqual(["Which tools do interns work on?"]);
+  });
+
+  test("a quiet turn of theirs leaves the cue for their question to land", async () => {
+    say(1, QUESTION);
+    await decisions[0]?.answer(decided({ kind: "question", needsLine: 0.9 }));
+    say(1, "Take your time.");
+    await decisions[1]?.answer(decided({ kind: "statement", needsLine: 0.1 }));
+    await cueCalls[0]?.answer({
+      draft: { kind: "say", text: "I shipped StudyLoop to 1,200 users." },
+    });
+    expect(cues()).toEqual(["I shipped StudyLoop to 1,200 users."]);
+  });
+
+  test("at the end every turn is decided: unsure ones by the decider's guess, the rest by order", async () => {
+    const logged = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    say(0, "Hi Tim, I came over about internships.");
+    await decisions[0]?.answer(decided({ speaker: "me", speakerProbability: 0.99 }));
+    say(1, "Sure.");
+    await decisions[1]?.answer(decided({ speaker: "them", speakerProbability: 0.62 }));
+    await vi.advanceTimersByTimeAsync(250);
+    await cueCalls[0]?.answer({ draft: null, who: "unsure" });
+    say(1, "So what do you build?");
+    segment({ speaker: 0, text: "A planner for", final: true, turnEnd: false });
+    live.stop("u1");
+    await decisions[2]?.answer(decided({ speaker: "me", speakerProbability: 0.99 }));
+
+    expect(live.takeEnded("u1", "id-1")?.turns.map(({ speaker, text }) => [speaker, text])).toEqual(
+      [
+        ["me", "Hi Tim, I came over about internships."],
+        ["them", "Sure."],
+        ["me", "So what do you build?"],
+        ["them", "A planner for"],
+      ],
+    );
+    expect(
+      logged.mock.calls.flat().find((line) => String(line).includes("conversation ended")),
+    ).toBe(
+      "[relay] live conversation ended (stopped) after 0 s: 4 turns (me 2, them 2, unknown 0; decided by role 0, echo 0, model 0, voice 0), cues sent 0, none from the model 1, dropped as repeats 0, as stale 0, as not theirs 0, retried 0; audio roles self 0, other 0, unknown 0; decider: wearer 1, line 0, quiet 0, fallback 1 (no decision 0); turns decided by the decider 2, by order at the end 2",
+    );
+  });
+
+  test("no log line carries turn text, and decisions log only labels, probabilities, and time", async () => {
+    const logged: unknown[][] = [];
+    for (const level of ["log", "warn", "error"] as const) {
+      vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
+        logged.push(args);
+      });
+    }
+    const SPOKEN = ["Zanzibar marmalade", "quokka telescope", "violet harmonica"];
+    say(0, SPOKEN[0] ?? "");
+    await decisions[0]?.answer(decided({ speaker: "me" }));
+    say(1, SPOKEN[1] ?? "");
+    await vi.advanceTimersByTimeAsync(345);
+    await decisions[1]?.answer(decided({ kind: "objection", needsLine: 0.91 }));
+    await cueCalls[0]?.answer({ draft: { kind: "say", text: "Mention pangolin cartography" } });
+    say(1, SPOKEN[2] ?? "");
+    await decisions[2]?.answer(null);
+    live.stop("u1");
+
+    const text = JSON.stringify(logged);
+    expect(logged.flat().filter((line) => String(line).includes("live decider"))).toEqual([
+      "[relay] live decider me 0.97, question, need 0.90: wearer in 0 ms",
+      "[relay] live decider them 0.97, objection, need 0.91: line in 345 ms",
+      "[relay] live decider no decision: fallback in 0 ms",
+    ]);
+    for (const words of [...SPOKEN, "Mention pangolin cartography"]) {
+      for (const word of words.split(" ")) expect(text).not.toContain(word);
+    }
+  });
+});

@@ -7,7 +7,7 @@ import {
   briefMessage,
   readBriefAnswer,
 } from "../briefs/prompt";
-import { CUE_SYSTEM, type CueAnswer, type CueInput, cueUserMessage, parseCueAnswer } from "./cue";
+import { type CueAnswer, type CueInput, cueSystem, cueUserMessage, parseCueAnswer } from "./cue";
 import type { LlmPort } from "./llm";
 
 export type OpenAiCompatCueOptions = {
@@ -44,7 +44,7 @@ export function cueRequestBody(
   return {
     model,
     messages: [
-      { role: "system", content: CUE_SYSTEM },
+      { role: "system", content: cueSystem(input) },
       { role: "user", content: cueUserMessage(input) },
     ],
     max_completion_tokens: MAX_COMPLETION_TOKENS,

@@ -4,8 +4,9 @@ import { contentWords, sharedWith } from "./words";
 export type Side = "me" | "them";
 
 // What decided who spoke a turn: the Even app's role tag, the turn repeating a line the lens
-// showed, the cue model reading the content, or the voice id's learned side.
-export type Signal = "role" | "echo" | "model" | "voice";
+// showed, the cue model reading the content, the voice id's learned side, the decision model,
+// or, when the conversation ends with turns still undecided, the order of turns.
+export type Signal = "role" | "echo" | "model" | "voice" | "decider" | "order";
 
 export type Decision = { speaker: Side; by: Signal };
 
@@ -77,7 +78,10 @@ export function decideAfterModel(
   return trusted === null ? null : { speaker: trusted, by: "voice" };
 }
 
-// A decision by any signal but the voice itself teaches the voice map.
+// A decision by the content of the turn or its tag teaches the voice map. The voice map itself,
+// and the order of turns, which only guesses, do not.
 export function learn(voices: VoiceVotes, voice: number | null, decision: Decision): VoiceVotes {
-  return decision.by === "voice" ? voices : vote(voices, voice, decision.speaker);
+  return decision.by === "voice" || decision.by === "order"
+    ? voices
+    : vote(voices, voice, decision.speaker);
 }

@@ -1,5 +1,6 @@
 import { type Brief, CUE_MAX_CHARS, type Cue, type Speaker } from "@backchannel/shared";
 import { tidy } from "../text";
+import type { TurnKind } from "./decider";
 import type { WearerProfile } from "./research";
 
 export type CueTrigger = "them_spoke" | "requested";
@@ -22,6 +23,9 @@ export type CueInput = {
   // consistent; null when it has not, or is new.
   voiceSays: "me" | "them" | null;
   trigger: CueTrigger;
+  // Set when the decider found that the other person said the newest line and what kind of
+  // line it is. The model then writes the line only.
+  kind?: TurnKind;
 };
 
 // The model's reading of who spoke the newest turn.
@@ -41,18 +45,13 @@ export const CUE_PROMPT_LIMITS = {
 
 const DEFAULT_OPENER = "Introduce yourself and say why you came over.";
 
-export const CUE_SYSTEM = [
+const CUE_INTRO = [
   "You are coaching someone through a live face-to-face conversation.",
   "They wear smart glasses and can glance at one short line.",
   "The wearer is the person in the profile, pursuing the goal stated in the message. The other person is the one the brief describes.",
-  "Answer in exactly two lines.",
-  "Line 1 says who spoke the newest transcript line: WHO: ME for the wearer, WHO: THEM for the other person, or WHO: UNSURE.",
-  "Speech recognition often mishears words and often cannot tell the two voices apart, so transcript labels can be wrong. Decide from content.",
-  "A line that states the wearer's background, makes the wearer's ask, asks the other person to repeat or explain something, answers a question the other person asked the wearer, or repeats a line the lens showed or something the wearer said before, even with a few words changed, is the wearer's.",
-  "A line that explains the other person's own work, or asks the wearer about themselves, is the other person's.",
-  "Speakers usually take turns, so a short reply such as Right or Sure just after the other person spoke is usually the wearer's.",
-  "A voice note, when given, says whose lines the recogniser's voice for the newest line has carried lately. It is usually right but can be wrong.",
-  "Line 2 is the cue: SAY: <line>, ASK: <question>, FACT: <fact>, STEER: <nudge>, or NONE.",
+];
+
+const CUE_RULES = [
   "Give the single most useful line: what they should say or ask next, a fact from the brief worth using now, or a nudge back to the goal.",
   "Prefer a cue that responds to what the other person just said, a follow-up question about it or a link between it and the wearer's profile, over restating who the wearer is.",
   "When the other person asks the wearer a question, the cue is a SAY that answers it, with something from the profile the wearer has not said yet. Never turn their question back on them.",
@@ -64,8 +63,32 @@ export const CUE_SYSTEM = [
   "Never suggest something the wearer has already said or asked, and never repeat an earlier cue, even in new words.",
   "The brief's opener and ask are fair to suggest until the wearer has said them.",
   "Once the ask has been made, do not suggest it again unless the other person avoided it, and then say so in a STEER.",
+];
+
+export const CUE_SYSTEM = [
+  ...CUE_INTRO,
+  "Answer in exactly two lines.",
+  "Line 1 says who spoke the newest transcript line: WHO: ME for the wearer, WHO: THEM for the other person, or WHO: UNSURE.",
+  "Speech recognition often mishears words and often cannot tell the two voices apart, so transcript labels can be wrong. Decide from content.",
+  "A line that states the wearer's background, makes the wearer's ask, asks the other person to repeat or explain something, answers a question the other person asked the wearer, or repeats a line the lens showed or something the wearer said before, even with a few words changed, is the wearer's.",
+  "A line that explains the other person's own work, or asks the wearer about themselves, is the other person's.",
+  "Speakers usually take turns, so a short reply such as Right or Sure just after the other person spoke is usually the wearer's.",
+  "A voice note, when given, says whose lines the recogniser's voice for the newest line has carried lately. It is usually right but can be wrong.",
+  "Line 2 is the cue: SAY: <line>, ASK: <question>, FACT: <fact>, STEER: <nudge>, or NONE.",
+  ...CUE_RULES,
   "Unless the wearer asked for a cue, answer NONE when the newest line is the wearer's, when the wearer is doing fine, or when nothing new was said.",
   "When the wearer asked for a cue, answer NONE only if nothing at all would help.",
+].join(" ");
+
+// Who spoke is already decided, and the wearer needs a line, so the model only writes it.
+export const CUE_WRITE_SYSTEM = [
+  ...CUE_INTRO,
+  "The other person said the newest transcript line, and the message says what kind of line it is.",
+  "Answer in one line: SAY: <line>, ASK: <question>, FACT: <fact>, STEER: <nudge>, or NONE.",
+  ...CUE_RULES,
+  "When they raise an objection, the cue is a SAY that answers that objection with evidence from the profile, or concedes honestly.",
+  "When they give the wearer an opening, the cue makes the ask, in words the wearer has not used yet.",
+  "Answer NONE only if nothing at all would help.",
 ].join(" ");
 
 const VOICE_NOTES: Record<"me" | "them", string> = {
@@ -79,6 +102,18 @@ const TRIGGER_LINES: Record<CueTrigger, string> = {
   them_spoke: "Someone just finished speaking.",
   requested: "The wearer tapped for a cue. The newest line may be either person's.",
 };
+
+const KIND_LINES: Record<TurnKind, string> = {
+  question: "The other person just asked the wearer a question. Write a SAY that answers it.",
+  objection: "The other person just raised an objection. Write a SAY that answers it.",
+  opening: "The other person just gave the wearer an opening for the ask. Write the ask.",
+  statement: "The other person just said something the wearer should respond to.",
+  closing: "The other person is wrapping up. Help the wearer secure the next step.",
+};
+
+export function cueSystem(input: CueInput): string {
+  return input.kind === undefined ? CUE_SYSTEM : CUE_WRITE_SYSTEM;
+}
 
 function list(title: string, lines: readonly string[]): string[] {
   return lines.length === 0 ? [] : [`${title}:`, ...lines.map((line) => `- ${line}`)];
@@ -146,7 +181,7 @@ export function cueUserMessage(input: CueInput): string {
   const transcript = recentTranscript(input.turns);
   return [
     `Goal: ${input.goal === "" ? "(none stated)" : input.goal}`,
-    `Now: ${TRIGGER_LINES[input.trigger]}`,
+    `Now: ${input.kind === undefined ? TRIGGER_LINES[input.trigger] : KIND_LINES[input.kind]}`,
     "",
     wearer === null ? "Wearer profile: (none)" : `Wearer: ${wearer.name}`,
     ...(wearer === null
