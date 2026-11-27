@@ -8,10 +8,13 @@ import {
   enabledItemIds,
   type RadarSnapshot,
   type ServerMessage,
+  STAGE_TEXT_MAX,
+  type StagedBrief,
   togglePlanItem,
 } from "@backchannel/shared";
 import type { InputType } from "../input/input";
 import { cueStale, hearing, requestPending, turnAwaiting, usedOver } from "./coach";
+import { addStaging, loseInFlight, onStageMessage } from "./staging";
 import {
   type AppState,
   type BaseScreen,
@@ -43,6 +46,7 @@ import {
   samePage,
   WRAPPING_TIMEOUT_MS,
   type WrappingScreen,
+  withStep,
 } from "./state";
 import { saidCue } from "./words";
 
@@ -51,7 +55,9 @@ export type AppEvent =
   | { type: "server"; message: ServerMessage }
   | { type: "tick"; nowMs: number }
   | { type: "link"; status: LinkStatus }
-  | { type: "mic_failed" };
+  | { type: "mic_failed" }
+  // A sentence typed on the phone. The phone picks the stageId.
+  | { type: "stage"; stageId: string; text: string };
 
 export type Effect =
   | { type: "send"; message: ClientMessage }
@@ -97,6 +103,21 @@ function prepareFor(state: AppState, screen: HomeScreen, person: ContactDossier)
   return goTo(state, { kind: "listening", phase: "thinking", transcript: text, returnTo: screen }, [
     { type: "send", message: { type: "utterance", text } },
   ]);
+}
+
+// Opening a brief the relay already wrote is one round trip, so it waits where a spoken one does.
+function openStaged(state: AppState, screen: HomeScreen, staged: StagedBrief): Step {
+  if (!canSend(state.link)) return stay(withNotice(state, "Offline"));
+  return goTo(
+    state,
+    {
+      kind: "listening",
+      phase: "thinking",
+      transcript: `Opening ${staged.name}`,
+      returnTo: screen,
+    },
+    [{ type: "send", message: { type: "open_brief", briefId: staged.briefId } }],
+  );
 }
 
 const backHome = (state: AppState, cursor: number, effects: Effect[] = []): Step =>
@@ -149,6 +170,8 @@ const activateHomeItem: Gesture<HomeScreen> = (state, screen) => {
   switch (item?.kind) {
     case "brief":
       return prepareFor(state, screen, item.person);
+    case "staged":
+      return openStaged(state, screen, item.staged);
     case "speak":
       return startListening(state, screen);
     case "coach":
@@ -648,12 +671,6 @@ function leaveTo(state: AppState, next: Screen): Step {
   return goTo(state, next, micOpen(state.screen) ? [{ type: "mic", open: false }] : []);
 }
 
-function withStep(steps: readonly ResearchEntry[], entry: ResearchEntry): ResearchEntry[] {
-  return steps.some((seen) => seen.step === entry.step)
-    ? steps.map((seen) => (seen.step === entry.step ? entry : seen))
-    : [...steps, entry];
-}
-
 function onResearchProgress(state: AppState, entry: ResearchEntry): Step {
   const { screen } = state;
   if (state.dismissedResearch) return stay(state);
@@ -906,6 +923,10 @@ function onServer(state: AppState, message: ServerMessage): Step {
       return onLiveMessage(state, message);
     case "debrief":
       return onDebrief(state, message.debrief, message.plan);
+    case "stage_progress":
+    case "brief_staged":
+    case "stage_failed":
+      return stay({ ...state, staging: onStageMessage(state.staging, message) });
   }
 }
 
@@ -925,7 +946,12 @@ function onLink(state: AppState, link: LinkStatus): Step {
     return stay({ ...state, link }, resumeLive(state, link));
   }
   // A run on a dropped connection never sends the rest of its messages.
-  const linked = { ...state, link, dismissedResearch: false };
+  const linked = {
+    ...state,
+    link,
+    dismissedResearch: false,
+    staging: loseInFlight(state.staging),
+  };
   const { screen } = linked;
   if (screen.kind === "countdown") return backToPreview(linked, screen, "Cancelled");
   if (link === "unpaired" && screen.kind === "listening") return leaveTo(linked, screen.returnTo);
@@ -944,6 +970,20 @@ function onMicFailed(state: AppState): Step {
     : stay(state);
 }
 
+// Staging never changes the lens. Offline, the sentence is listed as failed so the phone says why.
+function onStage(state: AppState, stageId: string, typed: string): Step {
+  const text = typed.trim().slice(0, STAGE_TEXT_MAX);
+  if (text === "") return stay(state);
+  if (!canSend(state.link)) {
+    const status = { kind: "failed", message: "Relay offline" } as const;
+    return stay({ ...state, staging: addStaging(state.staging, { stageId, text, status }) });
+  }
+  return stay(
+    { ...state, staging: addStaging(state.staging, { stageId, text, status: { kind: "sent" } }) },
+    [{ type: "send", message: { type: "stage_brief", stageId, text } }],
+  );
+}
+
 export function reduce(state: AppState, event: AppEvent): Step {
   switch (event.type) {
     case "input":
@@ -956,5 +996,7 @@ export function reduce(state: AppState, event: AppEvent): Step {
       return onLink(state, event.status);
     case "mic_failed":
       return onMicFailed(state);
+    case "stage":
+      return onStage(state, event.stageId, event.text);
   }
 }

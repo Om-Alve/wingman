@@ -13,6 +13,9 @@ import {
   type ResearchStatus,
   type ResearchStep,
   type ServerMessage,
+  STAGED_BRIEFS_MAX,
+  type StagedBrief,
+  stagedBrief,
 } from "@backchannel/shared";
 import type { RelayLink } from "./link";
 
@@ -232,12 +235,14 @@ export type AudioTally = { frames: number; bytes: number };
 
 export type FixtureLink = RelayLink & { audioReceived(): AudioTally };
 
+type Progress = { step: ResearchStep; status: ResearchStatus; detail: string; afterMs: number };
+
 const progress = (
   step: ResearchStep,
   status: ResearchStatus,
   detail: string,
   afterMs: number,
-): Reply => ({ message: { type: "research_progress", step, status, detail }, afterMs });
+): Progress => ({ step, status, detail, afterMs });
 
 export function createFixtureLink(options: {
   now: () => Date;
@@ -274,6 +279,8 @@ export function createFixtureLink(options: {
   let audioStops = options.audioScriptStart ?? 0;
   let plansMade = 0;
   let lastBrief: Brief | null = null;
+  // Staged briefs, newest first, as the relay lists them.
+  let staged: { brief: Brief; summary: StagedBrief }[] = [];
   let conversationsStarted = 0;
   // `lines` counts the scripted lines the wearer has heard so far.
   let conversation: {
@@ -291,7 +298,7 @@ export function createFixtureLink(options: {
       conversationsStarted += 1;
       conversation = {
         id: `conv-${conversationsStarted}`,
-        brief: lastBrief !== null && lastBrief.id === briefId ? lastBrief : null,
+        brief: briefId === null ? null : findBrief(briefId),
         cuesRequested: 0,
         lines: 0,
       };
@@ -368,22 +375,34 @@ export function createFixtureLink(options: {
     ];
   }
 
-  // Every source starts at once and reports back one step apart, then the brief is written, and
-  // like the relay it goes out at once and again with its prepared answers.
+  function findBrief(briefId: string): Brief | null {
+    if (lastBrief?.id === briefId) return lastBrief;
+    return staged.find((entry) => entry.brief.id === briefId)?.brief ?? null;
+  }
+
+  // Every source starts at once and reports back one step apart, then the brief is written.
+  const writingAtMs = (SOURCE_STEPS.length + 1) * stepMs;
+  const briefAtMs = writingAtMs + stepMs;
+  const researchSteps = (): Progress[] => [
+    ...SOURCE_STEPS.map((step) => progress(step, "started", "", 0)),
+    ...SOURCE_STEPS.map((step, index) =>
+      failSteps.includes(step)
+        ? progress(step, "failed", "Unavailable", (index + 1) * stepMs)
+        : progress(step, "done", DONE_DETAILS[step], (index + 1) * stepMs),
+    ),
+    progress("writing", "started", "", writingAtMs),
+    progress("writing", "done", "Ready", briefAtMs),
+  ];
+
+  // Like the relay, the brief goes out at once and again with its prepared answers.
   function research(text: string, request: BriefRequest): Reply[] {
     const brief = briefFor(text, request);
     lastBrief = brief;
-    const writingAtMs = (SOURCE_STEPS.length + 1) * stepMs;
-    const briefAtMs = writingAtMs + stepMs;
     return [
-      ...SOURCE_STEPS.map((step) => progress(step, "started", "", 0)),
-      ...SOURCE_STEPS.map((step, index) =>
-        failSteps.includes(step)
-          ? progress(step, "failed", "Unavailable", (index + 1) * stepMs)
-          : progress(step, "done", DONE_DETAILS[step], (index + 1) * stepMs),
-      ),
-      progress("writing", "started", "", writingAtMs),
-      progress("writing", "done", "Ready", briefAtMs),
+      ...researchSteps().map(({ afterMs, ...step }) => ({
+        message: { type: "research_progress", ...step } as const,
+        afterMs,
+      })),
       { message: { type: "brief", brief: { ...brief, ifAsked: [] } }, afterMs: briefAtMs },
       { message: { type: "brief", brief }, afterMs: briefAtMs + answersMs },
     ];
@@ -400,9 +419,36 @@ export function createFixtureLink(options: {
     const radar = fixtureRadar(at);
     return {
       type: "snapshot",
-      radar: { nextUp: options.meeting === false ? null : radar.nextUp, recent },
+      radar: {
+        nextUp: options.meeting === false ? null : radar.nextUp,
+        recent,
+        staged: staged.map((entry) => entry.summary),
+      },
     };
   };
+
+  // Like the relay, the run reports under its stageId, and the brief is listed in a snapshot
+  // without being sent, so the lens stays where it is.
+  function stage(stageId: string, text: string, at: Date): Reply[] {
+    const request = parseBriefRequest(text) ?? namedPerson(text);
+    if (request === null || request.name === "") {
+      return [immediate({ type: "stage_failed", stageId, message: "Did not catch that" })];
+    }
+    const brief = { ...briefFor(text, request), createdAt: at.toISOString() };
+    const summary = stagedBrief(brief);
+    staged = [{ brief, summary }, ...staged.filter((entry) => entry.brief.id !== brief.id)].slice(
+      0,
+      STAGED_BRIEFS_MAX,
+    );
+    return [
+      ...researchSteps().map(({ afterMs, ...step }) => ({
+        message: { type: "stage_progress", stageId, ...step } as const,
+        afterMs,
+      })),
+      { message: { type: "brief_staged", stageId, staged: summary }, afterMs: briefAtMs },
+      { message: snapshot(at), afterMs: briefAtMs },
+    ];
+  }
 
   // Like the relay, a saved conversation joins recent and a fresh snapshot follows the result.
   function execute(planId: string, itemIds: string[], at: Date): Reply[] {
@@ -431,14 +477,16 @@ export function createFixtureLink(options: {
         audioStops += 1;
         return [immediate({ type: "transcript", text, final: true }), ...utterance(text)];
       }
-      case "open_brief":
+      case "open_brief": {
+        const brief = findBrief(message.briefId);
         return [
           immediate(
-            lastBrief?.id === message.briefId
-              ? { type: "brief", brief: lastBrief }
-              : notFound(`No brief "${message.briefId}"`),
+            brief === null ? notFound(`No brief "${message.briefId}"`) : { type: "brief", brief },
           ),
         ];
+      }
+      case "stage_brief":
+        return stage(message.stageId, message.text, at);
       case "execute":
         return execute(message.planId, message.itemIds, at);
       case "discard":

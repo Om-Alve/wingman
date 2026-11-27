@@ -3,8 +3,10 @@ import { waitForEvenAppBridge } from "@evenrealities/even_hub_sdk";
 import { devSay, sayOnLink } from "./app/dev-say";
 import { type AppEvent, type Effect, reduce } from "./app/reduce";
 import { render } from "./app/render";
+import { readyRows, stagingRow } from "./app/staging";
 import {
   type AppState,
+  canSend,
   initialState,
   type LinkStatus,
   outgoingFrame,
@@ -63,6 +65,47 @@ function mirror(spec: PageSpec, status: string): void {
   if (statusLine) statusLine.textContent = status;
 }
 
+function listItem(lines: ReadonlyArray<readonly [string, string]>): HTMLLIElement {
+  const item = document.createElement("li");
+  for (const [className, text] of lines) {
+    const line = document.createElement("div");
+    line.className = className;
+    line.textContent = text;
+    item.append(line);
+  }
+  return item;
+}
+
+// The phone's Prepare a brief panel. Relay text only ever goes in as textContent.
+function showStaging(state: AppState): void {
+  const panel = document.querySelector<HTMLElement>("#stage");
+  const stageList = document.querySelector("#stage-list");
+  const readyList = document.querySelector("#ready-list");
+  const readyEmpty = document.querySelector<HTMLElement>("#ready-empty");
+  const linkLine = document.querySelector("#stage-link");
+  if (!panel || !stageList || !readyList || !readyEmpty || !linkLine) return;
+  panel.hidden = state.link === "unpaired";
+  linkLine.textContent = canSend(state.link) ? "" : "Relay offline. Reconnecting...";
+  stageList.replaceChildren(
+    ...state.staging.map(stagingRow).map((row) =>
+      listItem([
+        ["said", `"${row.text}"`],
+        [row.tone, row.status],
+      ]),
+    ),
+  );
+  const ready = readyRows(state.radar);
+  readyList.replaceChildren(
+    ...ready.map((row) =>
+      listItem([
+        ["identity", row.identity],
+        ["said", row.goal],
+      ]),
+    ),
+  );
+  readyEmpty.hidden = ready.length > 0;
+}
+
 function showPairing(text: string, paired: boolean): void {
   const status = document.querySelector("#pair-status");
   const unpair = document.querySelector<HTMLButtonElement>("#unpair");
@@ -115,6 +158,7 @@ async function main(): Promise<void> {
   // Frames per speakerRole value as the SDK delivered it, logged when a conversation ends.
   let rolesSeen: Record<string, number> = {};
   let say = devSay(params, import.meta.env.DEV);
+  let stagesSent = 0;
 
   const openMic = async () => {
     const opened = await bridge.audioControl(true).catch((error: unknown) => {
@@ -147,6 +191,7 @@ async function main(): Promise<void> {
     // A recording and a live conversation both end when the gate closes.
     const wasForwarding = shouldForwardAudio(state);
     const wasLive = state.screen.kind === "live";
+    const previous = state;
     const step = reduce(state, event);
     state = step.state;
     if (wasForwarding && !shouldForwardAudio(state)) {
@@ -154,6 +199,11 @@ async function main(): Promise<void> {
       if (wasLive) console.log(`[backchannel] speaker roles ${JSON.stringify(rolesSeen)}`);
       audioSent = { frames: 0, bytes: 0 };
       rolesSeen = {};
+    }
+    // Ticks run every 250 ms, so the panel is drawn only when what it shows changed.
+    const { staging, radar, link } = previous;
+    if (state.staging !== staging || state.radar !== radar || state.link !== link) {
+      showStaging(state);
     }
     const spec = render(state);
     if (diffPage(shown, spec).kind !== "none") {
@@ -264,6 +314,19 @@ async function main(): Promise<void> {
     });
   }
 
+  const stageForm = document.querySelector<HTMLFormElement>("#stage-form");
+  const stageField = document.querySelector<HTMLInputElement>("#stage-text");
+  if (stageForm && stageField) {
+    stageForm.addEventListener("submit", (submit) => {
+      submit.preventDefault();
+      if (stageField.value.trim() === "") return;
+      stagesSent += 1;
+      const stageId = `stage-${Date.now().toString(36)}-${stagesSent}`;
+      dispatch({ type: "stage", stageId, text: stageField.value });
+      stageField.value = "";
+    });
+  }
+
   const typedForm = document.querySelector<HTMLFormElement>("#typed");
   const typedField = document.querySelector<HTMLInputElement>("#typed-text");
   if (typedForm && typedField && import.meta.env.DEV) {
@@ -299,6 +362,7 @@ async function main(): Promise<void> {
   await display.show(shown);
   logScreen(state, shown);
   mirror(shown, "On the lens.");
+  showStaging(state);
   console.log("[backchannel] ready");
   if (fixture) {
     connection = connectFixture();

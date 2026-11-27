@@ -126,6 +126,51 @@ describe("home", () => {
     expect(at(9 * 60_000)).toBe("NEXT (now): ALEX CHEN - SEQUOIA");
   });
 
+  test("with every item and five staged briefs, the two newest show and the menu still fits", () => {
+    const staged = ["Tim Cook", "Maximiliana Konstantinopoulou-Abernathy", "C", "D", "E"].map(
+      (name, index) => ({
+        briefId: `brief-${index}`,
+        name,
+        company: "Apple",
+        headline: "CEO at Apple",
+        goal: "",
+        createdAt: "2026-11-25T09:58:00.000Z",
+      }),
+    );
+    const { body } = lens(
+      stateOn({ kind: "home", cursor: 1 }, { radar: { ...WITH_RECENT, staged } }),
+    );
+    expect(body).toEqual([
+      "NEXT (8m): ALEX CHEN - SEQUOIA",
+      "  Brief Alex",
+      "> Ready: Tim Cook",
+      "  Ready: Maximiliana Konstantinopoulou-Abernathy",
+      "  Speak",
+      "  Coach me now",
+      "  Recent talks (3)",
+    ]);
+    expect(body?.length).toBe(BODY_LINES);
+    expect(body?.every((line) => line.length <= LINE_CHARS)).toBe(true);
+  });
+
+  test("a staged name too long for the line is cut with an ellipsis", () => {
+    const staged = [
+      {
+        briefId: "brief-long",
+        name: "Bartholomew Alexander Fitzgerald-Montgomery Worthington III",
+        company: "",
+        headline: "Investor",
+        goal: "",
+        createdAt: "2026-11-25T09:58:00.000Z",
+      },
+    ];
+    const { body } = lens(
+      stateOn({ kind: "home", cursor: 0 }, { radar: { ...NO_MEETING, staged } }),
+    );
+    expect(body?.[1]).toBe("> Ready: Bartholomew Alexander Fitzgerald-Montgomery...");
+    expect(body?.every((line) => line.length <= LINE_CHARS)).toBe(true);
+  });
+
   test("a notice replaces the hint", () => {
     expect(lens(stateOn({ kind: "home", cursor: 0 }, { notice: "Relay down" })).hint).toBe(
       "Relay down",
