@@ -85,7 +85,11 @@ function showStaging(state: AppState): void {
   const linkLine = document.querySelector("#stage-link");
   if (!panel || !stageList || !readyList || !readyEmpty || !linkLine) return;
   panel.hidden = state.link === "unpaired";
-  linkLine.textContent = canSend(state.link) ? "" : "Relay offline. Reconnecting...";
+  linkLine.textContent = canSend(state.link)
+    ? ""
+    : state.link === "connecting"
+      ? "Connecting to the relay..."
+      : "Relay offline. Reconnecting...";
   stageList.replaceChildren(
     ...state.staging.map(stagingRow).map((row) =>
       listItem([
