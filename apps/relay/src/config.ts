@@ -47,6 +47,9 @@ export type LiveConfig = {
   cueDebounceMs: number;
   cueMinGapMs: number;
   experiments?: ReadonlySet<Experiment>;
+  // Starts deciding, matching, and writing a line for the other person's turn before the
+  // recogniser ends it, and uses that work if the turn ends with the same words. Absent is off.
+  preEndpoint?: boolean;
 };
 
 export type DecisionConfig = { baseUrl: string; apiKey: string; model: string };
@@ -318,6 +321,10 @@ const EnvSchema = z
         return z.NEVER;
       })
       .optional(),
+    LIVE_PRE_ENDPOINT: z
+      .enum(["1", "0", "true", "false"], { error: "must be 1, 0, true, or false" })
+      .default("true")
+      .transform((flag) => flag === "1" || flag === "true"),
     DEMO_MEETING: z
       .enum(["1", "0", "true", "false"], { error: "must be 1, 0, true, or false" })
       .default("false")
@@ -456,6 +463,7 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     CUE_DEBOUNCE_MS: unlessBlank(env.CUE_DEBOUNCE_MS),
     CUE_MIN_GAP_MS: unlessBlank(env.CUE_MIN_GAP_MS),
     COACH_EXPERIMENTS: unlessBlank(env.COACH_EXPERIMENTS),
+    LIVE_PRE_ENDPOINT: unlessBlank(env.LIVE_PRE_ENDPOINT),
     DEMO_MEETING: unlessBlank(env.DEMO_MEETING),
     LLM_BRIEF_PROVIDER: unlessBlank(env.LLM_BRIEF_PROVIDER),
     LLM_BRIEF_MODEL: unlessBlank(env.LLM_BRIEF_MODEL),
@@ -553,6 +561,7 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
         cueDebounceMs: parsed.data.CUE_DEBOUNCE_MS,
         cueMinGapMs: parsed.data.CUE_MIN_GAP_MS,
         ...(experiments === undefined || experiments.size === 0 ? {} : { experiments }),
+        preEndpoint: parsed.data.LIVE_PRE_ENDPOINT,
       },
       demoMeeting: parsed.data.DEMO_MEETING,
       briefWriter:

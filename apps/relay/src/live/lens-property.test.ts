@@ -15,7 +15,8 @@ import type { Outcome } from "./lens";
 import { createLiveService, type LiveService } from "./service";
 
 // Random interleavings of turns, decider answers, matches of prepared questions, cue-model answers,
-// taps, and time, under a random subset of the coach's experiments, run through the real service
+// taps, and time, under a random subset of the coach's experiments, with or without work started
+// before turns end on the words heard so far, run through the real service
 // with stub ports and a fake clock. Once a sequence settles, every turn the lens
 // showed as waiting and every tap has exactly one outcome, and the message that ended it is the
 // one on the wire.
@@ -85,6 +86,7 @@ async function runSequence(seed: number): Promise<Run> {
   // A stream of its own, so the switches leave each sequence's other draws as they were.
   const draw = random(~seed);
   const experiments = new Set(EXPERIMENTS.filter(() => draw() < 0.5));
+  const preEndpoint = draw() < 0.5;
   const withDecider = rng() < 0.75;
   const answers = Array.from({ length: Math.floor(rng() * 4) }, () => freshLine());
   const brief = {
@@ -99,7 +101,7 @@ async function runSequence(seed: number): Promise<Run> {
   const cueCalls: Array<Pending<CueInput, CueAnswer>> = [];
   const callOfCue = new Map<string, CueInput>();
   const log: string[] = [
-    `decider ${withDecider ? "on" : "off"}, experiments ${[...experiments].join(", ") || "none"}, prepared answers ${JSON.stringify(answers)}`,
+    `decider ${withDecider ? "on" : "off"}, experiments ${[...experiments].join(", ") || "none"}, pre-endpoint ${preEndpoint ? "on" : "off"}, prepared answers ${JSON.stringify(answers)}`,
   ];
   let segment: (segment: LiveSegment) => void = () => undefined;
 
@@ -149,6 +151,7 @@ async function runSequence(seed: number): Promise<Run> {
       cueDebounceMs: 250,
       cueMinGapMs: 4_000,
       ...(experiments.size === 0 ? {} : { experiments }),
+      preEndpoint,
     },
     onOutcome: (outcome) => seen.push({ type: "outcome", outcome }),
     onDropped: ({ draft }) => {
@@ -298,12 +301,27 @@ async function runSequence(seed: number): Promise<Run> {
           : rng() < 0.1 && answer !== undefined && !said.includes(answer)
             ? answer
             : freshLine();
+      // Words heard before the turn ends: all of them, the first few, or words it then drops.
+      if (preEndpoint && rng() < 0.4) {
+        const heard = pick([text, text.split(" ").slice(0, 4).join(" "), freshLine()]);
+        log.push(`voice ${voice} is heard so far saying "${heard}"`);
+        segment({ speaker: voice, text: heard, final: false, turnEnd: false });
+        const ms = pick([0, 100, 500]);
+        if (ms > 0) {
+          log.push(`wait ${ms} ms`);
+          await vi.advanceTimersByTimeAsync(ms);
+        }
+      }
       if (voice !== null && rng() < 0.2) {
         const rest = freshLine();
         said.push(`${text} ${rest}`);
-        log.push(`voice ${voice} says "${text}", then ends the turn with "${rest}"`);
+        const later = preEndpoint && rng() < 0.5;
+        log.push(
+          `voice ${voice} says "${text}", then ${later ? "says" : "ends the turn with"} "${rest}"${later ? ", and the utterance ends" : ""}`,
+        );
         segment({ speaker: voice, text, final: true, turnEnd: false });
-        segment({ speaker: voice, text: rest, final: true, turnEnd: true });
+        segment({ speaker: voice, text: rest, final: true, turnEnd: !later });
+        if (later) segment({ speaker: voice, text: "", final: true, turnEnd: true });
       } else {
         said.push(text);
         log.push(`voice ${voice} says "${text}"`);

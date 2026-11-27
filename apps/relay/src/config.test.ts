@@ -25,7 +25,13 @@ describe("parseConfig", () => {
         x: null,
         timeZone: PROCESS_ZONE,
         researchTimeoutMs: 8000,
-        live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
+        live: {
+          resumeGraceMs: 120_000,
+          maxMinutes: 30,
+          cueDebounceMs: 250,
+          cueMinGapMs: 4_000,
+          preEndpoint: true,
+        },
         demoMeeting: false,
         briefWriter: { provider: "claude" },
       },
@@ -53,7 +59,13 @@ describe("parseConfig", () => {
         x: null,
         timeZone: PROCESS_ZONE,
         researchTimeoutMs: 8000,
-        live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
+        live: {
+          resumeGraceMs: 120_000,
+          maxMinutes: 30,
+          cueDebounceMs: 250,
+          cueMinGapMs: 4_000,
+          preEndpoint: true,
+        },
         demoMeeting: false,
         briefWriter: { provider: "claude" },
       },
@@ -80,7 +92,13 @@ describe("parseConfig", () => {
         x: null,
         timeZone: PROCESS_ZONE,
         researchTimeoutMs: 8000,
-        live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
+        live: {
+          resumeGraceMs: 120_000,
+          maxMinutes: 30,
+          cueDebounceMs: 250,
+          cueMinGapMs: 4_000,
+          preEndpoint: true,
+        },
         demoMeeting: false,
         briefWriter: { provider: "claude" },
       },
@@ -107,7 +125,13 @@ describe("parseConfig", () => {
         x: null,
         timeZone: PROCESS_ZONE,
         researchTimeoutMs: 8000,
-        live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
+        live: {
+          resumeGraceMs: 120_000,
+          maxMinutes: 30,
+          cueDebounceMs: 250,
+          cueMinGapMs: 4_000,
+          preEndpoint: true,
+        },
         demoMeeting: false,
         briefWriter: { provider: "claude" },
       },
@@ -139,7 +163,13 @@ describe("parseConfig", () => {
         x: null,
         timeZone: PROCESS_ZONE,
         researchTimeoutMs: 8000,
-        live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
+        live: {
+          resumeGraceMs: 120_000,
+          maxMinutes: 30,
+          cueDebounceMs: 250,
+          cueMinGapMs: 4_000,
+          preEndpoint: true,
+        },
         demoMeeting: false,
         briefWriter: { provider: "claude" },
       },
@@ -497,6 +527,25 @@ describe("parseConfig live conversation limits", () => {
       maxMinutes: 2,
       cueDebounceMs: 250,
       cueMinGapMs: 4000,
+      preEndpoint: true,
+    });
+  });
+
+  test.each([
+    [{}, true],
+    [{ LIVE_PRE_ENDPOINT: "" }, true],
+    [{ LIVE_PRE_ENDPOINT: "0" }, false],
+    [{ LIVE_PRE_ENDPOINT: "false" }, false],
+    [{ LIVE_PRE_ENDPOINT: "1" }, true],
+  ])("%j sets pre-endpoint work to %s", (env, on) => {
+    const parsed = parseConfig(env);
+    expect(parsed.ok && parsed.config.live.preEndpoint).toBe(on);
+  });
+
+  test("rejects a LIVE_PRE_ENDPOINT that is not a flag", () => {
+    expect(parseConfig({ LIVE_PRE_ENDPOINT: "soon" })).toEqual({
+      ok: false,
+      problems: ["LIVE_PRE_ENDPOINT must be 1, 0, true, or false"],
     });
   });
 
@@ -533,6 +582,7 @@ describe("parseConfig COACH_EXPERIMENTS", () => {
         maxMinutes: 30,
         cueDebounceMs: 250,
         cueMinGapMs: 4_000,
+        preEndpoint: true,
       });
     },
   );

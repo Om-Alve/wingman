@@ -25,7 +25,9 @@ import {
   addFinal,
   type Conversation,
   endedTurns,
+  type FinalSegment,
   liveHints,
+  type Turn,
   type TurnFacts,
   turnSoFar,
 } from "./conversation";
@@ -59,6 +61,15 @@ import {
   type Wait,
   type Waits,
 } from "./lens";
+import {
+  askedKey,
+  endsSentence,
+  PRE_ENDPOINT_HOLD_MS,
+  PRE_ENDPOINT_MIN_WORDS,
+  PRE_ENDPOINT_RUNS_MAX,
+  wordCount,
+  writtenKey,
+} from "./pre-endpoint";
 import {
   afterFinal,
   countRoles,
@@ -171,7 +182,41 @@ type Entry = {
   used: Set<number>;
   // Lines being written for turns the decider is deciding, under the speculate experiment.
   speculating: Map<number, Promise<CueAnswer | null>>;
+  // Work on the turn still being heard, and the timer that starts it once the words hold.
+  headStart: HeadStart | null;
+  headStartTimer: Timer | null;
+  // A line written before its turn ended, for the request about that turn to use.
+  drafted: Draft | null;
   tally: Tally;
+};
+
+// The turn being heard as it would be if it ended now, at index in turns.
+type Heard = {
+  index: number;
+  turns: Turn[];
+  facts: TurnFacts[];
+  // The side a code-decided rule gives it, as when it ends.
+  known: Side | null;
+  key: string;
+};
+
+type Draft = { index: number; key: string; written: Promise<CueAnswer | null> };
+
+// asked is the decider's and the matcher's answers, absent without a decider. draft is the line
+// written once the decider's answers said the turn needs one, or at once without a decider.
+// runs counts the head starts on this turn so far.
+type HeadStart = {
+  index: number;
+  key: string;
+  runs: number;
+  asked: Asked | null;
+  draft: Draft | null;
+};
+
+// The decider's answer about a turn, and the matcher's when a prepared answer was unused.
+type Asked = {
+  decision: Promise<TurnDecision | null>;
+  match: Promise<QuestionMatch | null> | undefined;
 };
 
 // What happened over a conversation, logged when it ends. Counts only, never text.
@@ -192,6 +237,17 @@ type Tally = {
   speculative: { started: number; kept: number; discarded: number };
   // Planned lines dropped as repeats on a first try, their retries, and retries that gave a cue.
   avoid: { repeats: number; retries: number; cued: number };
+  // Head starts on turns still being heard: started, used when the turn ended with the same
+  // words, dropped because the turn went on or ended otherwise, and dropped for any other reason;
+  // lines they wrote, and those used.
+  preEndpoint: {
+    started: number;
+    reused: number;
+    changed: number;
+    dropped: number;
+    written: number;
+    used: number;
+  };
 };
 
 const EMPTY_TALLY: Tally = {
@@ -207,6 +263,7 @@ const EMPTY_TALLY: Tally = {
   prepared: { sent: 0, dropped: 0 },
   speculative: { started: 0, kept: 0, discarded: 0 },
   avoid: { repeats: 0, retries: 0, cued: 0 },
+  preEndpoint: { started: 0, reused: 0, changed: 0, dropped: 0, written: 0, used: 0 },
 };
 
 function describeDecider({ decidedBy, planned, recover, undecided }: Tally): string {
@@ -281,6 +338,11 @@ function describeExperiments(on: ReadonlySet<Experiment>, tally: Tally): string 
   ].join("");
 }
 
+function describePreEndpoint({ preEndpoint }: Tally): string {
+  const { started, reused, changed, dropped, written, used } = preEndpoint;
+  return `; head starts before turns ended ${started}: used ${reused}, dropped as the turn went on ${changed}, dropped otherwise ${dropped}; lines written early ${written}, used ${used}`;
+}
+
 // What a finished request for a planned line did: a repeat on a first try, a retry started, or a
 // retry's line sent or held for the gap.
 function countAvoid(avoid: Tally["avoid"], run: { retried: boolean }, effects: CueEffect[]) {
@@ -302,6 +364,15 @@ type EndReason = "stopped" | "max length" | "detached" | "replaced";
 function describe(cause: unknown): string {
   return cause instanceof Error ? cause.message : typeof cause;
 }
+
+const failed =
+  (what: string) =>
+  (cause: unknown): null => {
+    console.warn(
+      `[relay] live ${what} failed: ${cause instanceof Error ? cause.constructor.name : typeof cause}`,
+    );
+    return null;
+  };
 
 export function createLiveService(deps: LiveDeps): LiveService {
   const { config, decider } = deps;
@@ -372,7 +443,17 @@ export function createLiveService(deps: LiveDeps): LiveService {
         final: segment.final && segment.turnEnd,
       });
     }
-    if (!segment.final) return;
+    // The end of an utterance closes the open turn with no words of its own, so the turn is
+    // shown final as it stands.
+    const closed = conversation.turnOpen ? conversation.turns.at(-1) : undefined;
+    if (text === "" && segment.final && segment.turnEnd && closed !== undefined) {
+      entry.sink?.send({ type: "heard", speaker: "unknown", text: closed.text, final: true });
+    }
+    if (!segment.final) {
+      if (text !== "") hearing(entry, { voice, role, text, turnEnd: true });
+      return;
+    }
+    if (segment.turnEnd) clearHeadStartTimer(entry);
     const next = addFinal(
       conversation.turns,
       entry.facts,
@@ -387,7 +468,179 @@ export function createLiveService(deps: LiveDeps): LiveService {
       entry.endedAtMs.set(index, atMs);
       turnEnded(entry, index);
     }
+    if (!segment.turnEnd && text !== "") hearing(entry, { voice, role, text: "", turnEnd: true });
     reply(entry);
+  }
+
+  // Each result of a turn still being heard may start work on it: at once when its words end a
+  // sentence, or once they hold. segment is that result as if it ended the turn; an empty one
+  // ends the open turn as it stands.
+  function hearing(entry: Entry, segment: FinalSegment): void {
+    if (config.preEndpoint !== true) return;
+    clearHeadStartTimer(entry);
+    const heard = heardTurn(entry, segment);
+    if (heard === null || !worthStarting(entry, heard)) return;
+    const text = heard.turns[heard.index]?.text ?? "";
+    if (endsSentence(text)) {
+      startHeadStart(entry, heard);
+      return;
+    }
+    entry.headStartTimer = setTimeout(() => {
+      entry.headStartTimer = null;
+      if (!isActive(entry)) return;
+      const held = heardTurn(entry, segment);
+      if (held !== null && worthStarting(entry, held)) startHeadStart(entry, held);
+    }, PRE_ENDPOINT_HOLD_MS);
+  }
+
+  function clearHeadStartTimer(entry: Entry): void {
+    if (entry.headStartTimer !== null) clearTimeout(entry.headStartTimer);
+    entry.headStartTimer = null;
+  }
+
+  // Null when the turn is too short, ends more than one turn, or is known to be the wearer's.
+  function heardTurn(entry: Entry, segment: FinalSegment): Heard | null {
+    const { conversation } = entry;
+    const next = addFinal(
+      conversation.turns,
+      entry.facts,
+      conversation.turnOpen,
+      segment,
+      deps.nowMs(),
+    );
+    const [index, ...others] = next.ended;
+    const turn = index === undefined ? undefined : next.turns[index];
+    const facts = index === undefined ? undefined : next.facts[index];
+    if (index === undefined || others.length > 0 || turn === undefined || facts === undefined) {
+      return null;
+    }
+    if (wordCount(turn.text) < PRE_ENDPOINT_MIN_WORDS) return null;
+    if (trustedSide(entry.voices, facts.voice) === "me") return null;
+    const shown = shownLines(entry);
+    const known = decideBeforeModel(
+      { text: turn.text, role: majorityRole(facts.roles), voice: facts.voice },
+      shown,
+      entry.voices,
+    );
+    if (known?.speaker === "me") return null;
+    if (decider !== undefined) findLateAnswers(conversation);
+    return {
+      index,
+      turns: next.turns,
+      facts: next.facts,
+      known: known?.speaker ?? null,
+      key: askingKey(entry, next.turns, index),
+    };
+  }
+
+  // What the decider and the matcher would be asked about the turn at index among turns.
+  function askingKey(entry: Entry, turns: Turn[], index: number): string {
+    const view = { ...entry.conversation, turns };
+    return askedKey(deciderInput(view, index, shownLines(entry)), matchInput(view, index));
+  }
+
+  // While a prepared answer is unused, a second request beside the decision asks which prepared
+  // question the turn asks. It is separate so the decision's answers stay as tuned.
+  function ask(entry: Entry, port: DeciderPort, turns: Turn[], index: number): Asked {
+    const view = { ...entry.conversation, turns };
+    const unused = (entry.conversation.brief?.ifAsked?.length ?? 0) > entry.used.size;
+    return {
+      decision: port.decide(deciderInput(view, index, shownLines(entry))).catch(failed("decider")),
+      match: unused ? port.match(matchInput(view, index)).catch(failed("matcher")) : undefined,
+    };
+  }
+
+  // Words already being worked on need no new start, and a turn gets only so many.
+  function worthStarting(entry: Entry, heard: Heard): boolean {
+    const current = entry.headStart;
+    if (current === null || current.index !== heard.index) return true;
+    return current.key !== heard.key && current.runs < PRE_ENDPOINT_RUNS_MAX;
+  }
+
+  // With a decider, the decider and the matcher are asked at once, and a line is written once
+  // their answers say the turn needs one; without one, the line is written at once. Newer words
+  // replace an earlier head start on the same turn.
+  function startHeadStart(entry: Entry, heard: Heard): void {
+    const previous = entry.headStart;
+    const runs = previous?.index === heard.index ? previous.runs + 1 : 1;
+    if (previous !== null)
+      dropHeadStart(entry, previous.index === heard.index ? "changed" : "dropped");
+    entry.tally.preEndpoint.started += 1;
+    if (decider === undefined) {
+      entry.headStart = { ...heard, runs, asked: null, draft: writeAhead(entry, heard, undefined) };
+      return;
+    }
+    const asked = ask(entry, decider, heard.turns, heard.index);
+    const run: HeadStart = { index: heard.index, key: heard.key, runs, asked, draft: null };
+    entry.headStart = run;
+    Promise.all([asked.decision, asked.match]).then(([decision, match]) => {
+      if (entry.headStart !== run || !isActive(entry)) return;
+      const voice = trustedSide(entry.voices, heard.facts[heard.index]?.voice ?? null);
+      const plan = planTurn(
+        heard.known,
+        voice,
+        decision,
+        askable(entry),
+        preparedMatch(match ?? null, entry.used),
+        experiment("need"),
+      );
+      if (plan.type !== "line" || holdsAsk(entry, heard.index, plan.kind)) return;
+      run.draft = writeAhead(entry, heard, plan.kind);
+    });
+  }
+
+  // The request the turn would make once it ends: with a kind, about a turn decided as theirs.
+  function writeAhead(entry: Entry, heard: Heard, kind: TurnKind | undefined): Draft {
+    const speaker: Speaker = kind === undefined ? (heard.known ?? "unknown") : "them";
+    const turns = heard.turns.map((turn, at) => (at === heard.index ? { ...turn, speaker } : turn));
+    const input = cueInput(entry, heard.index, "them_spoke", [], kind, false, {
+      turns,
+      facts: heard.facts,
+    });
+    entry.tally.preEndpoint.written += 1;
+    return { index: heard.index, key: writtenKey(input), written: callCue(input) };
+  }
+
+  function dropHeadStart(entry: Entry, why: "changed" | "dropped"): void {
+    if (entry.headStart === null) return;
+    entry.tally.preEndpoint[why] += 1;
+    entry.headStart = null;
+  }
+
+  // The head start on a turn that just ended, if its words and what came before still read the
+  // same. One on another turn is dropped.
+  function endHeadStart(entry: Entry, index: number, wearer: boolean): HeadStart | null {
+    clearHeadStartTimer(entry);
+    const run = entry.headStart;
+    if (run === null) return null;
+    if (run.index !== index || wearer) {
+      dropHeadStart(entry, "dropped");
+      return null;
+    }
+    if (decider !== undefined) findLateAnswers(entry.conversation);
+    const same = run.key === askingKey(entry, entry.conversation.turns, index);
+    entry.headStart = null;
+    entry.tally.preEndpoint[same ? "reused" : "changed"] += 1;
+    return same ? run : null;
+  }
+
+  // The line written for the turn the request is about is used once, if the request would ask
+  // the same.
+  function keepDraft(
+    entry: Entry,
+    target: number,
+    input: CueInput,
+  ): Promise<CueAnswer | null> | undefined {
+    const draft = entry.drafted;
+    if (draft === null || draft.index !== target) return undefined;
+    entry.drafted = null;
+    if (draft.key !== writtenKey(input)) return undefined;
+    entry.tally.preEndpoint.used += 1;
+    return draft.written;
+  }
+
+  function discardDraft(entry: Entry, index: number): void {
+    if (entry.drafted?.index === index) entry.drafted = null;
   }
 
   function note(entry: Entry, event: LensEvent): void {
@@ -437,13 +690,16 @@ export function createLiveService(deps: LiveDeps): LiveService {
       shownLines(entry),
       entry.voices,
     );
+    const headStart = endHeadStart(entry, index, decision?.speaker === "me");
+    const draft = headStart?.draft ?? null;
+    if (draft !== null) entry.drafted = draft;
     if (decision !== null) settle(entry, index, decision, true);
     if (decision?.speaker === "me") return;
     if (decider !== undefined) {
       waitOn(entry, index, { on: "decider" });
       findLateAnswers(entry.conversation);
-      askDecider(entry, decider, index);
-      speculate(entry, index);
+      askDecider(entry, decider, index, headStart?.asked ?? null);
+      if (draft === null) speculate(entry, index);
       return;
     }
     waitOn(entry, index, { on: "cue", line: false, run: false });
@@ -466,26 +722,12 @@ export function createLiveService(deps: LiveDeps): LiveService {
     if (ifAsked.length > 0) conversation.brief = { ...brief, ifAsked };
   }
 
-  // While a prepared answer is unused, a second request beside the decision asks which prepared
-  // question the turn asks. It is separate so the decision's answers stay as tuned.
-  function askDecider(entry: Entry, port: DeciderPort, index: number): void {
+  // asked is the answers a head start already asked for, about the same words.
+  function askDecider(entry: Entry, port: DeciderPort, index: number, asked: Asked | null): void {
     const startedMs = deps.nowMs();
     entry.deciding.add(index);
-    const unused = (entry.conversation.brief?.ifAsked?.length ?? 0) > entry.used.size;
-    const failed = (what: string) => (cause: unknown) => {
-      console.warn(
-        `[relay] live ${what} failed: ${cause instanceof Error ? cause.constructor.name : typeof cause}`,
-      );
-      return null;
-    };
-    Promise.all([
-      port
-        .decide(deciderInput(entry.conversation, index, shownLines(entry)))
-        .catch(failed("decider")),
-      unused
-        ? port.match(matchInput(entry.conversation, index)).catch(failed("matcher"))
-        : undefined,
-    ]).then(([decision, match]) => {
+    const answers = asked ?? ask(entry, port, entry.conversation.turns, index);
+    Promise.all([answers.decision, answers.match]).then(([decision, match]) => {
       entry.deciding.delete(index);
       if (!isActive(entry)) return;
       decided(entry, index, decision, match, deps.nowMs() - startedMs);
@@ -511,12 +753,11 @@ export function createLiveService(deps: LiveDeps): LiveService {
       entry.tally.undecided += 1;
     }
     const voice = trustedSide(entry.voices, entry.facts[index]?.voice ?? null);
-    const askable = entry.nudge === null && (entry.conversation.brief?.goal ?? "") !== "";
     const plan = planTurn(
       turn.speaker === "unknown" ? null : turn.speaker,
       voice,
       decision,
-      askable,
+      askable(entry),
       preparedMatch(match ?? null, entry.used),
       experiment("need"),
     );
@@ -526,6 +767,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
     // A line that holds the ask back needs words the speculative draft was not told to use.
     if (plan.type !== "line" || holdsAsk(entry, index, plan.kind)) {
       discardSpeculation(entry, index);
+      discardDraft(entry, index);
     }
     switch (plan.type) {
       case "wearer":
@@ -705,11 +947,11 @@ export function createLiveService(deps: LiveDeps): LiveService {
     const kind = target === null || entry.judging !== null ? undefined : entry.kinds.get(target);
     if (entry.judging !== null && trigger === "them_spoke") entry.asked.add(entry.judging);
     settleByVoice(entry, false);
-    const speculated =
-      trigger === "them_spoke" && avoid.length === 0 && target !== null
-        ? keepSpeculation(entry, target)
-        : undefined;
-    const written = speculated ?? callCue(cueInput(entry, target, trigger, avoid, kind, false));
+    const input = cueInput(entry, target, trigger, avoid, kind, false);
+    const first = trigger === "them_spoke" && avoid.length === 0 && target !== null;
+    const drafted = first ? keepDraft(entry, target, input) : undefined;
+    const speculated = first && drafted === undefined ? keepSpeculation(entry, target) : undefined;
+    const written = drafted ?? speculated ?? callCue(input);
     written.then((answer) => {
       console.log(
         `[relay] live cue (${trigger}) ${answer?.cue?.kind ?? "none"} in ${deps.nowMs() - startedMs} ms`,
@@ -744,7 +986,8 @@ export function createLiveService(deps: LiveDeps): LiveService {
   // What the cue model is told for a request about the target turn, or about every finished turn
   // when there is none. A speculative request takes the target as theirs, as a request with a
   // kind does. Under the avoid experiment, every request that only writes the line lists the
-  // wearer's last two lines and every cue shown as lines not to repeat.
+  // wearer's last two lines and every cue shown as lines not to repeat. heard is the turns to
+  // read, which a head start takes from a turn not yet ended.
   function cueInput(
     entry: Entry,
     target: number | null,
@@ -752,14 +995,18 @@ export function createLiveService(deps: LiveDeps): LiveService {
     avoid: readonly string[],
     kind: TurnKind | undefined,
     speculative: boolean,
+    heard: { turns: readonly Turn[]; facts: readonly TurnFacts[] } = {
+      turns: entry.conversation.turns,
+      facts: entry.facts,
+    },
   ): CueInput {
     const { conversation } = entry;
-    const turns = conversation.turns
+    const turns = heard.turns
       .slice(0, target === null ? endedTurns(conversation) : target + 1)
       .map(({ speaker, text }, index) => ({
         speaker: speculative && index === target ? ("them" as const) : speaker,
         text,
-        voice: entry.facts[index]?.voice ?? null,
+        voice: heard.facts[index]?.voice ?? null,
       }));
     const cues = conversation.cues.map(({ cue }) => ({ kind: cue.kind, text: cue.text }));
     const avoidAll = experiment("avoid") && (kind !== undefined || speculative);
@@ -783,6 +1030,11 @@ export function createLiveService(deps: LiveDeps): LiveService {
       ...(speculative ? { speculative: true } : {}),
       ...(early ? { early: true } : {}),
     };
+  }
+
+  // The conversation has a goal and has not yet prompted the ask.
+  function askable(entry: Entry): boolean {
+    return entry.nudge === null && (entry.conversation.brief?.goal ?? "") !== "";
   }
 
   // Under the opener experiment, the other person's first or second turn that opens the
@@ -937,6 +1189,9 @@ export function createLiveService(deps: LiveDeps): LiveService {
     cancelWait(entry);
     entry.tally.speculative.discarded += entry.speculating.size;
     entry.speculating.clear();
+    clearHeadStartTimer(entry);
+    dropHeadStart(entry, "dropped");
+    entry.drafted = null;
     settleAtEnd(entry);
     if (entry.stt.kind === "open") void entry.stt.stream.close();
     if (entry.stt.kind === "opening") clearTimeout(entry.stt.timer);
@@ -950,7 +1205,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
     }
     const seconds = Math.round((deps.nowMs() - conversation.startedAtMs) / 1000);
     console.log(
-      `[relay] live conversation ended (${reason}) after ${seconds} s: ${describeEnd(conversation, entry.tally, entry.roleCounts, decider !== undefined)}${decider === undefined ? "" : describePrepared(conversation, entry.tally, entry.used.size)}${describeExperiments(experiments, entry.tally)}`,
+      `[relay] live conversation ended (${reason}) after ${seconds} s: ${describeEnd(conversation, entry.tally, entry.roleCounts, decider !== undefined)}${decider === undefined ? "" : describePrepared(conversation, entry.tally, entry.used.size)}${describeExperiments(experiments, entry.tally)}${config.preEndpoint === true ? describePreEndpoint(entry.tally) : ""}`,
     );
   }
 
@@ -1044,6 +1299,9 @@ export function createLiveService(deps: LiveDeps): LiveService {
       endedAtMs: new Map(),
       used: new Set(),
       speculating: new Map(),
+      headStart: null,
+      headStartTimer: null,
+      drafted: null,
       tally: structuredClone(EMPTY_TALLY),
     };
     active.set(uid, entry);
