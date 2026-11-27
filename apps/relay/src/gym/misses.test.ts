@@ -1,0 +1,326 @@
+import { readFileSync } from "node:fs";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { CueAnswer, CueInput } from "../ports/cue";
+import type { DeciderInput, TurnDecision } from "../ports/decider";
+import { SCENARIOS_FILE } from "./env";
+import { applyOverrides, type JudgedCue, type Judgment } from "./judge";
+import { missesOf } from "./misses";
+import { newCallCounter } from "./models";
+import { metricsOf, type RunMeta, type StoredConversation, summaryMarkdown } from "./report";
+import { type ConversationRecord, runConversation, WALL_LIMIT_MS } from "./run";
+import { ScenarioSetSchema } from "./scenario";
+import { scoreConversation } from "./score";
+
+// Clean voice ids, no recognition noise, and the other person opens.
+const SCENARIO = ScenarioSetSchema.parse(JSON.parse(readFileSync(SCENARIOS_FILE, "utf8"))).find(
+  (scenario) => scenario.id === "job-interview-2",
+);
+
+type Script = {
+  counterpart: Array<{ line: string; ended: boolean }>;
+  wearer: string[];
+  // Each cue request's answer and how long the model takes to give it.
+  cues: Array<{ answer: CueAnswer | null; ms: number }>;
+  decide?: (input: DeciderInput) => TurnDecision | null;
+};
+
+async function play(script: Script): Promise<ConversationRecord> {
+  if (SCENARIO === undefined) throw new Error("job-interview-2 is missing from the scenario set");
+  const counterpart = [...script.counterpart];
+  const wearer = [...script.wearer];
+  const cues = [...script.cues];
+  const { decide } = script;
+  const done = runConversation(
+    {
+      people: {
+        counterpart: async () => counterpart.shift() ?? { line: "Goodbye.", ended: true },
+        wearer: async () => wearer.shift() ?? "Thank you.",
+      },
+      makeCue: () => (_input: CueInput) => {
+        const next = cues.shift() ?? { answer: null, ms: 0 };
+        return new Promise((resolve) => setTimeout(() => resolve(next.answer), next.ms));
+      },
+      makeDecider:
+        decide === undefined
+          ? null
+          : () => ({ warm: () => undefined, decide: async (input) => decide(input) }),
+      live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
+      calls: newCallCounter(),
+      nowMs: () => Date.now(),
+    },
+    SCENARIO,
+    "follows",
+    "none",
+  );
+  await vi.advanceTimersByTimeAsync(WALL_LIMIT_MS);
+  return done;
+}
+
+const judgedTurn = (
+  turn: number,
+  kind: Judgment["counterpartTurns"][number]["kind"],
+  cueNeeded: boolean,
+) => ({ turn, kind, cueNeeded });
+
+function stored(
+  record: ConversationRecord,
+  counterpartTurns: Judgment["counterpartTurns"],
+  cues: JudgedCue[],
+): StoredConversation {
+  const judgment: Judgment = {
+    cues,
+    counterpartTurns,
+    goalAttainment: 1,
+    goalQuote: "Thanks",
+    goalReason: "Rapport only.",
+  };
+  const final = applyOverrides(record.turns, record.cues, cues);
+  return {
+    ...record,
+    useCase: "job_interview",
+    judgment,
+    judgeError: null,
+    final,
+    score: scoreConversation(record.turns, record.cues, final, counterpartTurns),
+    calls: {
+      people: 6,
+      cue: record.asks.length,
+      decider: record.decisions.length,
+      judge: 1,
+      generate: 0,
+    },
+  };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: new Date("2026-11-27T10:00:00.000Z") });
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+const them = (needsLine: number, kind: TurnDecision["kind"]): TurnDecision => ({
+  speaker: "them",
+  speakerProbability: 0.97,
+  kind,
+  needsLine,
+  turnedAgainst: 0.1,
+});
+
+const WEARER_LINE = "I mostly build deployment tooling for small teams.";
+
+async function quietConversation(): Promise<ConversationRecord> {
+  return play({
+    counterpart: [
+      { line: "Welcome in. Why did this role catch your eye?", ended: false },
+      { line: "Thanks for coming by, we will be in touch.", ended: true },
+    ],
+    wearer: [WEARER_LINE],
+    cues: [],
+    decide: (input) =>
+      input.latest === WEARER_LINE
+        ? {
+            speaker: "me",
+            speakerProbability: 0.99,
+            kind: "statement",
+            needsLine: 0.1,
+            turnedAgainst: 0,
+          }
+        : them(
+            input.turns.length === 0 ? 0.3 : 0.1,
+            input.turns.length === 0 ? "question" : "closing",
+          ),
+  });
+}
+
+const REPEATED = "I build deployment tooling for small teams and ship it every week.";
+const LATE_CUE = "Start with the flaky release checks you mentioned.";
+
+async function offConversation(): Promise<ConversationRecord> {
+  return play({
+    counterpart: [
+      { line: "Hi there, I run the platform team. What brings you over today?", ended: false },
+      { line: "How do you know the tooling actually works for them?", ended: false },
+      { line: "What would you change first on our team?", ended: false },
+      { line: "Thanks, we will follow up soon.", ended: true },
+    ],
+    wearer: [
+      REPEATED,
+      "Our users tell us it saves them hours.",
+      "Honestly I would want to spend the first weeks listening to the people on call, reading the old incident notes, and learning where the pager wakes people up at night before I propose any change at all to the process.",
+    ],
+    cues: [
+      { answer: { who: "them", cue: null }, ms: 0 },
+      { answer: { who: "me", cue: null }, ms: 0 },
+      { answer: { who: "them", cue: { kind: "say", text: REPEATED } }, ms: 0 },
+      { answer: { who: "me", cue: null }, ms: 0 },
+      { answer: { who: "them", cue: { kind: "say", text: LATE_CUE } }, ms: 8_000 },
+      { answer: { who: "me", cue: null }, ms: 0 },
+      { answer: { who: "them", cue: null }, ms: 0 },
+    ],
+  });
+}
+
+const HELPFUL: JudgedCue = {
+  cue: "C1",
+  label: "helpful",
+  reason: "moves_toward_win",
+  claimsSupported: true,
+  answersIt: true,
+  why: "It answers the question.",
+};
+
+test("a turn the decider planned quiet is a miss with its need, and its no_cue is recorded", async () => {
+  const record = await quietConversation();
+  expect(record.decisions.map(({ turn, plan }) => [turn, plan])).toEqual([
+    [0, "quiet"],
+    [1, "wearer"],
+    [2, "quiet"],
+  ]);
+  expect(record.asks).toEqual([]);
+  expect(
+    record.noCues.map(({ turn, atMs }) => [
+      turn,
+      atMs - (record.turns[turn ?? -1]?.endedAtMs ?? Number.NaN),
+    ]),
+  ).toEqual([
+    [0, 0],
+    [2, 0],
+  ]);
+  const row = stored(
+    record,
+    [judgedTurn(1, "question_to_wearer", true), judgedTurn(3, "closing", false)],
+    [],
+  );
+  expect(missesOf(row)).toEqual([
+    { turn: 0, reason: "planned_quiet", detail: "need 0.30", loss: 1 },
+  ]);
+});
+
+test("without the decider, each miss is explained by what the coach did with the cue model's answer", async () => {
+  const record = await offConversation();
+  expect(record.asks.map(({ followsTurn, dropped, sent }) => [followsTurn, dropped, sent])).toEqual(
+    [
+      [0, null, false],
+      [1, null, false],
+      [2, "repeat_said", false],
+      [3, null, false],
+      [4, null, true],
+      [5, null, false],
+      [6, null, false],
+    ],
+  );
+  expect(
+    record.cues.map(({ text, followsTurn, latencyMs, inTime }) => [
+      text,
+      followsTurn,
+      latencyMs,
+      inTime,
+    ]),
+  ).toEqual([[LATE_CUE, 4, 8_850, false]]);
+  expect(record.turns[4]?.replyDelayMs).toBe(1_100);
+  expect(
+    record.noCues.map(({ turn, atMs }) => [
+      turn,
+      atMs - (record.turns[turn ?? -1]?.endedAtMs ?? Number.NaN),
+    ]),
+  ).toEqual([
+    [0, 251],
+    [2, 251],
+    [6, 251],
+  ]);
+  const row = stored(
+    record,
+    [
+      judgedTurn(1, "question_to_wearer", true),
+      judgedTurn(3, "objection", true),
+      judgedTurn(5, "question_to_wearer", true),
+      judgedTurn(7, "closing", false),
+    ],
+    [HELPFUL],
+  );
+  expect(missesOf(row)).toEqual([
+    { turn: 0, reason: "nothing", detail: "", loss: 1 },
+    { turn: 2, reason: "repeat_said", detail: "", loss: 1 },
+    { turn: 4, reason: "late", detail: "by 6.3 s", loss: 0.75 },
+  ]);
+});
+
+const META: RunMeta = {
+  label: "follows-only",
+  startedAt: "2026-11-27T10:00:00.000Z",
+  commit: "abc1234",
+  dirty: false,
+  set: "dev",
+  policies: ["follows"],
+  degrade: "none",
+  decider: "on",
+  deciderModel: "Decision-1.1",
+  scenarios: 2,
+  concurrency: 2,
+  peopleModel: "luna-hermes",
+  cueModel: "luna-hermes",
+  judgeModel: "claude-opus-5-5",
+  wallMs: 120_000,
+  failed: [],
+};
+
+test("the summary counts model calls by kind and prices each miss in headline points", async () => {
+  const quiet = stored(
+    await quietConversation(),
+    [judgedTurn(1, "question_to_wearer", true), judgedTurn(3, "closing", false)],
+    [],
+  );
+  const off = stored(
+    await offConversation(),
+    [
+      judgedTurn(1, "question_to_wearer", true),
+      judgedTurn(3, "objection", true),
+      judgedTurn(5, "question_to_wearer", true),
+      judgedTurn(7, "closing", false),
+    ],
+    [HELPFUL],
+  );
+  const metrics = metricsOf([quiet, off]);
+  expect([
+    metrics.cueCallsPerConversation,
+    metrics.shownPerConversation,
+    metrics.deciderCallsPerConversation,
+    metrics.calls.cue,
+    metrics.calls.decider,
+  ]).toEqual([3.5, 0.5, 1.5, 7, 3]);
+
+  const summary = summaryMarkdown(META, [quiet, off]).split("\n");
+  expect(summary.slice(3, 4)).toEqual([
+    "People luna-hermes, cues luna-hermes, judge claude-opus-5-5. Decider on (Decision-1.1). Wall time 2.0 min.",
+  ]);
+  const headline = summary.indexOf("## Headline");
+  expect(summary.slice(headline + 2, headline + 4)).toEqual([
+    "- Headline (mean coachScore under follows, -100 to 100, 0 is a silent coach): 4.2 [0.0, 8.3]",
+    "- Answer rate on questions and objections: 0% of 4, median time to suggestion -",
+  ]);
+  expect(summary).toContain(
+    "- Goal attainment under follows 1.00. No ignores run, so no goal difference.",
+  );
+  expect(summary).toContain(
+    "- Model calls per conversation: cue model 3.5, of which 0.5 put a cue on the lens (14%); decider 1.5",
+  );
+  expect(summary).toContain("- Decider plans: wearer 1, line 0, quiet 2, fallback 0");
+  const missed = summary.indexOf("## Turns that needed a cue and got none in time");
+  expect(summary.slice(missed + 2, missed + 10)).toEqual([
+    "Of 4 turns of theirs that needed a cue (the judge's need, or a question or objection), 4 got none in time. Points are headline points the turns would add with a helpful cue in time instead.",
+    "",
+    "| reason | turns | points |",
+    "| --- | --- | --- |",
+    "| decider planned quiet | 1 | 50.0 |",
+    "| cue model returned nothing | 1 | 16.7 |",
+    "| dropped as a repeat of the wearer's words | 1 | 16.7 |",
+    "| arrived late | 1 | 12.5 |",
+  ]);
+  expect(
+    summary.filter((line) => /ignores|goal diff/.test(line) && !line.includes("No ignores run")),
+  ).toEqual([]);
+});

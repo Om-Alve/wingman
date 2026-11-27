@@ -3,12 +3,12 @@ import { z } from "zod";
 import type { MessagesClient } from "../ports/llm-claude";
 import { chatCompletionsUrl } from "../ports/llm-openai";
 
-export type CallKind = "people" | "cue" | "judge" | "generate";
+export type CallKind = "people" | "cue" | "decider" | "judge" | "generate";
 
 export type CallCounter = Record<CallKind, number>;
 
 export function newCallCounter(): CallCounter {
-  return { people: 0, cue: 0, judge: 0, generate: 0 };
+  return { people: 0, cue: 0, decider: 0, judge: 0, generate: 0 };
 }
 
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };

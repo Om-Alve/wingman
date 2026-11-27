@@ -157,6 +157,7 @@ In every run the second brief, for a different person and goal, quoted a lesson 
 | D3 | On `main`. Every turn the lens shows as waiting, and every tap, ends in exactly one cue, `no_cue`, or line shown as the wearer's, decided in one place and checked over 600 random sequences. A turn that needs no line makes no cue call, even when the speaker is unsure. When the other person closes before the wearer has made the ask, the coach prompts it once. `sim:loop` passes every check but the objection's cue, which the repeat rule still drops in most runs. |
 | L3b2 | With `DECISION_*` set and a brief with prepared answers, a second decision request beside each turn's decision asks which prepared question the turn asks. A turn of theirs that asks one at 0.8 or more gets its prepared answer as the cue, with no cue-model call, once per answer. The live conversation reads answers that arrive after it started from the store. The prepared answer still waits out the four-second gap after the last cue, which in `sim:loop` made it as late as a written cue. |
 | H1 | A prepared answer goes to the lens as soon as its turn is decided, replacing any cue there, and the four-second gap starts again from it. A turn matches a prepared question only at 0.9 or more. Four candidate changes to the live coach sit behind `COACH_EXPERIMENTS`, all off by default: `speculate`, `avoid`, `need`, and `opener`. None has been scored by the gym. |
+| E2a | On `main`. The gym runs the coach with the decider on or off, records `no_cue`, and gives every missed turn a reason. On the dev set the decider does not change the headline. |
 
 Measured on Nov 27 in unit D1. The decision model reads a finished turn and answers who spoke it, what kind of turn it is, and the probability that the wearer needs a line. `eval:decider` scores it on 96 simulated gym conversations with the gym judge's labels, split by scenario into a tuning half and a holdout half. A fragment is one piece of a turn as the gym's recogniser cut it, with its recognition errors. The coach acts on a decision when its speaker probability is at least 0.9, and writes a line when the need is at least 0.6.
 
@@ -370,6 +371,34 @@ Every failure is in code no switch reaches. Twice, with no switch and with `avoi
 | 5 | All four | 350 ms, 0 ms | The prepared answer, 350 ms | 14 | 1, 8 | None |
 
 In run 2 the answer arrived while the walk had the brief page up, and the check timed the lens line shown after the walk scrolled back. The check now times the cue message the lens received. With all four switches, `speculate` wrote a line for all 9 turns, since nothing in the walk names the wearer's turns before the decider does, and kept 1. That line reached the lens 1.0 to 1.2 s after its decision. `need` turned the other person's "Speed is not a moat ... I'll connect you by email" turn, at need 0.23 to 0.34 and against 0.57 to 0.70, into a `RECOVER` line in both runs. Without the switch the same turn was quiet or prompted the ask, so on a close that went against the wearer `need` takes the place of the ask. `avoid` retried once in the 12 eval conversations it could act in, and that retry gave a cue; no planned line was dropped as a repeat in the walk. `opener` changed the request for the first question, "What does it do?", but the line read like the line without it, and neither script has an early opening that invites the ask.
+
+Measured on Nov 27 in unit E2a. The gym played the 49 dev scenarios under `follows` four times on the same code, twice with the decider off and twice with it on, at concurrency 12. Each run took 13 minutes.
+
+| Dev set, `follows` | Off, run a | Off, run b | On, run a | On, run b |
+| --- | --- | --- | --- | --- |
+| Headline | 16.5 [10.4, 23.1] | 22.7 [14.9, 30.3] | 17.7 [8.6, 26.7] | 22.1 [13.1, 31.5] |
+| Answer rate | 22% of 231 | 25% of 214 | 21% of 210 | 28% of 207 |
+| Harmful cues | 13% | 11% | 11% | 8% |
+| Cues in time | 57% | 60% | 44% | 53% |
+| Cue latency, median | 2.5 s | 2.5 s | 2.6 s | 2.5 s |
+| Cue model time, median and 90th percentile | 1.6 s, 2.5 s | 1.6 s, 2.4 s | 1.6 s, 2.4 s | 1.5 s, 2.3 s |
+| Cue model calls per conversation | 10.7 | 10.2 | 4.6 | 4.4 |
+| Of those, cues that reached the lens | 40% | 43% | 73% | 74% |
+| Decider calls per conversation | 0 | 0 | 10.5 | 10.1 |
+| Their turns ending in `no_cue`, median time | 78 of 294, 2.5 s | 59 of 291, 2.4 s | 119 of 286, 1.0 s | 118 of 280, 1.0 s |
+
+The paired difference between the two runs of one mode was 6.3 [-0.8, 14.0] off and 4.5 [-4.7, 13.7] on. With the decider against without it, it was 1.2 [-7.2, 9.9] for the a runs and -0.6 [-8.9, 7.5] for the b runs. The decider leaves the headline where it was, cuts cue model calls by 57%, and lowers the in-time rate. Its line waits about 0.35 s for the decision, against 0.25 s of debounce without it.
+
+Headline points lost to turns that needed a cue and got none in time:
+
+| Reason | Off, a | Off, b | On, a | On, b |
+| --- | --- | --- | --- | --- |
+| Arrived late | 31.5 | 33.7 | 39.6 | 33.3 |
+| Dropped as a repeat of the wearer's words | 17.8 | 13.5 | 10.7 | 11.5 |
+| Dropped as a repeat of an earlier cue | 5.7 | 3.4 | 7.7 | 7.1 |
+| Decider planned quiet | - | - | 7.9 | 7.2 |
+| Cue call failed | 1.7 | 0.3 | 3.1 | 0.0 |
+| Other reasons | 0.8 | 0.7 | 0.0 | 2.4 |
 
 Measured on Nov 26 after unit P1, which changed how cues are scheduled and how the debrief is laid out.
 

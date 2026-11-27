@@ -1,10 +1,13 @@
+import type { TurnPlan } from "../live/decider";
+import { STT_DELAY_MS } from "./conditions";
 import { CUE_LABELS, type CueReason, type FinalCue, JUDGE_REASONS, type Judgment } from "./judge";
+import { MISS_REASONS, MISS_TITLES, type MissReason, missesOf } from "./misses";
 import type { CallCounter } from "./models";
 import type { Policy } from "./people";
 import { seeded } from "./random";
-import type { ConversationRecord } from "./run";
+import type { ConversationRecord, DeciderMode } from "./run";
 import type { UseCase } from "./scenario";
-import { bootstrapCi, type ConversationScore, mean, percentile } from "./score";
+import { ASKING_KINDS, bootstrapCi, type ConversationScore, mean, percentile } from "./score";
 
 export type StoredConversation = ConversationRecord & {
   useCase: UseCase;
@@ -43,6 +46,25 @@ export type Metrics = {
   speakerWrong: number | null;
   cueErrors: number;
   calls: CallCounter;
+  // False for a run without the ignores policy, which has no goal difference to report.
+  paired: boolean;
+  // Per coached conversation: cue requests, the cues they put on the lens, and decider calls.
+  cueCallsPerConversation: number | null;
+  shownPerConversation: number | null;
+  deciderCallsPerConversation: number | null;
+  cueTimeMedianMs: number | null;
+  cueTimeP90Ms: number | null;
+  deciderTimeMedianMs: number | null;
+  deciderTimeP90Ms: number | null;
+  plans: Record<TurnPlan["type"], number>;
+  theirTurns: number;
+  noCueTurns: number;
+  // From the end of the turn, with recognition time, to its first no_cue.
+  noCueMedianMs: number | null;
+  neededTurns: number;
+  // Points are headline points: what the headline would gain if every such turn had instead
+  // got a helpful cue in time.
+  misses: Record<MissReason, { turns: number; points: number }>;
 };
 
 const ratio = (part: number, whole: number) => (whole === 0 ? null : part / whole);
@@ -66,11 +88,78 @@ function goalsBy(rows: readonly StoredConversation[], policy: Policy): Map<strin
 }
 
 function sumCalls(rows: readonly StoredConversation[]): CallCounter {
-  const total: CallCounter = { people: 0, cue: 0, judge: 0, generate: 0 };
+  const total: CallCounter = { people: 0, cue: 0, decider: 0, judge: 0, generate: 0 };
   for (const row of rows) {
     for (const key of Object.keys(total) as Array<keyof CallCounter>) total[key] += row.calls[key];
   }
   return total;
+}
+
+const perConversation = (total: number, rows: readonly unknown[]) => ratio(total, rows.length);
+
+const sumOver = (rows: readonly StoredConversation[], count: (row: StoredConversation) => number) =>
+  rows.reduce((sum, row) => sum + count(row), 0);
+
+function missTable(focus: readonly StoredConversation[]): Pick<Metrics, "neededTurns" | "misses"> {
+  const misses = Object.fromEntries(
+    MISS_REASONS.map((reason) => [reason, { turns: 0, points: 0 }]),
+  ) as Metrics["misses"];
+  const scored = focus.filter((row) => row.score?.coachScore != null);
+  for (const row of scored) {
+    const units = (row.score?.scoredTurns ?? 0) + (row.score?.ownSpeechCues ?? 0);
+    for (const miss of missesOf(row)) {
+      misses[miss.reason].turns += 1;
+      misses[miss.reason].points += (100 * miss.loss) / units / scored.length;
+    }
+  }
+  const needed = sumOver(focus, (row) => {
+    const turns = row.judgment?.counterpartTurns ?? [];
+    return turns.filter((turn) => turn.cueNeeded || ASKING_KINDS.has(turn.kind)).length;
+  });
+  return { neededTurns: needed, misses };
+}
+
+function coachingFigures(focus: readonly StoredConversation[]) {
+  const asks = focus.flatMap((row) => row.asks);
+  const cueTimes = asks.flatMap((ask) =>
+    ask.answeredAtMs === null ? [] : [ask.answeredAtMs - ask.askedAtMs],
+  );
+  const decisions = focus.flatMap((row) => row.decisions);
+  const deciderTimes = decisions.flatMap((record) =>
+    record.answeredAtMs === null ? [] : [record.answeredAtMs - record.askedAtMs],
+  );
+  const plans: Record<TurnPlan["type"], number> = { wearer: 0, line: 0, quiet: 0, fallback: 0 };
+  for (const record of decisions) if (record.plan !== null) plans[record.plan] += 1;
+  const theirs = focus.flatMap((row) =>
+    row.turns
+      .filter((turn) => turn.speaker === "counterpart")
+      .map((turn) => ({ turn, noCue: row.noCues.find((record) => record.turn === turn.index) })),
+  );
+  const noCueTimes = theirs.flatMap(({ turn, noCue }) =>
+    noCue === undefined ? [] : [noCue.atMs - turn.endedAtMs + STT_DELAY_MS],
+  );
+  return {
+    cueCallsPerConversation: perConversation(
+      sumOver(focus, (row) => row.calls.cue),
+      focus,
+    ),
+    shownPerConversation: perConversation(
+      sumOver(focus, (row) => row.cues.length),
+      focus,
+    ),
+    deciderCallsPerConversation: perConversation(
+      sumOver(focus, (row) => row.calls.decider),
+      focus,
+    ),
+    cueTimeMedianMs: percentile(cueTimes, 0.5),
+    cueTimeP90Ms: percentile(cueTimes, 0.9),
+    deciderTimeMedianMs: percentile(deciderTimes, 0.5),
+    deciderTimeP90Ms: percentile(deciderTimes, 0.9),
+    plans,
+    theirTurns: theirs.length,
+    noCueTurns: noCueTimes.length,
+    noCueMedianMs: percentile(noCueTimes, 0.5),
+  };
 }
 
 // The intervals use fixed seeds, so the same rows always give the same interval.
@@ -153,6 +242,9 @@ export function metricsOf(rows: readonly StoredConversation[]): Metrics {
     speakerWrong: ratio(wrongSpeaker, turns.length),
     cueErrors: rows.reduce((total, row) => total + row.cueErrors.length, 0),
     calls: sumCalls(rows),
+    paired: rows.some((row) => row.policy === "ignores"),
+    ...coachingFigures(focus),
+    ...missTable(focus),
   };
 }
 
@@ -181,6 +273,9 @@ const GROUP_TITLES: Record<Group, string> = {
   speakerCondition: "By speaker-id condition",
   noiseLevel: "By noise level",
 };
+
+// The columns that need the ignores policy are left out of a run without it.
+const PAIRED_COLUMNS: ReadonlySet<string> = new Set(["goal ignores", "goal diff"]);
 
 export const BREAKDOWN_COLUMNS: ReadonlyArray<readonly [string, (m: Metrics) => string]> = [
   ["n", (m) => String(m.conversations)],
@@ -213,14 +308,16 @@ export function groupKeys(rows: readonly StoredConversation[], group: Group): st
 }
 
 export function breakdown(rows: readonly StoredConversation[], group: Group): string[] {
+  const paired = rows.some((row) => row.policy === "ignores");
+  const columns = BREAKDOWN_COLUMNS.filter(([name]) => paired || !PAIRED_COLUMNS.has(name));
   const lines = groupKeys(rows, group).map((key) => {
     const metrics = metricsOf(rows.filter((row) => String(row[group]) === key));
-    return [key, ...BREAKDOWN_COLUMNS.map(([, cell]) => cell(metrics))];
+    return [key, ...columns.map(([, cell]) => cell(metrics))];
   });
   return [
     `## ${GROUP_TITLES[group]}`,
     "",
-    ...table([group, ...BREAKDOWN_COLUMNS.map(([name]) => name)], lines),
+    ...table([group, ...columns.map(([name]) => name)], lines),
     "",
   ];
 }
@@ -233,6 +330,9 @@ export type RunMeta = {
   set: string;
   policies: Policy[];
   degrade: string;
+  decider: DeciderMode;
+  // The decision model's deployment when the decider is on.
+  deciderModel: string | null;
   scenarios: number;
   concurrency: number;
   peopleModel: string;
@@ -247,7 +347,49 @@ export function headlineLines(metrics: Metrics): string[] {
   return [
     `- Headline (mean coachScore under follows, -100 to 100, 0 is a silent coach): ${fmt(metrics.headline)}${ci(metrics.headlineCi)}`,
     `- Answer rate on questions and objections: ${pct(metrics.answerRate)} of ${metrics.questionTurns}, median time to suggestion ${ms(metrics.answerMedianMs)}`,
-    `- Goal attainment: follows ${fmt(metrics.goalFollows, 2)}, ignores ${fmt(metrics.goalIgnores, 2)}, paired difference ${fmt(metrics.goalDiff, 2)}${ci(metrics.goalDiffCi, 2)} over ${metrics.pairs} pairs`,
+    metrics.paired
+      ? `- Goal attainment: follows ${fmt(metrics.goalFollows, 2)}, ignores ${fmt(metrics.goalIgnores, 2)}, paired difference ${fmt(metrics.goalDiff, 2)}${ci(metrics.goalDiffCi, 2)} over ${metrics.pairs} pairs`
+      : `- Goal attainment under follows ${fmt(metrics.goalFollows, 2)}. No ignores run, so no goal difference.`,
+  ];
+}
+
+export function deciderLine(meta: Pick<RunMeta, "decider" | "deciderModel">): string {
+  return meta.decider === "on"
+    ? `Decider on (${meta.deciderModel ?? "unknown model"}).`
+    : "Decider off: the cue model decides who spoke.";
+}
+
+export function callLines(metrics: Metrics): string[] {
+  const { plans } = metrics;
+  return [
+    `- Model calls per conversation: cue model ${fmt(metrics.cueCallsPerConversation)}, of which ${fmt(metrics.shownPerConversation)} put a cue on the lens (${pct(metrics.cueCallsPerConversation === null || metrics.shownPerConversation === null ? null : ratio(metrics.shownPerConversation, metrics.cueCallsPerConversation))}); decider ${fmt(metrics.deciderCallsPerConversation)}`,
+    `- Cue model time median ${ms(metrics.cueTimeMedianMs)}, 90th percentile ${ms(metrics.cueTimeP90Ms)}; decider time median ${ms(metrics.deciderTimeMedianMs)}, 90th percentile ${ms(metrics.deciderTimeP90Ms)}`,
+    ...(metrics.deciderCallsPerConversation === null || metrics.deciderCallsPerConversation === 0
+      ? []
+      : [
+          `- Decider plans: wearer ${plans.wearer}, line ${plans.line}, quiet ${plans.quiet}, fallback ${plans.fallback}`,
+        ]),
+    `- Their turns that ended in no_cue: ${metrics.noCueTurns} of ${metrics.theirTurns}, median ${ms(metrics.noCueMedianMs)} from the end of the turn, with recognition time`,
+  ];
+}
+
+export function missLines(metrics: Metrics): string[] {
+  const missed = MISS_REASONS.reduce((sum, reason) => sum + metrics.misses[reason].turns, 0);
+  const points = MISS_REASONS.reduce((sum, reason) => sum + metrics.misses[reason].points, 0);
+  return [
+    `Of ${metrics.neededTurns} turns of theirs that needed a cue (the judge's need, or a question or objection), ${missed} got none in time. Points are headline points the turns would add with a helpful cue in time instead.`,
+    "",
+    ...table(
+      ["reason", "turns", "points"],
+      [
+        ...MISS_REASONS.filter((reason) => metrics.misses[reason].turns > 0).map((reason) => [
+          MISS_TITLES[reason],
+          String(metrics.misses[reason].turns),
+          fmt(metrics.misses[reason].points),
+        ]),
+        ["all", String(missed), fmt(points)],
+      ],
+    ),
   ];
 }
 
@@ -258,7 +400,7 @@ export function summaryMarkdown(meta: RunMeta, rows: readonly StoredConversation
     `# Gym run ${meta.label}`,
     "",
     `Started ${meta.startedAt} on commit ${meta.commit}${meta.dirty ? " (dirty tree)" : ""}. Set ${meta.set}, ${meta.scenarios} scenarios, policies ${meta.policies.join(", ")}, degrade ${meta.degrade}, concurrency ${meta.concurrency}.`,
-    `People ${meta.peopleModel}, cues ${meta.cueModel}, judge ${meta.judgeModel}. Wall time ${(meta.wallMs / 60_000).toFixed(1)} min.`,
+    `People ${meta.peopleModel}, cues ${meta.cueModel}, judge ${meta.judgeModel}. ${deciderLine(meta)} Wall time ${(meta.wallMs / 60_000).toFixed(1)} min.`,
     "",
     "## Headline",
     "",
@@ -267,9 +409,16 @@ export function summaryMarkdown(meta: RunMeta, rows: readonly StoredConversation
     `- Cue latency median ${ms(metrics.latencyMedianMs)}, 90th percentile ${ms(metrics.latencyP90Ms)}, over ${metrics.cues} cues`,
     `- Turns attributed to the right speaker: ${pct(metrics.speakerAccuracy)}, to the wrong one ${pct(metrics.speakerWrong)}, never announced ${pct(metrics.speakerAccuracy === null || metrics.speakerWrong === null ? null : 1 - metrics.speakerAccuracy - metrics.speakerWrong)}`,
     `- Conversations ${metrics.conversations}, judged ${metrics.judged}, failed to play ${meta.failed.length}. Failed cue requests and tracking problems ${metrics.cueErrors}.`,
-    `- Model calls: people ${metrics.calls.people}, cue ${metrics.calls.cue}, judge ${metrics.calls.judge}`,
+    `- Model calls: people ${metrics.calls.people}, cue ${metrics.calls.cue}, decider ${metrics.calls.decider}, judge ${metrics.calls.judge}`,
+    ...callLines(metrics),
     "",
-    "Cue figures cover the follows conversations. Goal figures pair follows with ignores by scenario.",
+    metrics.paired
+      ? "Cue figures cover the follows conversations. Goal figures pair follows with ignores by scenario."
+      : "Cue figures cover the follows conversations.",
+    "",
+    "## Turns that needed a cue and got none in time",
+    "",
+    ...missLines(metrics),
     "",
     "## Cues by judge label and reason",
     "",
@@ -347,6 +496,7 @@ export const HISTORY_HEADER = [
   "label",
   "set",
   "degrade",
+  "decider",
   "conversations",
   "headline",
   "headline_ci",
@@ -373,6 +523,7 @@ export function historyLine(meta: RunMeta, rows: readonly StoredConversation[]):
     meta.label,
     meta.set,
     meta.degrade,
+    meta.decider,
     String(metrics.conversations),
     fmt(metrics.headline),
     interval(metrics.headlineCi, 1),
@@ -423,15 +574,27 @@ export function compareRuns(
   };
 }
 
-export function compareMarkdown(
-  names: readonly [string, string],
-  a: readonly StoredConversation[],
-  b: readonly StoredConversation[],
-): string {
+export type ComparedRun = {
+  name: string;
+  meta: Pick<RunMeta, "decider" | "deciderModel">;
+  rows: readonly StoredConversation[];
+};
+
+const modeOf = (meta: ComparedRun["meta"]) =>
+  meta.decider === "on" ? `on (${meta.deciderModel ?? "unknown model"})` : "off";
+
+export function compareMarkdown(first: ComparedRun, second: ComparedRun): string {
+  const { name: nameA, rows: a } = first;
+  const { name: nameB, rows: b } = second;
   const comparison = compareRuns(a, b);
-  const [nameA, nameB] = names;
+  if (comparison.pairs === 0) {
+    throw new Error(
+      `nothing to compare: no scenario has a follows coachScore in both ${nameA} and ${nameB}`,
+    );
+  }
   const metricsA = metricsOf(a);
   const metricsB = metricsOf(b);
+  const paired = metricsA.paired || metricsB.paired;
   const up = comparison.movers.slice(0, 5).filter((mover) => mover.b > mover.a);
   const down = [...comparison.movers]
     .reverse()
@@ -456,8 +619,7 @@ export function compareMarkdown(
           "headline B",
           "answer A",
           "answer B",
-          "goal diff A",
-          "goal diff B",
+          ...(paired ? ["goal diff A", "goal diff B"] : []),
           "harmful A",
           "harmful B",
           "own-speech A",
@@ -476,8 +638,7 @@ export function compareMarkdown(
             fmt(mb.headline),
             pct(ma.answerRate),
             pct(mb.answerRate),
-            fmt(ma.goalDiff, 2),
-            fmt(mb.goalDiff, 2),
+            ...(paired ? [fmt(ma.goalDiff, 2), fmt(mb.goalDiff, 2)] : []),
             pct(ma.harmfulRate),
             pct(mb.harmfulRate),
             fmt(ma.ownSpeechPerConversation, 2),
@@ -492,14 +653,41 @@ export function compareMarkdown(
       "",
     ];
   };
+  const sameMode = first.meta.decider === second.meta.decider;
   return [
     `# Compare A ${nameA} with B ${nameB}`,
+    "",
+    sameMode
+      ? `Decider ${modeOf(first.meta)} in both runs.`
+      : `The runs differ in decider mode: A ${modeOf(first.meta)}, B ${modeOf(second.meta)}.`,
     "",
     `- Headline A ${fmt(metricsA.headline)}${ci(metricsA.headlineCi)}, B ${fmt(metricsB.headline)}${ci(metricsB.headlineCi)}`,
     `- Paired difference B minus A: ${fmt(comparison.diff)}${ci(comparison.diffCi)} over ${comparison.pairs} scenarios`,
     `- Answer rate A ${pct(metricsA.answerRate)} (median ${ms(metricsA.answerMedianMs)}), B ${pct(metricsB.answerRate)} (median ${ms(metricsB.answerMedianMs)})`,
-    `- Goal difference follows minus ignores: A ${fmt(metricsA.goalDiff, 2)}${ci(metricsA.goalDiffCi, 2)}, B ${fmt(metricsB.goalDiff, 2)}${ci(metricsB.goalDiffCi, 2)}`,
+    ...(paired
+      ? [
+          `- Goal difference follows minus ignores: A ${fmt(metricsA.goalDiff, 2)}${ci(metricsA.goalDiffCi, 2)}, B ${fmt(metricsB.goalDiff, 2)}${ci(metricsB.goalDiffCi, 2)}`,
+        ]
+      : []),
     `- Harmful A ${pct(metricsA.harmfulRate)}, B ${pct(metricsB.harmfulRate)}; own-speech per conversation A ${fmt(metricsA.ownSpeechPerConversation, 2)}, B ${fmt(metricsB.ownSpeechPerConversation, 2)}; repeats A ${pct(metricsA.repeatRate)}, B ${pct(metricsB.repeatRate)}; in time A ${pct(metricsA.inTimeRate)}, B ${pct(metricsB.inTimeRate)}`,
+    `- Cue latency median A ${ms(metricsA.latencyMedianMs)}, B ${ms(metricsB.latencyMedianMs)}; cue model time median A ${ms(metricsA.cueTimeMedianMs)}, B ${ms(metricsB.cueTimeMedianMs)}, 90th percentile A ${ms(metricsA.cueTimeP90Ms)}, B ${ms(metricsB.cueTimeP90Ms)}`,
+    `- Per conversation: cue model calls A ${fmt(metricsA.cueCallsPerConversation)}, B ${fmt(metricsB.cueCallsPerConversation)}; cues on the lens A ${fmt(metricsA.shownPerConversation)}, B ${fmt(metricsB.shownPerConversation)}; decider calls A ${fmt(metricsA.deciderCallsPerConversation)}, B ${fmt(metricsB.deciderCallsPerConversation)}`,
+    `- Their turns ending in no_cue A ${metricsA.noCueTurns} of ${metricsA.theirTurns}, B ${metricsB.noCueTurns} of ${metricsB.theirTurns}`,
+    "",
+    "## Turns that needed a cue and got none in time",
+    "",
+    ...table(
+      ["reason", "turns A", "turns B", "points A", "points B"],
+      MISS_REASONS.filter(
+        (reason) => metricsA.misses[reason].turns + metricsB.misses[reason].turns > 0,
+      ).map((reason) => [
+        MISS_TITLES[reason],
+        String(metricsA.misses[reason].turns),
+        String(metricsB.misses[reason].turns),
+        fmt(metricsA.misses[reason].points),
+        fmt(metricsB.misses[reason].points),
+      ]),
+    ),
     "",
     "## Moved up most",
     "",

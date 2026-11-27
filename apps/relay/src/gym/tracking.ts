@@ -1,9 +1,21 @@
+import type { Dropped } from "../live/service";
 import type { CueDraft, Who } from "../ports/cue";
 import { isInTime, type Who as Person, STT_DELAY_MS } from "./conditions";
 
-// One cue request the coach made. Every finished turn gets one, and the request is about the
-// newest turn the coach had seen end, so coachTurn is the turn that triggered any cue it
-// produces, even when the coach holds that cue and sends it after a later turn.
+// Why the coach did not send a cue the model wrote: it repeated an earlier cue, it repeated
+// the wearer's own words, the other person spoke again while it was written, or the turn it
+// followed was not decided as theirs.
+export const DROP_REASONS = ["repeat_cue", "repeat_said", "stale", "not_them"] as const;
+export type DropReason = (typeof DROP_REASONS)[number];
+
+export function dropReasonOf(dropped: Dropped): DropReason {
+  if (dropped.reason === "repeat") return dropped.of.from === "cue" ? "repeat_cue" : "repeat_said";
+  return dropped.reason;
+}
+
+// One cue request the coach made. The request is about the newest turn the coach had seen end
+// that it could cue, so coachTurn is the turn that triggered any cue it produces, even when the
+// coach holds that cue and sends it after a later turn.
 export type CueAsk = {
   coachTurn: number | null;
   askedAtMs: number;
@@ -12,6 +24,7 @@ export type CueAsk = {
   who: Who | null;
   draft: CueDraft | null;
   sent: boolean;
+  dropped: DropReason | null;
 };
 
 // The coach's text for a turn: its non-empty final segments joined by spaces.
@@ -22,11 +35,11 @@ export function coachText(heard: readonly string[]): string {
     .join(" ");
 }
 
-// The newest request whose answer is this cue and that no earlier cue claimed.
+// The newest request whose answer is this cue and that no earlier cue or drop claimed.
 export function askOfCue(asks: readonly CueAsk[], cue: CueDraft): number | null {
   for (let index = asks.length - 1; index >= 0; index--) {
     const ask = asks[index];
-    if (ask === undefined || ask.sent || ask.draft === null) continue;
+    if (ask === undefined || ask.sent || ask.dropped !== null || ask.draft === null) continue;
     if (ask.draft.kind === cue.kind && ask.draft.text === cue.text) return index;
   }
   return null;
