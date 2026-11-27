@@ -12,12 +12,14 @@ import type { Conversation } from "./conversation";
 
 // What the live coach does with a finished turn once the decider has answered: show it as the
 // wearer's, ask the cue model to write a line for the other person's turn, show theirs and stay
-// quiet, or fall back to the combined cue call that decides the speaker and may write a cue. A
-// line is a recovery when the conversation has just turned against the wearer.
+// quiet, stay quiet without knowing who spoke, or fall back to the combined cue call that decides
+// the speaker and may write a cue. A line is a recovery when the conversation has just turned
+// against the wearer.
 export type TurnPlan =
   | { type: "wearer" }
   | { type: "line"; kind: TurnKind; risk: boolean }
   | { type: "quiet" }
+  | { type: "quiet_unsure" }
   | { type: "fallback" };
 
 const forThem = (decision: TurnDecision): TurnPlan =>
@@ -29,7 +31,8 @@ const forThem = (decision: TurnDecision): TurnPlan =>
 // over the decider's speaker, and the decider still says whether a line is needed. voice is the
 // side the learned voice map trusts for the turn's voice id. The decider reads content alone, so
 // when it names the other side, however sure, the combined cue call decides with the voice as a
-// hint.
+// hint. Its need for a line assumes the other person spoke, so a turn that needs none is quiet
+// whoever spoke it, and the combined call is not worth its two seconds.
 export function planTurn(
   known: Side | null,
   voice: Side | null,
@@ -38,9 +41,11 @@ export function planTurn(
   if (known === "me") return { type: "wearer" };
   if (decision === null) return { type: "fallback" };
   if (known === "them") return forThem(decision);
-  if (voice !== null && decision.speaker !== voice) return { type: "fallback" };
-  if (decision.speakerProbability < DECIDER_SPEAKER_MIN) return { type: "fallback" };
-  return decision.speaker === "me" ? { type: "wearer" } : forThem(decision);
+  const sure =
+    (voice === null || decision.speaker === voice) &&
+    decision.speakerProbability >= DECIDER_SPEAKER_MIN;
+  if (sure) return decision.speaker === "me" ? { type: "wearer" } : forThem(decision);
+  return decision.needsLine < DECIDER_NEED_MIN ? { type: "quiet_unsure" } : { type: "fallback" };
 }
 
 export function deciderInput(

@@ -168,14 +168,14 @@ const EMPTY_TALLY: Tally = {
   noCue: 0,
   dropped: { cue: 0, said: 0, stale: 0, not_them: 0 },
   retried: 0,
-  planned: { wearer: 0, line: 0, quiet: 0, fallback: 0 },
+  planned: { wearer: 0, line: 0, quiet: 0, quiet_unsure: 0, fallback: 0 },
   recover: 0,
   undecided: 0,
 };
 
 function describeDecider({ decidedBy, planned, recover, undecided }: Tally): string {
   return [
-    `; decider: wearer ${planned.wearer}, line ${planned.line} (recover ${recover}), quiet ${planned.quiet}, fallback ${planned.fallback}`,
+    `; decider: wearer ${planned.wearer}, line ${planned.line} (recover ${recover}), quiet ${planned.quiet}, quiet unsure who ${planned.quiet_unsure}, fallback ${planned.fallback}`,
     `(no decision ${undecided}); turns decided by the decider ${decidedBy.decider}, by order at the end ${decidedBy.order}`,
   ].join(" ");
 }
@@ -410,6 +410,13 @@ export function createLiveService(deps: LiveDeps): LiveService {
         entry.quiet.add(index);
         waitOn(entry, index, { on: "nothing", why: "quiet" });
         return;
+      // No cue call. A voice the coach trusts says who spoke; with none, the turn waits for the
+      // end of the conversation, which decides every turn left.
+      case "quiet_unsure":
+        if (voice !== null) settle(entry, index, { speaker: voice, by: "voice" }, true);
+        entry.quiet.add(index);
+        waitOn(entry, index, { on: "nothing", why: "unsure" });
+        return;
       case "line":
         if (plan.risk) {
           entry.recover.add(index);
@@ -632,6 +639,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
     if (!isActive(entry) || entry.cue.kind !== "idle") return;
     const newest = endedTurns(entry.conversation) - 1;
     if (newest < 0 || entry.asked.has(newest) || entry.deciding.has(newest)) return;
+    if (entry.quiet.has(newest)) return;
     if (entry.conversation.turns[newest]?.speaker !== "unknown") return;
     themSpoke(entry);
   }

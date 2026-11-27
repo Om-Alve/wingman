@@ -5,7 +5,10 @@
 //
 //   eval:decider -- [--set tuning|holdout] [--adapter microsoft|fake] [--wording <name>]
 //                   [--mode turns|fragments|both] [--limit <conversations>] [--concurrency <n>]
-//                   [--disagreements <n>] [--risky <n>] [--out <file>]
+//                   [--disagreements <n>] [--risky <n>] [--unknown-share <0 to 1>] [--out <file>]
+//
+// --unknown-share shows that share of earlier turns as undecided in each request's context, as
+// the live coach leaves a turn it stayed quiet on without knowing who spoke.
 //   eval:decider -- --build <gym directory> <run> <run>
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -377,6 +380,19 @@ async function decideWithRetry(decider, input) {
   return { decision: null, ms: null };
 }
 
+// The same turns are left undecided on every run with the same share.
+function seeded(text) {
+  let state =
+    [...text].reduce((hash, char) => Math.imul(hash ^ char.charCodeAt(0), 16777619), 2166136261) >>>
+    0;
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+}
+
+const UNKNOWN_SHARE = Number(flag("unknown-share", "0"));
+
 // Every unit is decided in order with the decider's own earlier answers as its context, as the
 // live coach would have them. Fragments of one turn share the turn's labels.
 function unitsOf(conversation, mode) {
@@ -395,6 +411,7 @@ function unitsOf(conversation, mode) {
 async function runConversation(decider, scenario, conversation, mode) {
   const rows = [];
   const context = [];
+  const roll = seeded(conversation.id);
   for (const unit of unitsOf(conversation, mode)) {
     const shown = conversation.shown
       .filter((line) => line.afterTurn < unit.turnIndex)
@@ -409,7 +426,11 @@ async function runConversation(decider, scenario, conversation, mode) {
     };
     const { decision, ms } = await decideWithRetry(decider, input);
     rows.push({ conversation: conversation.id, ...unit, decision, ms });
-    context.push({ speaker: decision?.speaker ?? "unknown", text: unit.text });
+    const undecided = roll() < UNKNOWN_SHARE;
+    context.push({
+      speaker: undecided ? "unknown" : (decision?.speaker ?? "unknown"),
+      text: unit.text,
+    });
   }
   return rows;
 }
@@ -465,10 +486,14 @@ function speakerTable(rows) {
   }
 }
 
-// What the live coach does with a turn: a line, a quiet turn, the wearer's turn, or the
-// combined cue call when the decider is not sure.
+// What the live coach does with a turn: a line, a quiet turn, the wearer's turn, quiet without
+// knowing who spoke, or the combined cue call when the decider is not sure and a line is needed.
+// The eval has no voice ids, so a trusted voice never overrules the decider here.
 function action(row) {
-  if (!confident(row, DECIDER_SPEAKER_MIN)) return "fallback";
+  if (row.decision === null) return "fallback";
+  if (!confident(row, DECIDER_SPEAKER_MIN)) {
+    return row.decision.needsLine < DECIDER_NEED_MIN ? "quiet_unsure" : "fallback";
+  }
   if (row.decision.speaker === "me") return "wearer";
   if (row.decision.needsLine < DECIDER_NEED_MIN) return "quiet";
   return row.decision.turnedAgainst >= DECIDER_RISK_MIN ? "recover" : "line";
@@ -508,13 +533,13 @@ function needTable(rows, mode) {
   };
   const actions = rows.map(action);
   const tally = Object.fromEntries(
-    ["wearer", "line", "recover", "quiet", "fallback"].map((name) => [
+    ["wearer", "line", "recover", "quiet", "quiet_unsure", "fallback"].map((name) => [
       name,
       actions.filter((a) => a === name).length,
     ]),
   );
   console.log(
-    `  live path at speaker ${DECIDER_SPEAKER_MIN}, need ${DECIDER_NEED_MIN}, and recover ${DECIDER_RISK_MIN}: ${mode} wearer ${tally.wearer}, line ${tally.line}, recover ${tally.recover}, quiet ${tally.quiet}, fallback ${tally.fallback}`,
+    `  live path at speaker ${DECIDER_SPEAKER_MIN}, need ${DECIDER_NEED_MIN}, and recover ${DECIDER_RISK_MIN}: ${mode} wearer ${tally.wearer}, line ${tally.line}, recover ${tally.recover}, quiet ${tally.quiet}, quiet unsure who ${tally.quiet_unsure}, fallback ${tally.fallback}`,
   );
   console.log(
     `  lines on needed turns ${live.neededLine}/${needed.length}, on unneeded turns ${live.unneededLine}/${unneeded.length}, on the wearer's turns ${live.wearerLine}/${live.wearerTurns}`,
@@ -678,7 +703,7 @@ async function evaluate() {
   const concurrency = Number(flag("concurrency", "4"));
   const mode = flag("mode", "both");
   console.log(
-    `decider eval: ${adapter}${adapter === "microsoft" ? ` (${decision.model})` : ""}, wording ${wordingName}, ${half} half, ${conversations.length} conversations, concurrency ${concurrency}; minimums speaker ${DECIDER_SPEAKER_MIN}, need ${DECIDER_NEED_MIN}, recover ${DECIDER_RISK_MIN} (marked *)`,
+    `decider eval: ${adapter}${adapter === "microsoft" ? ` (${decision.model})` : ""}, wording ${wordingName}, ${half} half, ${conversations.length} conversations, concurrency ${concurrency}, earlier turns left undecided ${UNKNOWN_SHARE}; minimums speaker ${DECIDER_SPEAKER_MIN}, need ${DECIDER_NEED_MIN}, recover ${DECIDER_RISK_MIN} (marked *)`,
   );
   const warn = console.warn;
   console.warn = (line) => {

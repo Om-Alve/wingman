@@ -133,6 +133,43 @@ describe("planTurn", () => {
   });
 });
 
+describe("planTurn when no line is needed and the speaker is not settled", () => {
+  test.each<[string, "me" | "them" | null, TurnDecision, TurnPlan]>([
+    [
+      "an unsure decider just below the need minimum is quiet, unsure who",
+      null,
+      decision({ speakerProbability: 0.7, needsLine: 0.5999 }),
+      { type: "quiet_unsure" },
+    ],
+    [
+      "an unsure decider at exactly the need minimum falls back",
+      null,
+      decision({ speakerProbability: 0.7, needsLine: 0.6 }),
+      { type: "fallback" },
+    ],
+    [
+      "a voice that overrules the decider, with no line needed, is quiet, unsure who",
+      "me",
+      decision({ speaker: "them", speakerProbability: 0.98, needsLine: 0.02, kind: "closing" }),
+      { type: "quiet_unsure" },
+    ],
+    [
+      "a voice that overrules the decider, with a line needed, falls back",
+      "me",
+      decision({ speaker: "them", speakerProbability: 0.98, needsLine: 0.6 }),
+      { type: "fallback" },
+    ],
+    [
+      "a sure wearer with no line needed is still the wearer's",
+      null,
+      decision({ speaker: "me", speakerProbability: 0.95, needsLine: 0.1 }),
+      { type: "wearer" },
+    ],
+  ])("%s", (_label, voice, decided, plan) => {
+    expect(planTurn(null, voice, decided)).toEqual(plan);
+  });
+});
+
 describe("planTurn and the recover flag", () => {
   test.each<[string, TurnDecision, TurnPlan]>([
     [

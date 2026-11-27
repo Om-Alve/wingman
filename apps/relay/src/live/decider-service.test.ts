@@ -249,7 +249,7 @@ describe("live coach with a decider", () => {
       "[relay] live decider them 0.97, objection, need 0.90, against 0.93, voice unsure: line in 0 ms",
     );
     expect(lines.find((line) => line.includes("conversation ended"))).toContain(
-      "decider: wearer 0, line 1 (recover 1), quiet 0, fallback 0",
+      "decider: wearer 0, line 1 (recover 1), quiet 0, quiet unsure who 0, fallback 0",
     );
     expect(lines.join(" ")).not.toContain("moat");
   });
@@ -302,7 +302,7 @@ describe("live coach with a decider", () => {
     expect(
       logged.mock.calls.flat().find((line) => String(line).includes("conversation ended")),
     ).toBe(
-      "[relay] live conversation ended (stopped) after 0 s: 4 turns (me 2, them 2, unknown 0; decided by role 0, echo 0, model 0, voice 0), cues sent 0, none from the model 1, no_cue sent 1, dropped as repeats of a cue 0, of the wearer's words 0, as stale 0, as not theirs 0, retried 0; audio roles self 0, other 0, unknown 0; decider: wearer 1, line 0 (recover 0), quiet 0, fallback 1 (no decision 0); turns decided by the decider 2, by order at the end 2",
+      "[relay] live conversation ended (stopped) after 0 s: 4 turns (me 2, them 2, unknown 0; decided by role 0, echo 0, model 0, voice 0), cues sent 0, none from the model 1, no_cue sent 1, dropped as repeats of a cue 0, of the wearer's words 0, as stale 0, as not theirs 0, retried 0; audio roles self 0, other 0, unknown 0; decider: wearer 1, line 0 (recover 0), quiet 0, quiet unsure who 0, fallback 1 (no decision 0); turns decided by the decider 2, by order at the end 2",
     );
   });
 
@@ -333,6 +333,67 @@ describe("live coach with a decider", () => {
     for (const words of [...SPOKEN, "Mention pangolin cartography"]) {
       for (const word of words.split(" ")) expect(text).not.toContain(word);
     }
+  });
+});
+
+describe("no line needed and the speaker not settled", () => {
+  test("a trusted wearer's voice takes the turn at once, with no cue call and no no_cue", async () => {
+    say(0, "Hi Tim, I came over about internships.");
+    await decisions[0]?.answer(decided({ speaker: "me", speakerProbability: 0.99 }));
+    say(0, "I built StudyLoop, an iOS planner.");
+    await decisions[1]?.answer(decided({ speaker: "me", speakerProbability: 0.96 }));
+    say(0, "Thanks, that would be great.");
+    await decisions[2]?.answer(
+      decided({ speaker: "them", speakerProbability: 0.98, kind: "closing", needsLine: 0.02 }),
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(told()).toEqual(["me", "me", "me"]);
+    expect(cueCalls).toEqual([]);
+  });
+
+  test("a trusted voice of theirs takes the turn at once and the lens is told no_cue", async () => {
+    say(1, "We build developer tools for students.");
+    await decisions[0]?.answer(decided({ kind: "statement", needsLine: 0.2 }));
+    say(1, "Most interns start in June.");
+    await decisions[1]?.answer(decided({ kind: "statement", needsLine: 0.2 }));
+    say(1, "Good luck today.");
+    await decisions[2]?.answer(
+      decided({ speaker: "me", speakerProbability: 0.7, kind: "closing", needsLine: 0.1 }),
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(heard().at(-1)).toEqual(["them", "Good luck today."]);
+    expect(told()).toEqual(["them", "no_cue", "them", "no_cue", "them", "no_cue"]);
+    expect(cueCalls).toEqual([]);
+  });
+
+  test("with no trusted voice the turn stays undecided, the lens is told no_cue, and the end decides it", async () => {
+    const logged = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    say(1, "Lovely to meet you.");
+    await decisions[0]?.answer(
+      decided({ speaker: "me", speakerProbability: 0.56, kind: "closing", needsLine: 0.02 }),
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(told()).toEqual(["no_cue"]);
+    expect(cueCalls).toEqual([]);
+    live.stop("u1");
+    expect(live.takeEnded("u1", "id-1")?.turns.map(({ speaker }) => speaker)).toEqual(["me"]);
+    const lines = logged.mock.calls.flat().map(String);
+    expect(lines.find((line) => line.includes("live decider"))).toBe(
+      "[relay] live decider me 0.56, closing, need 0.02, against 0.10, voice unsure: quiet_unsure in 0 ms",
+    );
+    expect(lines.find((line) => line.includes("conversation ended"))).toContain(
+      "decider: wearer 0, line 0 (recover 0), quiet 0, quiet unsure who 1, fallback 0",
+    );
+  });
+
+  test.each<[string, number, number]>([
+    ["just below the need minimum makes no cue call", 0.5999, 0],
+    ["at exactly the need minimum falls back to the combined call", 0.6, 1],
+  ])("an unsure speaker %s", async (_label, need, calls) => {
+    say(1, QUESTION);
+    await decisions[0]?.answer(decided({ speakerProbability: 0.7, needsLine: need }));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(cueCalls).toHaveLength(calls);
   });
 });
 

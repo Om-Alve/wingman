@@ -59,6 +59,7 @@ const ENDINGS = [
   "cue",
   "wearer",
   "no_cue quiet",
+  "no_cue unsure",
   "no_cue empty",
   "no_cue failed",
   "no_cue repeat",

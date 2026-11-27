@@ -6,10 +6,10 @@
 // A finished turn by its index, or the wearer's tap.
 export type Item = number | "tap";
 
-// Why a wait ended with no line: the decider planned none; the cue model wrote nothing, or
-// failed; its cue repeated a line, or was for a turn that was not theirs; or no request was left
-// to ask about the turn.
-export type NoLine = "quiet" | "empty" | "failed" | "repeat" | "not_them" | "unasked";
+// Why a wait ended with no line: the decider planned none, sure or unsure who spoke; the cue
+// model wrote nothing, or failed; its cue repeated a line, or was for a turn that was not theirs;
+// or no request was left to ask about the turn.
+export type NoLine = "quiet" | "unsure" | "empty" | "failed" | "repeat" | "not_them" | "unasked";
 
 // speech: the turn is still being spoken. decider: the decider is deciding it. cue: a cue
 // request answers it, already running or held (run) or still to start; line marks a wait the
