@@ -14,6 +14,7 @@ const SAID = {
 };
 const QUESTION = "Who uses it today?";
 const ANSWER = "Three teams run it in CI. Which team would you pilot it with?";
+const CUE = "Cite three CI teams";
 
 describe("lensLineCount", () => {
   test.each([
@@ -33,10 +34,7 @@ describe("lensLineCount", () => {
 describe("prepareAnswersByRules", () => {
   test("with a goal and a profile it prepares a concession and the profile's first sentence", () => {
     expect(prepareAnswersByRules(TIM_BRIEF_INPUT)).toEqual([
-      {
-        question: "Why should I help you?",
-        answer: "Fair question. What would you need to see from me first?",
-      },
+      { question: "Why should I help you?", answer: "Ask what they need first" },
       { question: "Tell me about yourself.", answer: "Student who writes Swift." },
     ]);
   });
@@ -59,44 +57,27 @@ describe("keepIfAsked", () => {
     expect(
       keepIfAsked(
         [
-          { question, answer: ANSWER },
-          { question: `${question}?`, answer: ANSWER },
+          { question, answer: CUE },
+          { question: `${question}?`, answer: "Admit gap, offer to learn" },
         ],
         SAID,
       ),
-    ).toEqual([{ question, answer: ANSWER }]);
+    ).toEqual([{ question, answer: CUE }]);
   });
 
-  test("an answer of 110 characters on two lens lines is kept, and one of 111 is dropped", () => {
-    const answer = `${"word ".repeat(21)}words`;
-    expect([answer.length, lensLineCount(answer), lensLineCount(`${answer}!`)]).toEqual([
-      110, 2, 2,
+  test("an answer written as sentences is cut to a memory cue", () => {
+    expect(keepIfAsked([{ question: QUESTION, answer: ANSWER }], SAID)).toEqual([
+      { question: QUESTION, answer: "Three teams run in CI" },
     ]);
-    expect(
-      keepIfAsked(
-        [
-          { question: "First?", answer },
-          { question: "Second?", answer: `${answer}!` },
-        ],
-        SAID,
-      ),
-    ).toEqual([{ question: "First?", answer }]);
-  });
-
-  test("an answer short enough in characters but needing three lens lines is dropped", () => {
-    const answer =
-      "I would rather show you than tell you. My interpretability notes cover speculative decoding methods.";
-    expect(answer.length).toBe(100);
-    expect(keepIfAsked([{ question: QUESTION, answer }], SAID)).toEqual([]);
   });
 
   test("an empty question or answer is dropped", () => {
     expect(
       keepIfAsked(
         [
-          { question: "  ", answer: ANSWER },
+          { question: "  ", answer: CUE },
           { question: QUESTION, answer: " \n " },
-          { question: '""', answer: ANSWER },
+          { question: '""', answer: CUE },
         ],
         SAID,
       ),
@@ -107,56 +88,61 @@ describe("keepIfAsked", () => {
     expect(
       keepIfAsked(
         [
-          { question: QUESTION, answer: ANSWER },
-          { question: "who uses it today", answer: "Nobody yet. Would you try it?" },
-          { question: "Who uses it, today?!", answer: "Three teams." },
+          { question: QUESTION, answer: CUE },
+          { question: "who uses it today", answer: "Admit no users yet" },
+          { question: "Who uses it, today?!", answer: "Name the three teams" },
         ],
         SAID,
       ),
-    ).toEqual([{ question: QUESTION, answer: ANSWER }]);
+    ).toEqual([{ question: QUESTION, answer: CUE }]);
   });
 
-  test("the list stops at four", () => {
-    const items = ["One?", "Two?", "Three?", "Four?", "Five?", "Six?"].map((question) => ({
-      question,
-      answer: ANSWER,
-    }));
-    expect(keepIfAsked(items, SAID).map((item) => item.question)).toEqual([
-      "One?",
-      "Two?",
-      "Three?",
-      "Four?",
-    ]);
+  const NAMES = "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike";
+  const bank = (questions: readonly string[]) =>
+    questions.map((question, at) => ({ question, answer: `Cite ${NAMES.split(" ")[at]}` }));
+
+  test("the bank stops at twelve", () => {
+    const questions = Array.from({ length: 13 }, (_, at) => `Question ${at + 1}?`);
+    expect(keepIfAsked(bank(questions), SAID).map((item) => item.question)).toEqual(
+      questions.slice(0, 12),
+    );
   });
 
-  test("a dropped item makes room for the next, still up to four", () => {
-    const items = ["One?", "", "Three?", "Four?", "Five?"].map((question) => ({
-      question,
-      answer: ANSWER,
-    }));
-    expect(keepIfAsked(items, SAID).map((item) => item.question)).toEqual([
-      "One?",
-      "Three?",
-      "Four?",
-      "Five?",
-    ]);
+  test("a dropped item makes room for the next, still up to twelve", () => {
+    const questions = Array.from({ length: 13 }, (_, at) => (at === 1 ? "" : `Q${at + 1}?`));
+    expect(keepIfAsked(bank(questions), SAID).map((item) => item.question)).toEqual(
+      questions.filter((question) => question !== ""),
+    );
   });
 
   test("an answer sharing 60% of its content words with the opener or the ask is dropped", () => {
     expect(
       keepIfAsked(
         [
-          { question: "Opener again?", answer: "I build agent replay tools at TurboML for teams." },
-          { question: "Sixty?", answer: "I build agent tools for search and voice." },
-          {
-            question: "Ask again?",
-            answer: "I want to intern on your inference team next summer.",
-          },
-          { question: "Fifty?", answer: "I build agent tools for search, voice, and chat." },
+          { question: "Opener again?", answer: "Mention TurboML agent replay tools" },
+          { question: "Sixty?", answer: "Cite agent replay tools, voice" },
+          { question: "Ask again?", answer: "Intern on inference team next summer" },
+          { question: "Fifty?", answer: "Cite agent tools, voice" },
         ],
         SAID,
       ),
-    ).toEqual([{ question: "Fifty?", answer: "I build agent tools for search, voice, and chat." }]);
+    ).toEqual([{ question: "Fifty?", answer: "Cite agent tools, voice" }]);
+  });
+
+  test("an answer that says again what an earlier answer in the bank said is dropped", () => {
+    expect(
+      keepIfAsked(
+        [
+          { question: "How fast is it?", answer: "Cite 40ms p95 proof" },
+          { question: "Is it fast under load?", answer: "Mention 40ms p95 latency" },
+          { question: "Have you shipped it?", answer: "Admit gap, offer to learn" },
+        ],
+        SAID,
+      ),
+    ).toEqual([
+      { question: "How fast is it?", answer: "Cite 40ms p95 proof" },
+      { question: "Have you shipped it?", answer: "Admit gap, offer to learn" },
+    ]);
   });
 
   test("an empty ask is never matched, and text is reduced to flat ASCII", () => {

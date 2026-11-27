@@ -311,7 +311,7 @@ async function groundingEval(setPath) {
   for (let start = 0; start < set.length; start += 4) {
     const batch = set.slice(start, start + 4);
     const started = performance.now();
-    const supports = await Promise.all(batch.map((item) => grounding.support(profile, item)));
+    const supports = await Promise.all(batch.map((item) => grounding.support(profile, "", item)));
     const ms = Math.round(performance.now() - started);
     scored.push(...batch.map((item, index) => ({ ...item, support: supports[index], ms })));
   }

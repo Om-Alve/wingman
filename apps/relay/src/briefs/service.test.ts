@@ -192,11 +192,11 @@ describe("brief service run", () => {
       ifAsked: [
         {
           question: "Why should I help you?",
-          answer: "Fair question. What would you need to see from me first?",
+          answer: "Ask what they need first",
         },
         {
           question: "Tell me about yourself.",
-          answer: "Computer science student at the University of Dubai, graduating in June 2027.",
+          answer: "Computer science student at University",
         },
       ],
     });
@@ -462,12 +462,12 @@ describe("brief service run", () => {
       expect(briefOf(sent)?.ifAsked).toEqual([ANSWER]);
     });
 
-    test("go through the grounding check with the wearer's profile, and only what it keeps is sent", async () => {
-      const checked: Array<[string | null, string[]]> = [];
+    test("go through the grounding check with the wearer's profile and goal, and only what it keeps is sent", async () => {
+      const checked: Array<[string | null, string, string[]]> = [];
       const grounding: GroundingPort = {
         warm: () => undefined,
-        supported: async (profile, items) => {
-          checked.push([profile?.name ?? null, items.map((item) => item.question)]);
+        supported: async (profile, goal, items) => {
+          checked.push([profile?.name ?? null, goal, items.map((item) => item.question)]);
           return later(
             350,
             items.filter((item) => item.question !== OTHER.question),
@@ -480,7 +480,7 @@ describe("brief service run", () => {
       expect(briefsSent(sent)).toHaveLength(1);
       await vi.advanceTimersByTimeAsync(1);
       await done;
-      expect(checked).toEqual([["Demo Wearer", ["Why an intern?", "Why Apple?"]]]);
+      expect(checked).toEqual([["Demo Wearer", "an internship", ["Why an intern?", "Why Apple?"]]]);
       expect(briefsSent(sent)).toEqual([
         { id: "brief_1", ifAsked: [] },
         { id: "brief_1", ifAsked: [ANSWER] },

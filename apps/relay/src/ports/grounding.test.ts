@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { createDecisionGrounding, GROUNDING_WORDING, keepSupported } from "./grounding";
+import {
+  createDecisionGrounding,
+  GROUNDING_CONCURRENCY,
+  GROUNDING_WORDING,
+  keepSupported,
+} from "./grounding";
 
 const PROFILE = {
   name: "Om Alve",
@@ -7,6 +12,7 @@ const PROFILE = {
 };
 
 const SUPPORTED = { question: "What do you do?", answer: "I'm an AI Engineer at TurboML." };
+const GOAL = "an internship on the inference team";
 const PROMOTED = {
   question: "Do you run infrastructure?",
   answer: "At TurboML I run our Kubernetes infrastructure.",
@@ -53,9 +59,9 @@ describe("keepSupported", () => {
 });
 
 describe("decision grounding", () => {
-  test("asks one question per answer with the profile and the answer as state", async () => {
+  test("asks one question per answer with the profile, the goal, and the answer as state", async () => {
     const { grounding, bodies } = groundingWith(() => noul(0.9));
-    await grounding.supported(PROFILE, [SUPPORTED]);
+    await grounding.supported(PROFILE, GOAL, [SUPPORTED]);
     expect(bodies).toEqual([
       {
         url: "https://res.example.services.ai.azure.com/providers/microsoft/v1/systemone",
@@ -65,6 +71,7 @@ describe("decision grounding", () => {
           state: {
             wearer_profile:
               "Om Alve.\nAI Engineer at TurboML.\nSkills\n- Infrastructure and Kubernetes.",
+            wearer_goal: GOAL,
             question_asked: "What do you do?",
             wearer_answer: "I'm an AI Engineer at TurboML.",
           },
@@ -82,18 +89,39 @@ describe("decision grounding", () => {
 
   test("drops the answer the model does not support and keeps the rest in order", async () => {
     const { grounding } = groundingWith((answer) => noul(answer === PROMOTED.answer ? 0.2 : 0.8));
-    expect(await grounding.supported(PROFILE, [PROMOTED, SUPPORTED])).toEqual([SUPPORTED]);
+    expect(await grounding.supported(PROFILE, GOAL, [PROMOTED, SUPPORTED])).toEqual([SUPPORTED]);
   });
 
   test("an answer at the threshold is kept and one just below is dropped", async () => {
     const { grounding } = groundingWith((answer) => noul(answer === PROMOTED.answer ? 0.499 : 0.5));
-    expect(await grounding.supported(PROFILE, [SUPPORTED, PROMOTED])).toEqual([SUPPORTED]);
+    expect(await grounding.supported(PROFILE, GOAL, [SUPPORTED, PROMOTED])).toEqual([SUPPORTED]);
   });
 
-  test("with no profile the state says none", async () => {
+  test("with no profile and no goal the state says so", async () => {
     const { grounding, bodies } = groundingWith(() => noul(0.1));
-    expect(await grounding.supported(null, [SUPPORTED])).toEqual([]);
-    expect(bodies).toMatchObject([{ body: { state: { wearer_profile: "(none)" } } }]);
+    expect(await grounding.supported(null, "", [SUPPORTED])).toEqual([]);
+    expect(bodies).toMatchObject([
+      { body: { state: { wearer_profile: "(none)", wearer_goal: "(none stated)" } } },
+    ]);
+  });
+
+  test("a bank of twelve is checked four at a time, and kept in its own order", async () => {
+    const bank = Array.from({ length: 12 }, (_, at) => ({
+      question: `Question ${at}?`,
+      answer: `Cite proof ${at}`,
+    }));
+    let running = 0;
+    let most = 0;
+    const { grounding, bodies } = groundingWith(async (answer) => {
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((resolve) => setTimeout(resolve, answer.endsWith("0") ? 5 : 1));
+      running -= 1;
+      return noul(answer.endsWith("3") ? 0.1 : 0.9);
+    });
+    const kept = await grounding.supported(PROFILE, GOAL, bank);
+    expect([GROUNDING_CONCURRENCY, most, bodies.length]).toEqual([4, 4, 12]);
+    expect(kept).toEqual(bank.filter((_, at) => at !== 3));
   });
 
   test("an answer whose check fails or times out is kept, with a warning", async () => {
@@ -106,7 +134,7 @@ describe("decision grounding", () => {
             signal.addEventListener("abort", () => reject(new Error("aborted"))),
           ),
     );
-    const done = grounding.supported(PROFILE, [SUPPORTED, PROMOTED]);
+    const done = grounding.supported(PROFILE, GOAL, [SUPPORTED, PROMOTED]);
     await vi.advanceTimersByTimeAsync(1_000);
     expect(await done).toEqual([SUPPORTED, PROMOTED]);
     expect(warn.mock.calls).toEqual([

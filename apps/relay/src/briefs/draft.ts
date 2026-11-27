@@ -5,8 +5,9 @@ import {
   IF_ASKED_LIMITS,
   type IfAsked,
 } from "@backchannel/shared";
+import { repeatOf } from "../live/cues";
 import { sharedWith } from "../live/words";
-import { toPrintableAscii } from "../ports/cue";
+import { cleanCueText, toPrintableAscii } from "../ports/cue";
 import type { Finding, PersonFinding, WearerProfile } from "../ports/research";
 import { firstWord, sentences, tidy } from "../text";
 
@@ -85,8 +86,9 @@ function fitsTheLens({ question, answer }: IfAsked): boolean {
   );
 }
 
-// Every item is shown whole, so one that does not fit is dropped, never cut. A question asked
-// twice, and an answer that repeats the opener or the ask, are dropped too.
+// Each answer is cut to a memory cue as a live cue is. A question that does not fit is dropped,
+// never cut. A question asked twice, an answer that repeats the opener or the ask, and an answer
+// the live repeat rule would drop after an earlier one in the bank was sent, are dropped too.
 export function keepIfAsked(
   items: readonly IfAsked[],
   said: Pick<BriefDraft, "opener" | "ask">,
@@ -94,13 +96,14 @@ export function keepIfAsked(
   const seen = new Set<string>();
   const kept: IfAsked[] = [];
   for (const item of items) {
-    const prepared = { question: flatAscii(item.question), answer: flatAscii(item.answer) };
+    const prepared = { question: flatAscii(item.question), answer: cleanCueText(item.answer) };
     const key = questionKey(prepared.question);
     if (!fitsTheLens(prepared) || key === "" || seen.has(key)) continue;
     const repeats = [said.opener, said.ask].some(
       (line) => line !== "" && sharedWith(prepared.answer, line) >= IF_ASKED_MAX_SHARED,
     );
-    if (repeats) continue;
+    const earlier = kept.map(({ answer }) => ({ from: "cue" as const, text: answer }));
+    if (repeats || repeatOf(prepared.answer, earlier) !== null) continue;
     seen.add(key);
     kept.push(prepared);
   }
@@ -162,12 +165,7 @@ export function prepareAnswersByRules({ goal, profile }: BriefInput): IfAsked[] 
   return [
     ...(goal === ""
       ? []
-      : [
-          {
-            question: "Why should I help you?",
-            answer: "Fair question. What would you need to see from me first?",
-          },
-        ]),
+      : [{ question: "Why should I help you?", answer: "Ask what they need first" }]),
     ...(first === undefined ? [] : [{ question: "Tell me about yourself.", answer: first }]),
   ];
 }

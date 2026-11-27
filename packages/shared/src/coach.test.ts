@@ -123,13 +123,13 @@ describe("Brief", () => {
     expect(BriefSchema.parse(before).ifAsked).toEqual([]);
   });
 
-  test("ifAsked holds four items of a 53-character question and a 110-character answer", () => {
-    expect(BRIEF_LIMITS.ifAsked).toBe(4);
+  test("ifAsked holds twelve items of a 53-character question and a 110-character answer", () => {
+    expect(BRIEF_LIMITS.ifAsked).toBe(12);
     expect(IF_ASKED_LIMITS).toEqual({ question: 53, answer: 110, lineChars: 56, answerLines: 2 });
     const item = (i: number) => ({ question: `${i}`.padEnd(53, "q"), answer: "a".repeat(110) });
-    const brief = { ...FIXTURE_BRIEF, ifAsked: times(4, item) };
-    expect(BriefSchema.parse(brief).ifAsked).toEqual(times(4, item));
-    expect(ok(BriefSchema, { ...FIXTURE_BRIEF, ifAsked: times(5, item) })).toBe(false);
+    const brief = { ...FIXTURE_BRIEF, ifAsked: times(12, item) };
+    expect(BriefSchema.parse(brief).ifAsked).toEqual(times(12, item));
+    expect(ok(BriefSchema, { ...FIXTURE_BRIEF, ifAsked: times(13, item) })).toBe(false);
   });
 
   test.each<[string, unknown]>([
