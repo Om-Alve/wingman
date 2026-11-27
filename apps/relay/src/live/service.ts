@@ -515,6 +515,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
       decision,
       askable,
       preparedMatch(match ?? null, entry.used),
+      experiment("need"),
     );
     entry.tally.planned[plan.type] += 1;
     console.log(describeDecision(decision, match, voice, plan, ms));

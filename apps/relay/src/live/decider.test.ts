@@ -260,6 +260,46 @@ describe("planTurn and the recover flag", () => {
   });
 });
 
+describe("planTurn under the need experiment", () => {
+  const LINE: TurnPlan = { type: "line", kind: "statement", risk: false };
+  const RECOVER: TurnPlan = { type: "line", kind: "statement", risk: true };
+  const QUIET: TurnPlan = { type: "quiet" };
+  test.each<[string, Partial<TurnDecision>, TurnPlan, TurnPlan]>([
+    ["need at exactly 0.45", { needsLine: 0.45 }, LINE, QUIET],
+    ["need just below 0.45", { needsLine: 0.4499 }, QUIET, QUIET],
+    [
+      "against at exactly 0.5, with little need",
+      { needsLine: 0.2, turnedAgainst: 0.5 },
+      RECOVER,
+      QUIET,
+    ],
+    ["against just below 0.5", { needsLine: 0.2, turnedAgainst: 0.4999 }, QUIET, QUIET],
+    ["need at 0.6, as before", { needsLine: 0.6 }, LINE, LINE],
+  ])("%s: on, then off", (_label, overrides, on, off) => {
+    const decided = decision({ kind: "statement", ...overrides });
+    expect(planTurn(null, null, decided, true, null, true)).toEqual(on);
+    expect(planTurn(null, null, decided, true, null, false)).toEqual(off);
+    expect(planTurn(null, null, decided, true)).toEqual(off);
+  });
+
+  test.each<[string, Partial<TurnDecision>, TurnPlan, TurnPlan]>([
+    ["need at exactly 0.45", { needsLine: 0.45 }, { type: "fallback" }, { type: "quiet_unsure" }],
+    [
+      "against at exactly 0.5",
+      { needsLine: 0.2, turnedAgainst: 0.5 },
+      { type: "fallback" },
+      { type: "quiet_unsure" },
+    ],
+  ])(
+    "an unsure speaker, %s: the combined call when on, quiet when off",
+    (_label, overrides, on, off) => {
+      const decided = decision({ speakerProbability: 0.7, ...overrides });
+      expect(planTurn(null, null, decided, true, null, true)).toEqual(on);
+      expect(planTurn(null, null, decided, true, null, false)).toEqual(off);
+    },
+  );
+});
+
 describe("preparedMatch", () => {
   test.each<[string, number[], number[], object | null]>([
     ["at exactly the match minimum", [0.1, 0.9, 0], [], { index: 1, probability: 0.9 }],

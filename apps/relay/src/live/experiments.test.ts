@@ -371,3 +371,35 @@ describe("avoid", () => {
     );
   });
 });
+
+describe("need", () => {
+  test.each<[string, Experiment[], Partial<TurnDecision>, string[]]>([
+    ["on, need 0.45: a line", ["need"], { needsLine: 0.45 }, ["them", `cue say ${DRAFT.text}`]],
+    ["off, need 0.45: quiet", [], { needsLine: 0.45 }, ["them", "no_cue"]],
+    [
+      "on, against 0.5: a recovery line",
+      ["need"],
+      { needsLine: 0.2, turnedAgainst: 0.5 },
+      ["them", `cue say ${DRAFT.text}`],
+    ],
+    ["off, against 0.5: quiet", [], { needsLine: 0.2, turnedAgainst: 0.5 }, ["them", "no_cue"]],
+  ])("%s", async (_label, on, decision, lens) => {
+    await start(on);
+    say(1, "Send me the report names with a date.");
+    await decisions[0]?.answer(decided({ kind: "statement", ...decision }));
+    await cueCalls[0]?.answer(DRAFT);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(told()).toEqual(lens);
+  });
+
+  test("a line given for a turn against the wearer is shown as a recovery", async () => {
+    await start(["need"]);
+    say(1, "Send me the report names with a date.");
+    await decisions[0]?.answer(decided({ kind: "statement", needsLine: 0.2, turnedAgainst: 0.5 }));
+    expect(cueCalls.map(({ input }) => input.kind)).toEqual(["statement"]);
+    await cueCalls[0]?.answer(DRAFT);
+    expect(sent.filter((message) => message.type === "cue")).toEqual([
+      { type: "cue", cue: { id: "id-2", kind: "say", text: DRAFT.text, risk: true } },
+    ]);
+  });
+});

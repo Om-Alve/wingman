@@ -65,6 +65,10 @@ export const DECIDER_NEED_MIN = 0.6;
 export const DECIDER_RISK_MIN = 0.5;
 export const DECIDER_ASK_MADE_MAX = 0.3;
 export const DECIDER_MATCH_MIN = 0.9;
+// Under the need experiment, a turn of theirs also gets a line when needsLine reaches
+// DECIDER_NEED_WIDE_MIN, or when turnedAgainst reaches DECIDER_AGAINST_LINE_MIN.
+export const DECIDER_NEED_WIDE_MIN = 0.45;
+export const DECIDER_AGAINST_LINE_MIN = 0.5;
 
 // Null is no decision or no match: a timeout, an error, or an answer that could not be read.
 // warm opens the connection before the first turn needs it, and never fails.
