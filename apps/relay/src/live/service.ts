@@ -32,6 +32,17 @@ import {
 import { type CueEvent, type CueState, type DroppedCue, IDLE, stepCue } from "./cues";
 import { deciderInput, planTurn, sidesByOrder, type TurnPlan } from "./decider";
 import {
+  type Item,
+  type LensEvent,
+  NO_WAITS,
+  type NoLine,
+  noteLens,
+  type Outcome,
+  replyLens,
+  type Wait,
+  type Waits,
+} from "./lens";
+import {
   afterFinal,
   countRoles,
   EMPTY_ROLE_LOG,
@@ -62,6 +73,8 @@ export type LiveDeps = {
   // Hears every cue the model wrote that was not sent, with its text, for evals. The relay
   // leaves it unset, so what was said never reaches its logs.
   onDropped?(dropped: Dropped): void;
+  // Hears how each wait on the lens ended, after the message that ended it, for tests and evals.
+  onOutcome?(outcome: Outcome): void;
 };
 
 export type LiveService = {
@@ -121,8 +134,16 @@ type Entry = {
   deciding: Set<number>;
   guesses: Map<number, Side>;
   kinds: Map<number, TurnKind>;
-  // Turns of theirs whose line is a recovery.
+  // Turns of theirs whose line is a recovery, and those the decider found need none.
   recover: Set<number>;
+  quiet: Set<number>;
+  // Turns a request answered: a tap's, or one after a turn ended that finished before they said
+  // more.
+  handled: Set<number>;
+  // The turn the newest cue request is about.
+  target: number | null;
+  // What the lens is waiting on.
+  waits: Waits;
   tally: Tally;
 };
 
@@ -277,7 +298,34 @@ export function createLiveService(deps: LiveDeps): LiveService {
     conversation.turns = next.turns;
     conversation.turnOpen = next.turnOpen;
     entry.facts = next.facts;
+    if (text !== "") {
+      note(entry, { type: "shown", item: next.turns.length - 1, wait: { on: "speech" } });
+    }
     for (const index of next.ended) turnEnded(entry, index);
+    reply(entry);
+  }
+
+  function note(entry: Entry, event: LensEvent): void {
+    const step = noteLens(entry.waits, event);
+    entry.waits = step.waits;
+    for (const outcome of step.outcomes) deps.onOutcome?.(outcome);
+  }
+
+  function waitOn(entry: Entry, item: Item, wait: Wait): void {
+    note(entry, { type: "now", item, wait });
+  }
+
+  // The one place no_cue is sent: when replyLens says a wait ended with no line.
+  function reply(entry: Entry): void {
+    if (!isActive(entry)) return;
+    const idle = entry.cue.kind === "idle" && entry.debounceTimer === null;
+    const step = replyLens(entry.waits, idle);
+    entry.waits = step.waits;
+    if (step.noCue) {
+      entry.tally.noCue += 1;
+      entry.sink?.send({ type: "no_cue" });
+    }
+    for (const outcome of step.outcomes) deps.onOutcome?.(outcome);
   }
 
   // Lines the lens has shown the wearer, which the wearer may read aloud.
@@ -304,9 +352,11 @@ export function createLiveService(deps: LiveDeps): LiveService {
     if (decision !== null) settle(entry, index, decision, true);
     if (decision?.speaker === "me") return;
     if (decider !== undefined) {
+      waitOn(entry, index, { on: "decider" });
       askDecider(entry, decider, index);
       return;
     }
+    waitOn(entry, index, { on: "cue", line: false, run: false });
     askForCue(entry, facts.voice);
   }
 
@@ -330,7 +380,9 @@ export function createLiveService(deps: LiveDeps): LiveService {
       })
       .then((decision) => {
         entry.deciding.delete(index);
-        if (isActive(entry)) decided(entry, index, decision, deps.nowMs() - startedMs);
+        if (!isActive(entry)) return;
+        decided(entry, index, decision, deps.nowMs() - startedMs);
+        reply(entry);
       });
   }
 
@@ -355,7 +407,8 @@ export function createLiveService(deps: LiveDeps): LiveService {
         return;
       case "quiet":
         settle(entry, index, { speaker: "them", by: "decider" }, true);
-        noCue(entry, false);
+        entry.quiet.add(index);
+        waitOn(entry, index, { on: "nothing", why: "quiet" });
         return;
       case "line":
         if (plan.risk) {
@@ -363,10 +416,12 @@ export function createLiveService(deps: LiveDeps): LiveService {
           entry.tally.recover += 1;
         }
         settle(entry, index, { speaker: "them", by: "decider" }, true);
+        waitOn(entry, index, { on: "cue", line: true, run: false });
         entry.themVersion++;
         dispatch(entry, { type: "trigger", trigger: "them_spoke" });
         return;
       case "fallback":
+        waitOn(entry, index, { on: "cue", line: false, run: false });
         askForCue(entry, entry.facts[index]?.voice ?? null);
         return;
     }
@@ -384,6 +439,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
     entry.voices = learn(entry.voices, facts.voice, decision);
     if (announce) {
       entry.sink?.send({ type: "heard", speaker: decision.speaker, text: turn.text, final: true });
+      if (decision.speaker === "me") note(entry, { type: "wearer", index });
     }
     if (decision.by !== "voice") settleByVoice(entry, false);
   }
@@ -408,12 +464,13 @@ export function createLiveService(deps: LiveDeps): LiveService {
     entry.debounceTimer = setTimeout(() => {
       entry.debounceTimer = null;
       dispatch(entry, { type: "trigger", trigger: "them_spoke" });
+      reply(entry);
     }, config.cueDebounceMs);
   }
 
-  // The run's end when it sent no cue and started no other run, and null otherwise.
-  function dispatch(entry: Entry, event: CueEvent): { requested: boolean } | null {
-    if (!isActive(entry)) return null;
+  // why is how a finished run ended when it sent no cue, unless a drop says otherwise.
+  function dispatch(entry: Entry, event: CueEvent, why: NoLine = "empty"): void {
+    if (!isActive(entry)) return;
     const last = entry.conversation.cues.at(-1);
     const step = stepCue(entry.cue, event, {
       nowMs: deps.nowMs(),
@@ -428,11 +485,12 @@ export function createLiveService(deps: LiveDeps): LiveService {
       minGapMs: config.cueMinGapMs,
     });
     entry.cue = step.state;
-    let nothing: { requested: boolean } | null = null;
+    let ended = why;
     for (const effect of step.effects) {
       switch (effect.type) {
         case "generate":
           if (effect.avoid.length > 0) entry.tally.retried += 1;
+          note(entry, { type: "run_started" });
           generateCue(entry, effect.trigger, effect.avoid);
           break;
         case "wait":
@@ -445,25 +503,19 @@ export function createLiveService(deps: LiveDeps): LiveService {
           sendCue(entry, effect.draft);
           break;
         case "drop":
+          if (effect.dropped.reason === "repeat") ended = "repeat";
           drop(entry, effect.dropped);
           break;
         case "nothing":
-          nothing = { requested: effect.requested };
+          note(entry, {
+            type: "run_ended",
+            why: ended,
+            stale: effect.stale,
+            target: entry.target,
+          });
           break;
       }
     }
-    return nothing;
-  }
-
-  // The lens shows ANALYZING... until a turn's cue arrives, so it is told when none will. A tap
-  // is always answered. A turn of theirs is not while a run, a debounced request, or a decision
-  // that could still cue the newest turn is pending.
-  function noCue(entry: Entry, requested: boolean): void {
-    const pending =
-      entry.cue.kind !== "idle" || entry.debounceTimer !== null || entry.deciding.size > 0;
-    if (pending && !requested) return;
-    entry.tally.noCue += 1;
-    entry.sink?.send({ type: "no_cue" });
   }
 
   function drop(entry: Entry, dropped: Dropped): void {
@@ -477,6 +529,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
       () => {
         entry.gapTimer = null;
         dispatch(entry, { type: "gap_ended" });
+        reply(entry);
       },
       Math.max(0, untilMs - deps.nowMs()),
     );
@@ -495,8 +548,9 @@ export function createLiveService(deps: LiveDeps): LiveService {
     const { conversation } = entry;
     const startedMs = deps.nowMs();
     const ended = endedTurns(conversation);
-    const target =
-      decider === undefined ? (ended > 0 ? ended - 1 : null) : lineTarget(entry, ended);
+    const target = targetOf(entry, trigger);
+    const version = entry.themVersion;
+    entry.target = target;
     entry.judging =
       target !== null && conversation.turns[target]?.speaker === "unknown" ? target : null;
     const kind = target === null || entry.judging !== null ? undefined : entry.kinds.get(target);
@@ -542,20 +596,31 @@ export function createLiveService(deps: LiveDeps): LiveService {
           );
           if (decision !== null) settle(entry, judged, decision, true);
         }
+        if (target !== null && (trigger === "requested" || entry.themVersion === version)) {
+          entry.handled.add(target);
+        }
         const draft = usableDraft(entry, trigger, target, answer);
-        const nothing = dispatch(entry, { type: "finished", draft });
+        const why: NoLine = answer === null ? "failed" : answer.cue === null ? "empty" : "not_them";
+        dispatch(entry, { type: "finished", draft }, why);
         askAboutNewest(entry);
-        // The lens waits on the newest finished turn, and a decided wearer's line already ended
-        // that wait. A newer turn of theirs that waited on this run is told now.
-        const newest = conversation.turns[endedTurns(conversation) - 1];
-        const wearers = newest?.speaker === "me";
-        if (nothing !== null && (nothing.requested || !wearers)) noCue(entry, nothing.requested);
+        reply(entry);
       });
   }
 
-  function lineTarget(entry: Entry, ended: number): number | null {
+  function targetOf(entry: Entry, trigger: CueTrigger): number | null {
+    const ended = endedTurns(entry.conversation);
+    if (decider !== undefined) return lineTarget(entry, ended, trigger);
+    return ended > 0 ? ended - 1 : null;
+  }
+
+  // Unless the wearer tapped, a turn the decider found needs no line is skipped, and so is one an
+  // earlier request already answered.
+  function lineTarget(entry: Entry, ended: number, trigger: CueTrigger): number | null {
     for (let index = ended - 1; index >= 0; index--) {
       if (entry.deciding.has(index) || entry.conversation.turns[index]?.speaker === "me") continue;
+      if (trigger === "them_spoke" && (entry.quiet.has(index) || entry.handled.has(index))) {
+        continue;
+      }
       return index;
     }
     return null;
@@ -599,6 +664,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
     entry.conversation.cues.push({ cue, atMs: deps.nowMs() });
     entry.tally.sent += 1;
     entry.sink?.send({ type: "cue", cue });
+    note(entry, { type: "cue" });
   }
 
   function end(entry: Entry, reason: EndReason): void {
@@ -708,6 +774,10 @@ export function createLiveService(deps: LiveDeps): LiveService {
       guesses: new Map(),
       kinds: new Map(),
       recover: new Set(),
+      quiet: new Set(),
+      handled: new Set(),
+      target: null,
+      waits: NO_WAITS,
       tally: structuredClone(EMPTY_TALLY),
     };
     active.set(uid, entry);
@@ -779,7 +849,11 @@ export function createLiveService(deps: LiveDeps): LiveService {
     requestCue(uid) {
       const entry = active.get(uid);
       if (entry === undefined) return false;
+      // A tap while a request runs is answered by that request.
+      const run = entry.cue.kind === "generating" || entry.cue.kind === "generating_dirty";
+      note(entry, { type: "shown", item: "tap", wait: { on: "cue", line: true, run } });
       dispatch(entry, { type: "trigger", trigger: "requested" });
+      reply(entry);
       return true;
     },
 

@@ -32,15 +32,15 @@ export type DroppedCue =
   | { reason: "stale"; draft: CueDraft };
 
 // avoid lists the lines a retry must not repeat; it is empty for a first attempt. nothing ends
-// a run that sent no cue with no other run after it, so the lens can stop waiting; requested
-// says the wearer's tap was among what it answered.
+// a run that sent no cue with no other run after it; stale says the other person may have said
+// more since it started, so a newer request answers what it was asked about.
 export type CueEffect =
   | { type: "generate"; trigger: CueTrigger; avoid: readonly string[] }
   | { type: "wait"; untilMs: number }
   | { type: "cancel_wait" }
   | { type: "send"; draft: CueDraft }
   | { type: "drop"; dropped: DroppedCue }
-  | { type: "nothing"; requested: boolean };
+  | { type: "nothing"; stale: boolean };
 
 export type CueContext = {
   nowMs: number;
@@ -132,12 +132,12 @@ function answer(
   context: CueContext,
 ): CueStep {
   if (draft === null) {
-    return { state: IDLE, effects: [{ type: "nothing", requested }] };
+    return { state: IDLE, effects: [{ type: "nothing", stale: false }] };
   }
   const repeated = repeatOf(draft.text, context.earlier);
   if (repeated === null) return sendOrHold(draft, requested, context);
   const drop: CueEffect = { type: "drop", dropped: { reason: "repeat", draft, ...repeated } };
-  if (!requested) return { state: IDLE, effects: [drop, { type: "nothing", requested: false }] };
+  if (!requested) return { state: IDLE, effects: [drop, { type: "nothing", stale: false }] };
   if (run.retried) return { state: IDLE, effects: [drop, { type: "send", draft: COVERED }] };
   const retry = generate("requested", context.themVersion, [repeated.of.text, draft.text]);
   return { state: retry.state, effects: [drop, ...retry.effects] };
@@ -155,7 +155,7 @@ function onFinished(state: CueState, draft: CueDraft | null, context: CueContext
     const dropped: CueEffect[] =
       draft === null ? [] : [{ type: "drop", dropped: { reason: "stale", draft } }];
     if (!dirty && !requested) {
-      return { state: IDLE, effects: [...dropped, { type: "nothing", requested: false }] };
+      return { state: IDLE, effects: [...dropped, { type: "nothing", stale: true }] };
     }
     const step = generate(requested ? "requested" : "them_spoke", context.themVersion);
     return { state: step.state, effects: [...dropped, ...step.effects] };

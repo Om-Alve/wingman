@@ -384,15 +384,17 @@ describe("no_cue with a decider", () => {
     expect(told()).toEqual(["them", "them", "no_cue"]);
   });
 
-  test("a quiet turn that waited on the wearer's fallback call is told no_cue when that call ends", async () => {
+  // The fallback call decides who spoke and takes two seconds; the wearer's turn it is about
+  // expects no line, so the quiet turn does not wait on it.
+  test("a quiet turn is told no_cue at once, though the fallback call for an earlier turn still runs", async () => {
     say(0, "Thank you, that would be great.");
     await decisions[0]?.answer(decided({ speaker: "me", speakerProbability: 0.88 }));
     await vi.advanceTimersByTimeAsync(250);
     say(1, "Good. Keep it short.");
     await decisions[1]?.answer(decided({ kind: "statement", needsLine: 0.3 }));
-    expect(told()).toEqual(["them"]);
+    expect(told()).toEqual(["them", "no_cue"]);
     await cueCalls[0]?.answer({ draft: { kind: "say", text: "I will." }, who: "me" });
-    expect(told()).toEqual(["them", "me", "no_cue"]);
+    expect(told()).toEqual(["them", "no_cue", "me"]);
   });
 
   test("a wearer's turn the fallback call decides is not told no_cue", async () => {
@@ -402,6 +404,35 @@ describe("no_cue with a decider", () => {
     await cueCalls[0]?.answer({ draft: null, who: "me" });
     await vi.advanceTimersByTimeAsync(10_000);
     expect(told()).toEqual(["me"]);
+  });
+
+  // The walk on Nov 27: the wearer's reply ends while the objection's line is written, and the
+  // line repeats the wearer's earlier words.
+  test("the objection's line dropped as a repeat is told no_cue while the wearer's reply is still asked about", async () => {
+    const CI = "Three teams at TurboML run it in CI, and it caught a regression last week.";
+    const OBJECTION =
+      "That is a small sample. Why wouldn't a company like ours just build this into Copilot?";
+    const REPLY =
+      "Well, I think we are faster, and we really care about agents, so we would just keep shipping.";
+    say(0, "Hi Satya, I'm Om. I build developer tools for AI agents.");
+    await decisions[0]?.answer(decided({ speaker: "me", speakerProbability: 0.99 }));
+    say(0, CI);
+    await decisions[1]?.answer(decided({ speaker: "me", speakerProbability: 0.98 }));
+    say(1, OBJECTION);
+    await decisions[2]?.answer(decided({ kind: "objection", needsLine: 0.95 }));
+    say(0, REPLY);
+    await decisions[3]?.answer(
+      decided({ speaker: "them", speakerProbability: 0.98, kind: "statement", needsLine: 0.7 }),
+    );
+    await vi.advanceTimersByTimeAsync(250);
+    await cueCalls[0]?.answer({
+      draft: { kind: "say", text: "Three teams at TurboML run it in CI today." },
+    });
+    expect(told()).toEqual(["me", "me", "them", "no_cue"]);
+    await vi.advanceTimersByTimeAsync(250);
+    await cueCalls[1]?.answer({ draft: null, who: "me" });
+    expect(cueCalls.map(({ input }) => input.turns.at(-1)?.text)).toEqual([OBJECTION, REPLY]);
+    expect(told()).toEqual(["me", "me", "them", "no_cue", "me"]);
   });
 
   test("a tap on a quiet turn is told no_cue when the cue model writes nothing", async () => {
