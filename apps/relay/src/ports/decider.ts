@@ -1,4 +1,4 @@
-import type { Speaker } from "@backchannel/shared";
+import type { IfAsked, Speaker } from "@backchannel/shared";
 import { sharedWith } from "../live/words";
 import type { WearerProfile } from "./research";
 
@@ -44,11 +44,11 @@ export type TurnDecision = {
   askMade: number;
 };
 
-// The brief's prepared questions, in their own words, and a finished turn that may ask one.
+// The brief's prepared questions with their answers, and a finished turn that may ask one.
 export type MatchInput = {
   turns: Array<{ speaker: Speaker; text: string }>;
   latest: string;
-  questions: string[];
+  prepared: IfAsked[];
 };
 
 // The probability that the latest turn asks each prepared question, in the order given. What is
@@ -64,7 +64,11 @@ export const DECIDER_SPEAKER_MIN = 0.9;
 export const DECIDER_NEED_MIN = 0.6;
 export const DECIDER_RISK_MIN = 0.5;
 export const DECIDER_ASK_MADE_MAX = 0.3;
-export const DECIDER_MATCH_MIN = 0.9;
+// Measured on Nov 27 with eval:decider -- --match --match-set evals/match-bank-turns.json: at 0.8
+// the matcher sent 15 right answers and 1 debatable one over 24 conversations, against 11 and none
+// at 0.9. The answer arrives in about 350 ms, where a written line takes 2 to 3 s and often lands
+// after the wearer has started to reply.
+export const DECIDER_MATCH_MIN = 0.8;
 // Under the need experiment, a turn of theirs also gets a line when needsLine reaches
 // DECIDER_NEED_WIDE_MIN, or when turnedAgainst reaches DECIDER_AGAINST_LINE_MIN.
 export const DECIDER_NEED_WIDE_MIN = 0.45;
@@ -95,12 +99,12 @@ function kindByRules(text: string): TurnKind {
 
 // A turn asks the prepared question whose content words it shares most, when it has at least
 // half of them.
-function matchByWords({ latest, questions }: MatchInput): QuestionMatch {
-  const shares = questions.map((question) => sharedWith(question, latest));
+function matchByWords({ latest, prepared }: MatchInput): QuestionMatch {
+  const shares = prepared.map(({ question }) => sharedWith(question, latest));
   const best = Math.max(0, ...shares);
   const at = shares.indexOf(best);
   return {
-    probabilities: questions.map((_, index) => (best >= 0.5 && index === at ? 0.95 : 0)),
+    probabilities: prepared.map((_, index) => (best >= 0.5 && index === at ? 0.95 : 0)),
   };
 }
 

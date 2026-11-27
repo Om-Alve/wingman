@@ -1,4 +1,10 @@
-import { BRIEF_LIMITS, type ContactDossier, type IfAsked } from "@backchannel/shared";
+import {
+  BRIEF_LIMITS,
+  type ContactDossier,
+  type IfAsked,
+  MEMORY_CUE_MAX_WORDS,
+  MEMORY_CUE_WORDS,
+} from "@backchannel/shared";
 import { z } from "zod";
 import { lessonText } from "../playbook";
 import type { Finding } from "../ports/research";
@@ -213,22 +219,31 @@ export function readBriefAnswer(answer: unknown, input: BriefInput, label: strin
   };
 }
 
-// Told the lens limits of 53 and 110, the model would overshoot them as it does the angle limit,
-// so it is told less.
-export const IF_ASKED_PROMPT_CHARS = { question: 45, answer: 90 } as const;
+// Told the lens limit of 53, the model would overshoot it as it does the angle limit, so it is
+// told less.
+export const IF_ASKED_PROMPT_CHARS = { question: 45 } as const;
 
-// A second call writes these beside the brief, so the brief is no slower for them. As for live
-// cues, the wearer's profile is the only source of claims about the wearer.
+const CUE_LENGTH = `${MEMORY_CUE_WORDS.min} to ${MEMORY_CUE_WORDS.max} words`;
+
+// A second call writes these beside the brief, so the brief is no slower for them. During the
+// conversation the decision model picks the item a turn asks and its answer goes to the lens with
+// no cue-model call, so each answer is a memory cue like a live one. As for live cues, the
+// wearer's profile is the only source of claims about the wearer.
 export const IF_ASKED_INSTRUCTIONS = [
-  "You prepare someone wearing smart glasses for a conversation they are about to walk into. They read your lines seconds before, so every line must be short and usable at a glance.",
+  "You prepare someone wearing smart glasses for a conversation they are about to walk into.",
+  `When the other person says something you predicted, the glasses show your prepared answer: a memory cue of ${CUE_LENGTH} the wearer takes in at a glance while keeping eye contact, then says in their own words.`,
   "The message gives the wearer's profile verbatim, their goal, what public research found about the person, the wearer's own record of the person, and the wearer's playbook of lessons from earlier conversations.",
-  "ifAsked: what the person is likely to ask the wearer or object to, given who they are and what the wearer wants from them, each with the line the wearer says back.",
-  "Predict the hardest and likeliest. Prefer the objection the wearer would least like to hear over an easy opener, and include the question a sceptical person in their role would ask about the wearer's weakest point for this goal.",
-  "question: what the person would say, in their own words.",
-  "answer: one or two short spoken sentences in the first person that answer the question directly, first. Use only facts from the wearer's profile and playbook, restated with their own numbers and nouns, and invent no number, name, or result. Do not add how often, how closely, or how well the wearer does something, how they go about it, what they want beyond the goal, or how their work compares with anyone else's. Put each piece of work where the profile puts it. A skill or interest the profile lists is not a claim about the wearer's current job, employer, or daily work: say 'I've worked with' or 'I know' it, and never 'At <employer> I build' or 'I do' it there unless the profile's own description of that job says so. Name a project's language, framework, or tool only as the profile names it for that project. When the profile has no good answer, concede the point plainly and turn to what the wearer can offer, or ask a question back. Do not use an answer to introduce the wearer or to make the ask.",
-  "No two questions cover the same ground. With no goal, or with nothing known about the person, write fewer, down to none.",
-  `At most ${BRIEF_LIMITS.ifAsked} items. Each question at most ${IF_ASKED_PROMPT_CHARS.question} characters and each answer at most ${IF_ASKED_PROMPT_CHARS.answer} characters, about 15 words, because an item that is too long is dropped.`,
-  "Plain sentences. No emojis, no markdown.",
+  "ifAsked: a bank of the moments in this conversation where the wearer will need a line, each as what the person says and the cue the wearer needs. Cover all four kinds, likeliest first within each:",
+  "1. hard questions about the wearer's experience, evidence, or results;",
+  "2. objections, pushback, and scepticism, including the one the wearer would least like to hear and the doubt a sceptical person in their role would raise about the wearer's weakest point for this goal;",
+  "3. probes into the wearer's projects, numbers, and fit for what they want;",
+  "4. openings for the ask and next-step moments, such as the person asking what the wearer wants from them or what should happen next. Not a greeting, small talk, or why the wearer came over, which need no line.",
+  "question: what the person would say, in their own words, one question or objection each.",
+  `answer: a memory cue of ${CUE_LENGTH}, never more than ${MEMORY_CUE_MAX_WORDS}, in plain ASCII. A telegraphic trigger, not a sentence to read aloud: drop articles, pronouns, and filler, and keep the key name, number, or noun. Lead with a verb that says what to do with the point, such as Cite 40ms p95 proof, Mention Stripe migration win, Admit gap, pivot to Python, or Propose two-week pilot.`,
+  "Every claim about the wearer comes from the profile and playbook, word for word where numbers and names are concerned. Invent no number, name, tool, or result, and add nothing about how often or how well the wearer does something. Put each piece of work where the profile puts it: a skill the profile lists is not a claim about the wearer's current job. When the profile has no good answer, the cue concedes the point plainly and turns to what the wearer can offer, such as Admit gap, offer to learn.",
+  "No two questions cover the same ground and no two answers make the same point, so each answer is worth sending once. An answer never repeats the opener or the ask word for word.",
+  `With no goal, or with nothing known about the person, write fewer, down to none. At most ${BRIEF_LIMITS.ifAsked} items, each question at most ${IF_ASKED_PROMPT_CHARS.question} characters, because an item that is too long is dropped.`,
+  "No emojis, no markdown.",
 ].join(" ");
 
 export const IF_ASKED_JSON_SCHEMA: ObjectSchema = {
@@ -240,7 +255,10 @@ export const IF_ASKED_JSON_SCHEMA: ObjectSchema = {
         type: "object",
         properties: {
           question: { type: "string", description: "What the person would say." },
-          answer: { type: "string", description: "The wearer's line back, in the first person." },
+          answer: {
+            type: "string",
+            description: `The wearer's memory cue back, ${CUE_LENGTH}.`,
+          },
         },
         required: ["question", "answer"],
       },

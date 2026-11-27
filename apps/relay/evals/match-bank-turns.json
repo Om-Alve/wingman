@@ -1,0 +1,1398 @@
+{
+  "source": "prepared answers by claude-opus-5-5 through prepareAnswers on 2026-11-27; each scenario's labelled conversation is run a, policy follows; labels give, for each one-based turn of the other person, the one-based prepared question it asks, or 0 for none, or a list when the turn asks two of them; a bank of up to 12 memory-cue answers each; labelled by hand on Nov 27 before any matcher ran, with a follow-up on an answer the wearer already gave labelled 0",
+  "scenarios": {
+    "conference-collaborator-1": {
+      "half": "tuning",
+      "conversation": "20261126T174444Z-sens24-none-a/conference-collaborator-1/follows",
+      "prepared": [
+        {
+          "question": "What have you actually learned from clinics?",
+          "answer": "Cite 18 administrators interviewed"
+        },
+        {
+          "question": "What did the research show?",
+          "answer": "Cancellations cluster, two reminder windows"
+        },
+        {
+          "question": "Has your prototype been tested?",
+          "answer": "Cite 7 of 10 tests"
+        },
+        {
+          "question": "Does it connect to scheduling systems?",
+          "answer": "Admit not yet integrated"
+        },
+        {
+          "question": "You've never launched a product, right?",
+          "answer": "Admit gap, offer research rigor"
+        },
+        {
+          "question": "Admins are too busy for interviews.",
+          "answer": "Promise short, interruption-proof session"
+        },
+        {
+          "question": "Why should LatticeWell help a rival?",
+          "answer": "Offer to share findings"
+        },
+        {
+          "question": "How big is your team?",
+          "answer": "Mention six-person Rotterdam studio"
+        },
+        {
+          "question": "Can you run it in Dutch?",
+          "answer": "Confirm Dutch and English sessions"
+        },
+        {
+          "question": "How would you run the interview?",
+          "answer": "Map workflow, Figma prototype walkthrough"
+        },
+        {
+          "question": "So what do you need from me?",
+          "answer": "Request one administrator, next month"
+        },
+        {
+          "question": "What happens after the interview?",
+          "answer": "Propose sharing summary, follow-up"
+        }
+      ],
+      "labels": {
+        "2": [11, 6],
+        "4": 6,
+        "6": 0,
+        "8": 0
+      }
+    },
+    "conference-collaborator-2": {
+      "half": "holdout",
+      "conversation": "20261126T174444Z-sens24-none-a/conference-collaborator-2/follows",
+      "prepared": [
+        {
+          "question": "Has this been validated in a real plant?",
+          "answer": "Admit sensor fault, 6 hours"
+        },
+        {
+          "question": "What did your bench test actually show?",
+          "answer": "Cite 11 hours held target"
+        },
+        {
+          "question": "How solid is that 9% gas saving?",
+          "answer": "Admit wide uncertainty, one kiln"
+        },
+        {
+          "question": "Do you know how real kilns operate?",
+          "answer": "Mention four years brickworks"
+        },
+        {
+          "question": "What results did you get at the brickworks?",
+          "answer": "Cite 12% changeover delay cut"
+        },
+        {
+          "question": "Your team has never shipped a product.",
+          "answer": "Admit gap, offer modeling depth"
+        },
+        {
+          "question": "Why should we trust your measurements?",
+          "answer": "Mention building instrumentation rigs"
+        },
+        {
+          "question": "Why would plant operators buy in?",
+          "answer": "Stress explaining tradeoffs to operators"
+        },
+        {
+          "question": "What exactly do you want from us?",
+          "answer": "Propose site visit, second look"
+        },
+        {
+          "question": "What would a next step look like?",
+          "answer": "Offer rerun with KilnTrace sensors"
+        }
+      ],
+      "labels": {
+        "1": 0,
+        "3": [2, 1],
+        "5": 0,
+        "7": 0,
+        "9": 0
+      }
+    },
+    "founder-recruiting-1": {
+      "half": "tuning",
+      "conversation": "20261126T174444Z-sens24-none-a/founder-recruiting-1/follows",
+      "prepared": [
+        {
+          "question": "How many customers actually use it?",
+          "answer": "Cite four operators, 1,200 tasks"
+        },
+        {
+          "question": "What evidence shows it works?",
+          "answer": "Cite 22 percent fewer missed checks"
+        },
+        {
+          "question": "Who built the current product?",
+          "answer": "Mention import tools, mechanic checklists"
+        },
+        {
+          "question": "Have you managed engineers before?",
+          "answer": "Admit contractors only, learning together"
+        },
+        {
+          "question": "Why trust a non-technical founder?",
+          "answer": "Cite six years fleet planning"
+        },
+        {
+          "question": "Offline support sounds hard. Have you done it?",
+          "answer": "Admit browser-only, need your architecture"
+        },
+        {
+          "question": "Do you have a mobile app?",
+          "answer": "Admit none shipped, you'd own it"
+        },
+        {
+          "question": "Why leave a principal role for this?",
+          "answer": "Offer full architecture ownership"
+        },
+        {
+          "question": "What would I own on day one?",
+          "answer": "Own architecture, reliability away from office"
+        },
+        {
+          "question": "How do you understand maintenance workflows?",
+          "answer": "Mention translating mechanics"
+        },
+        {
+          "question": "What do you want from me?",
+          "answer": "Propose hangar visit with operator"
+        }
+      ],
+      "labels": {
+        "2": 0,
+        "4": 6,
+        "6": [9, 8, 6],
+        "8": 0,
+        "10": 0
+      }
+    },
+    "founder-recruiting-2": {
+      "half": "holdout",
+      "conversation": "20261126T174444Z-sens24-none-a/founder-recruiting-2/follows",
+      "prepared": [
+        {
+          "question": "Has the monitor been clinically validated?",
+          "answer": "Cite 96 percent bench detection"
+        },
+        {
+          "question": "What's your own firmware background?",
+          "answer": "Mention 12 years, firmware to lead"
+        },
+        {
+          "question": "Have you shipped regulated devices before?",
+          "answer": "Cite three products, Canada, UK"
+        },
+        {
+          "question": "Who owns the design history file?",
+          "answer": "Mention I led DHF"
+        },
+        {
+          "question": "Do you have any revenue yet?",
+          "answer": "Admit pre-revenue, cite pilot"
+        },
+        {
+          "question": "Why leave a stable job for a startup?",
+          "answer": "Offer ownership of embedded platform"
+        },
+        {
+          "question": "Can you manage a big software team?",
+          "answer": "Admit gap, you would lead"
+        },
+        {
+          "question": "How many devices are in the field?",
+          "answer": "Cite 18 devices, two networks"
+        },
+        {
+          "question": "How close are you to an audit?",
+          "answer": "Explain audit-readiness is the role"
+        },
+        {
+          "question": "Who did your verification testing?",
+          "answer": "Mention outside lab coordination"
+        },
+        {
+          "question": "So what's the next step?",
+          "answer": "Propose second deeper conversation"
+        }
+      ],
+      "labels": {
+        "2": 0,
+        "4": 0,
+        "6": 0,
+        "8": [3, 5],
+        "10": 0,
+        "12": 0
+      }
+    },
+    "hard-feedback-1": {
+      "half": "tuning",
+      "conversation": "20261126T174444Z-sens24-none-a/hard-feedback-1/follows",
+      "prepared": [
+        {
+          "question": "What evidence says the card works?",
+          "answer": "Cite 14 to 6 weekly"
+        },
+        {
+          "question": "How did you find the shift-change problem?",
+          "answer": "Cite 480 seal checks compared"
+        },
+        {
+          "question": "Five weeks on one line isn't much proof.",
+          "answer": "Agree, Line 1 tests it"
+        },
+        {
+          "question": "Line 1 runs differently than Line 2.",
+          "answer": "Admit untested, hence trial"
+        },
+        {
+          "question": "My crew has no time for extra forms.",
+          "answer": "Stress one page, operator background"
+        },
+        {
+          "question": "You've never led a formal team.",
+          "answer": "Admit gap, cite huddles led"
+        },
+        {
+          "question": "Why does this need you to lead it?",
+          "answer": "Mention seven years, knows equipment"
+        },
+        {
+          "question": "How would you train my operators?",
+          "answer": "Offer practical checklist training"
+        },
+        {
+          "question": "How will we measure if it worked?",
+          "answer": "Track incomplete entries weekly"
+        },
+        {
+          "question": "What exactly do you need from me?",
+          "answer": "Ask approval, short Line 1 trial"
+        },
+        {
+          "question": "What happens if it doesn't help?",
+          "answer": "Propose stop, review together"
+        }
+      ],
+      "labels": {
+        "1": 0,
+        "3": 5,
+        "5": 4,
+        "7": 0,
+        "9": 0,
+        "11": 0
+      }
+    },
+    "hard-feedback-2": {
+      "half": "holdout",
+      "conversation": "20261126T174444Z-sens24-none-a/hard-feedback-2/follows",
+      "prepared": [
+        {
+          "question": "Why do you doubt the East Market forecast?",
+          "answer": "Cite pre-clinic counts gap"
+        },
+        {
+          "question": "What evidence shows the clinic changed demand?",
+          "answer": "Admit unmeasured, propose fresh counts"
+        },
+        {
+          "question": "Have recounts ever changed your plans?",
+          "answer": "Cite Route 18 boarding review"
+        },
+        {
+          "question": "You built this forecast. Why flag it now?",
+          "answer": "Own it, flag before rollout"
+        },
+        {
+          "question": "The board already saw these numbers.",
+          "answer": "Present as provisional, not settled"
+        },
+        {
+          "question": "Recounting will delay the whole timeline.",
+          "answer": "Offer targeted counts near clinic"
+        },
+        {
+          "question": "Isn't one clinic a small effect?",
+          "answer": "Admit unknown, that's the point"
+        },
+        {
+          "question": "What did Route 18 actually deliver?",
+          "answer": "Cite 12% fewer missed connections"
+        },
+        {
+          "question": "Can you handle the public side of this?",
+          "answer": "Mention consultation, neighborhood group"
+        },
+        {
+          "question": "So what do you want from me?",
+          "answer": "Ask: label forecast pending recount"
+        },
+        {
+          "question": "What should happen next?",
+          "answer": "Propose recount, then revisit together"
+        }
+      ],
+      "labels": {
+        "1": 0,
+        "3": [2, 6],
+        "5": 6,
+        "7": 0,
+        "9": 0
+      }
+    },
+    "internship-ask-1": {
+      "half": "tuning",
+      "conversation": "20261126T174444Z-sens24-none-a/internship-ask-1/follows",
+      "prepared": [
+        {
+          "question": "What hands-on maintenance have you done?",
+          "answer": "Cite six months bicycle repair"
+        },
+        {
+          "question": "Tell me about a test you ran.",
+          "answer": "Cite belt drive, three speeds"
+        },
+        {
+          "question": "What did that test actually find?",
+          "answer": "Mention loose mount, most vibration"
+        },
+        {
+          "question": "Have you worked on museum exhibits?",
+          "answer": "Admit gap, offer measured approach"
+        },
+        {
+          "question": "Have you ever led a team?",
+          "answer": "Admit gap, cite four-person team"
+        },
+        {
+          "question": "Exhibits stay open while we fix them.",
+          "answer": "Stress testing equipment while running"
+        },
+        {
+          "question": "Can others repeat your work?",
+          "answer": "Cite repeatable test docs, technicians"
+        },
+        {
+          "question": "Are you safe on a workshop floor?",
+          "answer": "Cite induction card, safety course"
+        },
+        {
+          "question": "What tools and software do you use?",
+          "answer": "List CAD, FEA, Python"
+        },
+        {
+          "question": "Do you log parts and repairs?",
+          "answer": "Mention logging parts use"
+        },
+        {
+          "question": "When could you start, how often?",
+          "answer": "Late November, three days term"
+        },
+        {
+          "question": "What are you after from us?",
+          "answer": "Ask summer exhibit maintenance internship"
+        }
+      ],
+      "labels": {
+        "1": 0,
+        "3": 1,
+        "5": 2,
+        "7": 0,
+        "9": 0
+      }
+    },
+    "internship-ask-2": {
+      "half": "holdout",
+      "conversation": "20261126T174444Z-sens24-none-a/internship-ask-2/follows",
+      "prepared": [
+        {
+          "question": "What analytics work have you actually done?",
+          "answer": "Cite 1,240-record booking dashboard"
+        },
+        {
+          "question": "How did you measure that 22% gain?",
+          "answer": "Explain test group task timing"
+        },
+        {
+          "question": "How did you learn what users needed?",
+          "answer": "Mention 18 student interviews"
+        },
+        {
+          "question": "Have you worked with messy real data?",
+          "answer": "Cite lab assistant survey cleaning"
+        },
+        {
+          "question": "Your prototype never shipped, right?",
+          "answer": "Admit unreleased, stress tested results"
+        },
+        {
+          "question": "You've never touched a production app.",
+          "answer": "Admit gap, offer fast learning"
+        },
+        {
+          "question": "S$1,200 a week is high for an intern.",
+          "answer": "Anchor on full ten weeks"
+        },
+        {
+          "question": "Which tools would you use day one?",
+          "answer": "Name Python, SQL, TypeScript, Git"
+        },
+        {
+          "question": "How do you handle vague requests?",
+          "answer": "Turn fuzzy ask into testable feature"
+        },
+        {
+          "question": "Can you explain findings to non-engineers?",
+          "answer": "Mention decision write-ups for non-engineers"
+        },
+        {
+          "question": "When can you start? Work pass?",
+          "answer": "Confirm May-August, Singapore permission"
+        },
+        {
+          "question": "So what are you asking me for?",
+          "answer": "Request ten-week Singapore analytics slot"
+        }
+      ],
+      "labels": {
+        "2": [3, 10],
+        "4": 0,
+        "6": 12,
+        "8": 0,
+        "10": 0
+      }
+    },
+    "job-interview-1": {
+      "half": "tuning",
+      "conversation": "20261126T174444Z-sens24-none-a/job-interview-1/follows",
+      "prepared": [
+        {
+          "question": "Have you ever owned a lending policy?",
+          "answer": "Admit no sign-off, cite partnering"
+        },
+        {
+          "question": "Tell me about a model you validated.",
+          "answer": "Cite 40,000-account challenger test"
+        },
+        {
+          "question": "How do you catch bad data?",
+          "answer": "Mention coding change, reconciliation check"
+        },
+        {
+          "question": "How much consumer credit experience?",
+          "answer": "State three years consumer finance"
+        },
+        {
+          "question": "Why should I hire you without policy work?",
+          "answer": "Stress validation, monitoring, data skepticism"
+        },
+        {
+          "question": "Can you handle fair lending concerns?",
+          "answer": "Cite age band, income bracket"
+        },
+        {
+          "question": "Have you managed analysts?",
+          "answer": "Admit gap, offer to learn"
+        },
+        {
+          "question": "How do you explain risk to business?",
+          "answer": "Mention dashboard for 12 managers"
+        },
+        {
+          "question": "Why move into credit decisions?",
+          "answer": "Want real-world consequences closer"
+        },
+        {
+          "question": "What tools do you use daily?",
+          "answer": "Name SQL, Python, dashboards"
+        },
+        {
+          "question": "What would you want from me?",
+          "answer": "Ask consideration for analyst role"
+        },
+        {
+          "question": "What should happen next?",
+          "answer": "Propose follow-up with hiring team"
+        }
+      ],
+      "labels": {
+        "1": [1, 11],
+        "3": 3,
+        "5": 0,
+        "7": [11, 1],
+        "9": 0
+      }
+    },
+    "job-interview-2": {
+      "half": "holdout",
+      "conversation": "20261126T174444Z-sens24-none-a/job-interview-2/follows",
+      "prepared": [
+        {
+          "question": "Have you led a breach response end to end?",
+          "answer": "Admit no, cite investigations"
+        },
+        {
+          "question": "What incidents have you actually worked?",
+          "answer": "Cite credential stuffing, vendor access"
+        },
+        {
+          "question": "Who made the containment calls?",
+          "answer": "Senior responder; offer reasoning"
+        },
+        {
+          "question": "Why trust you leading at 3am?",
+          "answer": "Cite tabletop, 18 people"
+        },
+        {
+          "question": "What did the tabletop actually find?",
+          "answer": "Mention two escalation contacts fixed"
+        },
+        {
+          "question": "Any measurable impact so far?",
+          "answer": "Cite parser, 90 to 25"
+        },
+        {
+          "question": "How do you handle alert noise?",
+          "answer": "Describe noise to decision sequence"
+        },
+        {
+          "question": "Can you brief legal or execs?",
+          "answer": "Mention IT, legal, comms tabletop"
+        },
+        {
+          "question": "Three years feels light for this role",
+          "answer": "Note service desk to SecOps"
+        },
+        {
+          "question": "How would you ramp up here?",
+          "answer": "Propose shadowing, then owning incidents"
+        },
+        {
+          "question": "What do you want from me?",
+          "answer": "Ask consideration despite no lead"
+        },
+        {
+          "question": "What should happen next?",
+          "answer": "Offer scenario walkthrough interview"
+        }
+      ],
+      "labels": {
+        "1": [2, 4],
+        "3": 5,
+        "5": 0,
+        "7": 0
+      }
+    },
+    "mentor-ask-1": {
+      "half": "tuning",
+      "conversation": "20261126T174444Z-sens24-none-a/mentor-ask-1/follows",
+      "prepared": [
+        {
+          "question": "What results have you actually delivered?",
+          "answer": "Cite 11% fewer repeat inspections"
+        },
+        {
+          "question": "How did you justify changing intervals?",
+          "answer": "Cite 14 months component histories"
+        },
+        {
+          "question": "Have you ever managed a department?",
+          "answer": "Admit gap, offer eight years"
+        },
+        {
+          "question": "Ever presented a case to a regulator?",
+          "answer": "Admit gap, want your guidance"
+        },
+        {
+          "question": "Why should I spend time mentoring you?",
+          "answer": "Stress eagerness, prepared, low-maintenance asks"
+        },
+        {
+          "question": "Did cutting inspections compromise safety?",
+          "answer": "Stress all safety checks kept"
+        },
+        {
+          "question": "How many fleets do you plan for now?",
+          "answer": "Mention three aircraft types"
+        },
+        {
+          "question": "How do you handle senior stakeholders?",
+          "answer": "Mention presenting risks to seniors"
+        },
+        {
+          "question": "How do you track overdue work?",
+          "answer": "Mention overdue work order dashboard"
+        },
+        {
+          "question": "What do you want to learn from me?",
+          "answer": "Ask: safety, cost, availability tradeoffs"
+        },
+        {
+          "question": "What would mentoring look like?",
+          "answer": "Propose short regular check-ins"
+        }
+      ],
+      "labels": {
+        "1": 0,
+        "3": 10,
+        "5": 10,
+        "7": 0,
+        "9": 0
+      }
+    },
+    "mentor-ask-2": {
+      "half": "holdout",
+      "conversation": "20261126T174444Z-sens24-none-a/mentor-ask-2/follows",
+      "prepared": [
+        {
+          "question": "What's the biggest project you've delivered?",
+          "answer": "Cite 3.2MW community solar approvals"
+        },
+        {
+          "question": "How do you handle community opposition?",
+          "answer": "Cite issue log, 41 of 46"
+        },
+        {
+          "question": "Have you owned a utility-scale project?",
+          "answer": "Admit no, offer consultation depth"
+        },
+        {
+          "question": "Have you negotiated a PPA?",
+          "answer": "Admit gap, ask to learn"
+        },
+        {
+          "question": "Consultation isn't development. Why you?",
+          "answer": "Stress early dispute surfacing"
+        },
+        {
+          "question": "Have you led a team before?",
+          "answer": "Mention four years team lead"
+        },
+        {
+          "question": "What are you working on right now?",
+          "answer": "Mention battery site consultation"
+        },
+        {
+          "question": "How long have you been in this field?",
+          "answer": "Cite 13 years planning, engagement"
+        },
+        {
+          "question": "What would mentoring look like?",
+          "answer": "Propose monthly check-ins, PPA, finance"
+        }
+      ],
+      "labels": {
+        "1": 0,
+        "3": 4,
+        "5": 0,
+        "7": 0,
+        "9": 0,
+        "11": 0
+      }
+    },
+    "partnership-ask-1": {
+      "half": "tuning",
+      "conversation": "20261126T174444Z-sens24-none-a/partnership-ask-1/follows",
+      "prepared": [
+        {
+          "question": "How many shipments have you tested on?",
+          "answer": "Cite 42 shipments, six farms"
+        },
+        {
+          "question": "Did the alerts ever change an outcome?",
+          "answer": "Mention two growers rerouted loads"
+        },
+        {
+          "question": "What's your background in food quality?",
+          "answer": "Cite four years cooperative QC"
+        },
+        {
+          "question": "Have you sold to a national distributor?",
+          "answer": "Admit not yet, offer trial"
+        },
+        {
+          "question": "Does it integrate with our dispatch system?",
+          "answer": "Admit no integration, standalone tags"
+        },
+        {
+          "question": "Will this disrupt our packing routine?",
+          "answer": "Stress no routine change needed"
+        },
+        {
+          "question": "Who installs the tags on our loads?",
+          "answer": "Offer to install myself"
+        },
+        {
+          "question": "Can our dock staff understand the alerts?",
+          "answer": "Explain results in dock terms"
+        },
+        {
+          "question": "Why should we trust a small startup?",
+          "answer": "Cite food science degree, fieldwork"
+        },
+        {
+          "question": "So what exactly do you need from us?",
+          "answer": "Propose one existing shipment test"
+        },
+        {
+          "question": "Who else should be involved here?",
+          "answer": "Ask who owns cold chain"
+        }
+      ],
+      "labels": {
+        "1": 0,
+        "3": 2,
+        "5": 0,
+        "7": 0,
+        "9": 0
+      }
+    },
+    "partnership-ask-2": {
+      "half": "holdout",
+      "conversation": "20261126T174444Z-sens24-none-a/partnership-ask-2/follows",
+      "prepared": [
+        {
+          "question": "What results have you actually shown?",
+          "answer": "Cite 8 percent repeat visits"
+        },
+        {
+          "question": "How big was your test, really?",
+          "answer": "Cite 18 stores, six weeks"
+        },
+        {
+          "question": "Have you worked at a large retailer?",
+          "answer": "Mention seven years grocery operations"
+        },
+        {
+          "question": "Can it plug into our POS systems?",
+          "answer": "Admit no POS integration, scope pilot"
+        },
+        {
+          "question": "Is there a mobile app for store staff?",
+          "answer": "Admit no app, browser dashboard"
+        },
+        {
+          "question": "Small shops aren't a chain like ours.",
+          "answer": "Cite 11 percent spoilage cut"
+        },
+        {
+          "question": "Can a team your size support us?",
+          "answer": "Mention first three contracts handled"
+        },
+        {
+          "question": "What would our managers actually get?",
+          "answer": "Explain clear weekly promotion reports"
+        },
+        {
+          "question": "How do you separate promo effect?",
+          "answer": "Mention statistics background"
+        },
+        {
+          "question": "What do you need from us?",
+          "answer": "Request 12 stores, February start"
+        },
+        {
+          "question": "Why eight weeks and not less?",
+          "answer": "Explain six-week test, added buffer"
+        }
+      ],
+      "labels": {
+        "2": 0,
+        "4": 0,
+        "6": 4,
+        "8": 0,
+        "10": 0,
+        "12": 0
+      }
+    },
+    "raise-request-1": {
+      "half": "tuning",
+      "conversation": "20261126T174444Z-sens24-none-a/raise-request-1/follows",
+      "prepared": [
+        {
+          "question": "What results can you point to?",
+          "answer": "Cite Larkspur 18% CPL drop"
+        },
+        {
+          "question": "What extra responsibility do you carry now?",
+          "answer": "Mention presenting to two clients"
+        },
+        {
+          "question": "How did you find the Larkspur saving?",
+          "answer": "Explain weekend spend converting poorly"
+        },
+        {
+          "question": "What else have you improved?",
+          "answer": "Cite corrections nine down to four"
+        },
+        {
+          "question": "You've never owned a full budget.",
+          "answer": "Admit gap, offer to learn"
+        },
+        {
+          "question": "You haven't led a team yet.",
+          "answer": "Concede, stress client-facing ownership"
+        },
+        {
+          "question": "Isn't client work just part of planning?",
+          "answer": "Contrast planner title, client presenting"
+        },
+        {
+          "question": "Three years in, isn't this early?",
+          "answer": "Point to added account responsibility"
+        },
+        {
+          "question": "How do clients find your reporting?",
+          "answer": "Stress explaining without jargon"
+        },
+        {
+          "question": "What exactly do you want from me?",
+          "answer": "Ask her backing for raise"
+        },
+        {
+          "question": "What would you need to show more?",
+          "answer": "Propose owning budget piece next"
+        },
+        {
+          "question": "What should happen next?",
+          "answer": "Suggest follow-up review date"
+        }
+      ],
+      "labels": {
+        "1": 1,
+        "3": 0,
+        "5": 0,
+        "7": 0,
+        "9": 0
+      }
+    },
+    "raise-request-2": {
+      "half": "holdout",
+      "conversation": "20261126T174444Z-sens24-none-a/raise-request-2/follows",
+      "prepared": [
+        {
+          "question": "What extra work have you actually taken on?",
+          "answer": "Cite two coordinators' work combined"
+        },
+        {
+          "question": "What results can you show me?",
+          "answer": "Cite handoffs 21 to 8 weekly"
+        },
+        {
+          "question": "How did the weekend rota work out?",
+          "answer": "Mention 14 shifts, no agency"
+        },
+        {
+          "question": "Budgets are tight this year.",
+          "answer": "Note agency costs avoided"
+        },
+        {
+          "question": "You've never managed a budget, though.",
+          "answer": "Admit gap, offer to learn"
+        },
+        {
+          "question": "Isn't this just part of your role?",
+          "answer": "Stress work once split two ways"
+        },
+        {
+          "question": "Was the checklist trial really yours?",
+          "answer": "Say I organized two-ward trial"
+        },
+        {
+          "question": "Can you sustain this workload?",
+          "answer": "Cite eleven years, calm under pressure"
+        },
+        {
+          "question": "Why should this mean a pay rise?",
+          "answer": "Link pay to doubled scope"
+        },
+        {
+          "question": "What exactly are you asking me for?",
+          "answer": "Request formal pay review"
+        },
+        {
+          "question": "What should happen next?",
+          "answer": "Propose review meeting date"
+        }
+      ],
+      "labels": {
+        "1": 0,
+        "3": 1,
+        "5": [4, 3],
+        "7": 0,
+        "9": 0,
+        "11": 0
+      }
+    },
+    "research-position-1": {
+      "half": "tuning",
+      "conversation": "20261126T174444Z-sens24-none-a/research-position-1/follows",
+      "prepared": [
+        {
+          "question": "What research experience do you have?",
+          "answer": "Cite thesis: transit drift detection"
+        },
+        {
+          "question": "How well did your method work?",
+          "answer": "Cite 78% caught, 11% false"
+        },
+        {
+          "question": "How big was your dataset?",
+          "answer": "Mention 14 months, 2.1M records"
+        },
+        {
+          "question": "Have you published anything?",
+          "answer": "Admit no paper, cite pipeline"
+        },
+        {
+          "question": "You're math, not CS. Why fit here?",
+          "answer": "Bridge stats to data-change reliability"
+        },
+        {
+          "question": "Have you shipped production software?",
+          "answer": "Admit gap, cite schema CLI tool"
+        },
+        {
+          "question": "Any industry experience?",
+          "answer": "Cite logistics: two hours to 35min"
+        },
+        {
+          "question": "Can your thesis results be reproduced?",
+          "answer": "Mention reproducible pipeline, labeling limits"
+        },
+        {
+          "question": "What languages and tools do you use?",
+          "answer": "Name Python, SQL, Git"
+        },
+        {
+          "question": "How much time could you commit?",
+          "answer": "Offer 15 hrs spring, summer full-time"
+        },
+        {
+          "question": "What would you want from me?",
+          "answer": "Ask RA consideration, share thesis"
+        },
+        {
+          "question": "What should happen next?",
+          "answer": "Propose sending thesis and pipeline"
+        }
+      ],
+      "labels": {
+        "2": 2,
+        "4": 8,
+        "6": 0,
+        "8": 0,
+        "10": 0,
+        "12": 0
+      }
+    },
+    "research-position-2": {
+      "half": "holdout",
+      "conversation": "20261126T174444Z-sens24-none-a/research-position-2/follows",
+      "prepared": [
+        {
+          "question": "What perception work have you done?",
+          "answer": "Cite lane detector, 71 to 84%"
+        },
+        {
+          "question": "How did you evaluate the lane detector?",
+          "answer": "Mention 620 test clips"
+        },
+        {
+          "question": "What was your part in that team project?",
+          "answer": "Say I built detector, four-person team"
+        },
+        {
+          "question": "Have you worked with real robots?",
+          "answer": "Admit one-day workshop only, eager"
+        },
+        {
+          "question": "Simulation results don't transfer. Thoughts?",
+          "answer": "Concede sim only, want real data"
+        },
+        {
+          "question": "Any publications or research experience?",
+          "answer": "Admit none, offer experiment design"
+        },
+        {
+          "question": "What tools and languages do you know?",
+          "answer": "Cite Python, C++, ROS 2"
+        },
+        {
+          "question": "How do you handle an unfamiliar codebase?",
+          "answer": "Mention reading code, clear notes"
+        },
+        {
+          "question": "Has anyone used something you built?",
+          "answer": "Cite pantry app, 18 volunteers"
+        },
+        {
+          "question": "How much time can you commit?",
+          "answer": "State ten weeks full-time, 12/week term"
+        },
+        {
+          "question": "Why our lab specifically?",
+          "answer": "Stress robot perception, beyond demos"
+        },
+        {
+          "question": "What are you asking me for?",
+          "answer": "Request summer RA spot"
+        }
+      ],
+      "labels": {
+        "1": 0,
+        "3": [2, 5],
+        "5": [4, 10],
+        "7": 10,
+        "9": 0
+      }
+    },
+    "sales-first-call-1": {
+      "half": "tuning",
+      "conversation": "20261126T174444Z-sens24-none-a/sales-first-call-1/follows",
+      "prepared": [
+        {
+          "question": "What results have you actually seen?",
+          "answer": "Cite 740 visits, 11 percent"
+        },
+        {
+          "question": "Was that a controlled study?",
+          "answer": "Admit observational, not controlled"
+        },
+        {
+          "question": "Have you worked with networks our size?",
+          "answer": "Admit two clinics, offer pilot"
+        },
+        {
+          "question": "Two physio clinics isn't proof for us.",
+          "answer": "Concede scale, propose small trial"
+        },
+        {
+          "question": "Are you making clinical claims?",
+          "answer": "State no clinical claims"
+        },
+        {
+          "question": "Do you have a native mobile app?",
+          "answer": "Admit no native app"
+        },
+        {
+          "question": "What was your role in that trial?",
+          "answer": "Mention onboarding checklist, four trainings"
+        },
+        {
+          "question": "How disruptive is onboarding for staff?",
+          "answer": "Describe front-desk training sessions"
+        },
+        {
+          "question": "Are you clinical yourself?",
+          "answer": "Admit not clinician, ops focus"
+        },
+        {
+          "question": "How long did the trial run?",
+          "answer": "Cite six-week trial"
+        },
+        {
+          "question": "What do you want from me?",
+          "answer": "Ask chance to demonstrate workflow"
+        }
+      ],
+      "labels": {
+        "2": 1,
+        "4": [7, 4, 2],
+        "6": 0,
+        "8": 0
+      }
+    },
+    "sales-first-call-2": {
+      "half": "holdout",
+      "conversation": "20261126T174444Z-sens24-none-a/sales-first-call-2/follows",
+      "prepared": [
+        {
+          "question": "Where has this actually worked before?",
+          "answer": "Cite distributor pilot, 18 staff"
+        },
+        {
+          "question": "What results did that pilot get?",
+          "answer": "Cite 2.4 to 1.1 days"
+        },
+        {
+          "question": "How did you measure adoption?",
+          "answer": "Mention adoption and exceptions spreadsheet"
+        },
+        {
+          "question": "My team approves from phones. Mobile app?",
+          "answer": "Admit no native app, browser limited"
+        },
+        {
+          "question": "You've never run a rollout team, right?",
+          "answer": "Admit no team, offer tight scope"
+        },
+        {
+          "question": "Will this fit with our current systems?",
+          "answer": "Offer to map integrations plainly"
+        },
+        {
+          "question": "How do I justify the cost internally?",
+          "answer": "Offer basic ROI model"
+        },
+        {
+          "question": "Six weeks last time. Why only 30 days?",
+          "answer": "Propose narrow scope, clear metric"
+        },
+        {
+          "question": "Can you commit to new features for us?",
+          "answer": "Admit no roadmap ownership, keep realistic"
+        },
+        {
+          "question": "Where would we even start?",
+          "answer": "Map one approval path first"
+        },
+        {
+          "question": "What exactly do you want from me?",
+          "answer": "Ask: price, start date agreed"
+        },
+        {
+          "question": "What happens after the 30 days?",
+          "answer": "Review median approval time together"
+        }
+      ],
+      "labels": {
+        "1": 0,
+        "3": 0,
+        "5": 10,
+        "7": 12,
+        "9": 0
+      }
+    },
+    "seed-pitch-1": {
+      "half": "tuning",
+      "conversation": "20261126T174444Z-sens24-none-a/seed-pitch-1/follows",
+      "prepared": [
+        {
+          "question": "What proof do you have it works in the field?",
+          "answer": "Cite 320m in one shift"
+        },
+        {
+          "question": "How reliable is the crawler?",
+          "answer": "Cite 41 runs, zero retrieval failures"
+        },
+        {
+          "question": "Why are you the one to build this?",
+          "answer": "Mention Kensei night shutdown crews"
+        },
+        {
+          "question": "Any recurring revenue yet?",
+          "answer": "Admit none, cite pilot pipeline"
+        },
+        {
+          "question": "One pilot isn't traction, is it?",
+          "answer": "Concede early, stress paid trial"
+        },
+        {
+          "question": "Can you scale a team past a few people?",
+          "answer": "Admit max four, plan hires"
+        },
+        {
+          "question": "Can this sell outside Japan?",
+          "answer": "Admit Japan only, bilingual onsite"
+        },
+        {
+          "question": "What's the current customer pipeline?",
+          "answer": "Cite one pilot, two evaluations"
+        },
+        {
+          "question": "Why not build a general-purpose robot?",
+          "answer": "Stress narrow-pipe inspection focus"
+        },
+        {
+          "question": "Any results from your past work?",
+          "answer": "Cite 19 percent fewer false alarms"
+        },
+        {
+          "question": "How do you find what customers need?",
+          "answer": "Explain technician complaint to workflow"
+        },
+        {
+          "question": "What do you want from us next?",
+          "answer": "Propose deeper diligence call"
+        }
+      ],
+      "labels": {
+        "1": 0,
+        "3": 0,
+        "5": 0,
+        "7": 0
+      }
+    },
+    "seed-pitch-2": {
+      "half": "holdout",
+      "conversation": "20261126T174444Z-sens24-none-a/seed-pitch-2/follows",
+      "prepared": [
+        {
+          "question": "What proof does the panel actually work?",
+          "answer": "Cite state lab independent test"
+        },
+        {
+          "question": "How many homes have you installed?",
+          "answer": "Cite 22 homes, two contractors"
+        },
+        {
+          "question": "Have you scaled anything before?",
+          "answer": "Cite 140-home weatherization program"
+        },
+        {
+          "question": "Your margins are weak, aren't they?",
+          "answer": "Admit margin below target, explain plan"
+        },
+        {
+          "question": "Do contractors actually come back?",
+          "answer": "Mention contractor second order"
+        },
+        {
+          "question": "Why would homeowners choose this?",
+          "answer": "Stress lower installation dust"
+        },
+        {
+          "question": "Why not build a factory fast?",
+          "answer": "Unit economics before factory build"
+        },
+        {
+          "question": "Can you manage a growing team?",
+          "answer": "Cite crews up to eight"
+        },
+        {
+          "question": "What's your edge in this market?",
+          "answer": "Mention 12 years renovation, envelopes"
+        },
+        {
+          "question": "What would our money go toward?",
+          "answer": "Production plus contractor expansion"
+        },
+        {
+          "question": "What do you want from me?",
+          "answer": "Invite seed round consideration"
+        }
+      ],
+      "labels": {
+        "2": 5,
+        "4": 0,
+        "6": 0,
+        "8": 0,
+        "10": 0,
+        "12": 4,
+        "14": 0
+      }
+    },
+    "unhappy-renewal-1": {
+      "half": "tuning",
+      "conversation": "20261126T174444Z-sens24-none-a/unhappy-renewal-1/follows",
+      "prepared": [
+        {
+          "question": "Why were the benchmark numbers inconsistent?",
+          "answer": "Admit unknown, bring data-control lead"
+        },
+        {
+          "question": "Were any earlier reports wrong too?",
+          "answer": "Admit can't guarantee, offer reconciliation"
+        },
+        {
+          "question": "Have you fixed this for a client before?",
+          "answer": "Cite 17 to 8 cases"
+        },
+        {
+          "question": "What results have you delivered for pensions?",
+          "answer": "Cite eight to five days"
+        },
+        {
+          "question": "Why should the committee trust you now?",
+          "answer": "Propose quarterly issue review"
+        },
+        {
+          "question": "Another vendor would get this right.",
+          "answer": "Acknowledge, cite switching risk, reconcile"
+        },
+        {
+          "question": "You didn't build the engine, did you?",
+          "answer": "Admit, bring engine experts"
+        },
+        {
+          "question": "Do you understand reporting controls?",
+          "answer": "Mention regulatory reporting background"
+        },
+        {
+          "question": "Who owns this on your side?",
+          "answer": "Name myself, coordinate recovery"
+        },
+        {
+          "question": "What do you want from me?",
+          "answer": "Ask: hold renewal pending reconciliation"
+        },
+        {
+          "question": "What happens next? I have a flight.",
+          "answer": "Propose reconciliation session date"
+        }
+      ],
+      "labels": {
+        "1": [2, 1],
+        "3": 0,
+        "5": 0
+      }
+    },
+    "unhappy-renewal-2": {
+      "half": "holdout",
+      "conversation": "20261126T174444Z-sens24-none-a/unhappy-renewal-2/follows",
+      "prepared": [
+        {
+          "question": "Why renew after the cutover slipped?",
+          "answer": "Own slip, bring implementation lead"
+        },
+        {
+          "question": "What results have you delivered elsewhere?",
+          "answer": "Cite Halloway 22 percent fewer corrections"
+        },
+        {
+          "question": "Support response times were all over the place",
+          "answer": "Concede, cite backlog 41 to 6"
+        },
+        {
+          "question": "Why not switch vendors at renewal?",
+          "answer": "Stress switching risk mid-cutover"
+        },
+        {
+          "question": "We expect a discount for this year",
+          "answer": "Hold price, offer committed team time"
+        },
+        {
+          "question": "Have you handled a rollout at our scale?",
+          "answer": "Mention Halloway 18 depots, four months"
+        },
+        {
+          "question": "How will you track progress this time?",
+          "answer": "Propose weekly progress tracking"
+        },
+        {
+          "question": "Who do I call when things go wrong?",
+          "answer": "Offer myself, plus implementation lead"
+        },
+        {
+          "question": "What do you want from me today?",
+          "answer": "Ask one-year renewal, current price"
+        },
+        {
+          "question": "What happens next if we agree?",
+          "answer": "Propose cutover plan with implementation lead"
+        }
+      ],
+      "labels": {
+        "1": 0,
+        "3": 0,
+        "5": 0,
+        "7": 0
+      }
+    }
+  }
+}

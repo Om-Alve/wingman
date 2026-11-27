@@ -11,7 +11,11 @@ export const BRIEF_LIMITS = {
   avoid: 2,
   lessons: 2,
   sources: 8,
-  ifAsked: 4,
+  // A bank of memory cues the decision model picks from during the conversation, so most turns
+  // that need a line get one without a call to the cue model. Choosing among 12 and 16 options
+  // took the decision model as long as among 4 (median 330 ms on Nov 27), and 12 holds three of
+  // each kind of moment the bank covers.
+  ifAsked: 12,
 } as const;
 
 // The lens shows "Q: " and the question on one line, and the answer on two lines of 56

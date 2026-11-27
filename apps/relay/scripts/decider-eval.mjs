@@ -15,8 +15,11 @@
 // on evals/match-turns.json: prepared answers written by the relay's answers writer for each
 // scenario, and one conversation per scenario labelled by hand. --prepare writes a new such file,
 // with every label unset, and never over the labelled one.
-//   eval:decider -- --match [--set tuning|holdout|both] [--wording <name>] [--verbose] [--out <file>]
-//   eval:decider -- --prepare
+// --match-set reads or writes another such file, and --bank n pads each scenario's questions with
+// questions other scenarios prepared, up to n options.
+//   eval:decider -- --match [--set tuning|holdout|both] [--wording <name>] [--match-set <file>]
+//                   [--bank <n>] [--verbose] [--out <file>]
+//   eval:decider -- --prepare [--match-set <file>]
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -935,9 +938,10 @@ function fellBack() {
 // The answers are kept as the relay keeps them for the lens. Every turn label starts unset, to be
 // filled in by hand before any matcher runs.
 async function prepare() {
-  if (existsSync(MATCH_SET_FILE)) {
+  const file = resolve(flag("match-set", MATCH_SET_FILE));
+  if (existsSync(file)) {
     console.error(
-      `decider eval: ${MATCH_SET_FILE} holds hand labels; move it away first to write a new set.`,
+      `decider eval: ${file} holds hand labels; move it away first to write a new set.`,
     );
     process.exit(2);
   }
@@ -1008,8 +1012,8 @@ async function prepare() {
     source: `prepared answers by ${anthropic.briefModel} through prepareAnswers on ${today}; each scenario's labelled conversation is run a, policy follows; labels give, for each one-based turn of the other person, the one-based prepared question it asks, or 0 for none, or a list when the turn asks two of them; labelled by hand before any matcher runs`,
     scenarios: Object.fromEntries(ids.map((id) => [id, scenarios[id]])),
   };
-  writeFileSync(MATCH_SET_FILE, `${JSON.stringify(out, null, 2)}\n`);
-  console.log(`decider eval: wrote ${MATCH_SET_FILE}`);
+  writeFileSync(file, `${JSON.stringify(out, null, 2)}\n`);
+  console.log(`decider eval: wrote ${file}`);
 }
 
 // Wordings tried for the match request, on the tuning half.
@@ -1056,34 +1060,59 @@ const MATCH_WORDINGS = {
   "same-thing": MATCH_SAME_THING,
   "no-context": { ...MATCH_FIRST, contextTurns: 0 },
   "long-context": { ...MATCH_FIRST, contextTurns: 8 },
+  "questions-only": { ...MATCH_WORDING, description: "{question}" },
   current: MATCH_WORDING,
 };
 
-const MATCH_MINS = [0.5, 0.7, 0.8, 0.9];
+const MATCH_MINS = [0.5, 0.6, 0.7, 0.8, 0.9];
 
 const labelList = (label) => (Array.isArray(label) ? label : label === 0 ? [] : [label]);
 
+// --bank n pads each scenario's labelled questions with questions other scenarios prepared, up to
+// n options, and shuffles them, the same way on every run. A question another scenario prepared is
+// taken to be asked by none of this scenario's turns, so the hand labels still hold.
+function bankOf(id, matchSet, size) {
+  const own = matchSet.scenarios[id].prepared;
+  if (size <= own.length) return { prepared: own, place: own.map((_, at) => at + 1) };
+  const random = seeded(id);
+  const others = Object.entries(matchSet.scenarios)
+    .filter(([other]) => other !== id)
+    .flatMap(([, scenario]) => scenario.prepared)
+    .map((item) => ({ item, key: random() }))
+    .sort((a, b) => a.key - b.key)
+    .slice(0, size - own.length)
+    .map(({ item }) => ({ item, own: null }));
+  const options = [...own.map((item, at) => ({ item, own: at + 1 })), ...others]
+    .map((option) => ({ ...option, key: random() }))
+    .sort((a, b) => a.key - b.key);
+  return {
+    prepared: options.map((option) => option.item),
+    place: own.map((_, at) => options.findIndex((option) => option.own === at + 1) + 1),
+  };
+}
+
 // The matcher on every labelled turn of the other person: its best prepared question and how
 // sure it is, against the hand label.
-async function matchHalf(decision, wording, half, set, matchSet) {
+async function matchHalf(decision, wording, half, set, matchSet, bank) {
   const jobs = Object.entries(matchSet.scenarios)
     .filter(([, scenario]) => scenario.half === half)
     .flatMap(([id, scenario]) => {
       const conversation = set.conversations.find((c) => c.id === scenario.conversation);
+      const { prepared, place } = bankOf(id, matchSet, bank);
       return Object.entries(scenario.labels).map(([turn, label]) => {
         const index = Number(turn) - 1;
         return {
           id,
           turn: Number(turn),
           kind: conversation.turns[index].kind,
-          label: labelList(label),
-          questions: scenario.prepared.map((item) => item.question),
+          label: labelList(label).map((own) => place[own - 1]),
+          questions: prepared.map((item) => item.question),
           input: {
             turns: conversation.turns
               .slice(0, index)
               .map(({ speaker, text }) => ({ speaker, text })),
             latest: conversation.turns[index].text,
-            questions: scenario.prepared.map((item) => item.question),
+            prepared,
           },
         };
       });
@@ -1122,7 +1151,7 @@ async function matchHalf(decision, wording, half, set, matchSet) {
         if (match === null) failures.failed += 1;
         const probabilities = match?.probabilities ?? [];
         const best = Math.max(0, ...probabilities);
-        rows.push({ ...job, best, pick: probabilities.indexOf(best) + 1, ms });
+        rows.push({ ...job, probabilities, best, pick: probabilities.indexOf(best) + 1, ms });
       }
     }),
   );
@@ -1194,10 +1223,11 @@ async function matchEval() {
     process.exit(2);
   }
   const set = JSON.parse(readFileSync(SET_FILE, "utf8"));
-  const matchSet = JSON.parse(readFileSync(MATCH_SET_FILE, "utf8"));
+  const matchSet = JSON.parse(readFileSync(resolve(flag("match-set", MATCH_SET_FILE)), "utf8"));
+  const bank = Number(flag("bank", "0"));
   const halves = flag("set", "tuning") === "both" ? ["tuning", "holdout"] : [flag("set", "tuning")];
   console.log(
-    `decider eval --match: ${decision.model}, match wording ${wordingName}, the relay acts at ${DECIDER_MATCH_MIN} (marked *)`,
+    `decider eval --match: ${decision.model}, match wording ${wordingName}, the relay acts at ${DECIDER_MATCH_MIN} (marked *)${bank > 0 ? `, ${bank} options with questions from other scenarios` : ""}`,
   );
   const warn = console.warn;
   console.warn = (line) => {
@@ -1206,7 +1236,7 @@ async function matchEval() {
   };
   const all = {};
   for (const half of halves) {
-    all[half] = await matchHalf(decision, wording, half, set, matchSet);
+    all[half] = await matchHalf(decision, wording, half, set, matchSet, bank);
     matchReport(all[half], half, set, matchSet, args.includes("--verbose"));
   }
   console.warn = warn;

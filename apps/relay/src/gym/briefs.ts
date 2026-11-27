@@ -58,7 +58,9 @@ export async function buildBrief(
     if (failed && attempt < BRIEF_ATTEMPTS) continue;
     const fit = keepIfAsked(written, draft);
     const ifAsked =
-      grounding === null || fit.length === 0 ? fit : await grounding.supported(input.profile, fit);
+      grounding === null || fit.length === 0
+        ? fit
+        : await grounding.supported(input.profile, input.goal, fit);
     const brief: Brief = {
       ...assembleBrief(scenario, input, { ...draft, lessons: briefLessons(draft.lessons) }),
       ifAsked,

@@ -124,7 +124,7 @@ export const DECISION_WORDING: DecisionWording = {
 
 // The match request asks one choice question: each prepared question is an option, named by its
 // place from 1 where {n} stands in optionName, and described by its own words where {question}
-// stands in description; the none option is last.
+// stands in description and its prepared answer where {answer} does; the none option is last.
 export type MatchWording = {
   labels: Record<Speaker, string>;
   contextTurns: number;
@@ -136,14 +136,16 @@ export type MatchWording = {
 
 // Tuned on the tuning half of evals/match-turns.json with eval:decider -- --match. Without the
 // follow-up clause in the none option, a follow-up on an answer the wearer had just given scored
-// up to 0.89 for the question it followed.
+// up to 0.89 for the question it followed. On evals/match-bank-turns.json, banks of up to 12, each
+// option's answer lifted the right answers sent once each at 0.8 from 9 to 15 of 39 turns that
+// asked a prepared question, with one wrong, and at 0.9 from 8 to 11, with none wrong.
 export const MATCH_WORDING: MatchWording = {
   labels: DECISION_WORDING.labels,
   contextTurns: 4,
   instructions:
     "Before this conversation the wearer prepared answers to questions the other person might ask. Which of the prepared questions does latest_turn ask, in any words?",
   optionName: "question_{n}",
-  description: "{question}",
+  description: "{question} (prepared answer: {answer})",
   none: {
     name: "none",
     description:
@@ -305,9 +307,9 @@ export function matchRequestBody(model: string, input: MatchInput, wording: Matc
         type: "choice",
         instructions: wording.instructions,
         criteria: Object.fromEntries([
-          ...input.questions.map((question, index) => [
+          ...input.prepared.map(({ question, answer }, index) => [
             optionName(wording, index),
-            wording.description.replace("{question}", question),
+            wording.description.replace("{question}", question).replace("{answer}", answer),
           ]),
           [wording.none.name, wording.none.description],
         ]),
@@ -393,7 +395,7 @@ export function createMicrosoftDecider(options: MicrosoftDeciderOptions): Decide
     },
     match(input) {
       return ask("matcher", matchRequestBody(model, input, matchWording), (answer) =>
-        readMatch(answer, input.questions.length, matchWording),
+        readMatch(answer, input.prepared.length, matchWording),
       );
     },
   };

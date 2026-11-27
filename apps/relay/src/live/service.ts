@@ -92,6 +92,9 @@ export type LiveDeps = {
   onDropped?(dropped: Dropped): void;
   // Hears how each wait on the lens ended, after the message that ended it, for tests and evals.
   onOutcome?(outcome: Outcome): void;
+  // Hears the plan made for each turn the decider answered about, by the turn's place in the
+  // conversation, once the decision and the match have both settled and before it is acted on.
+  onPlan?(turn: number, plan: TurnPlan): void;
 };
 
 export type LiveService = {
@@ -519,6 +522,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
     );
     entry.tally.planned[plan.type] += 1;
     console.log(describeDecision(decision, match, voice, plan, ms));
+    deps.onPlan?.(index, plan);
     // A line that holds the ask back needs words the speculative draft was not told to use.
     if (plan.type !== "line" || holdsAsk(entry, index, plan.kind)) {
       discardSpeculation(entry, index);

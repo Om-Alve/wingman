@@ -656,21 +656,22 @@ describe("Claude prepareAnswers", () => {
       }),
     ]);
     const system = String(request?.system);
+    for (const kind of [
+      "1. hard questions about the wearer's experience, evidence, or results;",
+      "2. objections, pushback, and scepticism, including the one the wearer would least like to hear",
+      "3. probes into the wearer's projects, numbers, and fit for what they want;",
+      "4. openings for the ask and next-step moments",
+    ]) {
+      expect(system).toContain(kind);
+    }
+    expect(system).toContain("answer: a memory cue of 3 to 5 words, never more than 6");
     expect(system).toContain(
-      "Prefer the objection the wearer would least like to hear over an easy opener, and include the question a sceptical person in their role would ask about the wearer's weakest point for this goal.",
+      "Every claim about the wearer comes from the profile and playbook, word for word where numbers and names are concerned.",
     );
     expect(system).toContain(
-      "Use only facts from the wearer's profile and playbook, restated with their own numbers and nouns, and invent no number, name, or result.",
+      "No two questions cover the same ground and no two answers make the same point",
     );
-    expect(system).toContain(
-      "When the profile has no good answer, concede the point plainly and turn to what the wearer can offer, or ask a question back.",
-    );
-    expect(system).toContain(
-      "No two questions cover the same ground. With no goal, or with nothing known about the person, write fewer, down to none.",
-    );
-    expect(system).toContain(
-      "At most 4 items. Each question at most 45 characters and each answer at most 90 characters",
-    );
+    expect(system).toContain("At most 12 items, each question at most 45 characters");
     expect(system).toContain(
       "Always answer by calling the prepare_answers tool exactly once. Never answer in plain text.",
     );

@@ -267,7 +267,9 @@ export function createBriefService(deps: BriefServiceDeps): BriefService {
       }
       const kept = keepIfAsked(written, draft);
       const ifAsked =
-        grounding === null || kept.length === 0 ? kept : await grounding.supported(wearer, kept);
+        grounding === null || kept.length === 0
+          ? kept
+          : await grounding.supported(wearer, goal, kept);
       if (ifAsked.length === 0) return;
       const answered: Brief = { ...brief, ifAsked };
       briefs.save(uid, answered);
