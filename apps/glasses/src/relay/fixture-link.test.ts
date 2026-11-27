@@ -4,6 +4,7 @@ import {
   BriefSchema,
   type ClientMessage,
   ContactDossierSchema,
+  type Cue,
   FIXTURE_BRIEF,
   FIXTURE_CONTACTS,
   FIXTURE_CUES,
@@ -13,6 +14,7 @@ import {
   RadarSnapshotSchema,
   type ServerMessage,
   ServerMessageSchema,
+  type Speaker,
 } from "@backchannel/shared";
 import { describe, expect, test, vi } from "vitest";
 import { createFixtureLink, type SourceStep } from "./fixture-link";
@@ -26,6 +28,8 @@ const settle = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
 type SessionOptions = {
   researchStepMs?: number;
   liveStepMs?: number;
+  wordMs?: number;
+  attributionMs?: number;
   debriefMs?: number;
   failSteps?: SourceStep[];
   audioScriptStart?: number;
@@ -34,6 +38,8 @@ type SessionOptions = {
 function session({
   researchStepMs = 0,
   liveStepMs = 0,
+  wordMs = 0,
+  attributionMs = 0,
   debriefMs = 0,
   ...rest
 }: SessionOptions = {}) {
@@ -42,6 +48,8 @@ function session({
     delayMs: 0,
     researchStepMs,
     liveStepMs,
+    wordMs,
+    attributionMs,
     debriefMs,
     ...rest,
   });
@@ -126,18 +134,72 @@ const LISTENING_1: ServerMessage = {
   state: "listening",
   conversationId: "conv-1",
 };
+const QUESTION = "So what are you building on the glasses?";
+const SAID = "I built a coach that shows me the next line to say in meetings.";
+const STATEMENT = "It runs on the Even G2 with my phone in my pocket.";
+const OBJECTION = "Honestly, glasses like these feel creepy to the people around you.";
+const LATE = "How would you get it in front of real users?";
+const LAST = "And who would pay for it, the team or each person?";
+const SAY_CUE: Cue = {
+  id: "live-cue-1",
+  kind: "say",
+  text: "I built a coach that shows me the next line to say in a meeting.",
+};
+const RISK_CUE: Cue = {
+  id: "live-cue-2",
+  kind: "say",
+  text: "Fair. Nothing is recorded or stored, and I tell people before we start.",
+  risk: true,
+};
+const LATE_CUE: Cue = {
+  id: "live-cue-3",
+  kind: "ask",
+  text: "Ask if they would pilot it with one team for a month.",
+};
+const heard = (speaker: Speaker, text: string, final = true): ServerMessage => ({
+  type: "heard",
+  speaker,
+  text,
+  final,
+});
+const interims = (text: string): ServerMessage[] => {
+  const words = text.split(" ");
+  return words
+    .slice(0, -1)
+    .map((_, index) => heard("unknown", words.slice(0, index + 1).join(" "), false));
+};
+// The relay's order: the words as unknown while spoken, the line as unknown when the turn ends,
+// then the decided speaker with any cue. The late cue lands after the next line's second word.
 const CONVERSATION: ServerMessage[] = [
-  { type: "heard", speaker: "them", text: "So what are you", final: false },
-  { type: "heard", speaker: "them", text: "So what are you building on the glasses?", final: true },
-  { type: "cue", cue: FIXTURE_CUES[0] },
-  {
-    type: "heard",
-    speaker: "them",
-    text: "We only take teams that already have users.",
-    final: true,
-  },
-  { type: "cue", cue: FIXTURE_CUES[1] },
-  { type: "heard", speaker: "them", text: "Hardware teams pitch in December.", final: true },
+  heard("unknown", "So", false),
+  heard("unknown", "So what", false),
+  heard("unknown", "So what are", false),
+  heard("unknown", "So what are you", false),
+  heard("unknown", "So what are you building", false),
+  heard("unknown", "So what are you building on", false),
+  heard("unknown", "So what are you building on the", false),
+  heard("unknown", QUESTION),
+  heard("them", QUESTION),
+  { type: "cue", cue: SAY_CUE },
+  ...interims(SAID),
+  heard("unknown", SAID),
+  heard("me", SAID),
+  ...interims(STATEMENT),
+  heard("unknown", STATEMENT),
+  heard("me", STATEMENT),
+  ...interims(OBJECTION),
+  heard("unknown", OBJECTION),
+  heard("them", OBJECTION),
+  { type: "cue", cue: RISK_CUE },
+  ...interims(LATE),
+  heard("unknown", LATE),
+  heard("them", LATE),
+  heard("unknown", "And", false),
+  heard("unknown", "And who", false),
+  { type: "cue", cue: LATE_CUE },
+  ...interims(LAST).slice(2),
+  heard("unknown", LAST),
+  heard("them", LAST),
 ];
 const LIVE_START: ClientMessage = { type: "live_start", briefId: "brief-tim-cook" };
 
@@ -172,8 +234,13 @@ function debriefPlan(id: string, name: string): ActionPlan {
 
 describe("fixture live conversation", () => {
   test("live_start answers listening, then the scripted conversation", async () => {
-    expect(await session().exchange(LIVE_START)).toEqual([LISTENING_1, ...CONVERSATION]);
-    expect(CONVERSATION.map((message) => ServerMessageSchema.parse(message))).toEqual(CONVERSATION);
+    const replies = await session().exchange(LIVE_START);
+    expect(replies).toEqual([LISTENING_1, ...CONVERSATION]);
+    expect(replies.map((message) => ServerMessageSchema.parse(message))).toEqual(replies);
+    expect(replies).toHaveLength(76);
+    expect(interims(SAID).at(-1)).toEqual(
+      heard("unknown", "I built a coach that shows me the next line to say in", false),
+    );
   });
 
   test("a second live_start resumes the conversation without replaying it", async () => {
@@ -182,14 +249,14 @@ describe("fixture live conversation", () => {
     expect(await link.exchange(LIVE_START)).toEqual([LISTENING_1]);
   });
 
-  test("cue_request answers the next cue at once, after the ones the script plays", async () => {
+  test("cue_request answers the fixture cues in turn, at once", async () => {
     const link = session();
     await link.exchange(LIVE_START);
     expect(await link.exchange({ type: "cue_request" })).toEqual([
-      { type: "cue", cue: FIXTURE_CUES[2] },
+      { type: "cue", cue: FIXTURE_CUES[0] },
     ]);
     expect(await link.exchange({ type: "cue_request" })).toEqual([
-      { type: "cue", cue: FIXTURE_CUES[0] },
+      { type: "cue", cue: FIXTURE_CUES[1] },
     ]);
   });
 
@@ -212,35 +279,46 @@ describe("fixture live conversation", () => {
     ]);
   });
 
-  test("steps arrive liveStepMs apart, and live_stop cuts the rest of the script", () => {
+  test("words arrive wordMs apart, the speaker attributionMs after the line, and the next line liveStepMs later", () => {
     vi.useFakeTimers();
     try {
-      const link = createFixtureLink({ now: () => NOW, delayMs: 0, liveStepMs: 1500 });
+      const link = createFixtureLink({
+        now: () => NOW,
+        delayMs: 0,
+        liveStepMs: 1500,
+        wordMs: 300,
+        attributionMs: 900,
+      });
       const received: ServerMessage[] = [];
       link.onMessage((reply) => received.push(reply));
       link.send(LIVE_START);
-      const countAt = (ms: number) => {
-        vi.advanceTimersByTime(ms);
+      let elapsed = 0;
+      const at = (ms: number) => {
+        vi.advanceTimersByTime(ms - elapsed);
+        elapsed = ms;
         return received.length;
       };
-      expect([countAt(0), countAt(1499), countAt(1), countAt(1500), countAt(1500)]).toEqual([
-        1, 1, 2, 3, 4,
+      // Eight words: 1800 to 3900 ms, then the speaker and the cue at 4800, the next line at 6600.
+      expect([
+        at(0),
+        at(1799),
+        at(1800),
+        at(3899),
+        at(3900),
+        at(4799),
+        at(4800),
+        at(6599),
+        at(6600),
+      ]).toEqual([1, 1, 2, 8, 9, 9, 11, 11, 12]);
+      expect(received.slice(8, 12)).toEqual([
+        heard("unknown", QUESTION),
+        heard("them", QUESTION),
+        { type: "cue", cue: SAY_CUE },
+        heard("unknown", "I", false),
       ]);
       link.send({ type: "live_stop" });
-      vi.advanceTimersByTime(60_000);
-      expect(received.map((message) => message.type)).toEqual([
-        "live_state",
-        "heard",
-        "heard",
-        "cue",
-        "live_state",
-        "debrief",
-      ]);
-      expect(received.slice(0, 5)).toEqual([
-        LISTENING_1,
-        ...CONVERSATION.slice(0, 3),
-        { type: "live_state", state: "ended", conversationId: "conv-1" },
-      ]);
+      vi.advanceTimersByTime(120_000);
+      expect(received.slice(12).map((message) => message.type)).toEqual(["live_state", "debrief"]);
     } finally {
       vi.useRealTimers();
     }
@@ -253,7 +331,7 @@ describe("fixture live conversation", () => {
       const received: string[] = [];
       link.onMessage((reply) => received.push(reply.type));
       link.send(LIVE_START);
-      vi.advanceTimersByTime(1500);
+      vi.advanceTimersByTime(1800);
       link.send({ type: "live_stop" });
       const typesAt = (ms: number) => {
         vi.advanceTimersByTime(ms);
@@ -276,7 +354,7 @@ describe("fixture live conversation", () => {
       const received: ServerMessage[] = [];
       link.onMessage((reply) => received.push(reply));
       link.send({ type: "live_start", briefId: null });
-      vi.advanceTimersByTime(1499);
+      vi.advanceTimersByTime(1799);
       link.send({ type: "live_stop" });
       vi.advanceTimersByTime(60_000);
       expect(received).toEqual([

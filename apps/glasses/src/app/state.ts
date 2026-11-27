@@ -10,7 +10,6 @@ import {
   type RadarSnapshot,
   type ResearchStatus,
   type ResearchStep,
-  type Speaker,
   type SpeakerRole,
   tagFrame,
 } from "@backchannel/shared";
@@ -23,6 +22,9 @@ export const CUE_STALE_MS = 25_000;
 export const CUE_REQUEST_TIMEOUT_MS = 8000;
 export const END_CONFIRM_MS = 3000;
 export const WRAPPING_TIMEOUT_MS = 45_000;
+export const ANALYZING_TIMEOUT_MS = 6000;
+export const USED_SHOW_MS = 3000;
+export const HEARING_CLEAR_MS = 4000;
 
 export type LinkStatus = "fixture" | "unpaired" | "connecting" | "online" | "offline";
 
@@ -69,7 +71,19 @@ export type CountdownScreen = {
 export type ScanningScreen = { kind: "scanning"; returnTo: HomeScreen };
 export type LiveView = { kind: "cue" } | { kind: "brief"; page: number };
 // earlier: the other person has said more since this cue arrived, so it answers an older line.
-export type ShownCue = { cue: Cue; atMs: number; earlier: boolean };
+// re: their newest line when the cue arrived. usedAtMs: when the wearer said it.
+export type ShownCue = {
+  cue: Cue;
+  atMs: number;
+  earlier: boolean;
+  re: string | null;
+  usedAtMs: number | null;
+};
+// The newest turn that ended. It awaits a cue until one arrives, the relay decides the wearer
+// said it, or ANALYZING_TIMEOUT_MS passes.
+export type EndedTurn = { text: string; endedAtMs: number; awaiting: boolean };
+// The words being heard, whoever says them.
+export type HeardTail = { text: string; atMs: number };
 export type LiveScreen = {
   kind: "live";
   briefId: string | null;
@@ -78,7 +92,9 @@ export type LiveScreen = {
   view: LiveView;
   cue: ShownCue | null;
   cueRequestedAtMs: number | null;
-  heard: { speaker: Speaker; text: string } | null;
+  heard: HeardTail | null;
+  turn: EndedTurn | null;
+  lastThem: string | null;
   startedAtMs: number;
   endArmedAtMs: number | null;
   returnTo: BaseScreen;

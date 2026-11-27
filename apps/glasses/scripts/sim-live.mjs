@@ -25,15 +25,19 @@ const HOME_TITLE = "BACKCHANNEL";
 const NO_MEETING_LINE = "Say who you are about to meet and what you want.";
 const HOLD_MS = 1000;
 const RESEARCH_MS = 15_000;
-// The fixture plays its six conversation steps 1.5 s apart.
+// The fixture speaks a word every 300 ms, decides each speaker 900 ms after the line ends, and
+// starts the next line 1.5 s later.
 const SCRIPT_MS = 15_000;
 const ANSWER_MS = 5000;
+// A turn that gets no cue stays ANALYZING... for 6 s.
+const EARLIER_MS = 12_000;
 const DISARM_WAIT_MS = 4000;
 // 100 ms of 16 kHz signed 16-bit mono PCM.
 const FRAME_BYTES = 3200;
 const MIN_FRAMES = 20;
 const LIVE_TITLE = "LIVE - TIM COOK";
-const LIVE_HINT = "Tap cue  Scroll brief  2xTap end";
+const LISTENING_TITLE = "LISTENING - TIM COOK";
+const LIVE_HINT = "Tap words now  Scroll brief  2xTap end";
 const BRIEF_VIEW_HINT = "Scroll up for cue  2xTap end";
 const ARMED = "2xTap again to end";
 const DEBRIEF_HINT = "Tap save  Scroll more  2xTap discard";
@@ -41,9 +45,19 @@ const COUNTDOWN_MS = 5000;
 // The countdown redraws every second, so its screenshot waits at most this long to settle.
 const COUNTDOWN_SHOT_MS = 1000;
 const SETTLE_MS = 800;
-// A cue shown before the newest line from the other person carries (earlier) on its label.
-const CUE_LABEL = /^(SAY|ASK|FACT|STEER)( \(earlier\))?$/;
-const LAST_HEARD = "Hardware teams pitch in December.";
+// The fixture's scripted conversation, as the relay would send it.
+const QUESTION = "So what are you building on the glasses?";
+const SAY_TEXT = "I built a coach that shows me the next line to say in a meeting.";
+const STATEMENT = "It runs on the Even G2 with my phone in my pocket.";
+const OBJECTION = "Honestly, glasses like these feel creepy to the people around you.";
+const RISK_TEXT = "Fair. Nothing is recorded or stored, and I tell people before we start.";
+const LATE = "How would you get it in front of real users?";
+const LATE_TEXT = "Ask if they would pilot it with one team for a month.";
+const LAST = "And who would pay for it, the team or each person?";
+const TAPPED_TEXT = "Mention the 1,200 weekly Mini App users.";
+const ASK_LINE = "Your ask:";
+const SAID = "Said. Listen for their answer.";
+const SHOT_STABLE_MS = 600;
 const AUDIO_LINE = /^\[backchannel\] audio sent (\d+) frames (\d+) bytes$/;
 const EVENT_LINE = /^\[backchannel\] event (\{.*\})$/;
 /** @type {Record<number, string>} */
@@ -70,12 +84,45 @@ function inputName(event) {
 const bridgeOps = (entries) =>
   entries.flatMap((entry) => entry.message.match(/^\[backchannel\] bridge (\w+)/)?.[1] ?? []);
 
-/** @param {Lens} lens */
-const showsCue = (lens) =>
-  lens.kind === "live" && CUE_LABEL.test(lens.body[0] ?? "") && (lens.body[1] ?? "") !== "";
+/**
+ * The card under the hearing bar, its lines joined.
+ * @param {Lens} lens
+ */
+const card = (lens) =>
+  lens.body
+    .slice(2, 6)
+    .filter((line) => line !== "")
+    .join(" ");
 
-/** @param {Lens} lens */
-const heardLine = (lens) => lens.body.find((line) => line.startsWith("Them: "));
+/**
+ * The line a cue answers, without the ellipsis of a cut.
+ * @param {Lens} lens
+ */
+const re = (lens) => {
+  const line = lens.body.find((shown) => shown.startsWith("Re: "));
+  return line === undefined ? null : line.slice("Re: ".length).replace(/\.\.\.$/, "");
+};
+
+/**
+ * @param {Lens} lens
+ * @param {string} title
+ * @param {string} text
+ */
+const shows = (lens, title, text) =>
+  lens.kind === "live" && lens.title === title && card(lens) === text;
+
+/**
+ * @param {Lens} lens
+ * @param {string} about
+ */
+const analyzing = (lens, about) =>
+  lens.kind === "live" &&
+  lens.title === "ANALYZING..." &&
+  lens.body[2] === "Thinking about:" &&
+  lens.body
+    .slice(3, 5)
+    .filter((line) => line !== "")
+    .join(" ") === about;
 
 const { vitePort, automationPort } = simArgs();
 
@@ -123,7 +170,7 @@ try {
   check(
     "00 down and click on Coach me now start a conversation with no brief",
     lens.kind === "live" &&
-      lens.title === "LIVE" &&
+      lens.title === "LISTENING" &&
       ["Starting...", "Listening..."].includes(lens.body[0] ?? ""),
     describeLens(lens),
   );
@@ -169,65 +216,161 @@ try {
   lens = await gesture(live, beforeStart, ["click"]);
   await shoot(live, "live-01-live.png");
   check(
-    "01 click on the brief starts the conversation",
+    "01 click on the brief starts the conversation, LISTENING with the wearer's ask",
     lens.kind === "live" &&
-      lens.title === LIVE_TITLE &&
+      lens.title === LISTENING_TITLE &&
       ["Starting...", "Listening..."].includes(lens.body[0] ?? "") &&
+      card(lens).startsWith(ASK_LINE) &&
       lens.hint === LIVE_HINT,
     describeLens(lens),
   );
   const startedId = lens.id;
 
   // 02
-  const firstCue = await waitForLens(
+  const firstWords = await waitForLens(
     live,
     startedId,
-    (line) => showsCue(line) && heardLine(line) !== undefined,
+    (line) => line.kind === "live" && line.body[0] === "Hearing: So what",
     SCRIPT_MS,
   );
-  const laterCue = await waitForLens(
+  const moreWords = await waitForLens(
     live,
-    firstCue.id,
-    (line) => showsCue(line) && line.body[1] !== firstCue.body[1],
+    firstWords.id,
+    (line) => line.kind === "live" && line.body[0] === "Hearing: So what are you building on the",
     SCRIPT_MS,
   );
-  lens = laterCue;
-  await shoot(live, "live-02-cue.png");
-  const toCue = lensLines((await live.consolePage(startedId)).entries).filter(
-    (line) => line.id <= firstCue.id,
+  await shoot(live, "live-02-hearing.png");
+  check(
+    "02 the hearing bar grows as words arrive, under LISTENING",
+    firstWords.title === LISTENING_TITLE && moreWords.title === LISTENING_TITLE,
+    `${describeLens(firstWords)} => ${describeLens(moreWords)}`,
+  );
+  const thinking = await waitForLens(
+    live,
+    moreWords.id,
+    (line) => analyzing(line, QUESTION),
+    SCRIPT_MS,
+  );
+  await live.screenshot("live-02-analyzing.png");
+  check(
+    "02 ANALYZING... with Thinking about: the question once it ends",
+    thinking.body[0] === `Hearing: ${QUESTION}`,
+    describeLens(thinking),
+  );
+  const suggested = await waitForLens(
+    live,
+    thinking.id,
+    (line) => shows(line, "SAY THIS", SAY_TEXT),
+    SCRIPT_MS,
+  );
+  await shoot(live, "live-02-say.png", SHOT_STABLE_MS);
+  check(
+    "02 SAY THIS shows the line and the question it answers",
+    re(suggested) === QUESTION && suggested.hint === LIVE_HINT,
+    describeLens(suggested),
+  );
+  const good = await waitForLens(
+    live,
+    suggested.id,
+    (line) => shows(line, "GOOD - KEEP GOING", SAID),
+    SCRIPT_MS,
+  );
+  await shoot(live, "live-02-good.png", SHOT_STABLE_MS);
+  const toGood = lensLines((await live.consolePage(suggested.id)).entries).filter(
+    (line) => line.id <= good.id,
   );
   check(
-    "02 without input the lens went Listening..., then a Them: line, then a labelled cue",
-    toCue.some((line) => line.body[0] === "Listening...") &&
-      toCue.some((line) => line.body[0] === "Listening..." && heardLine(line) !== undefined),
-    toCue.map((line) => line.body.join(" / ")).join(" -> "),
+    "02 the wearer reading the line out turns it into GOOD - KEEP GOING",
+    toGood.some((line) => line.title === "ANALYZING...") && good.kind === "live",
+    toGood.map((line) => line.title).join(" -> "),
+  );
+  const backToListening = await waitForLens(
+    live,
+    good.id,
+    (line) => line.kind === "live" && line.title === LISTENING_TITLE,
+    ANSWER_MS,
   );
   check(
-    "02 a later cue replaces the first",
-    showsCue(laterCue) && laterCue.title === LIVE_TITLE,
-    `${describeLens(firstCue)} => ${describeLens(laterCue)}`,
+    "02 then back to LISTENING with no cue",
+    backToListening.ts - good.ts >= 2500 && card(backToListening).startsWith(ASK_LINE),
+    `${backToListening.ts - good.ts} ms later: ${describeLens(backToListening)}`,
   );
+  const statement = await waitForLens(
+    live,
+    good.id,
+    (line) => analyzing(line, STATEMENT),
+    SCRIPT_MS,
+  );
+  const afterStatement = await waitForLens(
+    live,
+    statement.id,
+    (line) => line.kind === "live" && line.title !== "ANALYZING...",
+    ANSWER_MS,
+  );
+  await shoot(live, "live-02-statement.png", SHOT_STABLE_MS);
+  check(
+    "02 the wearer's plain statement: ANALYZING..., then LISTENING with no card",
+    afterStatement.title === LISTENING_TITLE && card(afterStatement).startsWith(ASK_LINE),
+    `${describeLens(statement)} => ${describeLens(afterStatement)}`,
+  );
+  const recover = await waitForLens(
+    live,
+    afterStatement.id,
+    (line) => shows(line, "RECOVER - SAY THIS", RISK_TEXT),
+    SCRIPT_MS,
+  );
+  await shoot(live, "live-02-recover.png", SHOT_STABLE_MS);
+  check(
+    "02 the objection gets RECOVER - SAY THIS with the objection as its Re: line",
+    OBJECTION.startsWith(re(recover) ?? "-"),
+    describeLens(recover),
+  );
+  const late = await waitForLens(
+    live,
+    recover.id,
+    (line) => shows(line, "ASK THIS", LATE_TEXT),
+    SCRIPT_MS,
+  );
+  await live.screenshot("live-02-late.png");
+  check(
+    "02 a late cue answers its own line while the next line is being heard",
+    re(late) === LATE && (late.body[0] ?? "").startsWith("Hearing: And who"),
+    describeLens(late),
+  );
+  const lastThinking = await waitForLens(live, late.id, (line) => analyzing(line, LAST), SCRIPT_MS);
+  await shoot(live, "live-02-analyzing-last.png", SHOT_STABLE_MS);
+  const earlier = await waitForLens(
+    live,
+    lastThinking.id,
+    (line) => shows(line, "ASK THIS (earlier)", LATE_TEXT),
+    EARLIER_MS,
+  );
+  await shoot(live, "live-02-earlier.png", SHOT_STABLE_MS);
+  check(
+    "02 once the next line has had its turn, that cue shows as ASK THIS (earlier)",
+    re(earlier) === LATE && earlier.ts - lastThinking.ts >= 5000,
+    `${earlier.ts - lastThinking.ts} ms after ANALYZING...: ${describeLens(earlier)}`,
+  );
+  lens = earlier;
 
   // 03
-  const thinking = await gesture(live, lens.id, ["click"]);
-  const answered = await waitForLens(live, thinking.id, showsCue, ANSWER_MS);
+  const tapped = await gesture(live, lens.id, ["click"]);
+  await live.screenshot("live-03-analyzing.png");
+  const answered = await waitForLens(
+    live,
+    tapped.id,
+    (line) => shows(line, "SAY THIS", TAPPED_TEXT),
+    ANSWER_MS,
+  );
   lens = answered;
   await shoot(live, "live-03-cue.png");
-  const requests = await logged(laterCue.id, "[backchannel] send cue_request");
+  const requests = await logged(earlier.id, "[backchannel] send cue_request");
   check(
-    "03 click shows Thinking... and then a cue",
-    thinking.kind === "live" && thinking.body[0] === "Thinking..." && showsCue(answered),
-    `${describeLens(thinking)} => ${describeLens(answered)}`,
+    "03 click shows ANALYZING... and then a suggestion",
+    analyzing(tapped, LAST) && re(answered) === LAST,
+    `${describeLens(tapped)} => ${describeLens(answered)}`,
   );
   check("03 one cue_request was sent", requests.length === 1, `${requests.length} sent`);
-  // The script's last line lands about 9 s in. Later steps wait for it so it cannot race them.
-  await waitForLens(
-    live,
-    startedId,
-    (line) => heardLine(line) === `Them: ${LAST_HEARD}`,
-    SCRIPT_MS,
-  );
-  lens = await lastLens();
 
   // 04
   const briefView = await gesture(live, lens.id, ["down"]);
@@ -235,14 +378,18 @@ try {
   check(
     "04 down shows brief page 1 with the scroll-up hint",
     briefView.kind === "live" &&
-      briefView.title === LIVE_TITLE &&
+      briefView.title.startsWith(LIVE_TITLE) &&
       briefView.body.join("\n") === briefPage1.join("\n") &&
       briefView.hint === BRIEF_VIEW_HINT,
     describeLens(briefView),
   );
   lens = await gesture(live, briefView.id, ["up"]);
   await shoot(live, "live-04-cue.png");
-  check("04 up returns to the cue", showsCue(lens) && lens.hint === LIVE_HINT, describeLens(lens));
+  check(
+    "04 up returns to the cue",
+    shows(lens, "SAY THIS", TAPPED_TEXT) && lens.hint === LIVE_HINT,
+    describeLens(lens),
+  );
 
   // 05
   await live.input("double_click");

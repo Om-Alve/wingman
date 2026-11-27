@@ -4,6 +4,7 @@ import {
   type ClientMessage,
   type ContactDossier,
   type ConversationSummary,
+  type Cue,
   FIXTURE_BRIEF,
   FIXTURE_CONTACTS,
   FIXTURE_CUES,
@@ -51,29 +52,100 @@ const DONE_DETAILS: Record<SourceStep, string> = {
   x: "12 recent posts",
 };
 
-// `live` replies belong to the scripted conversation, which live_stop cuts short.
+// `live` replies belong to the scripted conversation, which live_stop cuts short. They arrive
+// at their own time on the script's clock, not one delay apart.
 type Reply = { message: ServerMessage; afterMs: number; live?: true };
 
-const [FIRST_CUE, SECOND_CUE] = FIXTURE_CUES;
+// A cue comes with the decided speaker, or late, once the next line has started, like a cue the
+// relay held back because the previous one was too recent.
+type ScriptLine = {
+  speaker: "me" | "them";
+  text: string;
+  cue: { cue: Cue; when: "with" | "late" } | null;
+};
 
-// Six steps, one liveStepMs apart, alternating what the other person says with cues. The first
-// line arrives as an interim result before its final one.
-const FIXTURE_CONVERSATION: readonly ServerMessage[] = [
-  { type: "heard", speaker: "them", text: "So what are you", final: false },
-  { type: "heard", speaker: "them", text: "So what are you building on the glasses?", final: true },
-  { type: "cue", cue: FIRST_CUE },
+// A question that gets a cue, the wearer reading it out, a plain statement of the wearer's, an
+// objection that gets a recovery, a line whose cue is late, and a line that gets none.
+const FIXTURE_LIVE_SCRIPT: readonly ScriptLine[] = [
   {
-    type: "heard",
     speaker: "them",
-    text: "We only take teams that already have users.",
-    final: true,
+    text: "So what are you building on the glasses?",
+    cue: {
+      when: "with",
+      cue: {
+        id: "live-cue-1",
+        kind: "say",
+        text: "I built a coach that shows me the next line to say in a meeting.",
+      },
+    },
   },
-  { type: "cue", cue: SECOND_CUE },
-  { type: "heard", speaker: "them", text: "Hardware teams pitch in December.", final: true },
+  {
+    speaker: "me",
+    text: "I built a coach that shows me the next line to say in meetings.",
+    cue: null,
+  },
+  { speaker: "me", text: "It runs on the Even G2 with my phone in my pocket.", cue: null },
+  {
+    speaker: "them",
+    text: "Honestly, glasses like these feel creepy to the people around you.",
+    cue: {
+      when: "with",
+      cue: {
+        id: "live-cue-2",
+        kind: "say",
+        text: "Fair. Nothing is recorded or stored, and I tell people before we start.",
+        risk: true,
+      },
+    },
+  },
+  {
+    speaker: "them",
+    text: "How would you get it in front of real users?",
+    cue: {
+      when: "late",
+      cue: {
+        id: "live-cue-3",
+        kind: "ask",
+        text: "Ask if they would pilot it with one team for a month.",
+      },
+    },
+  },
+  { speaker: "them", text: "And who would pay for it, the team or each person?", cue: null },
 ];
 
-// Cues the script does not play come first when the wearer asks for one.
-const SCRIPTED_CUES = 2;
+type LiveTiming = { liveStepMs: number; wordMs: number; attributionMs: number };
+
+// The relay's order for each line: its words as unknown while they are spoken, the whole line as
+// unknown when the turn ends, and attributionMs later the decided speaker, with a cue if one was
+// ready. A line starts liveStepMs after the previous one was decided.
+function liveReplies(
+  script: readonly ScriptLine[],
+  { liveStepMs, wordMs, attributionMs }: LiveTiming,
+): Reply[] {
+  const replies: Reply[] = [];
+  const at = (message: ServerMessage, afterMs: number) =>
+    replies.push({ message, afterMs, live: true });
+  let decidedAtMs = 0;
+  let late: Cue | null = null;
+  for (const { speaker, text, cue } of script) {
+    const startMs = decidedAtMs + liveStepMs;
+    const words = text.split(" ");
+    words.forEach((_, index) => {
+      const final = index === words.length - 1;
+      const said = words.slice(0, index + 1).join(" ");
+      at({ type: "heard", speaker: "unknown", text: said, final }, startMs + (index + 1) * wordMs);
+      if (index === 1 && late !== null) {
+        at({ type: "cue", cue: late }, startMs + 2 * wordMs);
+        late = null;
+      }
+    });
+    decidedAtMs = startMs + words.length * wordMs + attributionMs;
+    at({ type: "heard", speaker, text, final: true }, decidedAtMs);
+    if (cue?.when === "with") at({ type: "cue", cue: cue.cue }, decidedAtMs);
+    if (cue?.when === "late") late = cue.cue;
+  }
+  return replies;
+}
 
 const immediate = (message: ServerMessage): Reply => ({ message, afterMs: 0 });
 
@@ -163,12 +235,20 @@ export function createFixtureLink(options: {
   // Which FIXTURE_AUDIO_SCRIPT line the first audio_stop plays.
   audioScriptStart?: number;
   liveStepMs?: number;
+  // Between the words of a scripted line.
+  wordMs?: number;
+  // From the end of a scripted line to its decided speaker.
+  attributionMs?: number;
   debriefMs?: number;
   // False plays a day with no meeting coming up.
   meeting?: boolean;
 }): FixtureLink {
   const stepMs = options.researchStepMs ?? 250;
-  const liveStepMs = options.liveStepMs ?? 1500;
+  const timing: LiveTiming = {
+    liveStepMs: options.liveStepMs ?? 1500,
+    wordMs: options.wordMs ?? 300,
+    attributionMs: options.attributionMs ?? 900,
+  };
   const debriefMs = options.debriefMs ?? 1200;
   const failSteps = options.failSteps ?? [];
   const handlers: Array<(message: ServerMessage) => void> = [];
@@ -207,17 +287,12 @@ export function createFixtureLink(options: {
       conversationId: conversation.id,
     });
     if (resumed) return [listening];
-    return [
-      listening,
-      ...FIXTURE_CONVERSATION.map(
-        (message, index): Reply => ({ message, afterMs: (index + 1) * liveStepMs, live: true }),
-      ),
-    ];
+    return [listening, ...liveReplies(FIXTURE_LIVE_SCRIPT, timing)];
   }
 
   function cueRequest(): Reply[] {
     if (conversation === null) return [];
-    const index = (SCRIPTED_CUES + conversation.cuesRequested) % FIXTURE_CUES.length;
+    const index = conversation.cuesRequested % FIXTURE_CUES.length;
     conversation.cuesRequested += 1;
     const cue = FIXTURE_CUES[index];
     return cue === undefined ? [] : [immediate({ type: "cue", cue })];
@@ -380,7 +455,9 @@ export function createFixtureLink(options: {
             }
             for (const handler of handlers) handler(reply.message);
           },
-          options.delayMs * (index + 1) + reply.afterMs,
+          reply.live
+            ? options.delayMs + reply.afterMs
+            : options.delayMs * (index + 1) + reply.afterMs,
         );
         if (reply.live) liveTimers.add(timer);
       });

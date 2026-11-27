@@ -13,7 +13,6 @@ import {
 } from "@backchannel/shared";
 import { describe, expect, test } from "vitest";
 import { diffPage } from "../display/page-spec";
-import { reduce } from "./reduce";
 import { homeBody, render } from "./render";
 import type {
   AppState,
@@ -546,92 +545,201 @@ const liveOf = (overrides: Partial<LiveScreen> = {}): LiveScreen => ({
   cue: null,
   cueRequestedAtMs: null,
   heard: null,
+  turn: null,
+  lastThem: null,
   startedAtMs: NOW_MS,
   endArmedAtMs: null,
   returnTo: briefOf(TIM_BRIEF, 0),
   ...overrides,
 });
-const THEM = { speaker: "them", text: "So what are you building on the glasses?" } as const;
-const LIVE_HINT = "Tap cue  Scroll brief  2xTap end";
+const THEM_LINE = "So what are you building on the glasses?";
+const THEM = { text: THEM_LINE, atMs: NOW_MS } as const;
+const LIVE_HINT = "Tap words now  Scroll brief  2xTap end";
+const RISK_CUE = {
+  id: "cue-risk",
+  kind: "say",
+  text: "Fair. Nothing is recorded or stored, and I tell people before we start.",
+  risk: true,
+} as const;
+const FACT_CUE = { id: "cue-fact", kind: "fact", text: "Apple ran 40 pilots last year." } as const;
+const ASK_LINES = ["Your ask: Can we get a five-minute slot at TonX Demo Day", "in December?"];
+const pending = (text: string, endedAtMs = NOW_MS) => ({ text, endedAtMs, awaiting: true });
 
 describe("live", () => {
-  test("a line is shown as Them: only once the relay says it is theirs", () => {
-    const heard = (speaker: "me" | "them" | "unknown", text: string) =>
-      ({ type: "server", message: { type: "heard", speaker, text, final: true } }) as const;
-    const steps = [
-      heard("unknown", "Which team handles bursty traffic?"),
-      heard("me", "Which team handles bursty traffic?"),
-      heard("unknown", "Mine does. What have you built?"),
-      heard("them", "Mine does. What have you built?"),
-      heard("unknown", "I build search agents."),
-    ];
-    let state = stateOn(liveOf({ cue: shown(SAY_CUE) }));
-    const bodies: Array<string[] | undefined> = [];
-    for (const step of steps) {
-      state = reduce(state, step).state;
-      bodies.push(lens(state).body);
-    }
-    const cued = ["SAY", SAY_CUE.text];
-    const answered = ["SAY (earlier)", SAY_CUE.text, "", "Them: Mine does. What have you built?"];
-    expect(bodies).toEqual([cued, cued, cued, answered, answered]);
-  });
-
-  test.each<[string, LiveScreen, string[]]>([
-    ["starting", liveOf({ phase: "starting" }), ["Starting..."]],
-    ["listening with nothing yet", liveOf(), ["Listening..."]],
+  test.each<[string, LiveScreen, string, string[]]>([
     [
-      "a cue only",
-      liveOf({ cue: shown(SAY_CUE) }),
-      ["SAY", "Mention the 1,200 weekly Mini App users."],
+      "starting",
+      liveOf({ phase: "starting" }),
+      "LISTENING - TIM COOK",
+      ["Starting...", "", ...ASK_LINES],
     ],
     [
-      "a cue shown before the newest line from them",
-      liveOf({ cue: shown(SAY_CUE, NOW_MS, true), heard: THEM }),
+      "listening with nothing heard",
+      liveOf(),
+      "LISTENING - TIM COOK",
+      ["Listening...", "", ...ASK_LINES],
+    ],
+    [
+      "listening while words arrive",
+      liveOf({ heard: { text: "So what are you", atMs: NOW_MS } }),
+      "LISTENING - TIM COOK",
+      ["Hearing: So what are you", "", ...ASK_LINES],
+    ],
+    [
+      "analyzing a turn that ended",
+      liveOf({ heard: THEM, turn: pending(THEM_LINE) }),
+      "ANALYZING...",
+      [`Hearing: ${THEM_LINE}`, "", "Thinking about:", THEM_LINE],
+    ],
+    [
+      "analyzing a tap before anything was said",
+      liveOf({ cueRequestedAtMs: NOW_MS }),
+      "ANALYZING...",
+      ["Listening...", "", "Thinking about:", "Your next line"],
+    ],
+    [
+      "a say cue",
+      liveOf({ cue: shown(SAY_CUE, NOW_MS, { re: THEM_LINE }) }),
+      "SAY THIS",
+      ["Listening...", "", SAY_CUE.text, "", "", "", `Re: ${THEM_LINE}`],
+    ],
+    [
+      "an ask cue whose line is not known",
+      liveOf({ cue: shown(ASK_CUE) }),
+      "ASK THIS",
+      ["Listening...", "", ASK_CUE.text],
+    ],
+    [
+      "a fact cue",
+      liveOf({ cue: shown(FACT_CUE) }),
+      "USE THIS",
+      ["Listening...", "", FACT_CUE.text],
+    ],
+    [
+      "a steer cue",
+      liveOf({ cue: shown({ id: "s", kind: "steer", text: "Back to the pilot." }) }),
+      "STEER",
+      ["Listening...", "", "Back to the pilot."],
+    ],
+    [
+      "an earlier cue while a newer line is heard",
+      liveOf({
+        cue: shown(ASK_CUE, NOW_MS, { earlier: true, re: THEM_LINE }),
+        heard: { text: "And who pays", atMs: NOW_MS },
+      }),
+      "ASK THIS (earlier)",
+      ["Hearing: And who pays", "", ASK_CUE.text, "", "", "", `Re: ${THEM_LINE}`],
+    ],
+    [
+      "a cue the wearer said",
+      liveOf({ cue: shown(SAY_CUE, NOW_MS, { usedAtMs: NOW_MS, re: THEM_LINE }) }),
+      "GOOD - KEEP GOING",
+      ["Listening...", "", "Said. Listen for their answer."],
+    ],
+    [
+      "a recovery",
+      liveOf({ cue: shown(RISK_CUE, NOW_MS, { re: "Glasses like these feel creepy." }) }),
+      "RECOVER - SAY THIS",
       [
-        "SAY (earlier)",
-        "Mention the 1,200 weekly Mini App users.",
+        "Listening...",
         "",
-        "Them: So what are you building on the glasses?",
+        "Fair. Nothing is recorded or stored, and I tell people",
+        "before we start.",
+        "",
+        "",
+        "Re: Glasses like these feel creepy.",
       ],
     ],
     [
-      "an earlier ask",
-      liveOf({ cue: shown(ASK_CUE, NOW_MS, true) }),
-      ["ASK (earlier)", ASK_CUE.text],
+      "ending",
+      liveOf({ phase: "ending", heard: THEM }),
+      "LISTENING - TIM COOK",
+      ["Ending...", "", ...ASK_LINES],
     ],
-    [
-      "a cue and the last line heard",
-      liveOf({ cue: shown(ASK_CUE), heard: THEM }),
-      [
-        "ASK",
-        "Ask what she looks for in a Demo Day hardware team.",
-        "",
-        "Them: So what are you building on the glasses?",
-      ],
-    ],
-    [
-      "a line heard and no cue",
-      liveOf({ heard: THEM }),
-      ["Listening...", "", `Them: ${THEM.text}`],
-    ],
-    [
-      "a request pending, which replaces the cue",
-      liveOf({ cue: shown(SAY_CUE), cueRequestedAtMs: NOW_MS, heard: THEM }),
-      ["Thinking...", "", `Them: ${THEM.text}`],
-    ],
-    [
-      "a request pending while starting",
-      liveOf({ phase: "starting", cueRequestedAtMs: NOW_MS }),
-      ["Thinking..."],
-    ],
-  ])("%s", (_, screen, body) => {
-    expect(lens(stateOn(screen))).toEqual({ title: "LIVE - TIM COOK", body, hint: LIVE_HINT });
-  });
-
-  test("a brief page shows the same body the brief screen shows", () => {
-    const screen = liveOf({ cue: shown(SAY_CUE), view: { kind: "brief", page: 1 } });
+  ])("with a brief, %s", (_, screen, title, body) => {
     expect(lens(stateOn(screen))).toEqual({
-      title: "LIVE - TIM COOK",
+      title,
+      body,
+      hint: screen.phase === "ending" ? "2xTap leave" : LIVE_HINT,
+    });
+  });
+
+  const bare = (overrides: Partial<LiveScreen>) =>
+    liveOf({ brief: null, briefId: null, ...overrides });
+
+  test.each<[string, LiveScreen, string, string[]]>([
+    ["starting", bare({ phase: "starting" }), "LISTENING", ["Starting..."]],
+    ["listening", bare({}), "LISTENING", ["Listening..."]],
+    [
+      "analyzing",
+      bare({ turn: pending(THEM_LINE) }),
+      "ANALYZING...",
+      ["Listening...", "", "Thinking about:", THEM_LINE],
+    ],
+    [
+      "a suggestion",
+      bare({ cue: shown(SAY_CUE, NOW_MS, { re: THEM_LINE }) }),
+      "SAY THIS",
+      ["Listening...", "", SAY_CUE.text, "", "", "", `Re: ${THEM_LINE}`],
+    ],
+    [
+      "an earlier suggestion",
+      bare({ cue: shown(SAY_CUE, NOW_MS, { earlier: true }) }),
+      "SAY THIS (earlier)",
+      ["Listening...", "", SAY_CUE.text],
+    ],
+    [
+      "used",
+      bare({ cue: shown(SAY_CUE, NOW_MS, { usedAtMs: NOW_MS }) }),
+      "GOOD - KEEP GOING",
+      ["Listening...", "", "Said. Listen for their answer."],
+    ],
+    [
+      "a recovery",
+      bare({ cue: shown(RISK_CUE) }),
+      "RECOVER - SAY THIS",
+      [
+        "Listening...",
+        "",
+        "Fair. Nothing is recorded or stored, and I tell people",
+        "before we start.",
+      ],
+    ],
+  ])("without a brief, %s", (_, screen, title, body) => {
+    expect(lens(stateOn(screen))).toEqual({ title, body, hint: LIVE_HINT });
+  });
+
+  test("a brief with no ask leaves the card empty while listening", () => {
+    expect(lens(stateOn(liveOf({ brief: { ...TIM_BRIEF, ask: "" } }))).body).toEqual([
+      "Listening...",
+    ]);
+  });
+
+  test.each([
+    ["3999 ms", 3999, ["Hearing: So what are you", "", ...ASK_LINES]],
+    ["4000 ms", 4000, ["Listening...", "", ...ASK_LINES]],
+  ])("words last heard %s ago", (_, ageMs, body) => {
+    const screen = liveOf({ heard: { text: "So what are you", atMs: NOW_MS } });
+    expect(lens(stateOn(screen, { nowMs: NOW_MS + ageMs })).body).toEqual(body);
+  });
+
+  test("the bar keeps the newest words and cuts the oldest on a word boundary", () => {
+    const text = "So what are you building on the glasses, and who is it really for in the end?";
+    expect(lens(stateOn(liveOf({ heard: { text, atMs: NOW_MS } }))).body?.[0]).toBe(
+      "Hearing: ...and who is it really for in the end?",
+    );
+  });
+
+  test("the title no longer counts minutes", () => {
+    expect(lens(stateOn(liveOf(), { nowMs: NOW_MS + 12 * 60_000 })).title).toBe(
+      "LISTENING - TIM COOK",
+    );
+  });
+
+  test("a brief page shows the same body the brief screen shows, under the minutes", () => {
+    const screen = liveOf({ cue: shown(SAY_CUE), view: { kind: "brief", page: 1 } });
+    expect(lens(stateOn(screen, { nowMs: NOW_MS + 61_000 }))).toEqual({
+      title: "LIVE - TIM COOK 1m",
       body: [
         "YOUR ANGLE",
         "- You shipped a Telegram Mini App with 1,200 weekly",
@@ -648,69 +756,66 @@ describe("live", () => {
     }
   });
 
-  test("ending says so and offers a way out", () => {
-    expect(lens(stateOn(liveOf({ phase: "ending", cue: shown(SAY_CUE), heard: THEM })))).toEqual({
-      title: "LIVE - TIM COOK",
-      body: ["Ending...", "", `Them: ${THEM.text}`],
-      hint: "2xTap leave",
-    });
-  });
-
-  test.each([
-    [59_999, "LIVE - TIM COOK"],
-    [60_000, "LIVE - TIM COOK 1m"],
-    [119_999, "LIVE - TIM COOK 1m"],
-    [600_000, "LIVE - TIM COOK 10m"],
-  ])("after %i ms the title reads %s", (elapsedMs, title) => {
-    expect(lens(stateOn(liveOf(), { nowMs: NOW_MS + elapsedMs })).title).toBe(title);
-  });
-
-  test("without a brief the title is LIVE", () => {
-    expect(
-      lens(stateOn(liveOf({ brief: null, briefId: null }), { nowMs: NOW_MS + 61_000 })).title,
-    ).toBe("LIVE 1m");
-  });
-
   test("a notice replaces the hint", () => {
     expect(lens(stateOn(liveOf(), { notice: "2xTap again to end" })).hint).toBe(
       "2xTap again to end",
     );
   });
 
-  test("maximum-length cue and heard text stay inside the body and the line", () => {
+  test("maximum-length cue, heard, ask, and name text stay inside the body and the line", () => {
     // Short words between full-width ones force the most lines 140 characters can take.
     const text = `a ${"b".repeat(56)} c ${"d".repeat(56)} ${"e".repeat(22)}`;
-    const longest = { id: "cue-9", kind: "steer", text } as const;
     expect(text.length).toBe(CUE_MAX_CHARS);
-    const heard = { speaker: "them", text: "word ".repeat(80).trim() } as const;
-    const spec = render(
-      stateOn(liveOf({ cue: shown(longest), heard }), {
-        nowMs: NOW_MS + 99 * 60_000,
-        notice: "notice ".repeat(20),
-      }),
-    );
-    const [title, body, hint] = spec.texts.map((box) => box.content.split("\n"));
-    expect(body).toEqual([
-      "STEER",
+    const longest = { id: "cue-9", kind: "steer", text, risk: true } as const;
+    const words = "word ".repeat(80).trim();
+    const brief = {
+      ...TIM_BRIEF,
+      person: { ...TIM_BRIEF.person, name: "Maximiliana ".repeat(6).trim() },
+      ask: words,
+    };
+    const heard = { text: `${words} ${"x".repeat(80)}`, atMs: NOW_MS };
+    const screens = [
+      liveOf({ brief, heard, cue: shown(longest, NOW_MS, { re: words }) }),
+      liveOf({ brief, heard, cue: shown({ ...longest, risk: false }, NOW_MS, { earlier: true }) }),
+      liveOf({ brief, heard }),
+      liveOf({ brief, heard, turn: pending(words) }),
+      liveOf({ brief, heard, cue: shown(longest, NOW_MS, { usedAtMs: NOW_MS }) }),
+    ];
+    const bodies = screens.map((screen) => {
+      const page = render(stateOn(screen, { notice: "notice ".repeat(20) }));
+      const [title, body, hint] = page.texts.map((box) => box.content.split("\n"));
+      expect(title?.length).toBe(1);
+      expect(hint?.length).toBe(1);
+      expect(body?.length).toBeLessThanOrEqual(BODY_LINES);
+      for (const line of [...(title ?? []), ...(body ?? []), ...(hint ?? [])]) {
+        expect(line.length).toBeLessThanOrEqual(LINE_CHARS);
+      }
+      return body;
+    });
+    expect(bodies[0]).toEqual([
+      `Hearing: ...${"x".repeat(44)}`,
+      "",
       "a",
       "b".repeat(56),
       "c",
       `${"d".repeat(53)}...`,
-      "Them: word word word word word word word word word word",
+      "Re: word word word word word word word word word word...",
+    ]);
+    expect(bodies[2]).toEqual([
+      `Hearing: ...${"x".repeat(44)}`,
+      "",
+      "Your ask: word word word word word word word word word",
       "word word word word word word word word word word...",
     ]);
-    expect(title).toEqual(["LIVE - TIM COOK 99m"]);
-    expect(hint?.length).toBe(1);
-    for (const line of [...(title ?? []), ...(body ?? []), ...(hint ?? [])]) {
-      expect(line.length).toBeLessThanOrEqual(LINE_CHARS);
-    }
-    expect(body?.length).toBeLessThanOrEqual(BODY_LINES);
-  });
-
-  test("a long name is cut so the minutes stay", () => {
-    const brief = { ...TIM_BRIEF, person: { ...TIM_BRIEF.person, name: "Maximiliana ".repeat(6) } };
-    expect(lens(stateOn(liveOf({ brief }), { nowMs: NOW_MS + 12 * 60_000 })).title).toBe(
-      "LIVE - MAXIMILIANA MAXIMILIANA MAXIMILIANA... 12m",
+    expect(bodies[3]).toEqual([
+      `Hearing: ...${"x".repeat(44)}`,
+      "",
+      "Thinking about:",
+      "word word word word word word word word word word word",
+      "word word word word word word word word word word...",
+    ]);
+    expect(lens(stateOn(screens[2] ?? liveOf())).title).toBe(
+      "LISTENING - MAXIMILIANA MAXIMILIANA MAXIMILIANA...",
     );
   });
 
@@ -720,12 +825,24 @@ describe("live", () => {
       kind: "say",
       text: "Say \u201cwe\u2019re live\u201d \u2014 then pause\u2026 \u{1F680}",
     } as const;
-    const heard = { speaker: "them", text: "Caf\u00e9\u00a0demo?" } as const;
+    const heard = { text: "Caf\u00e9\u00a0demo?", atMs: NOW_MS } as const;
     expect(
-      lens(stateOn(liveOf({ cue: shown(cue), heard }), { notice: "Saved \u2013 done" })),
+      lens(
+        stateOn(liveOf({ cue: shown(cue, NOW_MS, { re: "Caf\u00e9?" }), heard }), {
+          notice: "Saved \u2013 done",
+        }),
+      ),
     ).toEqual({
-      title: "LIVE - TIM COOK",
-      body: ["SAY", 'Say "we\'re live" - then pause...', "", "Them: Cafe demo?"],
+      title: "SAY THIS",
+      body: [
+        "Hearing: Cafe demo?",
+        "",
+        'Say "we\'re live" - then pause...',
+        "",
+        "",
+        "",
+        "Re: Cafe?",
+      ],
       hint: "Saved - done",
     });
   });
@@ -1144,7 +1261,13 @@ const EVERY_SCREEN: Screen[] = [
   briefOf(FIXTURE_BRIEF, 0),
   briefOf(FIXTURE_BRIEF, 3),
   liveOf({ phase: "starting" }),
-  liveOf({ cue: shown(ASK_CUE), heard: THEM }),
+  liveOf({ heard: THEM }),
+  liveOf({ heard: THEM, turn: pending(THEM_LINE) }),
+  liveOf({ cue: shown(ASK_CUE, NOW_MS, { re: THEM_LINE }), heard: THEM }),
+  liveOf({ cue: shown(ASK_CUE, NOW_MS, { earlier: true }) }),
+  liveOf({ cue: shown(ASK_CUE, NOW_MS, { usedAtMs: NOW_MS }) }),
+  liveOf({ cue: shown(RISK_CUE) }),
+  liveOf({ brief: null, briefId: null }),
   liveOf({ view: { kind: "brief", page: 2 } }),
   liveOf({ phase: "ending" }),
   wrapping,

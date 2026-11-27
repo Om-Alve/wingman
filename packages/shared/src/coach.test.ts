@@ -122,7 +122,22 @@ describe("Cue", () => {
     expect(ok(CueSchema, { id: "c", kind: "fact", text: "x".repeat(141) })).toBe(false);
   });
 
+  test("keeps risk when it is set and leaves it out when it is not", () => {
+    expect(CueSchema.parse({ id: "c", kind: "say", text: "Hi", risk: true })).toEqual({
+      id: "c",
+      kind: "say",
+      text: "Hi",
+      risk: true,
+    });
+    expect(CueSchema.parse({ id: "c", kind: "say", text: "Hi" })).toEqual({
+      id: "c",
+      kind: "say",
+      text: "Hi",
+    });
+  });
+
   const invalid: Array<[string, unknown]> = [
+    ["risk that is not a boolean", { id: "c", kind: "say", text: "Hi", risk: "yes" }],
     ["unknown kind", { id: "c", kind: "joke", text: "Ha" }],
     ["empty text", { id: "c", kind: "say", text: "  " }],
     ["empty id", { id: "", kind: "say", text: "Hi" }],

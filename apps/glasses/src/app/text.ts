@@ -38,6 +38,16 @@ export function fitLine(text: string, max = LINE_CHARS): string {
   return text.length <= max ? text : withEllipsis(text, max);
 }
 
+// Keeps the end of the text from its first whole word that fits after the ellipsis, so the
+// newest words stay in view. Only a last word longer than the line is cut inside it.
+export function fitTail(text: string, max = LINE_CHARS): string {
+  const flat = lensAscii(text).trim().replace(/ +/g, " ");
+  if (flat.length <= max) return flat;
+  const start = flat.length - (max - ELLIPSIS.length);
+  const boundary = flat[start - 1] === " " ? start : flat.indexOf(" ", start) + 1;
+  return `${ELLIPSIS}${flat.slice(boundary > 0 ? boundary : start)}`;
+}
+
 function chunks(word: string, width: number): string[] {
   const parts: string[] = [];
   for (let start = 0; start < word.length; start += width) {

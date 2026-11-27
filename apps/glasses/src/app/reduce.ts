@@ -12,6 +12,7 @@ import {
 } from "@backchannel/shared";
 import type { InputType } from "../input/input";
 import type { ScanResult } from "../scan/scan";
+import { cueStale, hearing, requestPending, turnAwaiting, usedOver } from "./coach";
 import {
   type AppState,
   type BaseScreen,
@@ -20,8 +21,6 @@ import {
   baseOf,
   COUNTDOWN_MS,
   type CountdownScreen,
-  CUE_REQUEST_TIMEOUT_MS,
-  CUE_STALE_MS,
   canSend,
   clampCursor,
   type DebriefScreen,
@@ -46,6 +45,7 @@ import {
   WRAPPING_TIMEOUT_MS,
   type WrappingScreen,
 } from "./state";
+import { saidCue } from "./words";
 
 export type AppEvent =
   | { type: "input"; input: InputType; atMs: number }
@@ -264,6 +264,8 @@ function startLive(state: AppState, brief: Brief | null, from: BaseScreen): Step
       cue: null,
       cueRequestedAtMs: null,
       heard: null,
+      turn: null,
+      lastThem: null,
       startedAtMs: state.nowMs,
       endArmedAtMs: null,
       returnTo: from,
@@ -547,12 +549,17 @@ function tickCountdown(state: AppState, ticked: AppState, screen: CountdownScree
 const olderThan = (atMs: number | null, nowMs: number, limitMs: number): boolean =>
   atMs !== null && nowMs - atMs > limitMs;
 
+// Clears what the clock has ended, so the state matches what coachState derives from it.
 function tickLive(state: AppState, screen: LiveScreen): Step {
   const { nowMs } = state;
-  const stale = olderThan(screen.cue?.atMs ?? null, nowMs, CUE_STALE_MS);
-  const unanswered = olderThan(screen.cueRequestedAtMs, nowMs, CUE_REQUEST_TIMEOUT_MS);
+  const { cue, turn, heard } = screen;
+  const cleared = cue !== null && (cueStale(cue, nowMs) || usedOver(cue, nowMs));
+  const unanswered =
+    screen.cueRequestedAtMs !== null && !requestPending(screen.cueRequestedAtMs, nowMs);
   const expired = olderThan(screen.endArmedAtMs, nowMs, END_CONFIRM_MS);
-  if (!stale && !unanswered && !expired) return stay(state);
+  const settled = turn?.awaiting === true && !turnAwaiting(turn, nowMs);
+  const quiet = heard !== null && hearing(heard, nowMs) === null;
+  if (!cleared && !unanswered && !expired && !settled && !quiet) return stay(state);
   const notice = unanswered
     ? "No cue"
     : expired && state.notice === END_ARMED_NOTICE
@@ -562,9 +569,11 @@ function tickLive(state: AppState, screen: LiveScreen): Step {
     { ...state, notice },
     {
       ...screen,
-      ...(stale ? { cue: null } : {}),
+      ...(cleared ? { cue: null } : {}),
       ...(unanswered ? { cueRequestedAtMs: null } : {}),
       ...(expired ? { endArmedAtMs: null } : {}),
+      ...(settled ? { turn: { ...turn, awaiting: false } } : {}),
+      ...(quiet ? { heard: null } : {}),
     },
   );
 }
@@ -698,6 +707,42 @@ function onBrief(state: AppState, brief: Brief): Step {
 }
 
 type LiveMessage = Extract<ServerMessage, { type: "live_state" | "heard" | "cue" }>;
+type HeardMessage = Extract<ServerMessage, { type: "heard" }>;
+
+// The relay sends every word as unknown while it is spoken and when its turn ends, and names
+// the speaker of the finished turn only afterwards. So the bar follows the unknown words and
+// interim ones, and a decided line, which can land while a newer turn is being spoken, leaves it.
+function onHeard(screen: LiveScreen, message: HeardMessage, nowMs: number): LiveScreen {
+  const { speaker, text, final } = message;
+  if (!final) return { ...screen, heard: { text, atMs: nowMs } };
+  switch (speaker) {
+    case "unknown":
+      return {
+        ...screen,
+        heard: { text, atMs: nowMs },
+        turn: { text, endedAtMs: nowMs, awaiting: true },
+      };
+    // Their turn still awaits its cue. A cue shown before it now answers an older line.
+    case "them": {
+      const { cue, turn } = screen;
+      return {
+        ...screen,
+        turn: turn?.text === text ? turn : { text, endedAtMs: nowMs, awaiting: true },
+        lastThem: text,
+        cue: cue === null || cue.re === text ? cue : { ...cue, earlier: true },
+      };
+    }
+    case "me": {
+      const { cue, turn } = screen;
+      const said = cue !== null && cue.usedAtMs === null && saidCue(text, cue.cue.text);
+      return {
+        ...screen,
+        turn: turn?.text === text ? { ...turn, awaiting: false } : turn,
+        cue: said ? { ...cue, usedAtMs: nowMs } : cue,
+      };
+    }
+  }
+}
 
 // A session the relay refuses or has lost cannot continue, so it ends without a live_stop.
 const ENDS_LIVE: ReadonlySet<ErrorCode> = new Set(["unauthorized", "not_found"]);
@@ -717,22 +762,22 @@ function onLiveMessage(state: AppState, message: LiveMessage): Step {
       return screen.phase === "starting"
         ? goTo(state, { ...screen, phase: "listening" })
         : stay(state);
-    // Only what the other person finished saying is worth a glance, and a cue shown before it
-    // answers something older. The relay sends a line as unknown until it has decided who said
-    // it, and a line it never decides is theirs never shows.
     case "heard":
-      return message.final && message.speaker === "them"
-        ? goTo(state, {
-            ...screen,
-            heard: { speaker: message.speaker, text: message.text },
-            cue: screen.cue === null ? null : { ...screen.cue, earlier: true },
-          })
-        : stay(state);
+      return goTo(state, onHeard(screen, message, state.nowMs));
+    // A cue answers the pending request and the turn that awaited it.
     case "cue": {
+      const { turn } = screen;
       const cued: LiveScreen = {
         ...screen,
-        cue: { cue: message.cue, atMs: state.nowMs, earlier: false },
+        cue: {
+          cue: message.cue,
+          atMs: state.nowMs,
+          earlier: false,
+          re: screen.lastThem,
+          usedAtMs: null,
+        },
         cueRequestedAtMs: null,
+        turn: turn === null ? null : { ...turn, awaiting: false },
       };
       return screen.view.kind === "brief"
         ? goTo(withNotice(state, "New cue - scroll up"), cued)

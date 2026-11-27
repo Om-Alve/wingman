@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { fitBody, fitLine, fitLines, LINE_CHARS, lensAscii, wrap } from "./text";
+import { fitBody, fitLine, fitLines, fitTail, LINE_CHARS, lensAscii, wrap } from "./text";
 
 describe("lensAscii", () => {
   test.each([
@@ -33,6 +33,25 @@ describe("fitLine", () => {
 
   test("truncates a long line with an ellipsis inside the budget", () => {
     expect(fitLine("Recent talks", 10)).toBe("Recent...");
+  });
+});
+
+describe("fitTail", () => {
+  test.each([
+    ["text that fits is kept whole", "So what are you", 20, "So what are you"],
+    ["exactly the width is kept whole", "abcde fghij", 11, "abcde fghij"],
+    ["a cut starts at the next whole word", "one two three four", 14, "...three four"],
+    ["a cut that lands on a word start keeps that word", "one two three four", 13, "...three four"],
+    ["a last word longer than the line is cut inside it", "a abcdefghijklmnop", 10, "...jklmnop"],
+    [
+      "spaces collapse and curly quotes become ASCII",
+      "  they said “yes”   ",
+      20,
+      'they said "yes"',
+    ],
+  ])("%s", (_, text, max, tail) => {
+    expect(fitTail(text, max)).toBe(tail);
+    expect(fitTail(text, max).length).toBeLessThanOrEqual(max);
   });
 });
 

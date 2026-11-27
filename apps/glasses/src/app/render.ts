@@ -9,6 +9,7 @@ import {
   type ResearchStep,
 } from "@backchannel/shared";
 import type { PageSpec, TextBox } from "../display/page-spec";
+import { type Coach, coachState, hearing } from "./coach";
 import {
   type AppState,
   BRIEF_PAGES,
@@ -33,7 +34,16 @@ import {
   relativeDay,
   talkLabel,
 } from "./state";
-import { BODY_LINES, fitBody, fitLine, fitLines, LINE_CHARS, lensAscii, wrap } from "./text";
+import {
+  BODY_LINES,
+  fitBody,
+  fitLine,
+  fitLines,
+  fitTail,
+  LINE_CHARS,
+  lensAscii,
+  wrap,
+} from "./text";
 
 type Layout = Omit<TextBox, "content">;
 
@@ -296,56 +306,118 @@ function briefContent(screen: BriefScreen): Content {
   };
 }
 
-const CUE_LABELS: Record<Cue["kind"], string> = {
-  say: "SAY",
-  ask: "ASK",
-  fact: "FACT",
+const CUE_TITLES: Record<Cue["kind"], string> = {
+  say: "SAY THIS",
+  ask: "ASK THIS",
+  fact: "USE THIS",
   steer: "STEER",
 };
-const CUE_LINES = 4;
-const HEARD_LINES = 2;
+const CARD_LINES = 4;
+const ABOUT_LINES = 2;
+const ASK_LINES = 2;
+const HEARING = "Hearing: ";
+
+function coachTitle(screen: LiveScreen, coach: Coach): string {
+  switch (coach.kind) {
+    case "listening":
+      return screen.brief === null
+        ? "LISTENING"
+        : `LISTENING - ${screen.brief.person.name.toUpperCase()}`;
+    case "analyzing":
+      return "ANALYZING...";
+    case "suggestion":
+      return CUE_TITLES[coach.cue.kind];
+    case "suggestion_earlier":
+      return `${CUE_TITLES[coach.cue.kind]} (earlier)`;
+    case "used":
+      return "GOOD - KEEP GOING";
+    case "recover":
+      return "RECOVER - SAY THIS";
+  }
+}
+
+// The newest words stay in view, so a long turn loses its start.
+function hearingBar(screen: LiveScreen, nowMs: number): string {
+  if (screen.phase === "starting") return "Starting...";
+  if (screen.phase === "ending") return "Ending...";
+  const words = hearing(screen.heard, nowMs);
+  return words === null
+    ? "Listening..."
+    : `${HEARING}${fitTail(words, LINE_CHARS - HEARING.length)}`;
+}
+
+function coachCard(screen: LiveScreen, coach: Coach): string[] {
+  switch (coach.kind) {
+    case "listening": {
+      const ask = screen.brief?.ask ?? "";
+      return ask === "" ? [] : fitLines(wrap(`Your ask: ${ask}`), ASK_LINES);
+    }
+    case "analyzing":
+      return ["Thinking about:", ...fitLines(wrap(coach.about ?? "Your next line"), ABOUT_LINES)];
+    case "suggestion":
+    case "suggestion_earlier":
+    case "recover":
+      return fitLines(wrap(coach.cue.text), CARD_LINES);
+    case "used":
+      return ["Said. Listen for their answer."];
+  }
+}
+
+function reLine(coach: Coach): string {
+  switch (coach.kind) {
+    case "suggestion":
+    case "suggestion_earlier":
+    case "recover":
+      return coach.re === null ? "" : `Re: ${coach.re}`;
+    case "listening":
+    case "analyzing":
+    case "used":
+      return "";
+  }
+}
+
+// Fixed slots, so the eye does not hunt: the bar, a blank line, the card, and what it answers.
+function coachBody(screen: LiveScreen, coach: Coach, nowMs: number): string[] {
+  const card = coachCard(screen, coach);
+  const slots = [
+    hearingBar(screen, nowMs),
+    "",
+    ...card,
+    ...Array.from({ length: CARD_LINES - card.length }, () => ""),
+    reLine(coach),
+  ];
+  while (slots.at(-1) === "") slots.pop();
+  return slots;
+}
 
 // Whole minutes only, so the title does not redraw every second.
-function liveTitle(nowMs: number, screen: LiveScreen): string {
-  const minutes = Math.floor((nowMs - screen.startedAtMs) / MINUTE_MS);
+function briefViewTitle(nowMs: number, startedAtMs: number, brief: Brief): string {
+  const minutes = Math.floor((nowMs - startedAtMs) / MINUTE_MS);
   const marker = minutes >= 1 ? ` ${minutes}m` : "";
-  const head = screen.brief === null ? "LIVE" : `LIVE - ${screen.brief.person.name.toUpperCase()}`;
+  const head = `LIVE - ${brief.person.name.toUpperCase()}`;
   return `${fitLine(head, LINE_CHARS - marker.length)}${marker}`;
-}
-
-// A pending request replaces the cue it asks to replace, so the tap shows at once.
-function liveTop(screen: LiveScreen): string[] {
-  if (screen.phase === "ending") return ["Ending..."];
-  if (screen.cueRequestedAtMs !== null) return ["Thinking..."];
-  if (screen.cue !== null) {
-    const { cue, earlier } = screen.cue;
-    const label = `${CUE_LABELS[cue.kind]}${earlier ? " (earlier)" : ""}`;
-    return [label, ...fitLines(wrap(cue.text), CUE_LINES)];
-  }
-  return [screen.phase === "starting" ? "Starting..." : "Listening..."];
-}
-
-function liveCueBody(screen: LiveScreen): string[] {
-  const top = liveTop(screen);
-  if (screen.heard === null) return top;
-  const heard = fitLines(wrap(`Them: ${screen.heard.text}`), HEARD_LINES);
-  const blank = top.length + heard.length < BODY_LINES ? [""] : [];
-  return [...top, ...blank, ...heard];
 }
 
 function liveHint(screen: LiveScreen): string {
   if (screen.phase === "ending") return "2xTap leave";
   return screen.view.kind === "cue"
-    ? "Tap cue  Scroll brief  2xTap end"
+    ? "Tap words now  Scroll brief  2xTap end"
     : "Scroll up for cue  2xTap end";
 }
 
 function liveContent(nowMs: number, screen: LiveScreen): Content {
   const { brief, view } = screen;
+  if (view.kind === "brief" && brief !== null) {
+    return {
+      title: briefViewTitle(nowMs, screen.startedAtMs, brief),
+      body: briefPage(brief, view.page),
+      hint: liveHint(screen),
+    };
+  }
+  const coach = coachState(screen, nowMs);
   return {
-    title: liveTitle(nowMs, screen),
-    body:
-      view.kind === "brief" && brief !== null ? briefPage(brief, view.page) : liveCueBody(screen),
+    title: coachTitle(screen, coach),
+    body: coachBody(screen, coach, nowMs),
     hint: liveHint(screen),
   };
 }

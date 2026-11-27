@@ -69,6 +69,8 @@ export const CueSchema = z.object({
   id: Text,
   kind: z.enum(["say", "ask", "fact", "steer"]),
   text: Text.max(CUE_MAX_CHARS),
+  // True when the cue recovers a conversation that is going wrong.
+  risk: z.boolean().optional(),
 });
 export type Cue = z.infer<typeof CueSchema>;
 

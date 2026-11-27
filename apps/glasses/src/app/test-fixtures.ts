@@ -13,11 +13,11 @@ export const NOW_MS = Date.parse("2026-11-25T10:00:00.000Z");
 export const RADAR = fixtureRadar(new Date(NOW_MS));
 export const NO_MEETING: RadarSnapshot = { ...RADAR, nextUp: null };
 
-export const shown = (cue: Cue, atMs = NOW_MS, earlier = false): ShownCue => ({
-  cue,
-  atMs,
-  earlier,
-});
+export const shown = (
+  cue: Cue,
+  atMs = NOW_MS,
+  extra: Partial<Omit<ShownCue, "cue" | "atMs">> = {},
+): ShownCue => ({ cue, atMs, earlier: false, re: null, usedAtMs: null, ...extra });
 
 // Newest first, as the relay sends them: today, yesterday, and five days ago.
 export const RECENT: ConversationSummary[] = [

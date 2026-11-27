@@ -47,7 +47,7 @@ const HOME_HINT = "Tap choose  Hold speak  2xTap exit";
 const NO_MEETING_LINE = "Say who you are about to meet and what you want.";
 const OBJECTION =
   "That is a small sample. Why wouldn't a company like ours just build this into Copilot?";
-const LIVE_HINT = "Tap cue  Scroll brief  2xTap end";
+const LIVE_HINT = "Tap words now  Scroll brief  2xTap end";
 const ARMED = "2xTap again to end";
 const HOLD_MS = 1000;
 const BRIEF_MS = 45_000;
@@ -56,7 +56,12 @@ const ANSWER_MS = 8000;
 const DEBRIEF_MS = 45_000;
 const SAVE_MS = 30_000;
 const MIN_FRAMES = 150;
-const CUE_LABEL = /^(SAY|ASK|FACT|STEER)( \(earlier\))?$/;
+// The live view's titles: a cue on the lens, then every state of the coach.
+const CUE_TITLE = /^(SAY THIS|ASK THIS|USE THIS|STEER|RECOVER - SAY THIS)( \(earlier\))?$/;
+const COACH_TITLE =
+  /^(LISTENING( - .+)?|ANALYZING\.\.\.|GOOD - KEEP GOING|(SAY THIS|ASK THIS|USE THIS|STEER|RECOVER - SAY THIS)( \(earlier\))?)$/;
+const ANALYZING = "ANALYZING...";
+const HEARING = "Hearing: ";
 const ROLES_LINE = /^\[backchannel\] speaker roles (\{.*\})$/;
 const RELAY_ROLES = /audio roles (self \d+, other \d+, unknown \d+)$/;
 /** @type {Record<string, string>} */
@@ -162,42 +167,74 @@ const bridgeOps = (entries) =>
 
 /** @param {Lens} lens */
 const showsCue = (lens) =>
-  lens.kind === "live" && CUE_LABEL.test(lens.body[0] ?? "") && (lens.body[1] ?? "") !== "";
+  lens.kind === "live" && CUE_TITLE.test(lens.title) && (lens.body[2] ?? "") !== "";
 
 /**
  * A cue the lens shows as current, not one marked (earlier).
  * @param {Lens} lens
  */
-const showsCurrentCue = (lens) => showsCue(lens) && !(lens.body[0] ?? "").endsWith("(earlier)");
+const showsCurrentCue = (lens) => showsCue(lens) && !lens.title.endsWith("(earlier)");
 
 /**
- * The cue text as the lens shows it: the lines under its label, up to the blank line.
+ * The cue text as the lens shows it: the card's lines, under the hearing bar and a blank line.
  * @param {Lens} lens
  */
-const cueText = (lens) => {
-  const end = lens.body.indexOf("", 1);
-  return lens.body.slice(1, end < 0 ? undefined : end).join(" ");
+const cueText = (lens) =>
+  lens.body
+    .slice(2, 6)
+    .filter((line) => line !== "")
+    .join(" ");
+
+/** @param {string} text */
+const uncut = (text) => text.replace(/\.\.\.$/, "").trim();
+
+/**
+ * The other person's line a cue answers, as its Re: line shows it, cut or not.
+ * @param {Lens} lens
+ */
+const reText = (lens) => {
+  const line = lens.body.find((shown) => shown.startsWith("Re: "));
+  return line === undefined ? null : uncut(line.slice("Re: ".length));
 };
 
 /**
- * The heard line and the line it wraps onto, joined.
+ * The turn the coach is thinking about, joined from its two lines.
  * @param {Lens} lens
  */
-const heardText = (lens) => {
-  const at = lens.body.findIndex((line) => line.startsWith("Them: "));
-  return at < 0
-    ? null
-    : lens.body
-        .slice(at, at + 2)
-        .join(" ")
-        .replace(/\.\.\.$/, "");
+const aboutText = (lens) =>
+  lens.kind === "live" && lens.title === ANALYZING && lens.body[2] === "Thinking about:"
+    ? uncut(lens.body.slice(3, 5).join(" "))
+    : null;
+
+/**
+ * The words in the hearing bar, without the ellipsis that marks a cut start.
+ * @param {Lens} lens
+ */
+const hearingText = (lens) => {
+  const bar = lens.body[0] ?? "";
+  return lens.kind === "live" && bar.startsWith(HEARING)
+    ? bar.slice(HEARING.length).replace(/^\.\.\./, "")
+    : null;
 };
 
-/** @param {string} shown */
-const isScriptedThem = (shown) => {
-  const said = shown.slice("Them: ".length).trim();
-  return said.length > 0 && THEM_TURNS.some((line) => line.startsWith(said));
+/**
+ * True when the lens shows this line anywhere: the end of it in the bar, the start of it as the
+ * turn being thought about or as the line a cue answers.
+ * @param {Lens} lens
+ * @param {string} line
+ */
+const mentions = (lens, line) => {
+  const tail = hearingText(lens);
+  const head = aboutText(lens) ?? reText(lens);
+  return (
+    (tail !== null && tail.length > 0 && line.endsWith(tail)) ||
+    (head !== null && head.length > 0 && line.startsWith(head))
+  );
 };
+
+/** @param {string | null} shown */
+const isScriptedThem = (shown) =>
+  shown !== null && shown.length > 0 && THEM_TURNS.some((line) => line.startsWith(shown));
 
 /** @param {Lens} lens */
 const printPage = (lens) => [lens.title, ...lens.body.map((line) => `  ${line}`)].join("\n");
@@ -493,9 +530,9 @@ try {
     const started = lens;
     await shoot(live, "loop-03-live.png");
     check(
-      `03 click on the brief starts LIVE - ${PERSON.toUpperCase()}`,
+      `03 click on the brief starts LISTENING - ${PERSON.toUpperCase()}`,
       lens.kind === "live" &&
-        lens.title === `LIVE - ${PERSON.toUpperCase()}` &&
+        lens.title === `LISTENING - ${PERSON.toUpperCase()}` &&
         ["Starting...", "Listening..."].includes(lens.body[0] ?? "") &&
         lens.hint === LIVE_HINT,
       describeLens(lens),
@@ -503,24 +540,35 @@ try {
     const heard = await waitForLens(
       live,
       started.id,
-      (line) => line.kind === "live" && heardText(line) !== null,
+      (line) => (hearingText(line) ?? "") !== "",
       CUE_MS,
     );
     check(
-      "03 a Them: line with the scripted text appears",
-      isScriptedThem(heardText(heard) ?? ""),
+      "03 the hearing bar shows the scripted words",
+      CONVERSATION.some(({ text }) => text.endsWith(hearingText(heard) ?? "")),
       describeLens(heard),
+    );
+    const analyzing = await waitForLens(
+      live,
+      started.id,
+      (line) => isScriptedThem(aboutText(line)),
+      CUE_MS,
+    );
+    check(
+      "03 ANALYZING... shows the other person's line once it ends",
+      analyzing.title === ANALYZING,
+      describeLens(analyzing),
     );
     const firstCue = await waitForLens(
       live,
-      heard.id - 1,
-      (line) => showsCurrentCue(line) && heardText(line) !== null,
+      analyzing.id,
+      (line) => showsCurrentCue(line) && isScriptedThem(reText(line)),
       CUE_MS,
     );
     await shoot(live, "loop-03-cue.png");
     check(
-      "03 a labelled cue appears after the other person's question",
-      showsCue(firstCue) && isScriptedThem(heardText(firstCue) ?? ""),
+      "03 a cue appears after the other person's question, with the line it answers",
+      showsCue(firstCue) && isScriptedThem(reText(firstCue)),
       describeLens(firstCue),
     );
 
@@ -529,7 +577,7 @@ try {
     const thinking = await waitForLens(
       live,
       firstCue.id,
-      (line) => line.kind === "live" && line.body[0] === "Thinking...",
+      (line) => line.kind === "live" && line.title === ANALYZING,
       ANSWER_MS,
     );
     const answered = await waitForLens(live, thinking.id, showsCurrentCue, ANSWER_MS);
@@ -537,7 +585,7 @@ try {
     const requests = await logged(live, firstCue.id, "[backchannel] send cue_request");
     const requested = requests[0];
     check(
-      "04 click shows Thinking... and then a cue, from one cue_request",
+      "04 click shows ANALYZING... and then a cue, from one cue_request",
       requests.length === 1 && showsCue(answered),
       `${requests.length} cue_request; ${describeLens(thinking)} => ${describeLens(answered)}`,
     );
@@ -563,32 +611,29 @@ try {
     const cueView = await waitForLens(
       live,
       briefView.id,
-      (line) => line.kind === "live" && line.body[0] !== briefView.body[0],
+      (line) => line.kind === "live" && COACH_TITLE.test(line.title),
       ANSWER_MS,
     );
     await shoot(live, "loop-05-cue.png");
     check(
       "05 up returns to the cue view",
-      cueView.hint === LIVE_HINT &&
-        (showsCue(cueView) || ["Listening...", "Thinking..."].includes(cueView.body[0] ?? "")),
+      cueView.hint === LIVE_HINT && COACH_TITLE.test(cueView.title),
       describeLens(cueView),
     );
 
     // 06
+    // A cue's Re: line is the other person's newest line when it arrived, so a cue that answers
+    // the objection arrived before they spoke again.
     const objectionShown = await waitForLens(
       live,
       started.id,
-      (line) => line.kind === "live" && heardText(line) === `Them: ${OBJECTION}`,
+      (line) => line.kind === "live" && mentions(line, OBJECTION),
       CUE_MS,
     );
-    const cueAtObjection = showsCue(objectionShown) ? cueText(objectionShown) : "";
     await waitForLens(
       live,
       objectionShown.id - 1,
-      (line) =>
-        showsCurrentCue(line) &&
-        heardText(line) === `Them: ${OBJECTION}` &&
-        cueText(line) !== cueAtObjection,
+      (line) => showsCurrentCue(line) && OBJECTION.startsWith(reText(line) ?? "-"),
       CUE_MS,
     ).then(
       () => shoot(live, "loop-06-objection-cue.png"),
@@ -597,7 +642,7 @@ try {
     await waitForLens(
       live,
       started.id,
-      (line) => line.kind === "live" && heardText(line) === `Them: ${LAST_THEM}`,
+      (line) => line.kind === "live" && mentions(line, LAST_THEM),
       40_000,
     );
     // Gives the last turn's cue time to land before the end.
@@ -624,49 +669,45 @@ try {
       `${describeLens(wrapping)}; ${audio === undefined ? "no audio sent line" : `${frames} frames, ${audio[2]} bytes`}`,
     );
 
-    // Cues over the conversation, each timed from the screen line that first showed the
-    // other person's line it follows.
+    // Cues over the conversation, each timed from the screen line where ANALYZING... began.
     const liveLines = lensLines((await live.consolePage(started.id)).entries).filter(
       (line) => line.id < wrapping.id && line.kind === "live",
     );
-    let lastHeard = { text: "", ts: 0 };
+    let analyzingSince = 0;
+    let wasAnalyzing = false;
     let lastCue = "";
     let cueCount = 0;
     for (const line of liveLines) {
-      const shown = heardText(line);
-      if (shown !== null && shown !== lastHeard.text) lastHeard = { text: shown, ts: line.ts };
+      const now = line.title === ANALYZING;
+      if (now && !wasAnalyzing) analyzingSince = line.ts;
+      wasAnalyzing = now;
       if (!showsCurrentCue(line) || cueText(line) === lastCue) continue;
       lastCue = cueText(line);
       cueCount++;
       if (line.id === answered.id) continue;
-      timed(`heard to cue #${cueCount} (${line.body[0]})`, line.ts - lastHeard.ts);
+      timed(`turn end to cue #${cueCount} (${line.title})`, line.ts - analyzingSince);
     }
 
-    // The objection lands inside the gap after the cue the wearer asked for, so its cue waits
-    // for the gap to end instead of being dropped.
-    const objectionAt = liveLines.findIndex((line) => heardText(line) === `Them: ${OBJECTION}`);
+    const objectionAt = liveLines.findIndex((line) => mentions(line, OBJECTION));
     const objection = liveLines[objectionAt];
-    const cueBefore = objection !== undefined && showsCue(objection) ? cueText(objection) : "";
-    const afterObjection = liveLines.slice(objectionAt + 1);
-    const nextThem = afterObjection.findIndex(
-      (line) => heardText(line) !== null && heardText(line) !== `Them: ${OBJECTION}`,
-    );
-    const objectionCue = (nextThem < 0 ? afterObjection : afterObjection.slice(0, nextThem)).find(
-      (line) => showsCurrentCue(line) && cueText(line) !== cueBefore,
-    );
+    const objectionCue = liveLines
+      .slice(objectionAt + 1)
+      .find((line) => showsCurrentCue(line) && OBJECTION.startsWith(reText(line) ?? "-"));
     const objectionDelay =
       objection !== undefined && objectionCue !== undefined
         ? timed("objection to its cue", objectionCue.ts - objection.ts)
         : -1;
     console.log(
-      `\nThe objection and the cue that followed it:\n  ${objection === undefined ? "objection never shown" : `Them: ${OBJECTION}`}\n  ${objectionCue === undefined ? "no cue" : `${objectionCue.body[0]}: ${cueText(objectionCue)}`} (${objectionDelay} ms later)\n`,
+      `\nThe objection and the cue that followed it:\n  ${objection === undefined ? "objection never shown" : `Them: ${OBJECTION}`}\n  ${objectionCue === undefined ? "no cue" : `${objectionCue.title}: ${cueText(objectionCue)}`} (${objectionDelay} ms later)\n`,
     );
     check(
       "06 the scripted objection gets its own cue before the other person speaks again",
       objection !== undefined && objectionCue !== undefined,
       objection === undefined
         ? "the objection never reached the lens"
-        : `${objectionCue === undefined ? "no cue" : `${objectionDelay} ms: ${describeLens(objectionCue)}`}; cue shown with the objection: ${cueBefore || "none"}`,
+        : objectionCue === undefined
+          ? "no cue answers it"
+          : `${objectionDelay} ms: ${describeLens(objectionCue)}`,
     );
     const roles = (await live.consolePage(started.id)).entries
       .map((entry) => entry.message.match(ROLES_LINE)?.[1])

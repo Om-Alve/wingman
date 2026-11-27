@@ -12,6 +12,7 @@ import {
 import { describe, expect, test } from "vitest";
 import type { InputType } from "../input/input";
 import type { ScanResult } from "../scan/scan";
+import { coachState } from "./coach";
 import { type AppEvent, type Effect, reduce, type Step } from "./reduce";
 import {
   type AppState,
@@ -740,6 +741,8 @@ const liveOn = (overrides: Partial<LiveScreen> = {}): LiveScreen => ({
   cue: null,
   cueRequestedAtMs: null,
   heard: null,
+  turn: null,
+  lastThem: null,
   startedAtMs: NOW_MS,
   endArmedAtMs: null,
   returnTo: TIM_PAGE,
@@ -857,52 +860,173 @@ describe("starting a live conversation", () => {
   );
 });
 
-describe("heard and cue", () => {
-  test("a final line from them is stored as heard", () => {
-    expect(receive(stateOn(liveOn()), heardOf("How many users?"))).toEqual(
-      unchanged(stateOn(liveOn({ heard: { speaker: "them", text: "How many users?" } }))),
+const QUESTION = "So what are you building on the glasses?";
+const ANSWER = "I built a coach that shows the next line to say.";
+function liveScreen(state: AppState): LiveScreen {
+  if (state.screen.kind !== "live") throw new Error(`on ${state.screen.kind}, not live`);
+  return state.screen;
+}
+const awaitingTurn = (text: string, endedAtMs = NOW_MS) => ({ text, endedAtMs, awaiting: true });
+const settledTurn = (text: string, endedAtMs = NOW_MS) => ({ text, endedAtMs, awaiting: false });
+
+describe("heard", () => {
+  test("an interim line of any speaker fills the bar and nothing else", () => {
+    for (const speaker of ["unknown", "them", "me"] as const) {
+      expect(receive(stateOn(liveOn()), heardOf("So what are", speaker, false))).toEqual(
+        unchanged(stateOn(liveOn({ heard: { text: "So what are", atMs: NOW_MS } }))),
+      );
+    }
+  });
+
+  test("a final unknown line fills the bar and ends a turn that awaits its cue", () => {
+    expect(receive(stateOn(liveOn()), heardOf(QUESTION, "unknown"))).toEqual(
+      unchanged(
+        stateOn(liveOn({ heard: { text: QUESTION, atMs: NOW_MS }, turn: awaitingTurn(QUESTION) })),
+      ),
     );
   });
 
-  test("a line the relay has not attributed yet keeps the screen, then shows once it is theirs", () => {
-    const listening = stateOn(liveOn());
-    const unattributed = receive(listening, heardOf("Who else is here?", "unknown"));
-    expect(unattributed).toEqual(unchanged(listening));
-    expect(receive(unattributed.state, heardOf("Who else is here?"))).toEqual(
-      unchanged(stateOn(liveOn({ heard: { speaker: "them", text: "Who else is here?" } }))),
+  test("their decided line keeps the turn awaiting, from when it ended, and leaves the bar", () => {
+    const ended = stateOn(
+      liveOn({ heard: { text: "And who pays", atMs: NOW_MS + 900 }, turn: awaitingTurn(QUESTION) }),
+      { nowMs: NOW_MS + 900 },
+    );
+    expect(receive(ended, heardOf(QUESTION))).toEqual(
+      unchanged(
+        stateOn(
+          liveOn({
+            heard: { text: "And who pays", atMs: NOW_MS + 900 },
+            turn: awaitingTurn(QUESTION),
+            lastThem: QUESTION,
+          }),
+          { nowMs: NOW_MS + 900 },
+        ),
+      ),
     );
   });
 
-  test("a later final line replaces the earlier one", () => {
-    const first = receive(stateOn(liveOn()), heardOf("How many users?")).state;
-    expect(receive(first, heardOf("And retention?"))).toEqual(
-      unchanged(stateOn(liveOn({ heard: { speaker: "them", text: "And retention?" } }))),
+  test("their line the lens never saw end starts a turn of its own", () => {
+    expect(receive(stateOn(liveOn()), heardOf(QUESTION))).toEqual(
+      unchanged(stateOn(liveOn({ turn: awaitingTurn(QUESTION), lastThem: QUESTION }))),
     );
+  });
+
+  test("the wearer's decided line ends the turn it decides, with no card", () => {
+    const ended = stateOn(liveOn({ turn: awaitingTurn("It runs on a phone.") }), {
+      nowMs: NOW_MS + 900,
+    });
+    const step = receive(ended, heardOf("It runs on a phone.", "me"));
+    expect(step).toEqual(
+      unchanged(
+        stateOn(liveOn({ turn: settledTurn("It runs on a phone.") }), { nowMs: NOW_MS + 900 }),
+      ),
+    );
+    expect(coachState(liveOn({ turn: settledTurn("It runs on a phone.") }), NOW_MS + 900)).toEqual({
+      kind: "listening",
+    });
+  });
+
+  test("the wearer's decided line for an older turn leaves the newer one awaiting", () => {
+    const state = stateOn(liveOn({ turn: awaitingTurn(QUESTION) }));
+    expect(receive(state, heardOf("It runs on a phone.", "me"))).toEqual(unchanged(state));
+  });
+});
+
+// Ten content words: offer, ten, pilot, seat, weekly, retention, data, december, launch, plan.
+const PILOT_CUE = {
+  id: "cue-pilot",
+  kind: "say",
+  text: "Offer ten pilot seats, weekly retention data, and a December launch plan.",
+} as const;
+const EXTRAS = "pricing support hardware onboarding training analytics contracts";
+
+describe("the wearer saying the cue", () => {
+  const onLens = stateOn(liveOn({ cue: shown(PILOT_CUE, NOW_MS - 4000) }));
+  const used = stateOn(liveOn({ cue: shown(PILOT_CUE, NOW_MS - 4000, { usedAtMs: NOW_MS }) }));
+
+  test.each([
+    [
+      "9 of 15 content words, 60%, is the cue said",
+      `Offer ten pilot seats, weekly retention data, December launch, ${EXTRAS.split(" ").slice(0, 6).join(" ")}`,
+      used,
+    ],
+    [
+      "10 of 17 content words, 59%, is not",
+      `Offer ten pilot seats, weekly retention data, December launch plan, ${EXTRAS}`,
+      onLens,
+    ],
+    ["four content words, all from the cue, is the cue said", "Offer ten pilot seats.", used],
+    ["three content words, all from the cue, is too short to tell", "Offer ten pilots.", onLens],
+  ] as const)("%s", (_, spoken, after) => {
+    expect(receive(onLens, heardOf(spoken, "me"))).toEqual(unchanged(after));
+  });
+
+  test("their line or an unknown one with the cue's words is not the wearer saying it", () => {
+    for (const speaker of ["them", "unknown"] as const) {
+      const step = receive(onLens, heardOf("Offer ten pilot seats.", speaker));
+      expect(liveScreen(step.state).cue?.usedAtMs).toBe(null);
+    }
+  });
+
+  test("a cue already said keeps the time it was first said", () => {
+    const later = stateOn(used.screen, { nowMs: NOW_MS + 1000 });
+    expect(receive(later, heardOf("Offer ten pilot seats.", "me"))).toEqual(unchanged(later));
   });
 
   test.each([
-    ["an interim line from them", heardOf("How many", "them", false)],
-    ["the wearer's own final line", heardOf("We have 1,200 users.", "me")],
-    ["the wearer's own interim line", heardOf("We have", "me", false)],
-    ["an unattributed final line", heardOf("We have 1,200 users.", "unknown")],
-    ["an unattributed interim line", heardOf("We have", "unknown", false)],
-  ] as const)("%s is ignored", (_, message) => {
-    const state = stateOn(liveOn({ heard: { speaker: "them", text: "How many users?" } }));
-    expect(receive(state, message)).toEqual(unchanged(state));
+    [
+      "2999 ms keeps it",
+      2999,
+      liveOn({ cue: shown(PILOT_CUE, NOW_MS - 4000, { usedAtMs: NOW_MS }) }),
+    ],
+    ["3000 ms clears it", 3000, liveOn()],
+  ])("a tick %s after it was said", (_, ageMs, screen) => {
+    const state = stateOn(used.screen, { nowMs: NOW_MS + ageMs - 250 });
+    expect(tick(state, NOW_MS + ageMs)).toEqual(
+      unchanged(stateOn(screen, { nowMs: NOW_MS + ageMs })),
+    );
   });
+});
 
-  test("a cue is stored with its arrival time and answers a pending request", () => {
-    const state = stateOn(liveOn({ cueRequestedAtMs: NOW_MS - 2000 }), { nowMs: NOW_MS + 500 });
+describe("cue", () => {
+  test("a cue is stored with its arrival time and their newest line, and answers a pending request", () => {
+    const state = stateOn(liveOn({ cueRequestedAtMs: NOW_MS - 2000, lastThem: QUESTION }), {
+      nowMs: NOW_MS + 500,
+    });
     expect(receive(state, { type: "cue", cue: ASK_CUE })).toEqual(
-      unchanged(stateOn(liveOn({ cue: shown(ASK_CUE, NOW_MS + 500) }), { nowMs: NOW_MS + 500 })),
+      unchanged(
+        stateOn(
+          liveOn({ cue: shown(ASK_CUE, NOW_MS + 500, { re: QUESTION }), lastThem: QUESTION }),
+          {
+            nowMs: NOW_MS + 500,
+          },
+        ),
+      ),
     );
   });
 
-  test("a cue replaces the cue on the lens", () => {
-    const state = stateOn(liveOn({ cue: shown(SAY_CUE, NOW_MS - 9000) }));
-    expect(receive(state, { type: "cue", cue: ASK_CUE })).toEqual(
-      unchanged(stateOn(liveOn({ cue: shown(ASK_CUE, NOW_MS) }))),
+  test("a cue settles the turn that awaited it", () => {
+    const state = stateOn(liveOn({ turn: awaitingTurn(QUESTION), lastThem: QUESTION }));
+    expect(receive(state, { type: "cue", cue: SAY_CUE })).toEqual(
+      unchanged(
+        stateOn(
+          liveOn({
+            cue: shown(SAY_CUE, NOW_MS, { re: QUESTION }),
+            turn: settledTurn(QUESTION),
+            lastThem: QUESTION,
+          }),
+        ),
+      ),
     );
+  });
+
+  test("a cue replaces the cue on the lens, said or not", () => {
+    for (const usedAtMs of [null, NOW_MS - 1000]) {
+      const state = stateOn(liveOn({ cue: shown(SAY_CUE, NOW_MS - 9000, { usedAtMs }) }));
+      expect(receive(state, { type: "cue", cue: ASK_CUE })).toEqual(
+        unchanged(stateOn(liveOn({ cue: shown(ASK_CUE, NOW_MS) }))),
+      );
+    }
   });
 
   test("a cue that arrives on a brief page says so and keeps the page", () => {
@@ -916,38 +1040,80 @@ describe("heard and cue", () => {
     );
   });
 
-  test("a new final line from them marks the cue shown before it as earlier", () => {
-    const state = stateOn(liveOn({ cue: shown(SAY_CUE, NOW_MS - 3000) }));
+  test("a new line from them marks the cue shown before it as earlier", () => {
+    const state = stateOn(liveOn({ cue: shown(SAY_CUE, NOW_MS - 3000, { re: QUESTION }) }));
     expect(receive(state, heardOf("Why not build this into Copilot?"))).toEqual(
       unchanged(
         stateOn(
           liveOn({
-            cue: shown(SAY_CUE, NOW_MS - 3000, true),
-            heard: { speaker: "them", text: "Why not build this into Copilot?" },
+            cue: shown(SAY_CUE, NOW_MS - 3000, { re: QUESTION, earlier: true }),
+            turn: awaitingTurn("Why not build this into Copilot?"),
+            lastThem: "Why not build this into Copilot?",
           }),
         ),
       ),
     );
   });
 
-  test.each([
-    ["an interim line from them", heardOf("Why not", "them", false)],
-    ["the wearer's own final line", heardOf("Speed, mostly.", "me")],
-    ["an unattributed final line", heardOf("Speed, mostly.", "unknown")],
-  ] as const)("%s leaves the cue current", (_, message) => {
-    const state = stateOn(liveOn({ cue: shown(SAY_CUE, NOW_MS - 3000) }));
-    expect(receive(state, message)).toEqual(unchanged(state));
-  });
-
-  test("a new cue after the line replaces the earlier one as current", () => {
-    const earlier = stateOn(liveOn({ cue: shown(SAY_CUE, NOW_MS - 3000, true) }));
-    expect(receive(earlier, { type: "cue", cue: ASK_CUE })).toEqual(
-      unchanged(stateOn(liveOn({ cue: shown(ASK_CUE, NOW_MS) }))),
+  test("their line the cue answers does not mark it earlier", () => {
+    const state = stateOn(
+      liveOn({ cue: shown(SAY_CUE, NOW_MS, { re: QUESTION }), turn: settledTurn(QUESTION) }),
+    );
+    expect(receive(state, heardOf(QUESTION))).toEqual(
+      unchanged(
+        stateOn(
+          liveOn({
+            cue: shown(SAY_CUE, NOW_MS, { re: QUESTION }),
+            turn: settledTurn(QUESTION),
+            lastThem: QUESTION,
+          }),
+        ),
+      ),
     );
   });
 
+  test("a cue arriving for a turn after a later turn started answers the earlier turn", () => {
+    const LATER = "And who pays for it?";
+    const asked = stateOn(
+      liveOn({
+        turn: { text: QUESTION, endedAtMs: NOW_MS - 3000, awaiting: true },
+        lastThem: QUESTION,
+      }),
+    );
+    const started = receive(asked, heardOf("And who", "unknown", false)).state;
+    const cued = receive(started, { type: "cue", cue: ASK_CUE }).state;
+    expect(cued).toEqual(
+      stateOn(
+        liveOn({
+          cue: shown(ASK_CUE, NOW_MS, { re: QUESTION }),
+          heard: { text: "And who", atMs: NOW_MS },
+          turn: { text: QUESTION, endedAtMs: NOW_MS - 3000, awaiting: false },
+          lastThem: QUESTION,
+        }),
+      ),
+    );
+    const at = (state: AppState, nowMs: number) => ({ ...state, nowMs });
+    const ended = receive(at(cued, NOW_MS + 1000), heardOf(LATER, "unknown")).state;
+    const theirs = receive(at(ended, NOW_MS + 1900), heardOf(LATER)).state;
+    expect(theirs).toEqual(
+      stateOn(
+        liveOn({
+          cue: shown(ASK_CUE, NOW_MS, { re: QUESTION, earlier: true }),
+          heard: { text: LATER, atMs: NOW_MS + 1000 },
+          turn: awaitingTurn(LATER, NOW_MS + 1000),
+          lastThem: LATER,
+        }),
+        { nowMs: NOW_MS + 1900 },
+      ),
+    );
+    expect(
+      [NOW_MS + 6999, NOW_MS + 7000].map((nowMs) => coachState(liveScreen(theirs), nowMs).kind),
+    ).toEqual(["analyzing", "suggestion_earlier"]);
+    expect(coachState(liveScreen(cued), NOW_MS).kind).toBe("suggestion");
+  });
+
   test("an earlier cue still expires 25 seconds after it arrived", () => {
-    const state = stateOn(liveOn({ cue: shown(SAY_CUE, NOW_MS, true) }), {
+    const state = stateOn(liveOn({ cue: shown(SAY_CUE, NOW_MS, { earlier: true }) }), {
       nowMs: NOW_MS + 24_900,
     });
     expect(tick(state, NOW_MS + 25_001)).toEqual(
@@ -965,6 +1131,39 @@ describe("heard and cue", () => {
     });
     expect(tick(state, NOW_MS + ageMs)).toEqual(
       unchanged(stateOn(screen, { nowMs: NOW_MS + ageMs })),
+    );
+  });
+});
+
+describe("live timeouts on a tick", () => {
+  test.each([
+    ["5999 ms still awaits", 5999, awaitingTurn(QUESTION)],
+    ["6000 ms stops awaiting", 6000, settledTurn(QUESTION)],
+  ])("a turn %s", (_, ageMs, turn) => {
+    const state = stateOn(liveOn({ turn: awaitingTurn(QUESTION) }), {
+      nowMs: NOW_MS + ageMs - 250,
+    });
+    expect(tick(state, NOW_MS + ageMs)).toEqual(
+      unchanged(stateOn(liveOn({ turn }), { nowMs: NOW_MS + ageMs })),
+    );
+  });
+
+  test.each([
+    ["3999 ms keeps the bar", 3999, { text: ANSWER, atMs: NOW_MS }],
+    ["4000 ms clears it", 4000, null],
+  ])("nothing heard for %s", (_, ageMs, heard) => {
+    const state = stateOn(liveOn({ heard: { text: ANSWER, atMs: NOW_MS } }), {
+      nowMs: NOW_MS + ageMs - 250,
+    });
+    expect(tick(state, NOW_MS + ageMs)).toEqual(
+      unchanged(stateOn(liveOn({ heard }), { nowMs: NOW_MS + ageMs })),
+    );
+  });
+
+  test("a settled turn and an empty bar stay as they are", () => {
+    const state = stateOn(liveOn({ turn: settledTurn(QUESTION) }), { nowMs: NOW_MS + 9750 });
+    expect(tick(state, NOW_MS + 10_000)).toEqual(
+      unchanged(stateOn(liveOn({ turn: settledTurn(QUESTION) }), { nowMs: NOW_MS + 10_000 })),
     );
   });
 });
@@ -1746,7 +1945,12 @@ describe("execute safety", () => {
     liveState("listening"),
     liveState("ended"),
     heardOf("How many users?"),
+    heardOf("How many", "unknown", false),
+    heardOf("How many users?", "unknown"),
+    heardOf("We have 1,200 weekly Mini App users.", "unknown"),
+    heardOf("We have 1,200 weekly Mini App users.", "me"),
     { type: "cue", cue: SAY_CUE },
+    { type: "cue", cue: { ...ASK_CUE, risk: true } },
     { type: "plan", plan: FOLLOW_UP_PLAN },
     { type: "error", code: "upstream_failed", message: "Cue model down" },
     { type: "error", code: "not_found", message: "No conversation" },
@@ -1761,8 +1965,7 @@ describe("execute safety", () => {
   const EVENTS: ReadonlyArray<InputType | "link" | "server" | "tick"> = [
     ...INPUTS,
     "link",
-    "server",
-    "server",
+    ...Array.from({ length: 4 }, () => "server" as const),
     ...Array.from({ length: 20 }, () => "tick" as const),
   ];
 
@@ -1796,6 +1999,14 @@ describe("execute safety", () => {
       recent: 0,
       coached: 0,
       prepared: 0,
+      coach: {
+        listening: 0,
+        analyzing: 0,
+        suggestion: 0,
+        suggestion_earlier: 0,
+        used: 0,
+        recover: 0,
+      },
     };
     const starts = (plan: ActionPlan): Screen[] => [
       previewOf({ plan, cursor: next(3) }),
@@ -1854,7 +2065,10 @@ describe("execute safety", () => {
           counts.cancelled++;
         }
         if (before.screen.kind === "countdown" && step.state.notice === PAUSED) counts.paused++;
-        if (step.state.screen.kind === "live") counts.live++;
+        if (step.state.screen.kind === "live") {
+          counts.live++;
+          counts.coach[coachState(step.state.screen, step.state.nowMs).kind]++;
+        }
         if (before.screen.kind === "live" && step.state.screen.kind !== "live") counts.ended++;
         if (step.state.screen.kind === "debrief") counts.debriefs++;
         if (step.state.screen.kind === "home") counts.home++;
@@ -1898,6 +2112,8 @@ describe("execute safety", () => {
     expect(counts.recent).toBeGreaterThan(1000);
     expect(counts.coached).toBeGreaterThan(100);
     expect(counts.prepared).toBeGreaterThan(100);
+    // Every coach state is reached while execute stays tied to the countdown.
+    for (const seen of Object.values(counts.coach)) expect(seen).toBeGreaterThan(10);
   });
 });
 
