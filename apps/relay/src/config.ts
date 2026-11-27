@@ -125,7 +125,7 @@ export const DEFAULT_GROQ_MODEL = "qwen/qwen3.8-27b";
 export const DEFAULT_GROQ_BASE_URL = "https://api.groq.com/openai/v1";
 
 // The values Groq accepted on Nov 27, read from its 400 for an unknown one. "" leaves the
-// parameter out. qwen/qwen3.8-27b did not reason without it, but none says so explicitly.
+// parameter out. qwen/qwen3.8-27b did not reason then either; none pins that down.
 const GROQ_REASONING_EFFORTS = [
   "",
   "none",
