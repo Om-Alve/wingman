@@ -218,7 +218,7 @@ describe("live conversation", () => {
 
     expect(sent).toEqual([
       { type: "heard", speaker: "unknown", text: "Hi Tim", final: false },
-      { type: "heard", speaker: "unknown", text: "Hi Tim, I'm Om.", final: true },
+      { type: "heard", speaker: "unknown", text: "Hi Tim, I'm Om.", final: false },
       { type: "heard", speaker: "unknown", text: "Hi Tim, I'm Om. I build apps.", final: true },
       { type: "heard", speaker: "me", text: "Hi Tim, I'm Om. I build apps.", final: true },
       { type: "heard", speaker: "unknown", text: "Nice to meet you.", final: true },
@@ -283,7 +283,7 @@ describe("live conversation", () => {
     ).toEqual(["me", "them", "them"]);
   });
 
-  test("heard carries the whole turn so far when a turn is split across segments", async () => {
+  test("heard carries the whole turn so far when a turn is split across segments, final only at its end", async () => {
     const { sink, sent } = recordingSink();
     live.start("u1", TIM_BRIEF.id, sink);
     await vi.advanceTimersByTimeAsync(0);
@@ -298,7 +298,7 @@ describe("live conversation", () => {
     expect(
       sent.filter((message) => message.type === "heard" && message.text !== "Hi Satya."),
     ).toEqual([
-      { type: "heard", speaker: "unknown", text: "Speed is not a moat.", final: true },
+      { type: "heard", speaker: "unknown", text: "Speed is not a moat.", final: false },
       {
         type: "heard",
         speaker: "unknown",
@@ -309,7 +309,7 @@ describe("live conversation", () => {
         type: "heard",
         speaker: "unknown",
         text: "Speed is not a moat. Collect failure data first.",
-        final: true,
+        final: false,
       },
       {
         type: "heard",

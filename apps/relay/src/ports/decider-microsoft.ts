@@ -20,6 +20,14 @@ export type DecisionWording = {
   kind: { instructions: string; options: KindOption[] };
   needsLine: { instructions: string; criteria: { true: string; false: string } | null };
   turnedAgainst: { instructions: string; criteria: { true: string; false: string } | null };
+  // {ask} in instructions stands for the wearer's ask. The state shows only the last few turns,
+  // so the question lists what the wearer has said, newest last, up to lines of lineChars each.
+  askMade: {
+    instructions: string;
+    criteria: { true: string; false: string } | null;
+    lines: number;
+    lineChars: number;
+  };
 };
 
 // Tuned on the tuning half of evals/decider-turns.json with eval:decider, which keeps the
@@ -97,6 +105,13 @@ export const DECISION_WORDING: DecisionWording = {
         "A friendly or neutral turn, a fair question, a first doubt about the idea, or a polite close",
     },
   },
+  askMade: {
+    instructions:
+      'The wearer came to ask the other person for this: "{ask}". Has the wearer already asked for it, in any words, at any point so far?',
+    criteria: null,
+    lines: 12,
+    lineChars: 300,
+  },
 };
 
 export type MicrosoftDeciderOptions = {
@@ -139,8 +154,25 @@ export function decisionState(input: DeciderInput, wording: DecisionWording) {
 const criteriaOf = (options: ReadonlyArray<{ name: string; description: string }>) =>
   Object.fromEntries(options.map((option) => [option.name, option.description]));
 
+// The ask and the wearer's own lines go in this question alone, so the other answers read the
+// same state as before it was added.
+export function askMadeInstructions(input: DeciderInput, wording: DecisionWording): string {
+  const { askMade } = wording;
+  const mine = input.turns.filter((turn) => turn.speaker === "me");
+  const said = mine
+    .slice(mine.length - Math.min(askMade.lines, mine.length))
+    .map((turn) => `- ${tidy(turn.text, askMade.lineChars)}`);
+  const question = askMade.instructions.replace("{ask}", input.ask === "" ? input.goal : input.ask);
+  if (askMade.lines === 0) return question;
+  return [
+    question,
+    "What the wearer has said so far, oldest first:",
+    ...(said.length === 0 ? ["(nothing yet)"] : said),
+  ].join("\n");
+}
+
 export function decisionRequestBody(model: string, input: DeciderInput, wording: DecisionWording) {
-  const { speaker, kind, needsLine, turnedAgainst } = wording;
+  const { speaker, kind, needsLine, turnedAgainst, askMade } = wording;
   return {
     model,
     state: decisionState(input, wording),
@@ -161,6 +193,11 @@ export function decisionRequestBody(model: string, input: DeciderInput, wording:
         instructions: turnedAgainst.instructions,
         ...(turnedAgainst.criteria === null ? {} : { criteria: turnedAgainst.criteria }),
       },
+      ask_made: {
+        type: "noul",
+        instructions: askMadeInstructions(input, wording),
+        ...(askMade.criteria === null ? {} : { criteria: askMade.criteria }),
+      },
     },
   };
 }
@@ -179,6 +216,7 @@ const ResponseSchema = z.object({
     kind: ChoiceSchema,
     needs_line: NoulSchema,
     turned_against: NoulSchema,
+    ask_made: NoulSchema,
   }),
 });
 
@@ -187,7 +225,7 @@ type Reading = { ok: true; decision: TurnDecision } | { ok: false; reason: strin
 export function readDecision(body: unknown, wording: DecisionWording): Reading {
   const parsed = ResponseSchema.safeParse(body);
   if (!parsed.success) return { ok: false, reason: "response failed the schema" };
-  const { speaker, kind, needs_line, turned_against } = parsed.data.answers;
+  const { speaker, kind, needs_line, turned_against, ask_made } = parsed.data.answers;
   const sideProbability = (side: Side) =>
     wording.speaker.options
       .filter((option) => option.side === side)
@@ -206,6 +244,7 @@ export function readDecision(body: unknown, wording: DecisionWording): Reading {
       kind: chosen.kind,
       needsLine: needs_line.noul,
       turnedAgainst: turned_against.noul,
+      askMade: ask_made.noul,
     },
   };
 }

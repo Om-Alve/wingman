@@ -147,6 +147,7 @@ async function runSequence(seed: number): Promise<Run> {
         kind,
         needsLine: rng(),
         turnedAgainst: against,
+        askMade: rng(),
       };
     }
     if (roll < 0.5) {
@@ -156,6 +157,7 @@ async function runSequence(seed: number): Promise<Run> {
         kind,
         needsLine: 0.9,
         turnedAgainst: against,
+        askMade: rng(),
       };
     }
     if (roll < 0.7) {
@@ -165,6 +167,7 @@ async function runSequence(seed: number): Promise<Run> {
         kind,
         needsLine: 0.2,
         turnedAgainst: against,
+        askMade: rng(),
       };
     }
     if (roll < 0.9) {
@@ -174,6 +177,7 @@ async function runSequence(seed: number): Promise<Run> {
         kind,
         needsLine: rng(),
         turnedAgainst: against,
+        askMade: rng(),
       };
     }
     return null;
@@ -231,9 +235,17 @@ async function runSequence(seed: number): Promise<Run> {
       const voice = pick([0, 1, null]);
       const echo = cues.at(-1);
       const text = rng() < 0.1 && echo !== undefined && !said.includes(echo) ? echo : freshLine();
-      said.push(text);
-      log.push(`voice ${voice} says "${text}"`);
-      segment({ speaker: voice, text, final: true, turnEnd: true });
+      if (voice !== null && rng() < 0.2) {
+        const rest = freshLine();
+        said.push(`${text} ${rest}`);
+        log.push(`voice ${voice} says "${text}", then ends the turn with "${rest}"`);
+        segment({ speaker: voice, text, final: true, turnEnd: false });
+        segment({ speaker: voice, text: rest, final: true, turnEnd: true });
+      } else {
+        said.push(text);
+        log.push(`voice ${voice} says "${text}"`);
+        segment({ speaker: voice, text, final: true, turnEnd: true });
+      }
     } else if (roll < 0.38) {
       log.push("tap");
       seen.push({ type: "tap" });

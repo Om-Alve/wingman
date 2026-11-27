@@ -15,6 +15,7 @@ const INPUT: DeciderInput = {
   ],
   latest: "Why should we take a student who has never worked at scale?",
   shown: ["SAY: StudyLoop has 1,200 weekly users."],
+  ask: "Could I apply for an internship next summer?",
 };
 
 const GOOD_ANSWER = {
@@ -40,6 +41,7 @@ const GOOD_ANSWER = {
     },
     needs_line: { type: "noul", noul: 0.91 },
     turned_against: { type: "noul", noul: 0.12 },
+    ask_made: { type: "noul", noul: 0.07 },
   },
   usage: { input_tokens: 412, output_tokens: 3 },
 };
@@ -66,7 +68,7 @@ afterEach(() => {
 });
 
 describe("Microsoft decider", () => {
-  test("posts the state and four questions to systemone with the api-key header", async () => {
+  test("posts the state and five questions to systemone with the api-key header", async () => {
     const { decider, calls } = deciderWith(async () => json(GOOD_ANSWER));
     await decider.decide(INPUT);
 
@@ -136,8 +138,28 @@ describe("Microsoft decider", () => {
               "A friendly or neutral turn, a fair question, a first doubt about the idea, or a polite close",
           },
         },
+        ask_made: {
+          type: "noul",
+          instructions: [
+            'The wearer came to ask the other person for this: "Could I apply for an internship next summer?". Has the wearer already asked for it, in any words, at any point so far?',
+            "What the wearer has said so far, oldest first:",
+            "- Tim, I built StudyLoop.",
+          ].join("\n"),
+        },
       },
     });
+  });
+
+  test("with no ask the goal stands in, and a wearer who has said nothing is shown as such", async () => {
+    const { decider, calls } = deciderWith(async () => json(GOOD_ANSWER));
+    await decider.decide({ ...INPUT, ask: "", turns: [] });
+    expect(JSON.parse(String(calls[0]?.init.body)).questions.ask_made.instructions).toBe(
+      [
+        'The wearer came to ask the other person for this: "an internship". Has the wearer already asked for it, in any words, at any point so far?',
+        "What the wearer has said so far, oldest first:",
+        "(nothing yet)",
+      ].join("\n"),
+    );
   });
 
   test("options go out in the tuned order, since their order moves the answers", async () => {
@@ -162,6 +184,7 @@ describe("Microsoft decider", () => {
       kind: "objection",
       needsLine: 0.91,
       turnedAgainst: 0.12,
+      askMade: 0.07,
     });
   });
 
@@ -174,6 +197,7 @@ describe("Microsoft decider", () => {
       turns: Array.from({ length: 9 }, (_, n) => ({ speaker: "unknown", text: `turn ${n}` })),
       latest: "Hello?",
       shown: ["one", "two", "three", "four"],
+      ask: "",
     });
     expect(JSON.parse(String(calls[0]?.init.body)).state).toEqual({
       wearer: "unknown",

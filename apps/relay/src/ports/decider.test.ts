@@ -8,6 +8,7 @@ const INPUT: DeciderInput = {
   turns: [],
   latest: "",
   shown: [],
+  ask: "Could I intern next summer?",
 };
 
 describe("fake decider", () => {
@@ -37,7 +38,12 @@ describe("fake decider", () => {
     [
       [{ speaker: "me", text: "Could I intern?" }],
       "I'm not sure we take students.",
-      { speaker: "them", kind: "objection" },
+      { speaker: "them", kind: "objection", askMade: 0.9 },
+    ],
+    [
+      [{ speaker: "me", text: "I build iOS apps." }],
+      "Good luck with it.",
+      { speaker: "them", kind: "closing", needsLine: 0.2, askMade: 0.1 },
     ],
   ])("after %j, %j is %j", async (turns, latest, expected) => {
     const decided = await createFakeDecider().decide({ ...INPUT, turns, latest });

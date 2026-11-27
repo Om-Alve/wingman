@@ -15,7 +15,7 @@ function after(events: readonly LensEvent[], waits: Waits = NO_WAITS) {
 const shown = (item: number | "tap"): LensEvent => ({
   type: "shown",
   item,
-  wait: item === "tap" ? { on: "cue", line: true, run: false } : { on: "speech" },
+  wait: item === "tap" ? { on: "cue", line: true, run: false } : { on: "decider" },
 });
 
 describe("what the lens waits on", () => {

@@ -28,6 +28,8 @@ export type CueInput = {
   // Set when the decider found that the other person said the newest line and what kind of
   // line it is. The model then writes the line only.
   kind?: TurnKind;
+  // Set when they are closing and the wearer has not made the ask, so the line makes it.
+  askNow?: true;
 };
 
 // The model's reading of who spoke the newest turn.
@@ -113,6 +115,14 @@ const KIND_LINES: Record<TurnKind, string> = {
   closing: "The other person is wrapping up. Help the wearer secure the next step.",
 };
 
+const ASK_NOW_LINE =
+  "The other person is wrapping up, and the wearer has not made the ask yet. Write one SAY, a single sentence that makes the ask now, in words the wearer has not used.";
+
+function nowLine(input: CueInput): string {
+  if (input.askNow === true) return ASK_NOW_LINE;
+  return input.kind === undefined ? TRIGGER_LINES[input.trigger] : KIND_LINES[input.kind];
+}
+
 export function cueSystem(input: CueInput): string {
   return input.kind === undefined ? CUE_SYSTEM : CUE_WRITE_SYSTEM;
 }
@@ -183,7 +193,7 @@ export function cueUserMessage(input: CueInput): string {
   const transcript = recentTranscript(input.turns);
   return [
     `Goal: ${input.goal === "" ? "(none stated)" : input.goal}`,
-    `Now: ${input.kind === undefined ? TRIGGER_LINES[input.trigger] : KIND_LINES[input.kind]}`,
+    `Now: ${nowLine(input)}`,
     "",
     wearer === null ? "Wearer profile: (none)" : `Wearer: ${wearer.name}`,
     ...(wearer === null

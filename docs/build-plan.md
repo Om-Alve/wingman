@@ -151,8 +151,9 @@ In every run the second brief, for a different person and goal, quoted a lesson 
 | Never run on hardware | Everything. Badge scanning, real tap events, glyph coverage, and the speaker tag need a phone and glasses. |
 | Not built | The Gmail follow-up draft and the calendar hold in the debrief. |
 | D1 | On `main`. With `DECISION_*` set and a live cue model, `Microsoft-Decision-1.1` decides each finished turn before the cue model writes. Never run with real speech or on hardware. |
-| L3b1 | Built, not yet on `main`. A brief carries up to four prepared answers, shown as `IF ASKED` pages between the say page and the watch page. Nothing in the live conversation uses them yet. |
-| D2 | Built, not yet on `main`. A voice id the coach trusts overrules the decider's speaker. The relay sends `no_cue` when a turn or a tap gets nothing, and the lens leaves `ANALYZING...` at once. A line on a turn that has gone against the wearer shows as `RECOVER - SAY THIS`. `sim:loop` passes every check but one: the objection's cue is dropped as a repeat of the wearer's own words in most runs. |
+| L3b1 | On `main`. A brief carries up to four prepared answers, shown as `IF ASKED` pages between the say page and the watch page. Nothing in the live conversation uses them yet. |
+| D2 | On `main`. A voice id the coach trusts overrules the decider's speaker. The relay sends `no_cue` when a turn or a tap gets nothing, and the lens leaves `ANALYZING...` at once. A line on a turn that has gone against the wearer shows as `RECOVER - SAY THIS`. |
+| D3 | On `main`. Every turn the lens shows as waiting, and every tap, ends in exactly one cue, `no_cue`, or line shown as the wearer's, decided in one place and checked over 600 random sequences. A turn that needs no line makes no cue call, even when the speaker is unsure. When the other person closes before the wearer has made the ask, the coach prompts it once. `sim:loop` passes every check but the objection's cue, which the repeat rule still drops in most runs. |
 
 Measured on Nov 27 in unit D1. The decision model reads a finished turn and answers who spoke it, what kind of turn it is, and the probability that the wearer needs a line. `eval:decider` scores it on 96 simulated gym conversations with the gym judge's labels, split by scenario into a tuning half and a holdout half. A fragment is one piece of a turn as the gym's recogniser cut it, with its recognition errors. The coach acts on a decision when its speaker probability is at least 0.9, and writes a line when the need is at least 0.6.
 
@@ -219,6 +220,41 @@ Measured on Nov 27 in unit L3b1. The brief gained up to four prepared answers: a
 | All 15 briefs, median | 7.4 s, 8.6 s | 5.6 s, 7.4 s |
 
 The answers missed the 2 s wait in 3 of 15 briefs, twice for Tim Cook, and those briefs went out with none. The same answers asked for inside the brief's own call made writing 1.3 to 1.4 s slower at the median in two panels that were not interleaved. Reading the 45 answers that shipped against the profile found 2 that put a skill at TurboML that the profile lists only as a skill, 1 that said PyTorch where the profile says Python, and none with an invented number, name, or result. `sim:loop` showed two IF ASKED pages in both briefs, 11.6 s and 9.7 s after the release.
+
+Measured on Nov 27 in unit D3. A turn whose need for a line is below 0.6 makes no cue call, even when the decider is unsure who spoke it. A trusted voice then names the speaker, and otherwise the end of the conversation does. With 30% of earlier turns left undecided in each request's context, the holdout half barely moves:
+
+| Holdout half | Whole turns (492) | Fragments (1,105) |
+| --- | --- | --- |
+| Speaker accuracy, all decided and 30% undecided | 98.2%, 98.0% | 91.9%, 91.6% |
+| Decided at 0.9, all decided and 30% undecided | 95.3%, 93.5% | 80.6%, 76.0% |
+
+The decision request gained a fifth question: the probability that the wearer has already made the ask. It carries the ask and the wearer's own lines in its instructions, so the shared state is unchanged. The judge did not label this, so every turn the judge called a close was labelled by hand: 46 on the tuning half (8 with the ask not made) and 42 on the holdout half (5 not made). The coach prompts the ask when that probability is below 0.3.
+
+| Ask made, below 0.3 means not made | Tuning half | Holdout half |
+| --- | --- | --- |
+| Closes with the ask not made, caught | 7 of 8 | 2 of 5 |
+| Closes with the ask made, flagged anyway | 0 of 38 | 0 of 37 |
+| Agreement | 97.8% | 92.9% |
+| Conversations where the ask was prompted, all on a close the wearer had not asked by | 5 of 48 | 2 of 48 |
+
+The decision model answers the same request the same way every time, and the fifth question still moves the other answers a little. On the holdout half, whole turns: speaker 98.2% before and after, need recall and false alarms 86.9% and 16.7% before, 86.9% and 15.5% after, kind 66.4% before, 66.0% after. Fragments: speaker 91.9% and 92.2%, need 94.3% and 39.3% before, 93.7% and 39.3% after, kind 44.4% and 44.8%.
+
+`eval:attribution` after D3, cue model writing every line:
+
+| Per conversation of 14 turns | Without the decider | With the decider, before D3 | With the decider, after D3 |
+| --- | --- | --- | --- |
+| Turns attributed correctly | 14 | 14 | 13 to 14 |
+| Cues on the wearer's turns, repeats shown | 0, 0 | 0, 0 | 0, 0 |
+| Cue model calls | 10 to 12 | 7 to 8 | 6 |
+| End of a turn to its cue, median | 1.7 to 1.9 s | 1.8 to 1.9 s | 1.7 to 2.3 s |
+
+`sim:loop` with the decider on, three runs in a row on the final code:
+
+| Step | Result |
+| --- | --- |
+| A stretch of `ANALYZING...` ended by the lens's 6 s timeout | None. A final segment that does not end its turn now goes to the lens as words still being heard, not as a finished turn. |
+| Cue model calls per conversation | 5, 5, 5, as before D3. The quiet path without a sure speaker fired once, on the wearer's closing thanks. |
+| The objection gets a cue before the other person speaks again | 1 of 3. |
 
 Measured on Nov 26 after unit P1, which changed how cues are scheduled and how the debrief is laid out.
 

@@ -11,11 +11,10 @@ export type Item = number | "tap";
 // or no request was left to ask about the turn.
 export type NoLine = "quiet" | "unsure" | "empty" | "failed" | "repeat" | "not_them" | "unasked";
 
-// speech: the turn is still being spoken. decider: the decider is deciding it. cue: a cue
-// request answers it, already running or held (run) or still to start; line marks a wait the
-// coach expects a line for. nothing: its handling ended with no line.
+// decider: the turn has ended and is being decided. cue: a cue request answers it, already
+// running or held (run) or still to start; line marks a wait the coach expects a line for.
+// nothing: its handling ended with no line.
 export type Wait =
-  | { on: "speech" }
   | { on: "decider" }
   | { on: "cue"; line: boolean; run: boolean }
   | { on: "nothing"; why: NoLine };

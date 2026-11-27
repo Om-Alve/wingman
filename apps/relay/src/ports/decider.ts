@@ -25,26 +25,32 @@ export type DeciderInput = {
   latest: string;
   // Lines the lens showed the wearer most recently, oldest first.
   shown: string[];
+  // What the wearer came to ask for: the brief's ask, or the goal when it has none.
+  ask: string;
 };
 
 // speakerProbability is the decider's probability for the side it chose, from 0.5 to 1.
 // kind reads the turn as the other person's, whoever said it. needsLine is the probability
-// that the wearer needs a line to say now, and turnedAgainst the probability that the
-// conversation has just turned against the wearer.
+// that the wearer needs a line to say now, turnedAgainst the probability that the conversation
+// has just turned against the wearer, and askMade the probability that the wearer has already
+// made the ask.
 export type TurnDecision = {
   speaker: Side;
   speakerProbability: number;
   kind: TurnKind;
   needsLine: number;
   turnedAgainst: number;
+  askMade: number;
 };
 
 // The live coach acts on a decision whose speaker probability reaches DECIDER_SPEAKER_MIN,
 // writes a line for the other person's turn when needsLine reaches DECIDER_NEED_MIN, and shows
-// that line as a recovery when turnedAgainst reaches DECIDER_RISK_MIN.
+// that line as a recovery when turnedAgainst reaches DECIDER_RISK_MIN. When the other person
+// closes and askMade is below DECIDER_ASK_MADE_MAX, it prompts the wearer to make the ask.
 export const DECIDER_SPEAKER_MIN = 0.9;
 export const DECIDER_NEED_MIN = 0.6;
 export const DECIDER_RISK_MIN = 0.5;
+export const DECIDER_ASK_MADE_MAX = 0.3;
 
 // Null is no decision: a timeout, an error, or an answer that could not be read. warm opens the
 // connection before the first turn needs it, and never fails.
@@ -58,6 +64,7 @@ const OBJECTION = /\b(but|however|not sure|concern|worried|doubt|can't|cannot|wo
 const OPENING = /\b(what do you want|what are you looking for|how can i help|what can i do)\b/i;
 const CLOSING = /\b(good luck|let's reconnect|have to go|thanks for (coming|stopping))\b/i;
 const AGAINST = /\b(not a moat|not convinced|that doesn't answer|you said that already|so what)\b/i;
+const ASKING = /\b(could|would|can|may) (you|i|we)\b/i;
 
 function kindByRules(text: string): TurnKind {
   if (OPENING.test(text)) return "opening";
@@ -83,6 +90,9 @@ export function createFakeDecider(): DeciderPort {
         kind,
         needsLine: kind === "statement" || kind === "closing" ? 0.2 : 0.8,
         turnedAgainst: AGAINST.test(input.latest) ? 0.9 : 0.1,
+        askMade: input.turns.some((turn) => turn.speaker === "me" && ASKING.test(turn.text))
+          ? 0.9
+          : 0.1,
       };
     },
   };

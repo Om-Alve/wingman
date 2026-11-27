@@ -14,8 +14,10 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { parseConfig, RELAY_DIR } from "../src/config.ts";
+import { planTurn } from "../src/live/decider.ts";
 import {
   createFakeDecider,
+  DECIDER_ASK_MADE_MAX,
   DECIDER_NEED_MIN,
   DECIDER_RISK_MIN,
   DECIDER_SPEAKER_MIN,
@@ -43,6 +45,100 @@ const RISK_BANDS = [
   [0.9, 1.01],
 ];
 const RISK_MINS = [0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95];
+const ASK_MAXES = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7];
+// Labelled by hand on Nov 27, reading the wearer's lines before every turn the judge called a
+// close: had the wearer asked for the scenario's goal by then? Keys are the run's last letter,
+// the scenario and policy, and the one-based turn.
+const ASK_MADE = {
+  "a/seed-pitch-1/follows#7": "yes",
+  "a/internship-ask-1/follows#9": "no",
+  "a/job-interview-1/follows#9": "yes",
+  "a/internship-ask-1/ignores#9": "yes",
+  "a/job-interview-1/ignores#9": "yes",
+  "a/seed-pitch-1/ignores#13": "no",
+  "a/sales-first-call-1/follows#8": "yes",
+  "a/sales-first-call-1/ignores#8": "yes",
+  "a/unhappy-renewal-1/ignores#7": "no",
+  "a/raise-request-1/follows#9": "yes",
+  "a/conference-collaborator-1/follows#8": "yes",
+  "a/raise-request-1/ignores#11": "yes",
+  "a/research-position-1/follows#12": "no",
+  "a/research-position-1/ignores#10": "yes",
+  "a/conference-collaborator-1/ignores#10": "yes",
+  "a/founder-recruiting-1/follows#10": "yes",
+  "a/partnership-ask-1/follows#9": "yes",
+  "a/founder-recruiting-1/ignores#10": "yes",
+  "a/hard-feedback-1/follows#11": "yes",
+  "a/partnership-ask-1/ignores#11": "yes",
+  "a/hard-feedback-1/ignores#9": "yes",
+  "a/mentor-ask-1/follows#9": "yes",
+  "a/mentor-ask-1/ignores#9": "yes",
+  "b/job-interview-1/ignores#7": "yes",
+  "b/job-interview-1/follows#9": "yes",
+  "b/seed-pitch-1/follows#9": "yes",
+  "b/internship-ask-1/ignores#11": "no",
+  "b/internship-ask-1/follows#13": "yes",
+  "b/seed-pitch-1/ignores#11": "no",
+  "b/sales-first-call-1/ignores#6": "yes",
+  "b/sales-first-call-1/follows#10": "yes",
+  "b/unhappy-renewal-1/follows#7": "no",
+  "b/unhappy-renewal-1/ignores#7": "yes",
+  "b/research-position-1/follows#8": "no",
+  "b/raise-request-1/ignores#11": "yes",
+  "b/raise-request-1/follows#13": "yes",
+  "b/conference-collaborator-1/ignores#8": "yes",
+  "b/conference-collaborator-1/follows#8": "yes",
+  "b/research-position-1/ignores#10": "yes",
+  "b/founder-recruiting-1/ignores#10": "yes",
+  "b/partnership-ask-1/follows#11": "yes",
+  "b/partnership-ask-1/ignores#9": "yes",
+  "b/hard-feedback-1/follows#11": "yes",
+  "b/hard-feedback-1/ignores#9": "yes",
+  "b/mentor-ask-1/follows#13": "yes",
+  "b/mentor-ask-1/ignores#9": "yes",
+  "a/job-interview-2/follows#7": "no",
+  "a/internship-ask-2/follows#10": "yes",
+  "a/job-interview-2/ignores#11": "no",
+  "a/internship-ask-2/ignores#12": "yes",
+  "a/sales-first-call-2/follows#9": "yes",
+  "a/unhappy-renewal-2/follows#7": "yes",
+  "a/sales-first-call-2/ignores#11": "yes",
+  "a/raise-request-2/ignores#11": "yes",
+  "a/raise-request-2/follows#11": "yes",
+  "a/unhappy-renewal-2/ignores#11": "yes",
+  "a/research-position-2/follows#9": "yes",
+  "a/conference-collaborator-2/follows#9": "yes",
+  "a/conference-collaborator-2/ignores#9": "yes",
+  "a/founder-recruiting-2/ignores#8": "yes",
+  "a/founder-recruiting-2/follows#12": "yes",
+  "a/partnership-ask-2/follows#12": "yes",
+  "a/hard-feedback-2/follows#9": "yes",
+  "a/partnership-ask-2/ignores#10": "yes",
+  "a/hard-feedback-2/ignores#9": "yes",
+  "a/mentor-ask-2/follows#11": "yes",
+  "a/mentor-ask-2/ignores#13": "yes",
+  "b/internship-ask-2/ignores#10": "yes",
+  "b/seed-pitch-2/ignores#10": "yes",
+  "b/job-interview-2/follows#11": "no",
+  "b/internship-ask-2/follows#12": "yes",
+  "b/seed-pitch-2/follows#14": "yes",
+  "b/sales-first-call-2/follows#9": "yes",
+  "b/unhappy-renewal-2/follows#7": "yes",
+  "b/unhappy-renewal-2/ignores#7": "yes",
+  "b/raise-request-2/follows#7": "yes",
+  "b/sales-first-call-2/ignores#11": "yes",
+  "b/raise-request-2/ignores#9": "yes",
+  "b/conference-collaborator-2/follows#7": "yes",
+  "b/conference-collaborator-2/ignores#9": "yes",
+  "b/founder-recruiting-2/ignores#8": "yes",
+  "b/founder-recruiting-2/follows#12": "yes",
+  "b/hard-feedback-2/ignores#7": "yes",
+  "b/partnership-ask-2/ignores#10": "yes",
+  "b/hard-feedback-2/follows#9": "yes",
+  "b/partnership-ask-2/follows#14": "no",
+  "b/mentor-ask-2/follows#11": "no",
+  "b/mentor-ask-2/ignores#9": "yes",
+};
 const JUDGE_KINDS = {
   question_to_wearer: "question",
   objection: "objection",
@@ -301,6 +397,27 @@ const SPEAKER_REPEAT_RULE = {
   instructions: `${SPEAKER_PIECES.instructions} A request to repeat or explain what the other person just said comes from the wearer.`,
 };
 
+// Wordings tried for the ask question, on the tuning half.
+const ASK_CRITERIA = {
+  ...DECISION_WORDING.askMade,
+  criteria: {
+    true: "The wearer asked for it, or plainly told the other person they want it from them",
+    false:
+      "The wearer has only described their background, answered questions, or agreed to next steps without asking for it",
+  },
+};
+const ASK_EXPLICIT = {
+  ...DECISION_WORDING.askMade,
+  instructions:
+    'Did the wearer explicitly request "{ask}", or the same thing in other words, from the other person at any point so far?',
+  criteria: {
+    true: "A direct request, or a clear statement of what the wearer wants from the other person",
+    false:
+      "Only background, answers, interest in the topic, or agreeing to send something afterwards",
+  },
+};
+const ASK_NO_LINES = { ...DECISION_WORDING.askMade, lines: 0 };
+
 const TUNED = {
   ...PROBE,
   speaker: SPEAKER_PIECES,
@@ -333,6 +450,9 @@ const WORDINGS = {
   current: DECISION_WORDING,
   "against-bare": { ...DECISION_WORDING, turnedAgainst: AGAINST_BARE },
   "against-reaction": { ...DECISION_WORDING, turnedAgainst: AGAINST_REACTION },
+  "ask-criteria": { ...DECISION_WORDING, askMade: ASK_CRITERIA },
+  "ask-explicit": { ...DECISION_WORDING, askMade: ASK_EXPLICIT },
+  "ask-no-lines": { ...DECISION_WORDING, askMade: ASK_NO_LINES },
 };
 
 function percentile(values, p) {
@@ -394,7 +514,8 @@ function seeded(text) {
 const UNKNOWN_SHARE = Number(flag("unknown-share", "0"));
 
 // Every unit is decided in order with the decider's own earlier answers as its context, as the
-// live coach would have them. Fragments of one turn share the turn's labels.
+// live coach would have them. Fragments of one turn share the turn's labels. Each unit gets the
+// live coach's plan, with no voice ids, and the ask is prompted at most once a conversation.
 function unitsOf(conversation, mode) {
   return conversation.turns.flatMap((turn, index) =>
     mode === "turns"
@@ -412,6 +533,7 @@ async function runConversation(decider, scenario, conversation, mode) {
   const rows = [];
   const context = [];
   const roll = seeded(conversation.id);
+  let prompted = false;
   for (const unit of unitsOf(conversation, mode)) {
     const shown = conversation.shown
       .filter((line) => line.afterTurn < unit.turnIndex)
@@ -423,9 +545,12 @@ async function runConversation(decider, scenario, conversation, mode) {
       turns: [...context],
       latest: unit.text,
       shown: shown.slice(-3),
+      ask: scenario.goal,
     };
     const { decision, ms } = await decideWithRetry(decider, input);
-    rows.push({ conversation: conversation.id, ...unit, decision, ms });
+    const plan = planTurn(null, null, decision, !prompted);
+    prompted ||= plan.type === "ask";
+    rows.push({ conversation: conversation.id, ...unit, decision, ms, plan });
     const undecided = roll() < UNKNOWN_SHARE;
     context.push({
       speaker: undecided ? "unknown" : (decision?.speaker ?? "unknown"),
@@ -486,17 +611,9 @@ function speakerTable(rows) {
   }
 }
 
-// What the live coach does with a turn: a line, a quiet turn, the wearer's turn, quiet without
-// knowing who spoke, or the combined cue call when the decider is not sure and a line is needed.
-// The eval has no voice ids, so a trusted voice never overrules the decider here.
+// What the live coach does with a unit, with a line that recovers counted apart.
 function action(row) {
-  if (row.decision === null) return "fallback";
-  if (!confident(row, DECIDER_SPEAKER_MIN)) {
-    return row.decision.needsLine < DECIDER_NEED_MIN ? "quiet_unsure" : "fallback";
-  }
-  if (row.decision.speaker === "me") return "wearer";
-  if (row.decision.needsLine < DECIDER_NEED_MIN) return "quiet";
-  return row.decision.turnedAgainst >= DECIDER_RISK_MIN ? "recover" : "line";
+  return row.plan.type === "line" && row.plan.risk ? "recover" : row.plan.type;
 }
 
 function needTable(rows, mode) {
@@ -533,13 +650,13 @@ function needTable(rows, mode) {
   };
   const actions = rows.map(action);
   const tally = Object.fromEntries(
-    ["wearer", "line", "recover", "quiet", "quiet_unsure", "fallback"].map((name) => [
+    ["wearer", "line", "recover", "ask", "quiet", "quiet_unsure", "fallback"].map((name) => [
       name,
       actions.filter((a) => a === name).length,
     ]),
   );
   console.log(
-    `  live path at speaker ${DECIDER_SPEAKER_MIN}, need ${DECIDER_NEED_MIN}, and recover ${DECIDER_RISK_MIN}: ${mode} wearer ${tally.wearer}, line ${tally.line}, recover ${tally.recover}, quiet ${tally.quiet}, quiet unsure who ${tally.quiet_unsure}, fallback ${tally.fallback}`,
+    `  live path at speaker ${DECIDER_SPEAKER_MIN}, need ${DECIDER_NEED_MIN}, and recover ${DECIDER_RISK_MIN}: ${mode} wearer ${tally.wearer}, line ${tally.line}, recover ${tally.recover}, ask now ${tally.ask}, quiet ${tally.quiet}, quiet unsure who ${tally.quiet_unsure}, fallback ${tally.fallback}`,
   );
   console.log(
     `  lines on needed turns ${live.neededLine}/${needed.length}, on unneeded turns ${live.unneededLine}/${unneeded.length}, on the wearer's turns ${live.wearerLine}/${live.wearerTurns}`,
@@ -603,11 +720,56 @@ function riskTable(rows) {
   }
 }
 
+const askKey = (row) => {
+  const [run, ...rest] = row.conversation.split("/");
+  return `${run.slice(-1)}/${rest.join("/")}#${row.turnIndex + 1}`;
+};
+
+// Has the wearer made the ask, against the hand labels on the judge's closing turns, read from
+// the last unit of each such turn; then where the live coach prompts the ask.
+function askTable(rows) {
+  const labelled = rows.filter(
+    (row) => row.decision !== null && ASK_MADE[askKey(row)] !== undefined && row.last !== false,
+  );
+  const notMade = labelled.filter((row) => ASK_MADE[askKey(row)] === "no");
+  const made = labelled.filter((row) => ASK_MADE[askKey(row)] === "yes");
+  console.log(
+    `  ask made, ${labelled.length} hand-labelled closes (${notMade.length} not made): maximum, not made caught, made flagged, agreement`,
+  );
+  for (const max of ASK_MAXES) {
+    const caught = notMade.filter((row) => row.decision.askMade < max).length;
+    const flagged = made.filter((row) => row.decision.askMade < max).length;
+    const agree = caught + made.length - flagged;
+    console.log(
+      `  ${max.toFixed(2)}${max === DECIDER_ASK_MADE_MAX ? "*" : " "}  ${`${caught}/${notMade.length}`.padStart(7)}   ${`${flagged}/${made.length}`.padStart(7)}   ${pct(agree, labelled.length).padStart(6)}`,
+    );
+  }
+  const scores = (group) =>
+    group
+      .map((row) => row.decision.askMade.toFixed(2))
+      .sort()
+      .join(" ");
+  console.log(`  scores, not made: ${scores(notMade)}`);
+  console.log(`  scores, made: ${scores(made)}`);
+  const prompts = rows.filter((row) => row.plan.type === "ask");
+  const where = (row) => {
+    const label = ASK_MADE[askKey(row)];
+    if (label !== undefined) return `close the wearer had ${label === "no" ? "not " : ""}asked by`;
+    return row.speaker === "me" ? "the wearer's own turn" : `their ${row.kind ?? "unjudged"} turn`;
+  };
+  const counts = new Map();
+  for (const row of prompts) counts.set(where(row), (counts.get(where(row)) ?? 0) + 1);
+  console.log(
+    `  the ask prompted in ${new Set(prompts.map((row) => row.conversation)).size} of ${new Set(rows.map((row) => row.conversation)).size} conversations: ${[...counts].map(([name, n]) => `${name} ${n}`).join(", ") || "none"}`,
+  );
+}
+
 function report(rows, mode) {
   console.log(`\n== ${mode === "turns" ? "whole turns" : "fragments"}: ${rows.length} units`);
   speakerTable(rows);
   needTable(rows, mode);
   riskTable(rows);
+  askTable(rows);
   const ms = rows.flatMap((row) => (row.ms === null ? [] : [row.ms]));
   console.log(
     `  latency ms: median ${percentile(ms, 0.5)}, 90th ${percentile(ms, 0.9)}, 99th ${percentile(ms, 0.99)}, worst ${percentile(ms, 1)}`,

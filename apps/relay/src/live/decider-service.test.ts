@@ -63,7 +63,7 @@ beforeEach(async () => {
       },
     },
     profile: { wearerProfile: async () => WEARER },
-    briefs: { get: () => TIM_BRIEF },
+    briefs: { get: (_uid, briefId) => (briefId === TIM_BRIEF.id ? TIM_BRIEF : null) },
     contacts: { listAll: () => [] },
     wearerName: () => "Om Alve",
     newId: () => `id-${++nextId}`,
@@ -88,6 +88,7 @@ const decided = (overrides: Partial<TurnDecision>): TurnDecision => ({
   kind: "question",
   needsLine: 0.9,
   turnedAgainst: 0.1,
+  askMade: 0.9,
   ...overrides,
 });
 
@@ -117,6 +118,7 @@ describe("live coach with a decider", () => {
         turns: [],
         latest: "Hi Tim, I came over about internships.",
         shown: [TIM_BRIEF.opener, TIM_BRIEF.ask],
+        ask: TIM_BRIEF.ask,
       },
     ]);
   });
@@ -215,9 +217,9 @@ describe("live coach with a decider", () => {
     expect(heard().at(-1)).toEqual(["me", REPLY]);
     expect(cues()).toEqual([]);
     expect(logged.mock.calls.flat().filter((line) => String(line).includes("decider"))).toEqual([
-      "[relay] live decider me 0.99, question, need 0.90, against 0.10, voice unsure: wearer in 0 ms",
-      "[relay] live decider me 0.96, question, need 0.90, against 0.10, voice unsure: wearer in 0 ms",
-      "[relay] live decider them 0.98, statement, need 0.70, against 0.10, voice me: fallback in 0 ms",
+      "[relay] live decider me 0.99, question, need 0.90, against 0.10, asked 0.90, voice unsure: wearer in 0 ms",
+      "[relay] live decider me 0.96, question, need 0.90, against 0.10, asked 0.90, voice unsure: wearer in 0 ms",
+      "[relay] live decider them 0.98, statement, need 0.70, against 0.10, asked 0.90, voice me: fallback in 0 ms",
     ]);
   });
 
@@ -246,10 +248,10 @@ describe("live coach with a decider", () => {
     live.stop("u1");
     const lines = logged.mock.calls.flat().map(String);
     expect(lines.find((line) => line.includes("live decider"))).toBe(
-      "[relay] live decider them 0.97, objection, need 0.90, against 0.93, voice unsure: line in 0 ms",
+      "[relay] live decider them 0.97, objection, need 0.90, against 0.93, asked 0.90, voice unsure: line in 0 ms",
     );
     expect(lines.find((line) => line.includes("conversation ended"))).toContain(
-      "decider: wearer 0, line 1 (recover 1), quiet 0, quiet unsure who 0, fallback 0",
+      "decider: wearer 0, line 1 (recover 1), ask now 0, quiet 0, quiet unsure who 0, fallback 0",
     );
     expect(lines.join(" ")).not.toContain("moat");
   });
@@ -302,7 +304,7 @@ describe("live coach with a decider", () => {
     expect(
       logged.mock.calls.flat().find((line) => String(line).includes("conversation ended")),
     ).toBe(
-      "[relay] live conversation ended (stopped) after 0 s: 4 turns (me 2, them 2, unknown 0; decided by role 0, echo 0, model 0, voice 0), cues sent 0, none from the model 1, no_cue sent 1, dropped as repeats of a cue 0, of the wearer's words 0, as stale 0, as not theirs 0, retried 0; audio roles self 0, other 0, unknown 0; decider: wearer 1, line 0 (recover 0), quiet 0, quiet unsure who 0, fallback 1 (no decision 0); turns decided by the decider 2, by order at the end 2",
+      "[relay] live conversation ended (stopped) after 0 s: 4 turns (me 2, them 2, unknown 0; decided by role 0, echo 0, model 0, voice 0), cues sent 0, none from the model 1, no_cue sent 1, dropped as repeats of a cue 0, of the wearer's words 0, as stale 0, as not theirs 0, retried 0; audio roles self 0, other 0, unknown 0; decider: wearer 1, line 0 (recover 0), ask now 0, quiet 0, quiet unsure who 0, fallback 1 (no decision 0); turns decided by the decider 2, by order at the end 2",
     );
   });
 
@@ -326,8 +328,8 @@ describe("live coach with a decider", () => {
 
     const text = JSON.stringify(logged);
     expect(logged.flat().filter((line) => String(line).includes("live decider"))).toEqual([
-      "[relay] live decider me 0.97, question, need 0.90, against 0.10, voice unsure: wearer in 0 ms",
-      "[relay] live decider them 0.97, objection, need 0.91, against 0.10, voice unsure: line in 345 ms",
+      "[relay] live decider me 0.97, question, need 0.90, against 0.10, asked 0.90, voice unsure: wearer in 0 ms",
+      "[relay] live decider them 0.97, objection, need 0.91, against 0.10, asked 0.90, voice unsure: line in 345 ms",
       "[relay] live decider no decision, voice unsure: fallback in 0 ms",
     ]);
     for (const words of [...SPOKEN, "Mention pangolin cartography"]) {
@@ -379,10 +381,10 @@ describe("no line needed and the speaker not settled", () => {
     expect(live.takeEnded("u1", "id-1")?.turns.map(({ speaker }) => speaker)).toEqual(["me"]);
     const lines = logged.mock.calls.flat().map(String);
     expect(lines.find((line) => line.includes("live decider"))).toBe(
-      "[relay] live decider me 0.56, closing, need 0.02, against 0.10, voice unsure: quiet_unsure in 0 ms",
+      "[relay] live decider me 0.56, closing, need 0.02, against 0.10, asked 0.90, voice unsure: quiet_unsure in 0 ms",
     );
     expect(lines.find((line) => line.includes("conversation ended"))).toContain(
-      "decider: wearer 0, line 0 (recover 0), quiet 0, quiet unsure who 1, fallback 0",
+      "decider: wearer 0, line 0 (recover 0), ask now 0, quiet 0, quiet unsure who 1, fallback 0",
     );
   });
 
@@ -394,6 +396,72 @@ describe("no line needed and the speaker not settled", () => {
     await decisions[0]?.answer(decided({ speakerProbability: 0.7, needsLine: need }));
     await vi.advanceTimersByTimeAsync(10_000);
     expect(cueCalls).toHaveLength(calls);
+  });
+});
+
+describe("prompting the ask when they close before the wearer has asked", () => {
+  const CLOSE = "Great to meet you, I have to run.";
+  const closing = (overrides: Partial<TurnDecision>) =>
+    decided({ kind: "closing", needsLine: 0.1, askMade: 0.1, ...overrides });
+
+  test("the first such close asks the cue model for the ask, and the line is sent as SAY", async () => {
+    say(1, CLOSE);
+    await decisions[0]?.answer(closing({}));
+    expect(
+      cueCalls.map(({ input }) => [input.trigger, input.kind, input.askNow, input.turns.at(-1)]),
+    ).toEqual([["them_spoke", "closing", true, { speaker: "them", text: CLOSE, voice: 1 }]]);
+    await cueCalls[0]?.answer({
+      draft: { kind: "ask", text: "Could I apply for your internship next summer?" },
+    });
+    expect(sent.filter((message) => message.type === "cue")).toEqual([
+      {
+        type: "cue",
+        cue: { id: "id-2", kind: "say", text: "Could I apply for your internship next summer?" },
+      },
+    ]);
+  });
+
+  test("it fires once a conversation: a second close stays quiet", async () => {
+    say(1, CLOSE);
+    await decisions[0]?.answer(closing({}));
+    await cueCalls[0]?.answer({ draft: null });
+    say(1, "Really, I have to go now.");
+    await decisions[1]?.answer(closing({}));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(cueCalls).toHaveLength(1);
+    expect(told()).toEqual(["them", "no_cue", "them", "no_cue"]);
+  });
+
+  test("a close after the ask was made stays quiet", async () => {
+    say(1, CLOSE);
+    await decisions[0]?.answer(closing({ askMade: 0.3 }));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(cueCalls).toEqual([]);
+    expect(told()).toEqual(["them", "no_cue"]);
+  });
+
+  test("a conversation with no goal never prompts it", async () => {
+    live.stop("u1");
+    live.start("u1", null, { send: (message) => sent.push(message) });
+    await vi.advanceTimersByTimeAsync(0);
+    say(1, CLOSE);
+    await decisions[0]?.answer(closing({}));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(cueCalls).toEqual([]);
+  });
+
+  test("the plan is logged and counted with no turn text", async () => {
+    const logged = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    say(1, CLOSE);
+    await decisions[0]?.answer(closing({}));
+    live.stop("u1");
+    const lines = logged.mock.calls.flat().map(String);
+    expect(lines.find((line) => line.includes("live decider"))).toBe(
+      "[relay] live decider them 0.97, closing, need 0.10, against 0.10, asked 0.10, voice unsure: ask in 0 ms",
+    );
+    expect(lines.find((line) => line.includes("conversation ended"))).toContain(
+      "decider: wearer 0, line 0 (recover 0), ask now 1, quiet 0,",
+    );
   });
 });
 
@@ -465,6 +533,18 @@ describe("no_cue with a decider", () => {
     await cueCalls[0]?.answer({ draft: null, who: "me" });
     await vi.advanceTimersByTimeAsync(10_000);
     expect(told()).toEqual(["me"]);
+  });
+
+  test("a turn still being spoken is not shown as waiting, and one another voice cuts off still ends", async () => {
+    segment({ speaker: 1, text: "Speed is not a moat.", final: true, turnEnd: false });
+    expect(sent.filter((message) => message.type === "heard")).toEqual([
+      { type: "heard", speaker: "unknown", text: "Speed is not a moat.", final: false },
+    ]);
+    say(0, "Right.");
+    await decisions[0]?.answer(decided({ kind: "statement", needsLine: 0.2 }));
+    expect(told()).toEqual(["them"]);
+    await decisions[1]?.answer(decided({ speaker: "me", speakerProbability: 0.95 }));
+    expect(told()).toEqual(["them", "me", "no_cue"]);
   });
 
   // The walk on Nov 27: the wearer's reply ends while the objection's line is written, and the

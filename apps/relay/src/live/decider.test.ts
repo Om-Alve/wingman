@@ -9,6 +9,7 @@ const decision = (overrides: Partial<TurnDecision>): TurnDecision => ({
   kind: "question",
   needsLine: 0.95,
   turnedAgainst: 0.1,
+  askMade: 0.9,
   ...overrides,
 });
 
@@ -60,7 +61,7 @@ describe("planTurn", () => {
       { type: "quiet" },
     ],
   ])("%s", (_label, known, decided, plan) => {
-    expect(planTurn(known, null, decided)).toEqual(plan);
+    expect(planTurn(known, null, decided, true)).toEqual(plan);
   });
 
   test.each<[string, "me" | "them" | null, "me" | "them" | null, TurnDecision | null, TurnPlan]>([
@@ -129,7 +130,7 @@ describe("planTurn", () => {
     ],
     ["a wearer's voice with no decision falls back", null, "me", null, { type: "fallback" }],
   ])("%s", (_label, known, voice, decided, plan) => {
-    expect(planTurn(known, voice, decided)).toEqual(plan);
+    expect(planTurn(known, voice, decided, true)).toEqual(plan);
   });
 });
 
@@ -166,7 +167,67 @@ describe("planTurn when no line is needed and the speaker is not settled", () =>
       { type: "wearer" },
     ],
   ])("%s", (_label, voice, decided, plan) => {
-    expect(planTurn(null, voice, decided)).toEqual(plan);
+    expect(planTurn(null, voice, decided, true)).toEqual(plan);
+  });
+});
+
+describe("planTurn when they close before the wearer has asked", () => {
+  const closing = (overrides: Partial<TurnDecision>) =>
+    decision({ kind: "closing", needsLine: 0.1, askMade: 0.1, ...overrides });
+
+  test.each<[string, "me" | "them" | null, TurnDecision, boolean, TurnPlan]>([
+    ["a quiet close with the ask not made prompts it", null, closing({}), true, { type: "ask" }],
+    [
+      "just below the ask-made maximum prompts it",
+      null,
+      closing({ askMade: 0.2999 }),
+      true,
+      { type: "ask" },
+    ],
+    [
+      "at exactly the ask-made maximum stays quiet",
+      null,
+      closing({ askMade: 0.3 }),
+      true,
+      { type: "quiet" },
+    ],
+    [
+      "a conversation that already prompted the ask, or has no goal, stays quiet",
+      null,
+      closing({}),
+      false,
+      { type: "quiet" },
+    ],
+    [
+      "a quiet turn that is not a close stays quiet",
+      null,
+      closing({ kind: "statement" }),
+      true,
+      { type: "quiet" },
+    ],
+    [
+      "a close that needs a line gets the line for its kind",
+      null,
+      closing({ needsLine: 0.8 }),
+      true,
+      { type: "line", kind: "closing", risk: false },
+    ],
+    [
+      "a close tagged as theirs prompts it too",
+      "them",
+      closing({ speaker: "me", speakerProbability: 0.6 }),
+      true,
+      { type: "ask" },
+    ],
+    [
+      "a close with the speaker unsure stays quiet, unsure who",
+      null,
+      closing({ speakerProbability: 0.7 }),
+      true,
+      { type: "quiet_unsure" },
+    ],
+  ])("%s", (_label, known, decided, askable, plan) => {
+    expect(planTurn(known, null, decided, askable)).toEqual(plan);
   });
 });
 
@@ -188,7 +249,7 @@ describe("planTurn and the recover flag", () => {
       { type: "quiet" },
     ],
   ])("%s", (_label, decided, plan) => {
-    expect(planTurn(null, null, decided)).toEqual(plan);
+    expect(planTurn(null, null, decided, true)).toEqual(plan);
   });
 });
 
@@ -222,7 +283,7 @@ describe("sidesByOrder", () => {
 });
 
 describe("deciderInput", () => {
-  test("carries the wearer, the goal, the person, earlier turns, the turn, and shown lines", () => {
+  test("carries the wearer, the goal, the person, earlier turns, the turn, shown lines, and the ask", () => {
     const wearer = { name: "Om Alve", summary: "Builds StudyLoop." };
     const turns = [
       { speaker: "me" as const, text: "Hi Tim.", atMs: 0 },
@@ -238,7 +299,11 @@ describe("deciderInput", () => {
       turns: [{ speaker: "me", text: "Hi Tim." }],
       latest: "Hello. What do you build?",
       shown: ["SAY: Lead with StudyLoop."],
+      ask: "Could I apply for a software engineering internship next summer?",
     });
+    expect(deciderInput({ wearer, brief: { ...TIM_BRIEF, ask: "" }, turns }, 1, []).ask).toBe(
+      "an internship",
+    );
     expect(deciderInput({ wearer: null, brief: null, turns }, 0, [])).toEqual({
       wearer: null,
       goal: "",
@@ -246,6 +311,7 @@ describe("deciderInput", () => {
       turns: [],
       latest: "Hi Tim.",
       shown: [],
+      ask: "",
     });
   });
 });

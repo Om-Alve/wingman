@@ -397,6 +397,21 @@ describe("cue prompt", () => {
     ]);
   });
 
+  test("a close before the ask tells the model to write the one sentence that makes it", () => {
+    const input: CueInput = {
+      ...INPUT,
+      turns: [said("them", 1, "Great to meet you, I have to run.")],
+      trigger: "them_spoke",
+      kind: "closing",
+      askNow: true,
+    };
+    expect(cueSystem(input)).toBe(CUE_WRITE_SYSTEM);
+    expect(cueUserMessage(input).split("\n").slice(0, 2)).toEqual([
+      "Goal: an internship",
+      "Now: The other person is wrapping up, and the wearer has not made the ask yet. Write one SAY, a single sentence that makes the ask now, in words the wearer has not used.",
+    ]);
+  });
+
   test("the profile is cut to 1,500 characters", () => {
     const message = cueUserMessage({
       ...INPUT,

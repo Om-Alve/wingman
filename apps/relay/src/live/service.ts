@@ -140,8 +140,9 @@ type Entry = {
   // Turns a request answered: a tap's, or one after a turn ended that finished before they said
   // more.
   handled: Set<number>;
-  // The turn the newest cue request is about.
+  // The turn the newest cue request is about, and the closing turn that prompts the ask, once.
   target: number | null;
+  nudge: number | null;
   // What the lens is waiting on.
   waits: Waits;
   tally: Tally;
@@ -168,14 +169,14 @@ const EMPTY_TALLY: Tally = {
   noCue: 0,
   dropped: { cue: 0, said: 0, stale: 0, not_them: 0 },
   retried: 0,
-  planned: { wearer: 0, line: 0, quiet: 0, quiet_unsure: 0, fallback: 0 },
+  planned: { wearer: 0, line: 0, ask: 0, quiet: 0, quiet_unsure: 0, fallback: 0 },
   recover: 0,
   undecided: 0,
 };
 
 function describeDecider({ decidedBy, planned, recover, undecided }: Tally): string {
   return [
-    `; decider: wearer ${planned.wearer}, line ${planned.line} (recover ${recover}), quiet ${planned.quiet}, quiet unsure who ${planned.quiet_unsure}, fallback ${planned.fallback}`,
+    `; decider: wearer ${planned.wearer}, line ${planned.line} (recover ${recover}), ask now ${planned.ask}, quiet ${planned.quiet}, quiet unsure who ${planned.quiet_unsure}, fallback ${planned.fallback}`,
     `(no decision ${undecided}); turns decided by the decider ${decidedBy.decider}, by order at the end ${decidedBy.order}`,
   ].join(" ");
 }
@@ -208,7 +209,7 @@ function describeDecision(
   const read =
     decision === null
       ? "no decision"
-      : `${decision.speaker} ${decision.speakerProbability.toFixed(2)}, ${decision.kind}, need ${decision.needsLine.toFixed(2)}, against ${decision.turnedAgainst.toFixed(2)}`;
+      : `${decision.speaker} ${decision.speakerProbability.toFixed(2)}, ${decision.kind}, need ${decision.needsLine.toFixed(2)}, against ${decision.turnedAgainst.toFixed(2)}, asked ${decision.askMade.toFixed(2)}`;
   return `[relay] live decider ${read}, voice ${voice ?? "unsure"}: ${plan.type} in ${ms} ms`;
 }
 
@@ -279,12 +280,14 @@ export function createLiveService(deps: LiveDeps): LiveService {
     }
     conversation.lastActivityMs = atMs;
     const voice = segment.speaker;
+    // The lens shows a final line as a finished turn waiting for its cue, so a final segment
+    // that does not end its turn goes as words still being heard.
     if (text !== "") {
       entry.sink?.send({
         type: "heard",
         speaker: "unknown",
         text: turnSoFar(conversation.turns, entry.facts, conversation.turnOpen, voice, text),
-        final: segment.final,
+        final: segment.final && segment.turnEnd,
       });
     }
     if (!segment.final) return;
@@ -298,9 +301,6 @@ export function createLiveService(deps: LiveDeps): LiveService {
     conversation.turns = next.turns;
     conversation.turnOpen = next.turnOpen;
     entry.facts = next.facts;
-    if (text !== "") {
-      note(entry, { type: "shown", item: next.turns.length - 1, wait: { on: "speech" } });
-    }
     for (const index of next.ended) turnEnded(entry, index);
     reply(entry);
   }
@@ -344,6 +344,9 @@ export function createLiveService(deps: LiveDeps): LiveService {
     const turn = entry.conversation.turns[index];
     const facts = entry.facts[index];
     if (turn === undefined || facts === undefined) return;
+    // A turn another voice cut off was never shown final, but its decided line can still leave
+    // the lens waiting on it.
+    note(entry, { type: "shown", item: index, wait: { on: "decider" } });
     const decision = decideBeforeModel(
       { text: turn.text, role: majorityRole(facts.roles), voice: facts.voice },
       shownLines(entry),
@@ -398,7 +401,13 @@ export function createLiveService(deps: LiveDeps): LiveService {
       entry.tally.undecided += 1;
     }
     const voice = trustedSide(entry.voices, entry.facts[index]?.voice ?? null);
-    const plan = planTurn(turn.speaker === "unknown" ? null : turn.speaker, voice, decision);
+    const askable = entry.nudge === null && (entry.conversation.brief?.goal ?? "") !== "";
+    const plan = planTurn(
+      turn.speaker === "unknown" ? null : turn.speaker,
+      voice,
+      decision,
+      askable,
+    );
     entry.tally.planned[plan.type] += 1;
     console.log(describeDecision(decision, voice, plan, ms));
     switch (plan.type) {
@@ -418,7 +427,9 @@ export function createLiveService(deps: LiveDeps): LiveService {
         waitOn(entry, index, { on: "nothing", why: "unsure" });
         return;
       case "line":
-        if (plan.risk) {
+      case "ask":
+        if (plan.type === "ask") entry.nudge = index;
+        if (plan.type === "line" && plan.risk) {
           entry.recover.add(index);
           entry.tally.recover += 1;
         }
@@ -518,7 +529,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
             type: "run_ended",
             why: ended,
             stale: effect.stale,
-            target: entry.target,
+            target: entry.target === debouncedTarget(entry) ? null : entry.target,
           });
           break;
       }
@@ -581,6 +592,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
           target === null ? null : trustedSide(entry.voices, entry.facts[target]?.voice ?? null),
         trigger,
         ...(kind === undefined ? {} : { kind }),
+        ...(target !== null && target === entry.nudge ? { askNow: true } : {}),
       })
       .catch((cause: unknown): CueAnswer | null => {
         console.warn(
@@ -614,6 +626,12 @@ export function createLiveService(deps: LiveDeps): LiveService {
       });
   }
 
+  // The turn a request about to start will be about, so a run that ends about that same turn
+  // has not answered it yet.
+  function debouncedTarget(entry: Entry): number | null {
+    return entry.debounceTimer === null ? null : targetOf(entry, "them_spoke");
+  }
+
   function targetOf(entry: Entry, trigger: CueTrigger): number | null {
     const ended = endedTurns(entry.conversation);
     if (decider !== undefined) return lineTarget(entry, ended, trigger);
@@ -639,7 +657,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
     if (!isActive(entry) || entry.cue.kind !== "idle") return;
     const newest = endedTurns(entry.conversation) - 1;
     if (newest < 0 || entry.asked.has(newest) || entry.deciding.has(newest)) return;
-    if (entry.quiet.has(newest)) return;
+    if (entry.quiet.has(newest) || entry.handled.has(newest)) return;
     if (entry.conversation.turns[newest]?.speaker !== "unknown") return;
     themSpoke(entry);
   }
@@ -657,6 +675,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
     }
     const theirs = target !== null && entry.conversation.turns[target]?.speaker === "them";
     const recover = target !== null && entry.recover.has(target);
+    if (target !== null && target === entry.nudge) return { ...draft, kind: "say" };
     if (trigger === "requested" || theirs) return recover ? { ...draft, risk: true } : draft;
     drop(entry, { reason: "not_them", draft });
     return null;
@@ -785,6 +804,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
       quiet: new Set(),
       handled: new Set(),
       target: null,
+      nudge: null,
       waits: NO_WAITS,
       tally: structuredClone(EMPTY_TALLY),
     };
