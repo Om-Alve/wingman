@@ -6,6 +6,9 @@ import type { TelegramChatStore } from "../stores/telegram-chats";
 import { type CalendarPort, createFakeCalendar, type FakeCalendar } from "./calendar";
 import { type CrmPort, createFakeCrm, type FakeCrm } from "./crm";
 import { createNotionCrm } from "./crm-notion";
+import type { DeciderPort } from "./decider";
+import { createMicrosoftDecider } from "./decider-microsoft";
+import { createKeptAliveFetch } from "./fetch";
 import { createRuleBasedLlm, type LlmPort } from "./llm";
 import { createClaudeLlm } from "./llm-claude";
 import { createOpenAiCompatBrief, createOpenAiCompatCue } from "./llm-openai";
@@ -67,6 +70,8 @@ export type Adapters = {
   cueModel: string;
   briefModel: string;
   notionCleanup: NotionCleanup | null;
+  // Without a decision model the cue model decides who spoke, as before the decider existed.
+  decider: DeciderPort | null;
 };
 
 export type AdapterConfig = Pick<
@@ -81,7 +86,9 @@ export type AdapterConfig = Pick<
   | "publicUrl"
   | "demoMeeting"
   | "briefWriter"
->;
+> &
+  // Absent, as in a test that builds services by hand, is the same as no decision model.
+  Partial<Pick<Config, "decision">>;
 
 export type AdapterStores = { telegramChats: TelegramChatStore };
 
@@ -195,6 +202,14 @@ function selectCue(config: AdapterConfig, llm: LlmPort): PortAdapter<LlmPort> & 
   }
   if (config.anthropic !== null) return { mode: "live", model: config.anthropic.model, port: llm };
   return { mode: "fake", model: "rules", port: llm };
+}
+
+// The decider saves cue model calls. With the rules writing cues there is none to save, and
+// offline runs, which blank the model keys, stay offline whatever the developer .env holds.
+function selectDecider(config: AdapterConfig, cue: AdapterMode): DeciderPort | null {
+  if (config.decision === undefined || config.decision === null || cue === "fake") return null;
+  const { baseUrl, apiKey, model } = config.decision;
+  return createMicrosoftDecider({ baseUrl, apiKey, model, fetchImpl: createKeptAliveFetch() });
 }
 
 function selectResearch(
@@ -336,5 +351,6 @@ export function createAdapters(
     cueModel: cue.model,
     briefModel: llm.briefModel,
     notionCleanup: crm.mode === "live" ? crm.cleanup : null,
+    decider: selectDecider(config, cue.mode),
   };
 }

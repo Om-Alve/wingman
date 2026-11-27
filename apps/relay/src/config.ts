@@ -41,6 +41,8 @@ export type LiveConfig = {
   cueMinGapMs: number;
 };
 
+export type DecisionConfig = { baseUrl: string; apiKey: string; model: string };
+
 export type OpenAiCompatConfig = {
   baseUrl: string;
   apiKey: string;
@@ -61,6 +63,7 @@ export type Config = {
   deepgram: DeepgramConfig | null;
   anthropic: AnthropicConfig | null;
   openAiCompat: OpenAiCompatConfig | null;
+  decision: DecisionConfig | null;
   exa: ExaConfig | null;
   notion: NotionConfig | null;
   x: XConfig | null;
@@ -205,6 +208,17 @@ const EnvSchema = z
       .string()
       .regex(/^[a-z]*$/, { error: "must be a reasoning effort such as none or low, or empty" })
       .default("none"),
+    DECISION_BASE_URL: z
+      .url({ protocol: /^https$/, error: "must be an absolute https URL" })
+      .optional(),
+    DECISION_API_KEY: z
+      .string()
+      .regex(/^\S+$/, { error: "must not contain whitespace" })
+      .optional(),
+    DECISION_MODEL: z
+      .string()
+      .regex(/^[A-Za-z0-9._-]+$/, { error: "must be a deployment name such as Decision-1.1" })
+      .optional(),
     EXA_API_KEY: z.string().regex(/^\S+$/, { error: "must not contain whitespace" }).optional(),
     NOTION_TOKEN: z.string().regex(/^\S+$/, { error: "must not contain whitespace" }).optional(),
     NOTION_PROFILE_PAGE_ID: NotionIdSchema.optional(),
@@ -313,6 +327,22 @@ const EnvSchema = z
         message: "is required when OPENAI_COMPAT_API_KEY is set",
       });
     }
+    const decision = {
+      DECISION_BASE_URL: env.DECISION_BASE_URL,
+      DECISION_API_KEY: env.DECISION_API_KEY,
+      DECISION_MODEL: env.DECISION_MODEL,
+    };
+    const decisionSet = Object.entries(decision).filter(([, value]) => value !== undefined);
+    if (decisionSet.length > 0) {
+      for (const [name, value] of Object.entries(decision)) {
+        if (value !== undefined) continue;
+        ctx.addIssue({
+          code: "custom",
+          path: [name],
+          message: `is required when ${decisionSet.map(([set]) => set).join(" and ")} ${decisionSet.length === 1 ? "is" : "are"} set`,
+        });
+      }
+    }
     const notionToken = env.NOTION_TOKEN !== undefined;
     const profilePage = env.NOTION_PROFILE_PAGE_ID !== undefined;
     if (notionToken && !profilePage) {
@@ -367,6 +397,9 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     LLM_CUE_MODEL: unlessBlank(env.LLM_CUE_MODEL),
     // An empty effort is meaningful: it leaves the parameter out of the request.
     LLM_CUE_REASONING_EFFORT: env.LLM_CUE_REASONING_EFFORT,
+    DECISION_BASE_URL: unlessBlank(env.DECISION_BASE_URL),
+    DECISION_API_KEY: unlessBlank(env.DECISION_API_KEY),
+    DECISION_MODEL: unlessBlank(env.DECISION_MODEL),
     EXA_API_KEY: unlessBlank(env.EXA_API_KEY),
     NOTION_TOKEN: unlessBlank(env.NOTION_TOKEN),
     ...Object.fromEntries(NOTION_IDS.map((name) => [name, unlessBlank(env[name])])),
@@ -405,6 +438,9 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     ANTHROPIC_BASE_URL: anthropicBaseUrl,
     OPENAI_COMPAT_BASE_URL: compatBaseUrl,
     OPENAI_COMPAT_API_KEY: compatKey,
+    DECISION_BASE_URL: decisionBaseUrl,
+    DECISION_API_KEY: decisionKey,
+    DECISION_MODEL: decisionModel,
     EXA_API_KEY: exaKey,
     NOTION_TOKEN: notionToken,
     NOTION_PROFILE_PAGE_ID: profilePageId,
@@ -437,6 +473,10 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
               cueModel: parsed.data.LLM_CUE_MODEL,
               reasoningEffort: parsed.data.LLM_CUE_REASONING_EFFORT,
             },
+      decision:
+        decisionBaseUrl === undefined || decisionKey === undefined || decisionModel === undefined
+          ? null
+          : { baseUrl: decisionBaseUrl, apiKey: decisionKey, model: decisionModel },
       exa: exaKey === undefined ? null : { apiKey: exaKey },
       notion:
         notionToken === undefined || profilePageId === undefined

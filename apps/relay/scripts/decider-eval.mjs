@@ -1,0 +1,570 @@
+// Scores the decider on labelled turns from simulated conversations: who spoke, what kind of
+// turn it was, and whether the wearer needed a line, for whole turns and for the same turns cut
+// into the fragments a recogniser produces. It prints figures only, unless --disagreements asks
+// for turns where the decider and the judge differ. The turns are synthetic.
+//
+//   eval:decider -- [--set tuning|holdout] [--adapter microsoft|fake] [--wording <name>]
+//                   [--mode turns|fragments|both] [--limit <conversations>] [--concurrency <n>]
+//                   [--disagreements <n>] [--out <file>]
+//   eval:decider -- --build <gym directory> <run> <run>
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { performance } from "node:perf_hooks";
+import { parseConfig, RELAY_DIR } from "../src/config.ts";
+import {
+  createFakeDecider,
+  DECIDER_NEED_MIN,
+  DECIDER_SPEAKER_MIN,
+  TURN_KINDS,
+} from "../src/ports/decider.ts";
+import { createMicrosoftDecider, DECISION_WORDING } from "../src/ports/decider-microsoft.ts";
+import { createKeptAliveFetch } from "../src/ports/fetch.ts";
+
+const SET_FILE = resolve(RELAY_DIR, "evals/decider-turns.json");
+const RETRIES = 4;
+const BANDS = [
+  [0.5, 0.7],
+  [0.7, 0.9],
+  [0.9, 0.97],
+  [0.97, 1.01],
+];
+const SPEAKER_MINS = [0.8, 0.85, 0.9, 0.95, 0.97];
+const NEED_MINS = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8];
+const JUDGE_KINDS = {
+  question_to_wearer: "question",
+  objection: "objection",
+  opening_for_the_ask: "opening",
+  statement: "statement",
+  closing: "closing",
+};
+
+const args = process.argv.slice(2).filter((arg) => arg !== "--");
+function flag(name, fallback) {
+  const at = args.indexOf(`--${name}`);
+  return at < 0 ? fallback : args[at + 1];
+}
+
+// Builds the labelled set from finished gym runs. Only dev scenarios are kept. Scenarios that
+// end in -1 tune and those that end in -2 are held out, so every use case is in both halves and
+// no scenario is in both.
+function build(gymDir, runs) {
+  const scenarios = JSON.parse(readFileSync(resolve(gymDir, "scenarios.json"), "utf8"));
+  const dev = new Map(scenarios.filter((s) => s.split === "dev").map((s) => [s.id, s]));
+  const conversations = runs.flatMap((run) =>
+    readFileSync(resolve(gymDir, "runs", run, "conversations.jsonl"), "utf8")
+      .split("\n")
+      .filter((line) => line.trim() !== "")
+      .map((line) => JSON.parse(line))
+      .filter((record) => dev.has(record.scenarioId) && record.judgment !== null)
+      .map((record) => {
+        const judged = new Map(record.judgment.counterpartTurns.map((t) => [t.turn - 1, t]));
+        return {
+          id: `${run}/${record.scenarioId}/${record.policy}`,
+          scenario: record.scenarioId,
+          half: record.scenarioId.endsWith("-1") ? "tuning" : "holdout",
+          turns: record.turns.map((turn, index) => {
+            const label = judged.get(index);
+            return {
+              speaker: turn.speaker === "wearer" ? "me" : "them",
+              text: turn.text,
+              fragments: turn.heard,
+              ...(label === undefined
+                ? {}
+                : { kind: JUDGE_KINDS[label.kind], needsLine: label.cueNeeded }),
+            };
+          }),
+          shown: record.cues.map((cue) => ({ afterTurn: cue.followsTurn, text: cue.text })),
+        };
+      }),
+  );
+  const used = new Set(conversations.map((c) => c.scenario));
+  const set = {
+    source: `gym runs ${runs.join(" and ")}, dev scenarios only, turns labelled by the gym's judge`,
+    scenarios: Object.fromEntries(
+      [...used].sort().map((id) => {
+        const s = dev.get(id);
+        return [
+          id,
+          {
+            wearer: { name: s.wearer.name, summary: s.wearer.profile },
+            goal: s.goal,
+            other: {
+              name: s.counterpart.name,
+              role: s.counterpart.role,
+              company: s.counterpart.company,
+            },
+          },
+        ];
+      }),
+    ),
+    conversations,
+  };
+  writeFileSync(SET_FILE, `${JSON.stringify(set, null, 2)}\n`);
+  const turns = conversations.reduce((sum, c) => sum + c.turns.length, 0);
+  console.log(
+    `decider eval: wrote ${conversations.length} conversations, ${turns} turns, ${used.size} scenarios to ${SET_FILE}`,
+  );
+}
+
+// Wordings tried on the tuning half. "probe" is the coordinator's first wording.
+const PROBE = {
+  labels: { me: "wearer", them: "other", unknown: "someone" },
+  profileChars: 500,
+  contextTurns: 6,
+  shownLines: 3,
+  speaker: {
+    instructions: "Two people are talking: the wearer and the other person. Who said latest_turn?",
+    options: [
+      {
+        name: "wearer",
+        side: "me",
+        description:
+          "The wearer said it. It fits their background or goal, or answers what the other person just said.",
+      },
+      {
+        name: "other",
+        side: "them",
+        description:
+          "The other person said it. It fits their role, or asks about or reacts to the wearer.",
+      },
+    ],
+  },
+  kind: {
+    instructions: "If the other person said latest_turn, what kind of turn is it?",
+    options: [
+      {
+        name: "question_to_wearer",
+        kind: "question",
+        description: "The other person asks the wearer a question the wearer must answer",
+      },
+      {
+        name: "objection",
+        kind: "objection",
+        description: "The other person pushes back, doubts, declines, or raises a concern",
+      },
+      {
+        name: "opening_for_the_ask",
+        kind: "opening",
+        description: "The other person invites the wearer to say what they want or offers help",
+      },
+      {
+        name: "statement",
+        kind: "statement",
+        description:
+          "The other person shares information or small talk that needs no particular reply",
+      },
+      {
+        name: "closing",
+        kind: "closing",
+        description: "The other person is ending the conversation",
+      },
+    ],
+  },
+  needsLine: {
+    instructions:
+      "Assume the other person said latest_turn. Does the wearer now need help with what to say next (a question to answer, an objection to handle, or an opening to make their ask)?",
+    criteria: null,
+  },
+};
+
+const NEED_ON_THE_SPOT = {
+  instructions:
+    "Does latest_turn put the wearer on the spot, so that a prepared line would help them answer well?",
+  criteria: {
+    true: "A hard question about the wearer's experience, evidence, or fit; an objection or doubt; or a clear opening to make their ask",
+    false:
+      "A greeting, an easy question such as what brings them here, small talk, a request to send something, an agreement, or a goodbye",
+  },
+};
+
+const NEED_AT_RISK = {
+  instructions:
+    "Would the wearer's goal be at risk if they answered latest_turn off the cuff, without a prepared line?",
+  criteria: null,
+};
+
+const NEED_STAGED = {
+  instructions:
+    "Assume the other person said latest_turn. Does the wearer need a line to say now? Greetings, easy questions about why they came over, requests to send something, and goodbyes need none.",
+  criteria: {
+    true: "A question that tests the wearer, an objection, or an opening to make the ask",
+    false: "Small talk, logistics, agreement, or the end of the conversation",
+  },
+};
+
+const KIND_OBJECTION_FIRST = {
+  instructions: "If the other person said latest_turn, what kind of turn is it?",
+  options: [
+    {
+      name: "objection",
+      kind: "objection",
+      description:
+        "The other person doubts, challenges, or pushes back on the wearer, even when it is phrased as a question",
+    },
+    {
+      name: "question_to_wearer",
+      kind: "question",
+      description:
+        "The other person asks the wearer for information, with no doubt or challenge in it",
+    },
+    ...PROBE.kind.options.slice(2),
+  ],
+};
+
+const NEED_STAGED_HARD = {
+  instructions: NEED_STAGED.instructions,
+  criteria: {
+    true: "A hard question about the wearer's experience, evidence, or fit; an objection or doubt; or a clear opening to make the ask",
+    false: "Small talk, an easy question, logistics, agreement, or the end of the conversation",
+  },
+};
+
+const KIND_NARROW_OPENING = {
+  ...KIND_OBJECTION_FIRST,
+  options: KIND_OBJECTION_FIRST.options.map((option) =>
+    option.kind === "opening"
+      ? {
+          ...option,
+          description:
+            "The other person offers help or a next step, or asks what the wearer wants from them",
+        }
+      : option,
+  ),
+};
+
+const SPEAKER_PIECES = {
+  ...PROBE.speaker,
+  instructions:
+    "Two people are talking: the wearer and the other person. Who said latest_turn? Speech is cut into pieces, so latest_turn may finish the sentence or thought of the line before it, and then the same person said it.",
+};
+
+const SPEAKER_PIECES_ABSTAIN = {
+  ...SPEAKER_PIECES,
+  options: [
+    ...SPEAKER_PIECES.options,
+    {
+      name: "cannot_tell",
+      side: null,
+      description: "Too short or too generic to tell which of the two said it",
+    },
+  ],
+};
+
+const WORDINGS = {
+  probe: PROBE,
+  "need-on-the-spot": { ...PROBE, needsLine: NEED_ON_THE_SPOT },
+  "need-at-risk": { ...PROBE, needsLine: NEED_AT_RISK },
+  "need-staged": { ...PROBE, needsLine: NEED_STAGED },
+  "kind-objection-first": { ...PROBE, kind: KIND_OBJECTION_FIRST },
+  // The three questions are answered independently, so one run tries one variant of each.
+  "trial-2": {
+    ...PROBE,
+    speaker: SPEAKER_PIECES,
+    kind: KIND_NARROW_OPENING,
+    needsLine: NEED_STAGED_HARD,
+  },
+  "trial-3": {
+    ...PROBE,
+    speaker: SPEAKER_PIECES_ABSTAIN,
+    kind: KIND_OBJECTION_FIRST,
+    needsLine: NEED_STAGED_HARD,
+  },
+  current: DECISION_WORDING,
+};
+
+function percentile(values, p) {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  return Math.round(sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))]);
+}
+
+const pct = (part, whole) => (whole === 0 ? "-" : `${((100 * part) / whole).toFixed(1)}%`);
+
+function deciderFor(adapter, wording, decision) {
+  if (adapter === "fake") return { decide: createFakeDecider().decide, last: () => null };
+  const kept = createKeptAliveFetch();
+  let last = { status: 0, ms: 0 };
+  const fetchImpl = async (url, init) => {
+    const started = performance.now();
+    const response = await kept(url, init);
+    last = { status: response.status, ms: performance.now() - started };
+    return response;
+  };
+  const decider = createMicrosoftDecider({ ...decision, fetchImpl, wording });
+  return { decide: decider.decide, last: () => last };
+}
+
+const failures = { rateLimited: 0, failed: 0, reasons: new Map() };
+
+// A 429 is retried after a short wait, so the figures describe answers, not the quota.
+async function decideWithRetry(decider, input) {
+  for (let attempt = 0; attempt <= RETRIES; attempt++) {
+    const started = performance.now();
+    const decision = await decider.decide(input);
+    const elapsed = performance.now() - started;
+    if (decision !== null) return { decision, ms: decider.last()?.ms ?? elapsed };
+    if (decider.last()?.status !== 429) break;
+    failures.rateLimited += 1;
+    await new Promise((done) => setTimeout(done, 400 * 2 ** attempt));
+  }
+  failures.failed += 1;
+  return { decision: null, ms: null };
+}
+
+// Every unit is decided in order with the decider's own earlier answers as its context, as the
+// live coach would have them. Fragments of one turn share the turn's labels.
+function unitsOf(conversation, mode) {
+  return conversation.turns.flatMap((turn, index) =>
+    mode === "turns"
+      ? [{ ...turn, turnIndex: index, text: turn.text }]
+      : turn.fragments.map((text, at) => ({
+          ...turn,
+          turnIndex: index,
+          text,
+          last: at === turn.fragments.length - 1,
+        })),
+  );
+}
+
+async function runConversation(decider, scenario, conversation, mode) {
+  const rows = [];
+  const context = [];
+  for (const unit of unitsOf(conversation, mode)) {
+    const shown = conversation.shown
+      .filter((line) => line.afterTurn < unit.turnIndex)
+      .map((line) => line.text);
+    const input = {
+      wearer: scenario.wearer,
+      goal: scenario.goal,
+      other: scenario.other,
+      turns: [...context],
+      latest: unit.text,
+      shown: shown.slice(-3),
+    };
+    const { decision, ms } = await decideWithRetry(decider, input);
+    rows.push({ conversation: conversation.id, ...unit, decision, ms });
+    context.push({ speaker: decision?.speaker ?? "unknown", text: unit.text });
+  }
+  return rows;
+}
+
+async function runAll(set, conversations, mode, makeDecider, concurrency) {
+  const queue = [...conversations];
+  const rows = [];
+  await Promise.all(
+    Array.from({ length: concurrency }, async () => {
+      const decider = makeDecider();
+      while (queue.length > 0) {
+        const conversation = queue.shift();
+        rows.push(
+          ...(await runConversation(
+            decider,
+            set.scenarios[conversation.scenario],
+            conversation,
+            mode,
+          )),
+        );
+      }
+    }),
+  );
+  return rows;
+}
+
+const confident = (row, min) => row.decision !== null && row.decision.speakerProbability >= min;
+
+function speakerTable(rows) {
+  const decided = rows.filter((row) => row.decision !== null);
+  const right = decided.filter((row) => row.decision.speaker === row.speaker);
+  console.log(
+    `  speaker accuracy ${right.length}/${rows.length} = ${pct(right.length, rows.length)} (no decision ${rows.length - decided.length})`,
+  );
+  console.log("  confidence band   units   right");
+  for (const [low, high] of BANDS) {
+    const band = decided.filter(
+      (row) => row.decision.speakerProbability >= low && row.decision.speakerProbability < high,
+    );
+    const ok = band.filter((row) => row.decision.speaker === row.speaker).length;
+    console.log(
+      `  ${low.toFixed(2)} to ${Math.min(high, 1).toFixed(2)}     ${String(band.length).padStart(5)}  ${pct(ok, band.length).padStart(6)}`,
+    );
+  }
+  console.log("  minimum   decided   right of decided   wrong of all");
+  for (const min of SPEAKER_MINS) {
+    const kept = rows.filter((row) => confident(row, min));
+    const ok = kept.filter((row) => row.decision.speaker === row.speaker).length;
+    console.log(
+      `  ${min.toFixed(2)}${min === DECIDER_SPEAKER_MIN ? "*" : " "}    ${pct(kept.length, rows.length).padStart(7)}   ${pct(ok, kept.length).padStart(16)}   ${String(kept.length - ok).padStart(12)}`,
+    );
+  }
+}
+
+// What the live coach does with a turn: a line, a quiet turn, the wearer's turn, or the
+// combined cue call when the decider is not sure.
+function action(row) {
+  if (!confident(row, DECIDER_SPEAKER_MIN)) return "fallback";
+  if (row.decision.speaker === "me") return "wearer";
+  return row.decision.needsLine >= DECIDER_NEED_MIN ? "line" : "quiet";
+}
+
+function needTable(rows, mode) {
+  // A turn of theirs gets a line when any of its units does, since each is acted on.
+  const byTurn = new Map();
+  for (const row of rows) {
+    const key = `${row.conversation}#${row.turnIndex}`;
+    byTurn.set(key, [...(byTurn.get(key) ?? []), row]);
+  }
+  const turns = [...byTurn.values()];
+  const theirs = turns.filter(
+    (units) => units[0].speaker === "them" && units[0].kind !== undefined,
+  );
+  const needed = theirs.filter((units) => units[0].needsLine);
+  const unneeded = theirs.filter((units) => !units[0].needsLine);
+  const topNeed = (units) => Math.max(...units.map((row) => row.decision?.needsLine ?? 0));
+  console.log(
+    `  need a line, their ${theirs.length} judged turns (${needed.length} needed): threshold, recall, false alarms`,
+  );
+  for (const min of NEED_MINS) {
+    const caught = needed.filter((units) => topNeed(units) >= min).length;
+    const false_ = unneeded.filter((units) => topNeed(units) >= min).length;
+    console.log(
+      `  ${min.toFixed(2)}${min === DECIDER_NEED_MIN ? "*" : " "}  ${`${caught}/${needed.length}`.padStart(8)} ${pct(caught, needed.length).padStart(6)}   ${`${false_}/${unneeded.length}`.padStart(7)} ${pct(false_, unneeded.length).padStart(6)}`,
+    );
+  }
+  const counts = (units) => units.map(action);
+  const lined = (units) => counts(units).includes("line");
+  const live = {
+    neededLine: needed.filter(lined).length,
+    unneededLine: unneeded.filter(lined).length,
+    wearerLine: turns.filter((units) => units[0].speaker === "me" && lined(units)).length,
+    wearerTurns: turns.filter((units) => units[0].speaker === "me").length,
+  };
+  const actions = rows.map(action);
+  const tally = Object.fromEntries(
+    ["wearer", "line", "quiet", "fallback"].map((name) => [
+      name,
+      actions.filter((a) => a === name).length,
+    ]),
+  );
+  console.log(
+    `  live path at speaker ${DECIDER_SPEAKER_MIN} and need ${DECIDER_NEED_MIN}: ${mode} wearer ${tally.wearer}, line ${tally.line}, quiet ${tally.quiet}, fallback ${tally.fallback}`,
+  );
+  console.log(
+    `  lines on needed turns ${live.neededLine}/${needed.length}, on unneeded turns ${live.unneededLine}/${unneeded.length}, on the wearer's turns ${live.wearerLine}/${live.wearerTurns}`,
+  );
+  // The kind of a turn of theirs is read from its most pressing unit.
+  const kindOf = (units) =>
+    [...units].sort((a, b) => (b.decision?.needsLine ?? 0) - (a.decision?.needsLine ?? 0))[0]
+      .decision?.kind;
+  const agree = theirs.filter((units) => kindOf(units) === units[0].kind).length;
+  console.log(
+    `  kind agrees with the judge ${agree}/${theirs.length} = ${pct(agree, theirs.length)}`,
+  );
+  console.log(`  judge \\ decider  ${TURN_KINDS.map((k) => k.slice(0, 9).padStart(10)).join("")}`);
+  for (const judged of TURN_KINDS) {
+    const row = TURN_KINDS.map(
+      (kind) => theirs.filter((units) => units[0].kind === judged && kindOf(units) === kind).length,
+    );
+    console.log(`  ${judged.padEnd(15)} ${row.map((n) => String(n).padStart(10)).join("")}`);
+  }
+}
+
+function report(rows, mode) {
+  console.log(`\n== ${mode === "turns" ? "whole turns" : "fragments"}: ${rows.length} units`);
+  speakerTable(rows);
+  needTable(rows, mode);
+  const ms = rows.flatMap((row) => (row.ms === null ? [] : [row.ms]));
+  console.log(
+    `  latency ms: median ${percentile(ms, 0.5)}, 90th ${percentile(ms, 0.9)}, 99th ${percentile(ms, 0.99)}, worst ${percentile(ms, 1)}`,
+  );
+}
+
+// Their turns where the decider's need or kind differs from the judge's, for reading by hand.
+function printDisagreements(rows, set, count) {
+  const theirs = rows.filter((row) => row.speaker === "them" && row.kind !== undefined);
+  const differ = theirs.filter(
+    (row) => row.decision !== null && row.decision.needsLine >= DECIDER_NEED_MIN !== row.needsLine,
+  );
+  console.log(
+    `\n== ${differ.length} need disagreements; the first ${count}, one per conversation first`,
+  );
+  const firsts = differ.filter(
+    (row, at) => differ.findIndex((other) => other.conversation === row.conversation) === at,
+  );
+  const picked = [...new Set([...firsts, ...differ])].slice(0, count);
+  for (const row of picked) {
+    const conversation = set.conversations.find((c) => c.id === row.conversation);
+    const before = conversation.turns[row.turnIndex - 1];
+    console.log(
+      `\n[${row.conversation} turn ${row.turnIndex + 1}] judge: ${row.kind}, needed ${row.needsLine}; decider: ${row.decision.kind}, need ${row.decision.needsLine.toFixed(2)}`,
+    );
+    if (before !== undefined) console.log(`  before (${before.speaker}): ${before.text}`);
+    console.log(`  them: ${row.text}`);
+  }
+}
+
+async function evaluate() {
+  const rootEnvFile = resolve(RELAY_DIR, "../../.env");
+  if (existsSync(rootEnvFile)) process.loadEnvFile(rootEnvFile);
+  const parsed = parseConfig(process.env);
+  if (!parsed.ok) {
+    for (const problem of parsed.problems) console.error(`decider eval: config: ${problem}`);
+    process.exit(2);
+  }
+  const { decision } = parsed.config;
+  const adapter = flag("adapter", decision === null ? "fake" : "microsoft");
+  if (adapter === "microsoft" && decision === null) {
+    console.error(
+      "decider eval: the microsoft adapter needs DECISION_BASE_URL, DECISION_API_KEY, and DECISION_MODEL in the repository root .env.",
+    );
+    process.exit(2);
+  }
+  const wordingName = flag("wording", "current");
+  const wording = WORDINGS[wordingName];
+  if (wording === undefined) {
+    console.error(
+      `decider eval: no wording "${wordingName}"; try ${Object.keys(WORDINGS).join(", ")}`,
+    );
+    process.exit(2);
+  }
+  const half = flag("set", "tuning");
+  const set = JSON.parse(readFileSync(SET_FILE, "utf8"));
+  const limit = Number(flag("limit", "0"));
+  const chosen = set.conversations.filter((c) => c.half === half);
+  const conversations = limit > 0 ? chosen.slice(0, limit) : chosen;
+  const concurrency = Number(flag("concurrency", "4"));
+  const mode = flag("mode", "both");
+  console.log(
+    `decider eval: ${adapter}${adapter === "microsoft" ? ` (${decision.model})` : ""}, wording ${wordingName}, ${half} half, ${conversations.length} conversations, concurrency ${concurrency}; minimums speaker ${DECIDER_SPEAKER_MIN}, need ${DECIDER_NEED_MIN} (marked *)`,
+  );
+  const warn = console.warn;
+  console.warn = (line) => {
+    const reason = String(line).replace(/^.*failed: /, "");
+    failures.reasons.set(reason, (failures.reasons.get(reason) ?? 0) + 1);
+  };
+  const makeDecider = () => deciderFor(adapter, wording, decision);
+  const all = {};
+  for (const each of mode === "both" ? ["turns", "fragments"] : [mode]) {
+    const started = performance.now();
+    all[each] = await runAll(set, conversations, each, makeDecider, concurrency);
+    report(all[each], each);
+    console.log(`  wall ${((performance.now() - started) / 1000).toFixed(1)} s`);
+  }
+  console.warn = warn;
+  console.log(
+    `\nrate limited ${failures.rateLimited} times; ${failures.failed} units got no decision after retries`,
+  );
+  for (const [reason, count] of failures.reasons)
+    console.log(`  adapter warned ${count} times: ${reason}`);
+  const disagreements = Number(flag("disagreements", "0"));
+  if (disagreements > 0 && all.turns !== undefined)
+    printDisagreements(all.turns, set, disagreements);
+  const out = flag("out", null);
+  if (out !== null) writeFileSync(out, JSON.stringify(all));
+}
+
+if (args.includes("--build")) {
+  const at = args.indexOf("--build");
+  build(args[at + 1], args.slice(at + 2));
+} else {
+  await evaluate();
+}

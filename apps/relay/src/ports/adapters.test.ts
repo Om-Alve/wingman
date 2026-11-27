@@ -133,3 +133,26 @@ describe("createAdapters brief writer", () => {
     expect([openai.briefModel, openai.modes.llm]).toEqual(["luna-hermes (reasoning low)", "fake"]);
   });
 });
+
+describe("createAdapters decider", () => {
+  const DECISION = {
+    baseUrl: "https://res.example.services.ai.azure.com/providers/microsoft/v1",
+    apiKey: "decision-test-key",
+    model: "Decision-1.1",
+  };
+  const CUE_ENDPOINT = {
+    baseUrl: "https://res.example.services.ai.azure.com/openai/v1",
+    apiKey: "compat-test-key",
+    cueModel: "luna-hermes",
+    reasoningEffort: "none",
+  };
+
+  test("the decider is live only with the decision model and a live cue model", () => {
+    expect(adaptersFor(OFFLINE).decider).toBeNull();
+    expect(adaptersFor({ ...OFFLINE, decision: DECISION }).decider).toBeNull();
+    expect(adaptersFor({ ...OFFLINE, openAiCompat: CUE_ENDPOINT }).decider).toBeNull();
+    expect(
+      adaptersFor({ ...OFFLINE, openAiCompat: CUE_ENDPOINT, decision: DECISION }).decider,
+    ).not.toBeNull();
+  });
+});

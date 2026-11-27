@@ -1,0 +1,223 @@
+import { afterEach, describe, expect, test, vi } from "vitest";
+import type { DeciderInput } from "./decider";
+import { createMicrosoftDecider, DECISION_WORDING } from "./decider-microsoft";
+
+type Captured = { url: string; init: RequestInit };
+
+const INPUT: DeciderInput = {
+  wearer: { name: "Om Alve", summary: "Built StudyLoop, an iOS planner with 1,200 weekly users." },
+  goal: "an internship",
+  other: { name: "Tim Cook", role: "CEO", company: "Apple" },
+  turns: [
+    { speaker: "me", text: "Tim, I built StudyLoop." },
+    { speaker: "them", text: "Nice. How many people use it?" },
+    { speaker: "unknown", text: "About twelve hundred a week." },
+  ],
+  latest: "Why should we take a student who has never worked at scale?",
+  shown: ["SAY: StudyLoop has 1,200 weekly users."],
+};
+
+const GOOD_ANSWER = {
+  model: "microsoft-decision-1.1",
+  answers: {
+    speaker: {
+      type: "choice",
+      choice: "other",
+      confidence: 0.94,
+      probabilities: { wearer: 0.03, other: 0.97 },
+    },
+    kind: {
+      type: "choice",
+      choice: "objection",
+      confidence: 0.6,
+      probabilities: {
+        question_to_wearer: 0.2,
+        objection: 0.8,
+        opening_for_the_ask: 0,
+        statement: 0,
+        closing: 0,
+      },
+    },
+    needs_line: { type: "noul", noul: 0.91 },
+  },
+  usage: { input_tokens: 412, output_tokens: 3 },
+};
+
+function deciderWith(answer: (init: RequestInit) => Promise<Response>) {
+  const calls: Captured[] = [];
+  const decider = createMicrosoftDecider({
+    baseUrl: "https://res.example.services.ai.azure.com/providers/microsoft/v1/",
+    apiKey: "decision-test-key",
+    model: "Decision-1.1",
+    fetchImpl: async (url, init) => {
+      calls.push({ url, init });
+      return answer(init);
+    },
+  });
+  return { decider, calls };
+}
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("Microsoft decider", () => {
+  test("posts the state and three questions to systemone with the api-key header", async () => {
+    const { decider, calls } = deciderWith(async () => json(GOOD_ANSWER));
+    await decider.decide(INPUT);
+
+    expect(calls.map(({ url, init }) => [url, init.method, init.headers])).toEqual([
+      [
+        "https://res.example.services.ai.azure.com/providers/microsoft/v1/systemone",
+        "POST",
+        { "Content-Type": "application/json", "api-key": "decision-test-key" },
+      ],
+    ]);
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({
+      model: "Decision-1.1",
+      state: {
+        wearer: "Om Alve. Built StudyLoop, an iOS planner with 1,200 weekly users.",
+        wearer_goal: "an internship",
+        other_person: "Tim Cook, CEO at Apple",
+        conversation_so_far: [
+          "wearer: Tim, I built StudyLoop.",
+          "other: Nice. How many people use it?",
+          "someone: About twelve hundred a week.",
+        ],
+        lines_shown_to_wearer: ["SAY: StudyLoop has 1,200 weekly users."],
+        latest_turn: "Why should we take a student who has never worked at scale?",
+      },
+      questions: {
+        speaker: {
+          type: "choice",
+          instructions: DECISION_WORDING.speaker.instructions,
+          criteria: {
+            wearer:
+              "The wearer said it. It fits their background or goal, or answers what the other person just said.",
+            other:
+              "The other person said it. It fits their role, or asks about or reacts to the wearer.",
+          },
+        },
+        kind: {
+          type: "choice",
+          instructions: DECISION_WORDING.kind.instructions,
+          criteria: {
+            objection:
+              "The other person doubts, challenges, or pushes back on the wearer, even when it is phrased as a question",
+            question_to_wearer:
+              "The other person asks the wearer for information, with no doubt or challenge in it",
+            opening_for_the_ask:
+              "The other person invites the wearer to say what they want or offers help",
+            statement:
+              "The other person shares information or small talk that needs no particular reply",
+            closing: "The other person is ending the conversation",
+          },
+        },
+        needs_line: {
+          type: "noul",
+          instructions: DECISION_WORDING.needsLine.instructions,
+          criteria: {
+            true: "A hard question about the wearer's experience, evidence, or fit; an objection or doubt; or a clear opening to make the ask",
+            false:
+              "Small talk, an easy question, logistics, agreement, or the end of the conversation",
+          },
+        },
+      },
+    });
+  });
+
+  test("options go out in the tuned order, since their order moves the answers", async () => {
+    const { decider, calls } = deciderWith(async () => json(GOOD_ANSWER));
+    await decider.decide(INPUT);
+    const { questions } = JSON.parse(String(calls[0]?.init.body));
+    expect(Object.keys(questions.speaker.criteria)).toEqual(["wearer", "other"]);
+    expect(Object.keys(questions.kind.criteria)).toEqual([
+      "objection",
+      "question_to_wearer",
+      "opening_for_the_ask",
+      "statement",
+      "closing",
+    ]);
+  });
+
+  test("a good answer becomes one decision, with the chosen side's probability", async () => {
+    const { decider } = deciderWith(async () => json(GOOD_ANSWER));
+    expect(await decider.decide(INPUT)).toEqual({
+      speaker: "them",
+      speakerProbability: 0.97,
+      kind: "objection",
+      needsLine: 0.91,
+    });
+  });
+
+  test("the state keeps the last six turns and three shown lines, and says what is missing", async () => {
+    const { decider, calls } = deciderWith(async () => json(GOOD_ANSWER));
+    await decider.decide({
+      wearer: null,
+      goal: "",
+      other: null,
+      turns: Array.from({ length: 9 }, (_, n) => ({ speaker: "unknown", text: `turn ${n}` })),
+      latest: "Hello?",
+      shown: ["one", "two", "three", "four"],
+    });
+    expect(JSON.parse(String(calls[0]?.init.body)).state).toEqual({
+      wearer: "unknown",
+      wearer_goal: "(none stated)",
+      other_person: "unknown",
+      conversation_so_far: [3, 4, 5, 6, 7, 8].map((n) => `someone: turn ${n}`),
+      lines_shown_to_wearer: ["two", "three", "four"],
+      latest_turn: "Hello?",
+    });
+  });
+
+  test.each<[string, () => Promise<Response>, string]>([
+    ["a 429", async () => json({ error: { code: "429" } }, 429), "HTTP 429"],
+    [
+      "an answer missing a question",
+      async () => json({ answers: { speaker: GOOD_ANSWER.answers.speaker } }),
+      "response failed the schema",
+    ],
+    [
+      "an answer that names an option it was not given",
+      async () =>
+        json({
+          answers: {
+            ...GOOD_ANSWER.answers,
+            kind: { type: "choice", choice: "insult", probabilities: { insult: 1 } },
+          },
+        }),
+      "answer names an unknown option",
+    ],
+    ["a body that is not JSON", async () => new Response("<html>"), "request failed: SyntaxError"],
+  ])("%s is no decision and one warning without turn text", async (_label, answer, reason) => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { decider } = deciderWith(answer);
+    expect(await decider.decide(INPUT)).toBeNull();
+    expect(warned.mock.calls).toEqual([[`[relay] decider Decision-1.1 failed: ${reason}`]]);
+  });
+
+  test("a request that outlasts 1,200 ms is aborted and is no decision", async () => {
+    vi.useFakeTimers();
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { decider } = deciderWith(
+      (init) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          );
+        }),
+    );
+    const decided = decider.decide(INPUT);
+    await vi.advanceTimersByTimeAsync(1_199);
+    expect(warned).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(await decided).toBeNull();
+    expect(warned.mock.calls).toEqual([
+      ["[relay] decider Decision-1.1 failed: timed out after 1200 ms"],
+    ]);
+  });
+});

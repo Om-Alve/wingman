@@ -1,0 +1,78 @@
+import type { Speaker } from "@backchannel/shared";
+import type { WearerProfile } from "./research";
+
+export type Side = "me" | "them";
+
+// What the other person's turn asks of the wearer, as the decider reads it.
+export type TurnKind = "question" | "objection" | "opening" | "statement" | "closing";
+
+export const TURN_KINDS: readonly TurnKind[] = [
+  "question",
+  "objection",
+  "opening",
+  "statement",
+  "closing",
+];
+
+export type OtherPerson = { name: string; role: string; company: string };
+
+// Earlier turns carry the speakers decided so far, unknown where nothing has decided yet.
+export type DeciderInput = {
+  wearer: WearerProfile | null;
+  goal: string;
+  other: OtherPerson | null;
+  turns: Array<{ speaker: Speaker; text: string }>;
+  latest: string;
+  // Lines the lens showed the wearer most recently, oldest first.
+  shown: string[];
+};
+
+// speakerProbability is the decider's probability for the side it chose, from 0.5 to 1.
+// kind reads the turn as the other person's, whoever said it. needsLine is the probability
+// that the wearer needs a line to say now.
+export type TurnDecision = {
+  speaker: Side;
+  speakerProbability: number;
+  kind: TurnKind;
+  needsLine: number;
+};
+
+// The live coach acts on a decision whose speaker probability reaches DECIDER_SPEAKER_MIN, and
+// writes a line for the other person's turn when needsLine reaches DECIDER_NEED_MIN.
+export const DECIDER_SPEAKER_MIN = 0.9;
+export const DECIDER_NEED_MIN = 0.6;
+
+// Null is no decision: a timeout, an error, or an answer that could not be read.
+export type DeciderPort = { decide(input: DeciderInput): Promise<TurnDecision | null> };
+
+const QUESTION = /\?\s*$/;
+const OBJECTION = /\b(but|however|not sure|concern|worried|doubt|can't|cannot|won't)\b/i;
+const OPENING = /\b(what do you want|what are you looking for|how can i help|what can i do)\b/i;
+const CLOSING = /\b(good luck|let's reconnect|have to go|thanks for (coming|stopping))\b/i;
+
+function kindByRules(text: string): TurnKind {
+  if (OPENING.test(text)) return "opening";
+  if (CLOSING.test(text)) return "closing";
+  if (OBJECTION.test(text)) return "objection";
+  if (QUESTION.test(text)) return "question";
+  return "statement";
+}
+
+// Speakers take turns, so a turn after a decided one is the other side's. With nothing decided
+// before it the fake is no surer than a coin.
+export function createFakeDecider(): DeciderPort {
+  return {
+    async decide(input) {
+      const previous = [...input.turns]
+        .reverse()
+        .find((turn) => turn.speaker !== "unknown")?.speaker;
+      const kind = kindByRules(input.latest);
+      return {
+        speaker: previous === "them" ? "me" : "them",
+        speakerProbability: previous === undefined ? 0.5 : 0.9,
+        kind,
+        needsLine: kind === "statement" || kind === "closing" ? 0.2 : 0.8,
+      };
+    },
+  };
+}

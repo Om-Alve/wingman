@@ -18,6 +18,7 @@ describe("parseConfig", () => {
         deepgram: null,
         anthropic: null,
         openAiCompat: null,
+        decision: null,
         exa: null,
         notion: null,
         x: null,
@@ -45,6 +46,7 @@ describe("parseConfig", () => {
         deepgram: null,
         anthropic: null,
         openAiCompat: null,
+        decision: null,
         exa: null,
         notion: null,
         x: null,
@@ -71,6 +73,7 @@ describe("parseConfig", () => {
         deepgram: null,
         anthropic: null,
         openAiCompat: null,
+        decision: null,
         exa: null,
         notion: null,
         x: null,
@@ -97,6 +100,7 @@ describe("parseConfig", () => {
         deepgram: null,
         anthropic: null,
         openAiCompat: null,
+        decision: null,
         exa: null,
         notion: null,
         x: null,
@@ -128,6 +132,7 @@ describe("parseConfig", () => {
         deepgram: null,
         anthropic: null,
         openAiCompat: null,
+        decision: null,
         exa: null,
         notion: null,
         x: null,
@@ -673,6 +678,66 @@ describe("parseConfig OpenAI-compatible cue model", () => {
     ],
   ])("rejects %j", (env, problem) => {
     expect(parseConfig(env)).toEqual({ ok: false, problems: [problem] });
+  });
+});
+
+describe("parseConfig decision model", () => {
+  const DECISION = {
+    DECISION_BASE_URL: "https://res.example.services.ai.azure.com/providers/microsoft/v1",
+    DECISION_API_KEY: "decision-test-key",
+    DECISION_MODEL: "Decision-1.1",
+  };
+
+  test("all three variables select the decision model", () => {
+    const parsed = parseConfig(DECISION);
+    expect(parsed.ok && parsed.config.decision).toEqual({
+      baseUrl: "https://res.example.services.ai.azure.com/providers/microsoft/v1",
+      apiKey: "decision-test-key",
+      model: "Decision-1.1",
+    });
+  });
+
+  test("blank variables leave the decider out", () => {
+    const parsed = parseConfig({ DECISION_BASE_URL: "", DECISION_API_KEY: "", DECISION_MODEL: "" });
+    expect(parsed.ok && parsed.config.decision).toBeNull();
+  });
+
+  test.each([
+    [
+      { DECISION_BASE_URL: DECISION.DECISION_BASE_URL },
+      [
+        "DECISION_API_KEY is required when DECISION_BASE_URL is set",
+        "DECISION_MODEL is required when DECISION_BASE_URL is set",
+      ],
+    ],
+    [
+      { DECISION_API_KEY: "decision-test-key" },
+      [
+        "DECISION_BASE_URL is required when DECISION_API_KEY is set",
+        "DECISION_MODEL is required when DECISION_API_KEY is set",
+      ],
+    ],
+    [
+      { DECISION_MODEL: "Decision-1.1" },
+      [
+        "DECISION_BASE_URL is required when DECISION_MODEL is set",
+        "DECISION_API_KEY is required when DECISION_MODEL is set",
+      ],
+    ],
+    [
+      { ...DECISION, DECISION_MODEL: undefined },
+      ["DECISION_MODEL is required when DECISION_BASE_URL and DECISION_API_KEY are set"],
+    ],
+    [
+      { ...DECISION, DECISION_BASE_URL: "http://res.example/providers/microsoft/v1" },
+      ["DECISION_BASE_URL must be an absolute https URL"],
+    ],
+    [
+      { ...DECISION, DECISION_MODEL: "Decision 1.1" },
+      ["DECISION_MODEL must be a deployment name such as Decision-1.1"],
+    ],
+  ])("rejects %j", (env, problems) => {
+    expect(parseConfig(env)).toEqual({ ok: false, problems });
   });
 });
 
