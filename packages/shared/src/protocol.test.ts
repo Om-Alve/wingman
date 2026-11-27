@@ -71,11 +71,6 @@ const serverMessages: ByType<ServerMessage> = {
       title: "Follow up with Elena",
       items: [
         {
-          id: "tg",
-          enabled: true,
-          action: { kind: "TG_MESSAGE", to: "elena_tonx", text: "Great chat. Deck attached." },
-        },
-        {
           id: "log",
           enabled: true,
           action: { kind: "NOTION_SAVE_CONTACT", name: "Elena (TonX)", note: "Wants the deck" },
@@ -86,10 +81,7 @@ const serverMessages: ByType<ServerMessage> = {
   executed: {
     type: "executed",
     planId: "plan_1",
-    results: [
-      { itemId: "tg", ok: true },
-      { itemId: "log", ok: false, detail: "Notion timed out" },
-    ],
+    results: [{ itemId: "log", ok: false, detail: "Notion timed out" }],
   },
   error: { type: "error", code: "not_found", message: "No contact c_nope" },
   research_progress: { type: "research_progress", step: "people", status: "done", detail: "" },

@@ -3,7 +3,6 @@ import type {
   Brief,
   Debrief,
   ErrorCode,
-  Outcome,
   PlanItem,
   ServerMessage,
   Speaker,
@@ -12,7 +11,6 @@ import type { Conversation } from "../live/conversation";
 import type { LiveService } from "../live/service";
 import type { LlmPort } from "../ports/llm";
 import type { ProfilePort, WearerProfile } from "../ports/research";
-import type { TelegramPort } from "../ports/telegram";
 import type { PlanStore } from "../stores/plans";
 import { firstWord, tidy } from "../text";
 import { monthDay } from "../time-zone";
@@ -23,7 +21,6 @@ export type DebriefServiceDeps = {
   llm: Pick<LlmPort, "debrief">;
   profile: Pick<ProfilePort, "wearerProfile" | "playbook">;
   plans: Pick<PlanStore, "save">;
-  telegram: Pick<TelegramPort, "canReachWearer">;
   newId(): string;
   now(): Date;
   timeZone: string;
@@ -57,19 +54,11 @@ export type DebriefService = {
 // The lens gives up on a debrief after 45 seconds.
 export const DEBRIEF_REPLY_MS = 44_000;
 export const PENDING_DEBRIEF_MS = 30 * 60_000;
-export const RECAP_MESSAGE_MAX_CHARS = 600;
 // Bounded so that these reads and the model's own 40-second timeout fit inside the reply deadline.
 const CONTEXT_WAIT_MS = 3_000;
 const MIN_FINAL_TURNS = 2;
 const MIN_TRANSCRIPT_CHARS = 150;
 const TITLE_MAX_CHARS = 120;
-
-const OUTCOME_LABELS: Record<Outcome, string> = {
-  achieved: "Achieved",
-  progress: "Progress",
-  missed: "Missed",
-  unclear: "Unclear",
-};
 
 type Timer = ReturnType<typeof setTimeout>;
 
@@ -91,32 +80,6 @@ export function tooShortToDebrief(turns: readonly { text: string }[]): boolean {
   return turns.length < MIN_FINAL_TURNS || chars < MIN_TRANSCRIPT_CHARS;
 }
 
-function cutLines(lines: readonly string[], maxChars: number): string {
-  let text = "";
-  for (const line of lines) {
-    const next = text === "" ? line : `${text}\n${line}`;
-    if (next.length > maxChars) break;
-    text = next;
-  }
-  return text;
-}
-
-export function recapMessage(debrief: Debrief, person: string | null): string {
-  const promised = debrief.commitments.map(
-    ({ owner, text }) => `- ${owner === "me" ? "Me" : "Them"}: ${text}`,
-  );
-  return cutLines(
-    [
-      person === null ? "Debrief" : `Debrief: ${person}`,
-      `Outcome: ${OUTCOME_LABELS[debrief.outcome]}`,
-      debrief.recap,
-      ...(debrief.nextStep === "" ? [] : [`Next step: ${debrief.nextStep}`]),
-      ...(promised.length === 0 ? [] : ["Promised:", ...promised]),
-    ],
-    RECAP_MESSAGE_MAX_CHARS,
-  );
-}
-
 export type DebriefPlanInput = {
   planId: string;
   debrief: Debrief;
@@ -124,7 +87,6 @@ export type DebriefPlanInput = {
   goal: string;
   endedAt: Date;
   timeZone: string;
-  reachesWearer: boolean;
 };
 
 export function conversationTitle({ brief, goal, endedAt, timeZone }: DebriefPlanInput): string {
@@ -134,7 +96,7 @@ export function conversationTitle({ brief, goal, endedAt, timeZone }: DebriefPla
 }
 
 export function debriefPlan(input: DebriefPlanInput): ActionPlan {
-  const { planId, debrief, brief, reachesWearer } = input;
+  const { planId, debrief, brief } = input;
   const person = brief?.person.name ?? null;
   const items: PlanItem[] = [
     {
@@ -160,15 +122,6 @@ export function debriefPlan(input: DebriefPlanInput): ActionPlan {
             action: { kind: "NOTION_ADD_LESSONS", lessons: debrief.lessons },
           } satisfies PlanItem,
         ]),
-    ...(reachesWearer
-      ? [
-          {
-            id: "tg_recap",
-            enabled: true,
-            action: { kind: "TG_SELF_MESSAGE", text: recapMessage(debrief, person) },
-          } satisfies PlanItem,
-        ]
-      : []),
   ];
   return {
     id: planId,
@@ -199,7 +152,7 @@ function describe(cause: unknown): string {
 }
 
 export function createDebriefService(deps: DebriefServiceDeps): DebriefService {
-  const { live, llm, profile, plans, telegram, newId, now, timeZone } = deps;
+  const { live, llm, profile, plans, newId, now, timeZone } = deps;
   const entries = new Map<string, Entry>();
 
   async function draftFor(uid: string, conversation: Conversation, minutes: number) {
@@ -251,7 +204,6 @@ export function createDebriefService(deps: DebriefServiceDeps): DebriefService {
       goal,
       endedAt: now(),
       timeZone,
-      reachesWearer: await telegram.canReachWearer(uid).catch(() => false),
     });
     plans.save({ uid, plan });
     const entry: Entry = {

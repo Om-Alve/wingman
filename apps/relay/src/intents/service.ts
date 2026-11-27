@@ -55,13 +55,6 @@ const noMatch = (query: string): ServerMessage => error("not_found", `No match f
 
 const KNOWN_PEOPLE_LIMIT = 50;
 
-function messageItems({ telegramHandle }: ContactDossier, text: string): PlanItem[] {
-  if (telegramHandle === undefined) return [];
-  return [
-    { id: "tg_message", enabled: true, action: { kind: "TG_MESSAGE", to: telegramHandle, text } },
-  ];
-}
-
 // A lone @handle is what the badge scan sends.
 function loneHandle(transcript: string): string | null {
   const text = transcript.trim();
@@ -102,7 +95,6 @@ export function createIntentService(deps: IntentServiceDeps): IntentService {
         kind: "FOLLOW_UP",
         title: `Follow up with ${firstName(person)}`,
         items: [
-          ...messageItems(person, draft.message),
           {
             id: "notion_save",
             enabled: true,

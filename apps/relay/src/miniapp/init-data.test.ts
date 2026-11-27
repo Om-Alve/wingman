@@ -1,7 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { TEST_BOT_TOKEN } from "../ports/intercepted-bot";
 import { validateInitData } from "./init-data";
-import { signInitData, telegramUserJson } from "./testing";
+import { signInitData, TEST_BOT_TOKEN, telegramUserJson } from "./testing";
 
 const AUTH_DATE = 1_764_064_800;
 const AT_AUTH = new Date(AUTH_DATE * 1000);

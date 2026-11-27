@@ -1,8 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { FIXTURE_CONTACTS } from "@backchannel/shared";
-import { Bot } from "grammy";
-import { type Config, miniappUrl } from "../config";
-import type { TelegramChatStore } from "../stores/telegram-chats";
+import type { Config } from "../config";
 import { type CalendarPort, createFakeCalendar, type FakeCalendar } from "./calendar";
 import { type CrmPort, createFakeCrm, type FakeCrm } from "./crm";
 import { createNotionCrm } from "./crm-notion";
@@ -29,19 +26,12 @@ import { createExaHandleFinder, createExaResearch } from "./research-exa";
 import { createXSocial } from "./social-x";
 import { createScriptedStt, type ScriptedStt, type SttPort } from "./stt";
 import { createDeepgramStt } from "./stt-deepgram";
-import { createFakeTelegram, type FakeTelegram, type TelegramPort } from "./telegram";
-import {
-  createGrammyTelegram,
-  type GrammyTelegram,
-  type TelegramBotControl,
-} from "./telegram-grammy";
 
 export type AdapterMode = "fake" | "live";
 
 export type Ports = {
   calendar: CalendarPort;
   llm: LlmPort;
-  telegram: TelegramPort;
   crm: CrmPort;
   stt: SttPort;
   profile: ProfilePort;
@@ -55,7 +45,6 @@ export type AdapterModes = { [Port in keyof Ports]: AdapterMode } & { cue: Adapt
 export type DebriefScript = { lessons: string[] };
 
 export type Fakes = {
-  telegram: FakeTelegram | null;
   crm: FakeCrm | null;
   stt: ScriptedStt | null;
   calendar: FakeCalendar | null;
@@ -67,7 +56,6 @@ export type Adapters = {
   ports: Ports;
   modes: AdapterModes;
   fakes: Fakes;
-  telegramBot: TelegramBotControl | null;
   cueModel: string;
   briefModel: string;
   notionCleanup: NotionCleanup | null;
@@ -79,52 +67,16 @@ export type Adapters = {
 
 export type AdapterConfig = Pick<
   Config,
-  | "telegram"
-  | "deepgram"
-  | "anthropic"
-  | "openAiCompat"
-  | "exa"
-  | "notion"
-  | "x"
-  | "publicUrl"
-  | "demoMeeting"
-  | "briefWriter"
+  "deepgram" | "anthropic" | "openAiCompat" | "exa" | "notion" | "x" | "demoMeeting" | "briefWriter"
 > &
   // Absent, as in a test that builds services by hand, is the same as no decision model.
   Partial<Pick<Config, "decision">>;
-
-export type AdapterStores = { telegramChats: TelegramChatStore };
-
-type TelegramAdapter =
-  | { mode: "fake"; port: FakeTelegram }
-  | { mode: "live"; port: GrammyTelegram };
 
 type SttAdapter = { mode: "fake"; port: ScriptedStt } | { mode: "live"; port: SttPort };
 
 type LlmAdapter = { mode: AdapterMode; port: LlmPort; briefModel: string };
 
 type PortAdapter<Port> = { mode: AdapterMode; port: Port };
-
-const FIXTURE_HANDLES = FIXTURE_CONTACTS.flatMap((contact) =>
-  contact.telegramHandle === undefined ? [] : [contact.telegramHandle],
-);
-
-function selectTelegram(config: AdapterConfig, stores: AdapterStores): TelegramAdapter {
-  if (config.telegram === null) {
-    return { mode: "fake", port: createFakeTelegram({ reachable: FIXTURE_HANDLES }) };
-  }
-  const { botToken, botUsername } = config.telegram;
-  const { publicUrl } = config;
-  return {
-    mode: "live",
-    port: createGrammyTelegram({
-      bot: new Bot(botToken),
-      botUsername,
-      chats: stores.telegramChats,
-      miniAppUrl: publicUrl === null ? null : miniappUrl(publicUrl),
-    }),
-  };
-}
 
 function selectStt(config: AdapterConfig): SttAdapter {
   return config.deepgram === null
@@ -311,12 +263,7 @@ function selectSocial(
   };
 }
 
-export function createAdapters(
-  config: AdapterConfig,
-  stores: AdapterStores,
-  now: () => Date,
-): Adapters {
-  const telegram = selectTelegram(config, stores);
+export function createAdapters(config: AdapterConfig, now: () => Date): Adapters {
   const stt = selectStt(config);
   const debriefScript: DebriefScript = { lessons: [] };
   const llm = selectBriefWriter(config, selectLlm(config, debriefScript));
@@ -331,7 +278,6 @@ export function createAdapters(
     ports: {
       calendar,
       llm: cue.port,
-      telegram: telegram.port,
       crm: crm.port,
       stt: stt.port,
       profile: profile.port,
@@ -341,7 +287,6 @@ export function createAdapters(
     modes: {
       calendar: "fake",
       llm: llm.mode,
-      telegram: telegram.mode,
       crm: crm.mode,
       stt: stt.mode,
       profile: profile.mode,
@@ -350,14 +295,12 @@ export function createAdapters(
       cue: cue.mode,
     },
     fakes: {
-      telegram: telegram.mode === "fake" ? telegram.port : null,
       crm: crm.mode === "fake" ? crm.port : null,
       stt: stt.mode === "fake" ? stt.port : null,
       calendar,
       research: researchScript,
       debrief: llm.mode === "fake" ? debriefScript : null,
     },
-    telegramBot: telegram.mode === "live" ? telegram.port : null,
     cueModel: cue.model,
     briefModel: llm.briefModel,
     notionCleanup: crm.mode === "live" ? crm.cleanup : null,

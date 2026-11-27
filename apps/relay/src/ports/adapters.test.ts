@@ -1,26 +1,20 @@
 import { describe, expect, test } from "vitest";
-import { openDatabase } from "../db/database";
-import { createTelegramChatStore } from "../stores/telegram-chats";
 import { fakeDeps } from "../testing";
 import { type AdapterConfig, createAdapters } from "./adapters";
 
 const OFFLINE: AdapterConfig = {
-  telegram: null,
   deepgram: null,
   anthropic: null,
   openAiCompat: null,
   exa: null,
   notion: null,
   x: null,
-  publicUrl: null,
   demoMeeting: false,
   briefWriter: { provider: "claude" },
 };
 
 function socialFor(config: AdapterConfig) {
-  const deps = fakeDeps("2026-11-26T09:00:00.000Z");
-  const telegramChats = createTelegramChatStore(openDatabase(":memory:"), deps);
-  return createAdapters(config, { telegramChats }, deps.now).ports.social;
+  return createAdapters(config, fakeDeps("2026-11-26T09:00:00.000Z").now).ports.social;
 }
 
 describe("createAdapters social", () => {
@@ -36,9 +30,7 @@ describe("createAdapters social", () => {
 });
 
 function adaptersFor(config: AdapterConfig) {
-  const deps = fakeDeps("2026-11-26T09:00:00.000Z");
-  const telegramChats = createTelegramChatStore(openDatabase(":memory:"), deps);
-  return createAdapters(config, { telegramChats }, deps.now);
+  return createAdapters(config, fakeDeps("2026-11-26T09:00:00.000Z").now);
 }
 
 const NOTION = {
@@ -105,13 +97,6 @@ describe("createAdapters demo defaults", () => {
     expect(
       await adaptersFor({ ...OFFLINE, demoMeeting: true }).ports.calendar.nextMeeting("demo", at),
     ).toEqual({ startsAtIso: "2026-11-26T09:08:00.000Z", attendeeName: "Alex Chen" });
-  });
-
-  test("the fake bot reaches no wearer until reachWearer", async () => {
-    const { ports, fakes } = adaptersFor(OFFLINE);
-    expect(await ports.telegram.canReachWearer("demo")).toBe(false);
-    fakes.telegram?.reachWearer("demo");
-    expect(await ports.telegram.canReachWearer("demo")).toBe(true);
   });
 });
 

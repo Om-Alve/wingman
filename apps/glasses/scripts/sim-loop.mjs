@@ -941,7 +941,7 @@ try {
       /^\[x\] (Notion: save conversation|Notion: update .+|Playbook: \d lessons?)$/.test(item),
     );
     check(
-      "07 click opens DEBRIEF - SAVE? with the conversation, the person, and the lessons, all checked, and no Telegram item",
+      "07 click opens DEBRIEF - SAVE? with the conversation, the person, and the lessons, all checked, and nothing else",
       lens.kind === "preview" &&
         lens.title === "DEBRIEF - SAVE?" &&
         lens.body[0] === "> Send (5s undo)" &&

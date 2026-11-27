@@ -11,7 +11,6 @@ import {
   DEBRIEF_REPLY_MS,
   type DebriefService,
   PENDING_DEBRIEF_MS,
-  recapMessage,
 } from "./service";
 
 const UID = "u_wearer";
@@ -43,7 +42,6 @@ type PendingLlm = { input: DebriefInput; resolve(draft: DebriefDraft): void; rej
 let plans: PlanStore;
 let ended: Map<string, Conversation>;
 let llmCalls: PendingLlm[];
-let reachable: boolean;
 let profile: Pick<ProfilePort, "wearerProfile" | "playbook">;
 let ids: number;
 let service: DebriefService;
@@ -72,7 +70,6 @@ beforeEach(() => {
   plans = createPlanStore(openDatabase(":memory:"), fakeDeps(START));
   ended = new Map([["conv-1", conversation("conv-1")]]);
   llmCalls = [];
-  reachable = true;
   profile = {
     wearerProfile: async () => WEARER,
     playbook: async () => ["Bring numbers."],
@@ -98,7 +95,6 @@ beforeEach(() => {
       playbook: (uid) => profile.playbook(uid),
     },
     plans,
-    telegram: { canReachWearer: async () => reachable },
     newId: () => `plan-${++ids}`,
     now: () => new Date(),
     timeZone: "Asia/Dubai",
@@ -143,21 +139,6 @@ const FULL_PLAN: ActionPlan = {
       id: "add_lessons",
       enabled: true,
       action: { kind: "NOTION_ADD_LESSONS", lessons: ["Make the ask in the first two minutes."] },
-    },
-    {
-      id: "tg_recap",
-      enabled: true,
-      action: {
-        kind: "TG_SELF_MESSAGE",
-        text: [
-          "Debrief: Tim Cook",
-          "Outcome: Progress",
-          "Tim asked about StudyLoop's users.",
-          "Next step: Email Tim the usage numbers",
-          "Promised:",
-          "- Me: Send the numbers",
-        ].join("\n"),
-      },
     },
   ],
 };
@@ -240,41 +221,34 @@ describe("debrief service", () => {
     ]);
   });
 
-  test.each<[string, { brief: boolean; lessons: boolean; reachable: boolean }, string[], string]>([
+  test.each<[string, { brief: boolean; lessons: boolean }, string[], string]>([
     [
       "everything",
-      { brief: true, lessons: true, reachable: true },
-      ["save_conversation", "update_person", "add_lessons", "tg_recap"],
-      "Debrief: Tim",
-    ],
-    [
-      "no lessons",
-      { brief: true, lessons: false, reachable: true },
-      ["save_conversation", "update_person", "tg_recap"],
-      "Debrief: Tim",
-    ],
-    [
-      "an unreachable wearer",
-      { brief: true, lessons: true, reachable: false },
+      { brief: true, lessons: true },
       ["save_conversation", "update_person", "add_lessons"],
       "Debrief: Tim",
     ],
     [
+      "no lessons",
+      { brief: true, lessons: false },
+      ["save_conversation", "update_person"],
+      "Debrief: Tim",
+    ],
+    [
       "no brief",
-      { brief: false, lessons: true, reachable: true },
-      ["save_conversation", "add_lessons", "tg_recap"],
+      { brief: false, lessons: true },
+      ["save_conversation", "add_lessons"],
       "Debrief: conversation",
     ],
     [
       "nothing optional",
-      { brief: false, lessons: false, reachable: false },
+      { brief: false, lessons: false },
       ["save_conversation"],
       "Debrief: conversation",
     ],
   ])(
     "with %s the plan has its items in order, all enabled",
     async (_label, flags, items, title) => {
-      reachable = flags.reachable;
       ended.set(
         "conv-1",
         conversation("conv-1", flags.brief ? {} : { brief: null, briefId: null }),
@@ -388,38 +362,5 @@ describe("debrief service", () => {
     await answer();
     await done;
     expect(service.unsent(UID)).toBeNull();
-  });
-});
-
-describe("recapMessage", () => {
-  test("without a person, next step, or commitments it has three lines", () => {
-    expect(
-      recapMessage({ ...DEBRIEF, outcome: "missed", nextStep: "", commitments: [] }, null),
-    ).toBe("Debrief\nOutcome: Missed\nTim asked about StudyLoop's users.");
-  });
-
-  test("stays within 600 characters by dropping whole lines from the end", () => {
-    const text = recapMessage(
-      {
-        ...DEBRIEF,
-        commitments: Array.from({ length: 5 }, (_, index) => ({
-          owner: index % 2 === 0 ? ("me" as const) : ("them" as const),
-          text: `${index} ${"x".repeat(88)}`,
-        })),
-      },
-      "Tim Cook",
-    );
-    expect(text.length).toBeLessThanOrEqual(600);
-    expect(text.split("\n")).toEqual([
-      "Debrief: Tim Cook",
-      "Outcome: Progress",
-      "Tim asked about StudyLoop's users.",
-      "Next step: Email Tim the usage numbers",
-      "Promised:",
-      `- Me: 0 ${"x".repeat(88)}`,
-      `- Them: 1 ${"x".repeat(88)}`,
-      `- Me: 2 ${"x".repeat(88)}`,
-      `- Them: 3 ${"x".repeat(88)}`,
-    ]);
   });
 });

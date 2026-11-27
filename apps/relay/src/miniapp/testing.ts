@@ -1,5 +1,8 @@
 import { createHmac } from "node:crypto";
 
+export const TEST_BOT_TOKEN = "123456789:AAH4fakeFAKEfake_fake-FAKEfake12345678";
+export const TEST_BOT_USERNAME = "bc_demo_bot";
+
 // Builds initData the way Telegram documents it, independently of validateInitData.
 export function signInitData(fields: Record<string, string>, botToken: string): string {
   const dataCheckString = Object.keys(fields)

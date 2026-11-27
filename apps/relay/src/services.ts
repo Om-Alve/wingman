@@ -17,14 +17,11 @@ import type { LlmPort } from "./ports/llm";
 import type { NotionCleanup } from "./ports/notion-cleanup";
 import type { ProfilePort } from "./ports/research";
 import type { SttPort } from "./ports/stt";
-import type { TelegramPort } from "./ports/telegram";
-import type { TelegramBotControl } from "./ports/telegram-grammy";
 import { createBriefStore } from "./stores/briefs";
 import { type ContactStore, createContactStore } from "./stores/contacts";
 import { type ConversationStore, createConversationStore } from "./stores/conversations";
 import type { StoreDeps } from "./stores/deps";
 import { createPlanStore, type PlanStore } from "./stores/plans";
-import { createTelegramChatStore, type TelegramChatStore } from "./stores/telegram-chats";
 
 export type Services = {
   db: Database;
@@ -33,7 +30,6 @@ export type Services = {
   contacts: ContactStore;
   plans: PlanStore;
   conversations: ConversationStore;
-  telegramChats: TelegramChatStore;
   intents: IntentService;
   briefs: BriefService;
   live: LiveService;
@@ -41,13 +37,11 @@ export type Services = {
   pairing: Pairing;
   calendar: CalendarPort;
   llm: LlmPort;
-  telegram: TelegramPort;
   crm: CrmPort;
   profile: ProfilePort;
   stt: SttPort;
   adapterModes: AdapterModes;
   fakes: Fakes;
-  telegramBot: TelegramBotControl | null;
   cueModel: string;
   briefModel: string;
   timeZone: string;
@@ -66,8 +60,7 @@ export type ServiceConfig = AdapterConfig &
   Pick<Config, "timeZone" | "deckUrl" | "researchTimeoutMs" | "live">;
 
 export function createServices(db: Database, deps: ServiceDeps, config: ServiceConfig): Services {
-  const telegramChats = createTelegramChatStore(db, deps);
-  const adapters = createAdapters(config, { telegramChats }, deps.now);
+  const adapters = createAdapters(config, deps.now);
   const contacts = createContactStore(db, deps);
   const plans = createPlanStore(db, deps);
   const { llm, profile, research, social } = adapters.ports;
@@ -103,7 +96,6 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
     contacts,
     plans,
     conversations: createConversationStore(db),
-    telegramChats,
     intents: createIntentService({
       llm,
       contacts,
@@ -121,7 +113,6 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
       llm,
       profile,
       plans,
-      telegram: adapters.ports.telegram,
       newId: deps.newId,
       now: deps.now,
       timeZone: config.timeZone,
@@ -129,13 +120,11 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
     pairing,
     calendar: adapters.ports.calendar,
     llm,
-    telegram: adapters.ports.telegram,
     crm: adapters.ports.crm,
     profile,
     stt: adapters.ports.stt,
     adapterModes: adapters.modes,
     fakes: adapters.fakes,
-    telegramBot: adapters.telegramBot,
     cueModel: adapters.cueModel,
     briefModel: adapters.briefModel,
     timeZone: config.timeZone,

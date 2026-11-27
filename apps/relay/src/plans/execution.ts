@@ -10,11 +10,10 @@ import type { DebriefService, PendingDebrief } from "../debrief/service";
 import type { CalendarPort } from "../ports/calendar";
 import type { CrmPort, SavedPage } from "../ports/crm";
 import type { ProfilePort } from "../ports/research";
-import type { TelegramPort } from "../ports/telegram";
 import type { ContactStore } from "../stores/contacts";
 import type { ConversationStore } from "../stores/conversations";
 import type { ClaimedPlan, PlanStore } from "../stores/plans";
-import { monthDay, zonedIso } from "../time-zone";
+import { zonedIso } from "../time-zone";
 
 export type ExecutionContext = {
   uid: string;
@@ -27,7 +26,6 @@ export type Outcome = { ok: true } | { ok: false; detail: string };
 export type PlanExecutionDeps = {
   plans: PlanStore;
   contacts: ContactStore;
-  telegram: TelegramPort;
   crm: CrmPort;
   calendar: CalendarPort;
   debriefs: Pick<DebriefService, "pending" | "drop">;
@@ -65,30 +63,9 @@ const OK: Outcome = { ok: true };
 const notYet = async (): Promise<Outcome> => ({ ok: false, detail: "Not available yet" });
 const EXPIRED: Outcome = { ok: false, detail: "Debrief expired" };
 const UNKNOWN_PERSON = "Unknown";
-const TOUCHPOINT_QUOTE_CHARS = 40;
 
 function withSource(sources: readonly ContactSource[], source: ContactSource): ContactSource[] {
   return sources.includes(source) ? [...sources] : [...sources, source];
-}
-
-function quoted(text: string): string {
-  return text.length <= TOUCHPOINT_QUOTE_CHARS
-    ? text
-    : `${text.slice(0, TOUCHPOINT_QUOTE_CHARS)}...`;
-}
-
-function afterTelegramMessage(
-  person: ContactDossier,
-  text: string,
-  sentAt: Date,
-  timeZone: string,
-): ContactDossier {
-  return {
-    ...person,
-    lastTouchpoint: `TG ${monthDay(sentAt, timeZone)}: "${quoted(text)}"`,
-    touchpoints: [person.lastTouchpoint, ...person.touchpoints],
-    sources: withSource(person.sources, "telegram"),
-  };
 }
 
 function afterCrmSave(person: ContactDossier, pageId: string, note: string): ContactDossier {
@@ -100,7 +77,7 @@ export function linkedinUrlOf(brief: PendingDebrief["brief"]): string | null {
 }
 
 export function createPlanExecution(deps: PlanExecutionDeps): PlanExecution {
-  const { plans, contacts, telegram, crm, calendar, now, timeZone, refreshRadar } = deps;
+  const { plans, contacts, crm, calendar, now, timeZone, refreshRadar } = deps;
   const { debriefs, profile, conversations } = deps;
   // The Notion page each debrief plan saved, until the plan finishes.
   const savedPages = new Map<string, SavedPage>();
@@ -121,16 +98,6 @@ export function createPlanExecution(deps: PlanExecutionDeps): PlanExecution {
   }
 
   const executors: Executors = {
-    TG_MESSAGE: async ({ uid, contactId }, { to, text }) => {
-      const person = requireContact(uid, contactId);
-      if (!(await telegram.canReach(to))) {
-        return { ok: false, detail: `@${to} has not started the bot` };
-      }
-      await telegram.sendMessage({ toHandle: to, text });
-      contacts.upsert(uid, afterTelegramMessage(person, text, now(), timeZone));
-      return OK;
-    },
-
     NOTION_SAVE_CONTACT: async ({ uid, contactId }, { name, note }) => {
       const person = requireContact(uid, contactId);
       const { pageId } = await crm.savePerson({
@@ -195,13 +162,6 @@ export function createPlanExecution(deps: PlanExecutionDeps): PlanExecution {
         profile.invalidatePlaybook();
         return OK;
       }),
-
-    TG_SELF_MESSAGE: (context, { text }) =>
-      withDebrief(context, async () =>
-        (await telegram.sendToWearer(context.uid, text))
-          ? OK
-          : { ok: false, detail: "Open the bot in Telegram first" },
-      ),
 
     GMAIL_DRAFT: notYet,
   };

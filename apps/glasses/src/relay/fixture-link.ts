@@ -357,11 +357,6 @@ export function createFixtureLink(options: {
           enabled: true,
           action: { kind: "NOTION_ADD_LESSONS", lessons: FIXTURE_DEBRIEF.lessons },
         },
-        {
-          id: "recap",
-          enabled: true,
-          action: { kind: "TG_SELF_MESSAGE", text: `Recap: ${FIXTURE_DEBRIEF.recap}` },
-        },
       ],
     };
   }

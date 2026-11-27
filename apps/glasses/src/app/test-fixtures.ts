@@ -58,24 +58,20 @@ function fixtureContact(id: string): ContactDossier {
 export const ELENA = fixtureContact("elena-volkova");
 export const ALEX = fixtureContact("alex-chen");
 
-export const FOLLOW_UP_PLAN: ActionPlan = {
+export const SAVE_PLAN: ActionPlan = {
   id: "plan-1",
-  kind: "FOLLOW_UP",
-  title: "Follow up with Elena",
+  kind: "DEBRIEF",
+  title: "Debrief: Elena",
   items: [
     {
-      id: "message",
+      id: "conversation",
       enabled: true,
-      action: {
-        kind: "TG_MESSAGE",
-        to: "elena_tonx",
-        text: "Great meeting you, Elena. Here is our deck for the Demo Day slot.",
-      },
+      action: { kind: "NOTION_SAVE_CONVERSATION", title: "Elena Volkova - a Demo Day slot" },
     },
     {
-      id: "save",
+      id: "person",
       enabled: true,
-      action: { kind: "NOTION_SAVE_CONTACT", name: "Elena Volkova", note: "send the deck" },
+      action: { kind: "NOTION_UPDATE_PERSON", name: "Elena Volkova" },
     },
   ],
 };

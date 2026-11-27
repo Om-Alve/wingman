@@ -66,14 +66,12 @@ beforeEach(() => {
     openDatabase(":memory:"),
     fakeDeps("2026-11-26T10:00:00.000Z", { tokens: [TOKEN] }),
     {
-      telegram: null,
       deepgram: null,
       anthropic: null,
       openAiCompat: null,
       exa: null,
       notion: null,
       x: null,
-      publicUrl: null,
       timeZone: "Asia/Dubai",
       deckUrl: null,
       researchTimeoutMs: 8_000,
@@ -86,7 +84,6 @@ beforeEach(() => {
   const { code } = services.pairing.issueCode("demo");
   services.pairing.redeem(code);
   seedDemo(services, "demo");
-  services.fakes.telegram?.reachWearer("demo");
   services.fakes.debrief?.lessons.push(LESSON);
   ({ hub } = wireRelay(services));
 });
@@ -188,7 +185,7 @@ describe("playbook loop", () => {
     const executed = sent.find((message) => message.type === "executed");
     expect(
       executed?.type === "executed" && executed.results.map((result) => result.itemId),
-    ).toEqual(["save_conversation", "update_person", "add_lessons", "tg_recap"]);
+    ).toEqual(["save_conversation", "update_person", "add_lessons"]);
 
     const next: ServerMessage[] = [];
     const session = hub.connect({ send: (message) => next.push(message), close: () => undefined });

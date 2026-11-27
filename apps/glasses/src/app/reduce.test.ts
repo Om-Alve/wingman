@@ -39,12 +39,12 @@ import {
 } from "./state";
 import {
   ALEX,
-  FOLLOW_UP_PLAN,
   NO_MEETING,
   NOW_MS,
   RADAR,
   RECENT,
   RECENT_ONLY,
+  SAVE_PLAN,
   shown,
   stateOn,
   WITH_RECENT,
@@ -404,26 +404,26 @@ describe("server messages", () => {
     [
       "every result ok",
       [
-        { itemId: "message", ok: true },
-        { itemId: "save", ok: true },
+        { itemId: "conversation", ok: true },
+        { itemId: "person", ok: true },
       ],
       "Sent 2/2",
     ],
     [
       "a failure with detail",
       [
-        { itemId: "message", ok: true },
-        { itemId: "save", ok: false, detail: "Notion is down" },
+        { itemId: "conversation", ok: true },
+        { itemId: "person", ok: false, detail: "Notion is down" },
       ],
       "Failed: Notion is down",
     ],
     [
       "a failure without detail",
       [
-        { itemId: "message", ok: false },
-        { itemId: "save", ok: false, detail: "Notion is down" },
+        { itemId: "conversation", ok: false },
+        { itemId: "person", ok: false, detail: "Notion is down" },
       ],
-      "Failed: message",
+      "Failed: conversation",
     ],
   ])("executed with %s sets the notice and keeps the screen", (_, results, notice) => {
     expect(
@@ -442,19 +442,19 @@ test("tick sets the clock", () => {
   );
 });
 
-const MESSAGE_OFF = togglePlanItem(FOLLOW_UP_PLAN, "message");
-const NOTHING_ON = togglePlanItem(MESSAGE_OFF, "save");
+const CONVERSATION_OFF = togglePlanItem(SAVE_PLAN, "conversation");
+const NOTHING_ON = togglePlanItem(CONVERSATION_OFF, "person");
 
 const previewOf = (overrides: Partial<PreviewScreen> = {}): PreviewScreen => ({
   kind: "preview",
-  plan: FOLLOW_UP_PLAN,
+  plan: SAVE_PLAN,
   cursor: 0,
   holdStartedAtMs: null,
   returnTo: timPage(0),
   ...overrides,
 });
 
-function countdown(endsAtMs = NOW_MS + COUNTDOWN_MS, plan: ActionPlan = FOLLOW_UP_PLAN) {
+function countdown(endsAtMs = NOW_MS + COUNTDOWN_MS, plan: ActionPlan = SAVE_PLAN) {
   const screen: CountdownScreen = {
     kind: "countdown",
     plan,
@@ -925,7 +925,6 @@ const DEBRIEF_PLAN: ActionPlan = {
       enabled: true,
       action: { kind: "NOTION_ADD_LESSONS", lessons: FIXTURE_DEBRIEF.lessons },
     },
-    { id: "recap", enabled: true, action: { kind: "TG_SELF_MESSAGE", text: "Recap" } },
   ],
 };
 const DEBRIEF_MESSAGE: ServerMessage = {
@@ -1579,7 +1578,7 @@ describe("other messages while live", () => {
   test.each<[string, ServerMessage]>([
     ["research_progress", progressOf(PEOPLE_STARTED)],
     ["brief", BRIEF_MESSAGE],
-    ["plan", { type: "plan", plan: FOLLOW_UP_PLAN }],
+    ["plan", { type: "plan", plan: SAVE_PLAN }],
     ["transcript", { type: "transcript", text: "Tim Cook", final: true }],
   ])("%s is ignored", (_, message) => {
     for (const screen of [
@@ -1742,7 +1741,7 @@ describe("messages a debrief does not take", () => {
   test.each<[string, ServerMessage]>([
     ["research_progress", progressOf(PEOPLE_STARTED)],
     ["brief", BRIEF_MESSAGE],
-    ["plan", { type: "plan", plan: FOLLOW_UP_PLAN }],
+    ["plan", { type: "plan", plan: SAVE_PLAN }],
     ["live_state", liveState("listening")],
     ["heard", heardOf("Thanks for your time.")],
     ["cue", { type: "cue", cue: SAY_CUE }],
@@ -1875,7 +1874,7 @@ describe("debrief gestures", () => {
 });
 
 describe("saving a debrief", () => {
-  const ALL_OK = DEBRIEF_PLAN.items.slice(1).map((item) => ({ itemId: item.id, ok: true }));
+  const ALL_OK = DEBRIEF_PLAN.items.map((item) => ({ itemId: item.id, ok: true }));
   const executed = (results: Array<{ itemId: string; ok: boolean; detail?: string }>) =>
     ({ type: "executed", planId: "plan-2", results }) as const;
 
@@ -1897,7 +1896,7 @@ describe("saving a debrief", () => {
           message: {
             type: "execute",
             planId: "plan-2",
-            itemIds: ["conversation", "person", "lessons", "recap"],
+            itemIds: ["conversation", "person", "lessons"],
           },
         },
       ],
@@ -1911,9 +1910,12 @@ describe("saving a debrief", () => {
   });
 
   test("a failed item keeps the debrief and names the failure", () => {
-    const results = [...ALL_OK.slice(0, 2), { itemId: "recap", ok: false, detail: "Bot down" }];
+    const results = [
+      ...ALL_OK.slice(0, 2),
+      { itemId: "lessons", ok: false, detail: "Notion down" },
+    ];
     expect(receive(stateOn(debriefOn()), executed(results))).toEqual(
-      unchanged(stateOn(debriefOn(), { notice: "Failed: Bot down" })),
+      unchanged(stateOn(debriefOn(), { notice: "Failed: Notion down" })),
     );
   });
 
@@ -1933,7 +1935,10 @@ describe("saving a debrief", () => {
 
 const DISCARD: Effect[] = [{ type: "send", message: { type: "discard", planId: "plan-1" } }];
 const EXECUTE: Effect[] = [
-  { type: "send", message: { type: "execute", planId: "plan-1", itemIds: ["message", "save"] } },
+  {
+    type: "send",
+    message: { type: "execute", planId: "plan-1", itemIds: ["conversation", "person"] },
+  },
 ];
 
 describe("plan arrives", () => {
@@ -1942,13 +1947,13 @@ describe("plan arrives", () => {
     ["thinking", thinking(timPage(0), "Great chat with Elena"), timPage(0)],
     ["another preview", previewOf({ cursor: 2, returnTo: homeAt(1) }), homeAt(1)],
   ] as const)("from %s it opens the preview on Send", (_, from, returnTo) => {
-    expect(receive(stateOn(from), { type: "plan", plan: FOLLOW_UP_PLAN })).toEqual(
+    expect(receive(stateOn(from), { type: "plan", plan: SAVE_PLAN })).toEqual(
       unchanged(stateOn(previewOf({ returnTo }))),
     );
   });
 
   test("while recording it opens the preview and closes the mic", () => {
-    expect(receive(stateOn(recording(homeAt(1))), { type: "plan", plan: FOLLOW_UP_PLAN })).toEqual({
+    expect(receive(stateOn(recording(homeAt(1))), { type: "plan", plan: SAVE_PLAN })).toEqual({
       state: stateOn(previewOf({ returnTo: homeAt(1) })),
       effects: [{ type: "mic", open: false }],
     });
@@ -1956,13 +1961,13 @@ describe("plan arrives", () => {
 
   test("during a countdown it is ignored", () => {
     const state = stateOn(countdown());
-    expect(receive(state, { type: "plan", plan: MESSAGE_OFF })).toEqual(unchanged(state));
+    expect(receive(state, { type: "plan", plan: CONVERSATION_OFF })).toEqual(unchanged(state));
   });
 
   test("a plan that arrived while listening returns to the pre-listening screen", () => {
     const planned = receive(stateOn(thinking(timPage(1))), {
       type: "plan",
-      plan: FOLLOW_UP_PLAN,
+      plan: SAVE_PLAN,
     }).state;
     expect(press(planned, "double_tap")).toEqual({
       state: stateOn(timPage(1)),
@@ -1991,11 +1996,11 @@ describe("preview gestures", () => {
       "tap on an item turns it off",
       previewOf({ cursor: 1 }),
       "tap",
-      previewOf({ cursor: 1, plan: MESSAGE_OFF }),
+      previewOf({ cursor: 1, plan: CONVERSATION_OFF }),
     ],
     [
       "tap on an off item turns it on",
-      previewOf({ cursor: 1, plan: MESSAGE_OFF }),
+      previewOf({ cursor: 1, plan: CONVERSATION_OFF }),
       "tap",
       previewOf({ cursor: 1 }),
     ],
@@ -2011,8 +2016,8 @@ describe("preview gestures", () => {
 
   test("tap on Send starts the countdown from the input time", () => {
     const atMs = NOW_MS + 123;
-    expect(press(stateOn(previewOf({ plan: MESSAGE_OFF })), "tap", atMs)).toEqual(
-      unchanged(stateOn(countdown(NOW_MS + 5123, MESSAGE_OFF), { nowMs: atMs })),
+    expect(press(stateOn(previewOf({ plan: CONVERSATION_OFF })), "tap", atMs)).toEqual(
+      unchanged(stateOn(countdown(NOW_MS + 5123, CONVERSATION_OFF), { nowMs: atMs })),
     );
   });
 
@@ -2123,9 +2128,9 @@ describe("countdown", () => {
   });
 
   test("a late tick sends only the enabled items", () => {
-    const near = stateOn(countdown(ends, MESSAGE_OFF), { nowMs: ends - 250 });
+    const near = stateOn(countdown(ends, CONVERSATION_OFF), { nowMs: ends - 250 });
     expect(tick(near, ends + 900).effects).toEqual([
-      { type: "send", message: { type: "execute", planId: "plan-1", itemIds: ["save"] } },
+      { type: "send", message: { type: "execute", planId: "plan-1", itemIds: ["person"] } },
     ]);
   });
 });
@@ -2144,7 +2149,7 @@ describe("execute safety", () => {
   ];
   // Mostly gaps a running WebView produces, plus pauses just over and far over the stale limit.
   const GAPS_MS = [0, 250, 1000, 1500, 1500, 1500, 1501, 5000];
-  const PLANS = [FOLLOW_UP_PLAN, MESSAGE_OFF, NOTHING_ON];
+  const PLANS = [SAVE_PLAN, CONVERSATION_OFF, NOTHING_ON];
   const LINKS: readonly LinkStatus[] = ["online", "offline", "connecting"];
   // Enough of the relay's side that a run can start a conversation, end it, and get a plan.
   const MESSAGES: readonly ServerMessage[] = [
@@ -2158,7 +2163,7 @@ describe("execute safety", () => {
     { type: "cue", cue: SAY_CUE },
     { type: "cue", cue: { ...ASK_CUE, risk: true } },
     { type: "no_cue" },
-    { type: "plan", plan: FOLLOW_UP_PLAN },
+    { type: "plan", plan: SAVE_PLAN },
     { type: "error", code: "upstream_failed", message: "Cue model down" },
     { type: "error", code: "not_found", message: "No conversation" },
     DEBRIEF_MESSAGE,

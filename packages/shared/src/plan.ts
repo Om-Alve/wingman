@@ -4,7 +4,6 @@ import { IsoDateTimeSchema } from "./time";
 const Text = z.string().trim().min(1);
 
 export const PlannedActionSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("TG_MESSAGE"), to: z.string(), text: z.string() }),
   z.object({ kind: z.literal("NOTION_SAVE_CONTACT"), name: z.string(), note: z.string() }),
   z.object({
     kind: z.literal("GCAL_HOLD"),
@@ -16,7 +15,6 @@ export const PlannedActionSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("NOTION_SAVE_CONVERSATION"), title: Text }),
   z.object({ kind: z.literal("NOTION_UPDATE_PERSON"), name: Text }),
   z.object({ kind: z.literal("NOTION_ADD_LESSONS"), lessons: z.array(Text).min(1) }),
-  z.object({ kind: z.literal("TG_SELF_MESSAGE"), text: Text }),
   z.object({
     kind: z.literal("GMAIL_DRAFT"),
     to: z.string().trim(),

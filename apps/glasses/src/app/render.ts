@@ -554,7 +554,6 @@ function utcSlot(iso: string): string {
 }
 
 const ACTION_LABELS: { [K in ActionKind]: (action: ActionOf<K>) => string } = {
-  TG_MESSAGE: (action) => `TG msg -> @${action.to}`,
   NOTION_SAVE_CONTACT: (action) => `Notion: save ${action.name}`,
   GCAL_HOLD: (action) =>
     `Cal hold ${utcSlot(action.startIso)} ${action.free ? "(free)" : "(busy)"}`,
@@ -562,7 +561,6 @@ const ACTION_LABELS: { [K in ActionKind]: (action: ActionOf<K>) => string } = {
   NOTION_UPDATE_PERSON: (action) => `Notion: update ${action.name}`,
   NOTION_ADD_LESSONS: ({ lessons }) =>
     `Playbook: ${lessons.length} ${lessons.length === 1 ? "lesson" : "lessons"}`,
-  TG_SELF_MESSAGE: () => "TG: recap to me",
   GMAIL_DRAFT: ({ to }) => (to === "" ? "Gmail draft" : `Gmail draft -> ${to}`),
 };
 
@@ -585,25 +583,14 @@ function previewRowLabel(row: PreviewRow): string {
   }
 }
 
-function firstTelegramText(plan: ActionPlan): string | null {
-  for (const { enabled, action } of plan.items) {
-    if (enabled && action.kind === "TG_MESSAGE") {
-      return action.text;
-    }
-  }
-  return null;
-}
-
 function previewContent(screen: PreviewScreen): Content {
   const rows = previewRows(screen.plan).map((row, index) =>
     selectable(previewRowLabel(row), index === screen.cursor),
   );
   const start = Math.max(0, screen.cursor - BODY_LINES + 1);
-  const text = firstTelegramText(screen.plan);
-  const quote = rows.length < BODY_LINES && text !== null ? wrap(`"${text}"`) : [];
   return {
     title: PREVIEW_TITLES[screen.plan.kind],
-    body: [...rows.slice(start, start + BODY_LINES), ...quote],
+    body: rows.slice(start, start + BODY_LINES),
     hint: "Tap select  Hold 2s send  2xTap cancel",
   };
 }

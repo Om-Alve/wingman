@@ -18,11 +18,11 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { z } from "zod";
 import { createApp } from "../app";
 import { openDatabase } from "../db/database";
-import { TEST_BOT_TOKEN, TEST_BOT_USERNAME } from "../ports/intercepted-bot";
 import { createServices, type Services } from "../services";
 import { ALEX, ELENA, type FakeDeps, fakeDeps } from "../testing";
 import { cutOnLines } from "../text";
 import { PROFILE_PREVIEW_CHARS } from "./api";
+import { TEST_BOT_TOKEN, TEST_BOT_USERNAME } from "./testing";
 
 const ADA = "Ada Wearer";
 const ADA_UID = "dev:ada-wearer";
@@ -63,14 +63,12 @@ beforeEach(() => {
     tokens: ["tok_ada"],
   });
   services = createServices(openDatabase(":memory:"), deps, {
-    telegram: null,
     deepgram: null,
     anthropic: null,
     openAiCompat: null,
     exa: null,
     notion: null,
     x: null,
-    publicUrl: null,
     timeZone: "Asia/Dubai",
     deckUrl: null,
     researchTimeoutMs: 8_000,
@@ -120,7 +118,6 @@ describe("mini app API", () => {
       adapters: {
         calendar: "fake",
         llm: "fake",
-        telegram: "fake",
         crm: "fake",
         stt: "fake",
         profile: "fake",

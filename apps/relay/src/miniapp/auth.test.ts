@@ -3,11 +3,10 @@ import { beforeEach, describe, expect, test } from "vitest";
 import { createApp } from "../app";
 import type { TelegramConfig } from "../config";
 import { type Database, openDatabase } from "../db/database";
-import { TEST_BOT_TOKEN, TEST_BOT_USERNAME } from "../ports/intercepted-bot";
 import { createServices, type Services } from "../services";
 import { type FakeDeps, fakeDeps } from "../testing";
 import { devSlug, resolveCaller } from "./auth";
-import { signInitData, telegramUserJson } from "./testing";
+import { signInitData, TEST_BOT_TOKEN, TEST_BOT_USERNAME, telegramUserJson } from "./testing";
 
 const NOW = "2026-11-25T10:00:00.000Z";
 const AUTH_DATE = String(Date.parse(NOW) / 1000 - 60);
@@ -15,7 +14,6 @@ const BOT: TelegramConfig = { botToken: TEST_BOT_TOKEN, botUsername: TEST_BOT_US
 const FAKE_ADAPTERS = {
   calendar: "fake",
   llm: "fake",
-  telegram: "fake",
   crm: "fake",
   stt: "fake",
   profile: "fake",
@@ -33,14 +31,12 @@ beforeEach(() => {
   db = openDatabase(":memory:");
   deps = fakeDeps(NOW);
   services = createServices(db, deps, {
-    telegram: null,
     deepgram: null,
     anthropic: null,
     openAiCompat: null,
     exa: null,
     notion: null,
     x: null,
-    publicUrl: null,
     timeZone: "Asia/Dubai",
     deckUrl: null,
     researchTimeoutMs: 8_000,

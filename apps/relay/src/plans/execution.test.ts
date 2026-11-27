@@ -4,7 +4,6 @@ import { openDatabase } from "../db/database";
 import type { PendingDebrief } from "../debrief/service";
 import { createFakeCalendar, type FakeCalendar } from "../ports/calendar";
 import { type CrmPort, createFakeCrm, type FakeCrm } from "../ports/crm";
-import { createFakeTelegram, type FakeTelegram, type TelegramPort } from "../ports/telegram";
 import { type ContactStore, createContactStore } from "../stores/contacts";
 import { type ConversationStore, createConversationStore } from "../stores/conversations";
 import { createPlanStore, type PlanStore } from "../stores/plans";
@@ -14,23 +13,15 @@ import { createPlanExecution, linkedinUrlOf, type PlanExecution } from "./execut
 const UID = "u_wearer";
 // 01:30 on Thursday Nov 26 in Dubai, still Wednesday Nov 25 in UTC.
 const AT = "2026-11-25T21:30:00.000Z";
-const MESSAGE =
-  "Great meeting you, Elena. Here is our deck: https://example.com/deck " +
-  "Are you free for coffee Thursday at 11?";
 const NOTE = "send her our deck; suggest coffee Thursday at 11";
 const SLOT = { startIso: "2026-11-26T11:00:00+04:00", endIso: "2026-11-26T11:30:00+04:00" };
-const ALL = ["tg_message", "notion_save", "gcal_hold"];
+const ALL = ["notion_save", "gcal_hold"];
 
 const PLAN: ActionPlan = {
   id: "p_1",
   kind: "FOLLOW_UP",
   title: "Follow up with Elena",
   items: [
-    {
-      id: "tg_message",
-      enabled: true,
-      action: { kind: "TG_MESSAGE", to: "elena_tonx", text: MESSAGE },
-    },
     {
       id: "notion_save",
       enabled: true,
@@ -44,19 +35,8 @@ const PLAN: ActionPlan = {
   ],
 };
 
-const ELENA_AFTER_MESSAGE: ContactDossier = {
-  ...ELENA,
-  lastTouchpoint: 'TG Nov 26: "Great meeting you, Elena. Here is our de..."',
-  touchpoints: [
-    'TG Nov 2: "Let\'s sync in Dubai on G2 apps"',
-    'TG Oct 18: "Loved the G2 demo video"',
-    'Notion Sep 30: "Met at TOKEN2049 Singapore"',
-  ],
-};
-
 let contacts: ContactStore;
 let plans: PlanStore;
-let telegram: FakeTelegram;
 let crm: FakeCrm;
 let calendar: FakeCalendar;
 let refreshed: string[];
@@ -66,7 +46,6 @@ beforeEach(() => {
   const deps = fakeDeps(AT);
   contacts = createContactStore(db, deps);
   plans = createPlanStore(db, deps);
-  telegram = createFakeTelegram({ reachable: ["elena_tonx"], wearers: [UID] });
   crm = createFakeCrm();
   calendar = createFakeCalendar({ now: deps.now, demoMeeting: true });
   refreshed = [];
@@ -79,13 +58,12 @@ afterEach(() => {
 });
 
 function execution(
-  overrides: { telegram?: TelegramPort; crm?: CrmPort; refreshRadar?: () => Promise<void> } = {},
+  overrides: { crm?: CrmPort; refreshRadar?: () => Promise<void> } = {},
 ): PlanExecution {
   return createPlanExecution({
     ...NO_DEBRIEFS,
     plans,
     contacts,
-    telegram: overrides.telegram ?? telegram,
     crm: overrides.crm ?? crm,
     calendar,
     now: () => new Date(AT),
@@ -103,19 +81,15 @@ function elena(): ContactDossier | null {
 }
 
 describe("execute a follow-up", () => {
-  test("sends the message, saves the person, holds the slot, updates the dossier, and refreshes once", async () => {
+  test("saves the person, holds the slot, updates the dossier, and refreshes once", async () => {
     expect(await execution().execute(UID, "p_1", ALL)).toEqual({
       type: "executed",
       planId: "p_1",
       results: [
-        { itemId: "tg_message", ok: true },
         { itemId: "notion_save", ok: true },
         { itemId: "gcal_hold", ok: true },
       ],
     });
-    expect(telegram.outbox).toEqual([
-      { kind: "message", toHandle: "elena_tonx", text: MESSAGE, messageId: 1 },
-    ]);
     expect(crm.people).toEqual([
       {
         pageId: "person_1",
@@ -129,7 +103,7 @@ describe("execute a follow-up", () => {
     expect(calendar.events).toEqual([
       { eventId: "event_1", uid: UID, title: "Coffee with Elena", ...SLOT },
     ]);
-    expect(elena()).toEqual({ ...ELENA_AFTER_MESSAGE, notionPageId: "person_1", note: NOTE });
+    expect(elena()).toEqual({ ...ELENA, notionPageId: "person_1", note: NOTE });
     expect(refreshed).toEqual([UID]);
   });
 
@@ -139,7 +113,6 @@ describe("execute a follow-up", () => {
       planId: "p_1",
       results: [{ itemId: "gcal_hold", ok: true }],
     });
-    expect(telegram.outbox).toEqual([]);
     expect(crm.people).toEqual([]);
     expect(elena()).toEqual(ELENA);
     expect(refreshed).toEqual([UID]);
@@ -153,43 +126,8 @@ describe("execute a follow-up", () => {
       code: "bad_message",
       message: "Already sent",
     });
-    expect([telegram.outbox.length, crm.people.length, calendar.events.length]).toEqual([1, 1, 1]);
+    expect([crm.people.length, calendar.events.length]).toEqual([1, 1]);
     expect(refreshed).toEqual([UID]);
-  });
-});
-
-describe("TG_MESSAGE", () => {
-  test("a short message is quoted whole and telegram is added to the sources once", async () => {
-    const plan: ActionPlan = {
-      ...PLAN,
-      id: "p_2",
-      items: [
-        {
-          id: "tg_message",
-          enabled: true,
-          action: { kind: "TG_MESSAGE", to: "elena_tonx", text: "Thanks, Elena." },
-        },
-      ],
-    };
-    contacts.upsert(UID, { ...ELENA, sources: ["notion"] });
-    plans.save({ uid: UID, contactId: ELENA.id, plan });
-    await execution().execute(UID, "p_2", ["tg_message"]);
-    expect(elena()).toEqual({
-      ...ELENA_AFTER_MESSAGE,
-      lastTouchpoint: 'TG Nov 26: "Thanks, Elena."',
-      sources: ["notion", "telegram"],
-    });
-  });
-
-  test("an unreachable handle sends nothing and leaves the dossier alone", async () => {
-    const unreachable = createFakeTelegram({ reachable: [] });
-    expect(await execution({ telegram: unreachable }).execute(UID, "p_1", ["tg_message"])).toEqual({
-      type: "executed",
-      planId: "p_1",
-      results: [{ itemId: "tg_message", ok: false, detail: "@elena_tonx has not started the bot" }],
-    });
-    expect(unreachable.outbox).toEqual([]);
-    expect(elena()).toEqual(ELENA);
   });
 });
 
@@ -252,37 +190,17 @@ describe("GCAL_HOLD", () => {
 });
 
 describe("execute failures", () => {
-  test("an executor that throws fails its item and the others still run", async () => {
-    const broken: TelegramPort = {
-      ...telegram,
-      sendMessage: () => Promise.reject(new Error("telegram down")),
-    };
-    expect(await execution({ telegram: broken }).execute(UID, "p_1", ALL)).toEqual({
-      type: "executed",
-      planId: "p_1",
-      results: [
-        { itemId: "tg_message", ok: false, detail: "Failed: telegram down" },
-        { itemId: "notion_save", ok: true },
-        { itemId: "gcal_hold", ok: true },
-      ],
-    });
-    expect(elena()).toEqual({ ...ELENA, notionPageId: "person_1", note: NOTE });
-    expect(calendar.events).toHaveLength(1);
-    expect(refreshed).toEqual([UID]);
-  });
-
   test("a plan whose contact is gone fails each follow-up item", async () => {
     plans.save({ uid: UID, contactId: "zed", plan: { ...PLAN, id: "p_3" } });
     expect(await execution().execute(UID, "p_3", ALL)).toEqual({
       type: "executed",
       planId: "p_3",
       results: [
-        { itemId: "tg_message", ok: false, detail: "Failed: This plan has no contact" },
         { itemId: "notion_save", ok: false, detail: "Failed: This plan has no contact" },
         { itemId: "gcal_hold", ok: false, detail: "Failed: This plan has no contact" },
       ],
     });
-    expect([telegram.outbox.length, crm.people.length, calendar.events.length]).toEqual([0, 0, 0]);
+    expect([crm.people.length, calendar.events.length]).toEqual([0, 0]);
   });
 
   test("a radar refresh that throws is logged and the results still come back", async () => {
@@ -335,18 +253,13 @@ describe("debrief plans", () => {
         action: { kind: "NOTION_ADD_LESSONS", lessons: ["Name the decider early."] },
       },
       {
-        id: "tg_recap",
-        enabled: true,
-        action: { kind: "TG_SELF_MESSAGE", text: "Debrief: Tim Cook" },
-      },
-      {
         id: "draft",
         enabled: true,
         action: { kind: "GMAIL_DRAFT", to: "", subject: "Thanks", body: "Hi Tim," },
       },
     ],
   };
-  const ALL_ITEMS = ["save_conversation", "update_person", "add_lessons", "tg_recap", "draft"];
+  const ALL_ITEMS = ["save_conversation", "update_person", "add_lessons", "draft"];
   const PENDING: PendingDebrief = {
     uid: UID,
     plan: PLAN,
@@ -377,11 +290,10 @@ describe("debrief plans", () => {
     plans.save({ uid: UID, plan: PLAN });
   });
 
-  function debriefExecution(overrides: { telegram?: TelegramPort; crm?: CrmPort } = {}) {
+  function debriefExecution(overrides: { crm?: CrmPort } = {}) {
     return createPlanExecution({
       plans,
       contacts,
-      telegram: overrides.telegram ?? telegram,
       crm: overrides.crm ?? crm,
       calendar,
       debriefs: {
@@ -413,7 +325,6 @@ describe("debrief plans", () => {
         { itemId: "save_conversation", ok: true },
         { itemId: "update_person", ok: true },
         { itemId: "add_lessons", ok: true },
-        { itemId: "tg_recap", ok: true },
         { itemId: "draft", ok: false, detail: "Not available yet" },
       ],
     });
@@ -445,9 +356,6 @@ describe("debrief plans", () => {
     ]);
     expect(crm.lessons).toEqual(["Nov 26 (Tim Cook): Name the decider early."]);
     expect(invalidated).toBe(1);
-    expect(telegram.outbox).toEqual([
-      { kind: "wearer", uid: UID, text: "Debrief: Tim Cook", messageId: 1 },
-    ]);
     expect(conversations.get(UID, "conv-1")).toEqual({
       summary: {
         conversationId: "conv-1",
@@ -481,11 +389,10 @@ describe("debrief plans", () => {
       upsertPerson: () => Promise.reject(new Error("Notion: 400 validation_error")),
       addLessons: () => Promise.reject(new Error("Notion: 403 restricted_resource")),
     };
-    const unreachable = createFakeTelegram({ reachable: [], wearers: [] });
-    const executed = await debriefExecution({ crm: failing, telegram: unreachable }).execute(
+    const executed = await debriefExecution({ crm: failing }).execute(
       UID,
       PLAN.id,
-      ALL_ITEMS.slice(0, 4),
+      ALL_ITEMS.slice(0, 3),
     );
     expect(executed).toEqual({
       type: "executed",
@@ -498,7 +405,6 @@ describe("debrief plans", () => {
         },
         { itemId: "update_person", ok: false, detail: "Failed: Notion: 400 validation_error" },
         { itemId: "add_lessons", ok: false, detail: "Failed: Notion: 403 restricted_resource" },
-        { itemId: "tg_recap", ok: false, detail: "Open the bot in Telegram first" },
       ],
     });
     expect(invalidated).toBe(0);
@@ -507,18 +413,16 @@ describe("debrief plans", () => {
 
   test("an expired debrief fails each write with Debrief expired and keeps no row", async () => {
     pending.clear();
-    expect(await debriefExecution().execute(UID, PLAN.id, ALL_ITEMS.slice(0, 4))).toEqual({
+    expect(await debriefExecution().execute(UID, PLAN.id, ALL_ITEMS.slice(0, 3))).toEqual({
       type: "executed",
       planId: PLAN.id,
       results: [
         { itemId: "save_conversation", ok: false, detail: "Debrief expired" },
         { itemId: "update_person", ok: false, detail: "Debrief expired" },
         { itemId: "add_lessons", ok: false, detail: "Debrief expired" },
-        { itemId: "tg_recap", ok: false, detail: "Debrief expired" },
       ],
     });
     expect([crm.conversations.length, crm.people.length, crm.lessons.length]).toEqual([0, 0, 0]);
-    expect(telegram.outbox).toEqual([]);
     expect(invalidated).toBe(0);
     expect(conversations.list(UID)).toEqual([]);
   });

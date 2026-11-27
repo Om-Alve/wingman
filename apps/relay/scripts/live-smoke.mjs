@@ -320,7 +320,7 @@ async function debriefChecks(relay, socket) {
   const { started, afterStop } = await converse(relay, socket);
   const debrief = afterStop.at(-1);
   check(
-    "after live_stop a debrief arrives behind live_state ended, and with the fake bot reaching nobody its plan offers no Telegram recap",
+    "after live_stop a debrief arrives behind live_state ended, and its plan saves the conversation and the person",
     started.type === "live_state" &&
       show(types(afterStop)) === show(["live_state", "debrief"]) &&
       afterStop[0].state === "ended" &&
@@ -368,12 +368,6 @@ const LESSON = "Ask who decides before you make the ask.";
 
 async function writeChecks(relay, socket, deviceToken, sockets) {
   const scripted = await postJson(`${relay.base}/dev/debrief/lessons`, { lessons: [LESSON] });
-  const reached = await postJson(`${relay.base}/dev/telegram/reach-wearer`, { uid: "demo" });
-  check(
-    "the dev route makes the demo wearer reachable on the fake bot",
-    reached.json.ok === true,
-    show(reached.json),
-  );
   const { started, afterStop } = await converse(relay, socket);
   const debrief = afterStop.at(-1);
   const itemIds = debrief.plan.items.map((item) => item.id);
@@ -384,9 +378,9 @@ async function writeChecks(relay, socket, deviceToken, sockets) {
   );
   const pushed = await socket.next("snapshot pushed after the debrief plan");
   check(
-    "executing the debrief plan with all four items returns ok for each",
+    "executing the debrief plan with all three items returns ok for each",
     scripted.json.ok === true &&
-      show(itemIds) === show(["save_conversation", "update_person", "add_lessons", "tg_recap"]) &&
+      show(itemIds) === show(["save_conversation", "update_person", "add_lessons"]) &&
       executed.type === "executed" &&
       show(executed.results) === show(itemIds.map((itemId) => ({ itemId, ok: true }))) &&
       pushed.type === "snapshot",

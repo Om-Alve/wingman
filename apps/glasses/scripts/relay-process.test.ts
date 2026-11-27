@@ -9,7 +9,7 @@ describe("adapterModes", () => {
       "[relay] stt adapter: live",
       "[relay] llm adapter: live (claude-opus-5-5, briefs claude-opus-5-5)",
       "[relay] research adapters: profile live, research live, social fake",
-      "[relay] telegram adapter: fake",
+      "[relay] cue adapter: live (luna-hermes)",
     ];
     expect(adapterModes(lines)).toEqual({
       stt: "live",
@@ -17,13 +17,8 @@ describe("adapterModes", () => {
       profile: "live",
       research: "live",
       social: "fake",
-      telegram: "fake",
+      cue: "live",
     });
-  });
-
-  it("reads a polling bot as a live telegram adapter", () => {
-    const lines = ["[relay] llm adapter: fake", "[relay] telegram bot @backchannel_bot polling"];
-    expect(adapterModes(lines)).toEqual({ llm: "fake", telegram: "live" });
   });
 
   it("names nothing it was not told", () => {

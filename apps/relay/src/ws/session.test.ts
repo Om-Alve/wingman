@@ -65,14 +65,12 @@ beforeEach(() => {
     openDatabase(":memory:"),
     fakeDeps("2026-11-25T10:00:00.000Z", { tokens: [DEMO_TOKEN, OTHER_TOKEN] }),
     {
-      telegram: null,
       deepgram: null,
       anthropic: null,
       openAiCompat: null,
       exa: null,
       notion: null,
       x: null,
-      publicUrl: null,
       timeZone: "Asia/Dubai",
       deckUrl: null,
       researchTimeoutMs: 8_000,
@@ -254,15 +252,6 @@ const PLAN_REPLY: ServerMessage = {
     kind: "FOLLOW_UP",
     title: "Follow up with Elena",
     items: [
-      {
-        id: "tg_message",
-        enabled: true,
-        action: {
-          kind: "TG_MESSAGE",
-          to: "elena_tonx",
-          text: "Great meeting you, Elena. Send her our deck.",
-        },
-      },
       {
         id: "notion_save",
         enabled: true,
@@ -869,8 +858,6 @@ describe("session live conversation", () => {
 });
 
 describe("session debrief", () => {
-  beforeEach(() => services.fakes.telegram?.reachWearer("demo"));
-
   const CONVERSATION: ScriptedSegment[] = [
     {
       afterFrames: 1,
@@ -947,20 +934,6 @@ describe("session debrief", () => {
               id: "update_person",
               enabled: true,
               action: { kind: "NOTION_UPDATE_PERSON", name: "Tim Cook" },
-            },
-            {
-              id: "tg_recap",
-              enabled: true,
-              action: {
-                kind: "TG_SELF_MESSAGE",
-                text: [
-                  "Debrief: Tim Cook",
-                  "Outcome: Unclear",
-                  "Talked with Tim Cook for 1 minute about an internship.",
-                  "Promised:",
-                  "- Them: Send me the App Store link and I'll pass it to our team.",
-                ].join("\n"),
-              },
             },
           ],
         },

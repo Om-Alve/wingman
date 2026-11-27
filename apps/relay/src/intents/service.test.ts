@@ -181,9 +181,6 @@ describe("intent service handleUtterance", () => {
   });
 });
 
-const ELENA_MESSAGE =
-  "Great meeting you, Elena. Here is our deck: https://example.com/deck " +
-  "Are you free for coffee Thursday at 11?";
 const ELENA_NOTE = "send her our deck; suggest coffee Thursday at 11";
 const THURSDAY_HOLD = {
   kind: "GCAL_HOLD",
@@ -201,11 +198,6 @@ describe("intent service FOLLOW_UP", () => {
       kind: "FOLLOW_UP",
       title: "Follow up with Elena",
       items: [
-        {
-          id: "tg_message",
-          enabled: true,
-          action: { kind: "TG_MESSAGE", to: "elena_tonx", text: ELENA_MESSAGE },
-        },
         {
           id: "notion_save",
           enabled: true,
@@ -262,15 +254,6 @@ describe("intent service FOLLOW_UP", () => {
         title: "Follow up with Alex",
         items: [
           {
-            id: "tg_message",
-            enabled: true,
-            action: {
-              kind: "TG_MESSAGE",
-              to: "alexchen",
-              text: "Great meeting you, Alex. Thanks for the advice.",
-            },
-          },
-          {
             id: "notion_save",
             enabled: true,
             action: {
@@ -291,7 +274,7 @@ describe("intent service FOLLOW_UP", () => {
       endIso: "2026-11-26T08:00:00.000Z",
     });
     const reply = await service().handleUtterance(UID, SPEC_UTTERANCE, recordingSession());
-    expect(reply?.type === "plan" && reply.plan.items[2]).toEqual({
+    expect(reply?.type === "plan" && reply.plan.items[1]).toEqual({
       id: "gcal_hold",
       enabled: false,
       action: { ...THURSDAY_HOLD, free: false },

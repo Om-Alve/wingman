@@ -2,87 +2,73 @@ import { describe, expect, test } from "vitest";
 import type { ActionPlan, PlannedAction } from "./index";
 import { ActionPlanSchema, enabledItemIds, PlannedActionSchema, togglePlanItem } from "./index";
 
-const followUp: ActionPlan = {
+const debrief: ActionPlan = {
   id: "plan_1",
-  kind: "FOLLOW_UP",
-  title: "Follow up with Elena",
+  kind: "DEBRIEF",
+  title: "Debrief: Elena",
   items: [
     {
-      id: "tg",
+      id: "conversation",
       enabled: true,
-      action: { kind: "TG_MESSAGE", to: "elena_tonx", text: "Great chat. Deck: https://x.y/deck" },
+      action: { kind: "NOTION_SAVE_CONVERSATION", title: "Elena Volkova - a Demo Day slot" },
     },
     {
-      id: "notion",
+      id: "person",
       enabled: true,
-      action: {
-        kind: "NOTION_SAVE_CONTACT",
-        name: "Elena (TonX)",
-        note: "Interested in G2 pilot",
-      },
+      action: { kind: "NOTION_UPDATE_PERSON", name: "Elena Volkova" },
     },
     {
-      id: "gcal",
+      id: "lessons",
       enabled: false,
-      action: {
-        kind: "GCAL_HOLD",
-        title: "Coffee with Elena",
-        startIso: "2026-11-27T11:00:00+04:00",
-        endIso: "2026-11-27T11:30:00+04:00",
-        free: true,
-      },
+      action: { kind: "NOTION_ADD_LESSONS", lessons: ["Bring retention numbers."] },
     },
   ],
 };
 
 describe("togglePlanItem", () => {
   test("flips exactly the named item", () => {
-    const toggled = togglePlanItem(followUp, "notion");
+    const toggled = togglePlanItem(debrief, "person");
     expect(toggled.items.map((item) => [item.id, item.enabled])).toEqual([
-      ["tg", true],
-      ["notion", false],
-      ["gcal", false],
+      ["conversation", true],
+      ["person", false],
+      ["lessons", false],
     ]);
-    expect(enabledItemIds(toggled)).toEqual(["tg"]);
+    expect(enabledItemIds(toggled)).toEqual(["conversation"]);
   });
 
   test("toggling twice restores an equal plan", () => {
-    expect(togglePlanItem(togglePlanItem(followUp, "gcal"), "gcal")).toEqual(followUp);
+    expect(togglePlanItem(togglePlanItem(debrief, "lessons"), "lessons")).toEqual(debrief);
   });
 
   test("does not mutate the input plan", () => {
-    const before = structuredClone(followUp);
-    togglePlanItem(followUp, "tg");
-    expect(followUp).toEqual(before);
+    const before = structuredClone(debrief);
+    togglePlanItem(debrief, "conversation");
+    expect(debrief).toEqual(before);
   });
 
   test("an unknown id returns the same plan", () => {
-    expect(togglePlanItem(followUp, "nope")).toBe(followUp);
+    expect(togglePlanItem(debrief, "nope")).toBe(debrief);
   });
 });
 
 test("enabledItemIds lists enabled items in plan order", () => {
-  expect(enabledItemIds(followUp)).toEqual(["tg", "notion"]);
+  expect(enabledItemIds(debrief)).toEqual(["conversation", "person"]);
 });
 
 test("ActionPlan requires at least one item", () => {
-  expect(ActionPlanSchema.safeParse(followUp).success).toBe(true);
-  expect(ActionPlanSchema.safeParse({ ...followUp, items: [] }).success).toBe(false);
+  expect(ActionPlanSchema.safeParse(debrief).success).toBe(true);
+  expect(ActionPlanSchema.safeParse({ ...debrief, items: [] }).success).toBe(false);
 });
 
 type ByKind<U extends { kind: string }> = { [K in U["kind"]]: Extract<U, { kind: K }> };
 
-const coachActions: Omit<
-  ByKind<PlannedAction>,
-  "TG_MESSAGE" | "NOTION_SAVE_CONTACT" | "GCAL_HOLD"
-> = {
+const coachActions: Omit<ByKind<PlannedAction>, "NOTION_SAVE_CONTACT" | "GCAL_HOLD"> = {
   NOTION_SAVE_CONVERSATION: {
     kind: "NOTION_SAVE_CONVERSATION",
     title: "Elena Volkova, Demo Day slot",
   },
   NOTION_UPDATE_PERSON: { kind: "NOTION_UPDATE_PERSON", name: "Elena Volkova" },
   NOTION_ADD_LESSONS: { kind: "NOTION_ADD_LESSONS", lessons: ["Bring retention numbers."] },
-  TG_SELF_MESSAGE: { kind: "TG_SELF_MESSAGE", text: "Recap: progress with Elena" },
   GMAIL_DRAFT: { kind: "GMAIL_DRAFT", to: "", subject: "Traction numbers", body: "Hi Elena," },
 };
 
@@ -96,7 +82,6 @@ describe("coach plan actions", () => {
     ["person without name", { kind: "NOTION_UPDATE_PERSON", name: "" }],
     ["no lessons", { kind: "NOTION_ADD_LESSONS", lessons: [] }],
     ["blank lesson", { kind: "NOTION_ADD_LESSONS", lessons: [" "] }],
-    ["empty self message", { kind: "TG_SELF_MESSAGE", text: "" }],
     ["draft without subject", { kind: "GMAIL_DRAFT", to: "e@x.y", subject: "", body: "Hi" }],
     ["draft without body", { kind: "GMAIL_DRAFT", to: "e@x.y", subject: "Hi", body: "" }],
   ];

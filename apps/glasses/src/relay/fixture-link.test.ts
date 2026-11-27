@@ -249,14 +249,6 @@ function debriefPlan(id: string, name: string): ActionPlan {
         enabled: true,
         action: { kind: "NOTION_ADD_LESSONS", lessons: FIXTURE_DEBRIEF.lessons },
       },
-      {
-        id: "recap",
-        enabled: true,
-        action: {
-          kind: "TG_SELF_MESSAGE",
-          text: "Recap: Elena liked the G2 demo and wants traction numbers before offering a Demo Day slot.",
-        },
-      },
     ],
   };
 }

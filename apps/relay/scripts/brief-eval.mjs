@@ -88,7 +88,7 @@ function liveServices() {
   const services = createServices(
     db,
     { now: () => new Date(), newId: randomUUID, ...cryptoRandom },
-    { ...config, telegram: null, deepgram: null },
+    { ...config, deepgram: null },
   );
   const { profile, research, social, llm } = services.adapterModes;
   console.log(

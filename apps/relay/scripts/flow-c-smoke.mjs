@@ -12,7 +12,7 @@ import {
 
 const TIME_ZONE = "Asia/Dubai";
 const DECK_URL = "https://example.com/deck";
-const ALL_ITEMS = ["tg_message", "notion_save", "gcal_hold"];
+const ALL_ITEMS = ["notion_save", "gcal_hold"];
 const HALF_HOUR_MS = 30 * 60_000;
 const { weekday: HOLD_DAY, startIso: HOLD_START } = dubaiDayAhead(new Date());
 const UTTERANCE = `Great chat with Elena, send her our deck and suggest coffee ${HOLD_DAY} at 11`;
@@ -43,12 +43,11 @@ async function elenaHistory(socket) {
 }
 
 async function records(relay) {
-  const [outbox, people, events] = await Promise.all([
-    getJson(`${relay.base}/dev/telegram/outbox`),
+  const [people, events] = await Promise.all([
     getJson(`${relay.base}/dev/crm/people`),
     getJson(`${relay.base}/dev/calendar/events`),
   ]);
-  return { outbox: outbox.json.outbox, people: people.json.people, events: events.json.events };
+  return { people: people.json.people, events: events.json.events };
 }
 
 async function flowC() {
@@ -61,17 +60,14 @@ async function flowC() {
 
     const expectedStart = HOLD_START;
     const first = await plan(socket, UTTERANCE, "follow-up plan");
-    const message = itemOf(first.plan, "tg_message")?.action;
     const note = itemOf(first.plan, "notion_save")?.action.note;
     const hold = itemOf(first.plan, "gcal_hold");
     check(
-      `utterance "${UTTERANCE}" returns a FOLLOW_UP plan with the message, the CRM save, and a free hold on ${HOLD_DAY} 11:00 Dubai for 30 minutes`,
+      `utterance "${UTTERANCE}" returns a FOLLOW_UP plan with the CRM save and a free hold on ${HOLD_DAY} 11:00 Dubai for 30 minutes`,
       first.type === "plan" &&
         first.plan.kind === "FOLLOW_UP" &&
         first.plan.title === "Follow up with Elena" &&
         first.plan.items.map((item) => item.id).join(",") === ALL_ITEMS.join(",") &&
-        message?.to === "elena_tonx" &&
-        message.text.includes(DECK_URL) &&
         hold?.enabled === true &&
         hold.action.free === true &&
         hold.action.startIso === expectedStart &&
@@ -82,15 +78,11 @@ async function flowC() {
     const sent = await executeAndRefresh(socket, first.plan.id, ALL_ITEMS);
     const afterSend = await records(relay);
     check(
-      "execute returns three ok results; the outbox, CRM people, and calendar each have one record",
+      "execute returns two ok results; the CRM people and calendar each have one record",
       sent.executed.type === "executed" &&
-        sent.executed.results.length === 3 &&
+        sent.executed.results.length === 2 &&
         sent.executed.results.every((result) => result.ok) &&
         sent.snapshot.type === "snapshot" &&
-        afterSend.outbox.length === 1 &&
-        afterSend.outbox[0].kind === "message" &&
-        afterSend.outbox[0].toHandle === "elena_tonx" &&
-        afterSend.outbox[0].text === message.text &&
         afterSend.people.length === 1 &&
         afterSend.people[0].name === "Elena Volkova" &&
         afterSend.people[0].notes.join("|") === note &&
@@ -102,19 +94,10 @@ async function flowC() {
     );
 
     const after = await elenaHistory(socket);
-    const today = new Intl.DateTimeFormat("en-US", {
-      timeZone: TIME_ZONE,
-      month: "short",
-      day: "numeric",
-    }).format(new Date());
-    const expectedTouchpoint = `TG ${today}: "${message.text.slice(0, 40)}..."`;
     check(
-      "a brief for Elena now starts from the new last touchpoint and the note, not the old touchpoint",
-      before?.[0] === 'TG Nov 2: "Let\'s sync in Dubai on G2 apps"' &&
-        after?.length === 2 &&
-        after[0] === expectedTouchpoint &&
-        after[1] === note,
-      show(expectedTouchpoint, before, after),
+      "a brief for Elena now shows the saved note after her last touchpoint",
+      after?.length === 2 && after[0] === before?.[0] && after[1] === note,
+      show(before, after),
     );
 
     const repeat = await request(
@@ -142,12 +125,11 @@ async function flowC() {
       busy?.enabled === false &&
         busy.action.free === false &&
         busy.action.startIso === hold.action.startIso &&
-        results.length === 3 &&
+        results.length === 2 &&
         results[0].ok === true &&
-        results[1].ok === true &&
-        results[2].itemId === "gcal_hold" &&
-        results[2].ok === false &&
-        results[2].detail === "Slot is no longer free" &&
+        results[1].itemId === "gcal_hold" &&
+        results[1].ok === false &&
+        results[1].detail === "Slot is no longer free" &&
         afterSecond.events.length === 1,
       show(second, secondSent?.executed, afterSecond.events),
     );
@@ -161,10 +143,10 @@ async function flowC() {
 
     const thanks = await plan(socket, "Tell Alex thanks for the advice", "plan without a time");
     check(
-      "Tell Alex thanks for the advice yields tg_message and notion_save and no gcal_hold",
+      "Tell Alex thanks for the advice yields notion_save and no gcal_hold",
       thanks.type === "plan" &&
         thanks.plan.title === "Follow up with Alex" &&
-        thanks.plan.items.map((item) => item.id).join(",") === "tg_message,notion_save",
+        thanks.plan.items.map((item) => item.id).join(",") === "notion_save",
       show(thanks),
     );
     if (thanks.type === "plan") socket.send({ type: "discard", planId: thanks.plan.id });

@@ -40,26 +40,6 @@ const { hub } = wireRelay(services);
 const server = createServer(getRequestListener(app.fetch));
 const sockets = attachWebSocket(server, hub);
 
-const { telegramBot } = services;
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-function startTelegram(): void {
-  if (telegramBot === null) {
-    console.log("[relay] telegram adapter: fake");
-    return;
-  }
-  console.log(`[relay] telegram bot @${telegramBot.botUsername} polling`);
-  telegramBot.start().catch((error: unknown) => {
-    console.error(
-      `[relay] telegram bot @${telegramBot.botUsername} stopped: ${errorMessage(error)}`,
-    );
-    process.exit(1);
-  });
-}
-
 server.listen(config.port, () => {
   console.log(`[relay] listening on http://localhost:${config.port} (WebSocket ${WS_PATH})`);
   if (config.devRoutes) console.log("[relay] dev routes enabled");
@@ -88,13 +68,9 @@ server.listen(config.port, () => {
   console.log(
     `[relay] research adapters: profile ${profile}, research ${research}, social ${social}`,
   );
-  startTelegram();
 });
 
-async function shutdown(): Promise<void> {
-  await telegramBot?.stop().catch((error: unknown) => {
-    console.error(`[relay] telegram bot did not stop cleanly: ${errorMessage(error)}`);
-  });
+function shutdown(): void {
   sockets.close();
   server.close(() => {
     db.close();
@@ -102,5 +78,5 @@ async function shutdown(): Promise<void> {
   });
 }
 
-process.once("SIGINT", () => void shutdown());
-process.once("SIGTERM", () => void shutdown());
+process.once("SIGINT", shutdown);
+process.once("SIGTERM", shutdown);

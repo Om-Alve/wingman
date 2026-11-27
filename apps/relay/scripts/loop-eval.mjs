@@ -64,7 +64,7 @@ const db = openDatabase(":memory:");
 const services = createServices(
   db,
   { now: () => new Date(), newId: randomUUID, ...cryptoRandom },
-  { ...config, telegram: null, deepgram: null },
+  { ...config, deepgram: null },
 );
 const modes = services.adapterModes;
 const notLive = ["llm", "profile", "crm"].filter((port) => modes[port] !== "live");
@@ -264,7 +264,6 @@ async function run() {
     "NOTION_SAVE_CONVERSATION",
     "NOTION_UPDATE_PERSON",
     "NOTION_ADD_LESSONS",
-    ...(modes.telegram === "live" ? ["TG_SELF_MESSAGE"] : []),
   ]);
   const itemIds = plan.items
     .filter((item) => liveKinds.has(item.action.kind))
@@ -273,7 +272,6 @@ async function run() {
   const execution = createPlanExecution({
     plans: services.plans,
     contacts: services.contacts,
-    telegram: services.telegram,
     crm: timedCrm(services.crm),
     calendar: services.calendar,
     debriefs: services.debriefs,

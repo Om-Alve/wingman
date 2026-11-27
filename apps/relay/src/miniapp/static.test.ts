@@ -18,14 +18,12 @@ let dist: string;
 
 function appFor(miniappDist: string) {
   const services = createServices(openDatabase(":memory:"), fakeDeps("2026-11-25T10:00:00.000Z"), {
-    telegram: null,
     deepgram: null,
     anthropic: null,
     openAiCompat: null,
     exa: null,
     notion: null,
     x: null,
-    publicUrl: null,
     timeZone: "Asia/Dubai",
     deckUrl: null,
     researchTimeoutMs: 8_000,

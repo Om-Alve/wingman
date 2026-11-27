@@ -166,7 +166,7 @@ async function prodRelayChecks() {
   try {
     for (const [method, path] of [
       ["POST", "/dev/pairing-code"],
-      ["GET", "/dev/telegram/outbox"],
+      ["GET", "/dev/stt/last"],
     ]) {
       const res = await fetch(`${relay.base}${path}`, { method });
       check(

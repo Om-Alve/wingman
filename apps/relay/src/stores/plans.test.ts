@@ -13,11 +13,6 @@ const PLAN: ActionPlan = {
   title: "Follow up with Elena",
   items: [
     {
-      id: "tg_message",
-      enabled: true,
-      action: { kind: "TG_MESSAGE", to: "elena_tonx", text: "Great meeting you, Elena." },
-    },
-    {
       id: "notion_save",
       enabled: false,
       action: { kind: "NOTION_SAVE_CONTACT", name: "Elena Volkova", note: "send the deck" },

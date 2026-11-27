@@ -1,11 +1,8 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { createApp } from "./app";
 import { openDatabase } from "./db/database";
-import { seedDemo } from "./dev/seed";
-import { TEST_BOT_TOKEN, TEST_BOT_USERNAME } from "./ports/intercepted-bot";
 import { createServices, type Services } from "./services";
-import { type FakeDeps, fakeDeps, recordingSession } from "./testing";
-import { wireRelay } from "./wiring";
+import { type FakeDeps, fakeDeps } from "./testing";
 
 let deps: FakeDeps;
 let services: Services;
@@ -31,14 +28,12 @@ function postJson(body: unknown): RequestInit {
 beforeEach(() => {
   deps = fakeDeps("2026-11-25T10:01:30.900Z", { codes: ["482913"], tokens: ["tok_demo"] });
   services = createServices(openDatabase(":memory:"), deps, {
-    telegram: null,
     deepgram: null,
     anthropic: null,
     openAiCompat: null,
     exa: null,
     notion: null,
     x: null,
-    publicUrl: null,
     timeZone: "Asia/Dubai",
     deckUrl: null,
     researchTimeoutMs: 8_000,
@@ -61,7 +56,6 @@ describe("relay app", () => {
       adapters: {
         calendar: "fake",
         llm: "fake",
-        telegram: "fake",
         crm: "fake",
         stt: "fake",
         profile: "fake",
@@ -72,51 +66,14 @@ describe("relay app", () => {
     });
   });
 
-  test("with a bot token, /health reports live Telegram and the fake Telegram routes are gone", async () => {
-    services = createServices(openDatabase(":memory:"), deps, {
-      telegram: { botToken: TEST_BOT_TOKEN, botUsername: TEST_BOT_USERNAME },
-      deepgram: null,
-      anthropic: null,
-      openAiCompat: null,
-      exa: null,
-      notion: null,
-      x: null,
-      publicUrl: null,
-      timeZone: "Asia/Dubai",
-      deckUrl: null,
-      researchTimeoutMs: 8_000,
-      live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
-      demoMeeting: true,
-      briefWriter: { provider: "claude" },
-    });
-    const app = appWith(true);
-    const health = await app.request("/health");
-    expect(await health.json()).toMatchObject({
-      adapters: { calendar: "fake", llm: "fake", telegram: "live", crm: "fake", stt: "fake" },
-    });
-    expect(services.telegramBot?.botUsername).toBe("bc_demo_bot");
-    for (const [method, path] of [
-      ["GET", "/dev/telegram/outbox"],
-      ["POST", "/dev/telegram/answer"],
-    ] as const) {
-      const res = await app.request(path, {
-        method,
-        ...(method === "POST" ? postJson({ lessons: [] }) : {}),
-      });
-      expect(res.status).toBe(404);
-    }
-  });
-
   test("with a Deepgram key, /health reports live stt and the fake stt routes are gone", async () => {
     services = createServices(openDatabase(":memory:"), deps, {
-      telegram: null,
       deepgram: { apiKey: "dg_test_key", model: "nova-3" },
       anthropic: null,
       openAiCompat: null,
       exa: null,
       notion: null,
       x: null,
-      publicUrl: null,
       timeZone: "Asia/Dubai",
       deckUrl: null,
       researchTimeoutMs: 8_000,
@@ -127,7 +84,7 @@ describe("relay app", () => {
     const app = appWith(true);
     const health = await app.request("/health");
     expect(await health.json()).toMatchObject({
-      adapters: { calendar: "fake", llm: "fake", telegram: "fake", crm: "fake", stt: "live" },
+      adapters: { calendar: "fake", llm: "fake", crm: "fake", stt: "live" },
     });
     const script = await app.request("/dev/stt/script", postJson({ transcripts: ["hi"] }));
     const last = await app.request("/dev/stt/last");
@@ -137,14 +94,12 @@ describe("relay app", () => {
 
   test("with an Exa key, /health reports live research and the other sources stay fake", async () => {
     services = createServices(openDatabase(":memory:"), deps, {
-      telegram: null,
       deepgram: null,
       anthropic: null,
       openAiCompat: null,
       exa: { apiKey: "exa-test-key" },
       notion: null,
       x: null,
-      publicUrl: null,
       timeZone: "Asia/Dubai",
       deckUrl: null,
       researchTimeoutMs: 8_000,
@@ -160,7 +115,6 @@ describe("relay app", () => {
 
   test("with a Notion token and profile page, /health reports a live profile", async () => {
     services = createServices(openDatabase(":memory:"), deps, {
-      telegram: null,
       deepgram: null,
       anthropic: null,
       openAiCompat: null,
@@ -178,7 +132,6 @@ describe("relay app", () => {
         testPrefix: null,
       },
       x: null,
-      publicUrl: null,
       timeZone: "Asia/Dubai",
       deckUrl: null,
       researchTimeoutMs: 8_000,
@@ -194,14 +147,12 @@ describe("relay app", () => {
 
   test("with an X token, /health reports live social", async () => {
     services = createServices(openDatabase(":memory:"), deps, {
-      telegram: null,
       deepgram: null,
       anthropic: null,
       openAiCompat: null,
       exa: null,
       notion: null,
       x: { bearerToken: "x-test-token" },
-      publicUrl: null,
       timeZone: "Asia/Dubai",
       deckUrl: null,
       researchTimeoutMs: 8_000,
@@ -217,7 +168,6 @@ describe("relay app", () => {
 
   test("with an Anthropic key, /health reports live llm", async () => {
     services = createServices(openDatabase(":memory:"), deps, {
-      telegram: null,
       deepgram: null,
       anthropic: {
         apiKey: "sk-ant-test-key",
@@ -229,7 +179,6 @@ describe("relay app", () => {
       exa: null,
       notion: null,
       x: null,
-      publicUrl: null,
       timeZone: "Asia/Dubai",
       deckUrl: null,
       researchTimeoutMs: 8_000,
@@ -239,13 +188,12 @@ describe("relay app", () => {
     });
     const health = await appWith(false).request("/health");
     expect(await health.json()).toMatchObject({
-      adapters: { calendar: "fake", llm: "live", telegram: "fake", crm: "fake", stt: "fake" },
+      adapters: { calendar: "fake", llm: "live", crm: "fake", stt: "fake" },
     });
   });
 
   test("/health reports live cues from the OpenAI-compatible endpoint, else from Claude", async () => {
     const config = {
-      telegram: null,
       deepgram: null,
       anthropic: null,
       openAiCompat: {
@@ -257,7 +205,6 @@ describe("relay app", () => {
       exa: null,
       notion: null,
       x: null,
-      publicUrl: null,
       timeZone: "Asia/Dubai",
       deckUrl: null,
       researchTimeoutMs: 8_000,
@@ -405,7 +352,6 @@ describe("relay app", () => {
   });
 
   test.each([
-    ["GET", "/dev/telegram/outbox"],
     ["POST", "/dev/stt/script"],
     ["GET", "/dev/stt/last"],
     ["POST", "/dev/stt/live-script"],
@@ -422,33 +368,10 @@ describe("relay app", () => {
     expect(await res.json()).toEqual({ ok: false, error: "not_found" });
   });
 
-  test("the dev Telegram outbox shows what the fake sent", async () => {
-    const { execution } = wireRelay(services);
-    seedDemo(services, "demo");
-    const planned = await services.intents.handleUtterance(
-      "demo",
-      "Great chat with Elena, send her our deck",
-      recordingSession(),
-    );
-    if (planned?.type !== "plan") throw new Error(`expected a plan, got ${planned?.type}`);
-    await execution.execute("demo", planned.plan.id, ["tg_message"]);
-
-    const outbox = await appWith(true).request("/dev/telegram/outbox");
-    expect(await outbox.json()).toEqual({
-      ok: true,
-      outbox: [
-        {
-          kind: "message",
-          toHandle: "elena_tonx",
-          text: "Great meeting you, Elena. Send her our deck.",
-          messageId: 1,
-        },
-      ],
-    });
-  });
-
   test.each([
     ["POST", "/dev/telegram/answer"],
+    ["GET", "/dev/telegram/outbox"],
+    ["POST", "/dev/telegram/reach-wearer"],
     ["GET", "/dev/crm/rows"],
   ])("%s %s no longer exists with dev routes on", async (method, path) => {
     const res = await appWith(true).request(path, { method });

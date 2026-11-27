@@ -29,12 +29,12 @@ import type {
 } from "./state";
 import { relativeDay } from "./state";
 import {
-  FOLLOW_UP_PLAN,
   NO_MEETING,
   NOW_MS,
   RADAR,
   RECENT,
   RECENT_ONLY,
+  SAVE_PLAN,
   shown,
   stateOn,
   WITH_RECENT,
@@ -1181,11 +1181,6 @@ const FOLLOW_UP: ActionPlan = {
   title: "Follow up with Elena",
   items: [
     {
-      id: "msg",
-      enabled: true,
-      action: { kind: "TG_MESSAGE", to: "elena_tonx", text: "Great chat! Deck attached." },
-    },
-    {
       id: "save",
       enabled: false,
       action: { kind: "NOTION_SAVE_CONTACT", name: "Elena (TonX)", note: "G2 pilot" },
@@ -1239,11 +1234,6 @@ const DEBRIEF: ActionPlan = {
       },
     },
     {
-      id: "recap",
-      enabled: true,
-      action: { kind: "TG_SELF_MESSAGE", text: "Recap: progress with Elena" },
-    },
-    {
       id: "draft",
       enabled: true,
       action: {
@@ -1257,47 +1247,41 @@ const DEBRIEF: ActionPlan = {
 };
 
 describe("preview", () => {
-  test("a follow-up plan shows Send, both items, and the message text", () => {
-    expect(lens(stateOn(previewOf(FOLLOW_UP_PLAN)))).toEqual({
-      title: "FOLLOW-UP PREVIEW",
+  test("a plan shows Send and both items", () => {
+    expect(lens(stateOn(previewOf(SAVE_PLAN)))).toEqual({
+      title: "DEBRIEF - SAVE?",
       body: [
         "> Send (5s undo)",
-        "  [x] TG msg -> @elena_tonx",
-        "  [x] Notion: save Elena Volkova",
-        '"Great meeting you, Elena. Here is our deck for the Demo',
-        'Day slot."',
+        "  [x] Notion: save conversation",
+        "  [x] Notion: update Elena Volkova",
       ],
       hint: "Tap select  Hold 2s send  2xTap cancel",
     });
   });
 
-  test("an unchecked item shows an empty box and its text is not quoted", () => {
-    expect(lens(stateOn(previewOf(togglePlanItem(FOLLOW_UP_PLAN, "message"), 1))).body).toEqual([
+  test("an unchecked item shows an empty box", () => {
+    expect(lens(stateOn(previewOf(togglePlanItem(SAVE_PLAN, "conversation"), 1))).body).toEqual([
       "  Send (5s undo)",
-      "> [ ] TG msg -> @elena_tonx",
-      "  [x] Notion: save Elena Volkova",
+      "> [ ] Notion: save conversation",
+      "  [x] Notion: update Elena Volkova",
     ]);
   });
 
   test("a follow-up plan labels every action kind, with calendar times in UTC", () => {
-    expect(lens(stateOn(previewOf(FOLLOW_UP, 3)))).toEqual({
+    expect(lens(stateOn(previewOf(FOLLOW_UP, 2)))).toEqual({
       title: "FOLLOW-UP PREVIEW",
       body: [
         "  Send (5s undo)",
-        "  [x] TG msg -> @elena_tonx",
         "  [ ] Notion: save Elena (TonX)",
         "> [x] Cal hold Thu 11:00 (free)",
         "  [x] Cal hold Sun 03:05 (busy)",
-        '"Great chat! Deck attached."',
       ],
       hint: "Tap select  Hold 2s send  2xTap cancel",
     });
   });
 
   test("a notice replaces the hint", () => {
-    expect(lens(stateOn(previewOf(FOLLOW_UP_PLAN), { notice: "Cancelled" })).hint).toBe(
-      "Cancelled",
-    );
+    expect(lens(stateOn(previewOf(SAVE_PLAN), { notice: "Cancelled" })).hint).toBe("Cancelled");
   });
 
   test("a debrief plan labels every coach action", () => {
@@ -1308,7 +1292,6 @@ describe("preview", () => {
         "  [x] Notion: save conversation",
         "  [x] Notion: update Elena Volkova",
         "  [x] Playbook: 2 lessons",
-        "  [x] TG: recap to me",
         "  [x] Gmail draft -> elena@tonx.example",
       ],
       hint: "Tap select  Hold 2s send  2xTap cancel",
@@ -1340,7 +1323,7 @@ describe("preview", () => {
 });
 
 describe("countdown", () => {
-  const ACTIONS = ["-> TG msg -> @elena_tonx", "-> Notion: save Elena Volkova"];
+  const ACTIONS = ["-> Notion: save conversation", "-> Notion: update Elena Volkova"];
 
   test.each([
     [5000, "SENDING IN 5s", "[##########]"],
@@ -1349,7 +1332,7 @@ describe("countdown", () => {
     [1, "SENDING IN 1s", "[#---------]"],
     [0, "SENDING IN 1s", "[----------]"],
   ])("%i ms left reads %s with %s", (remainingMs, title, bar) => {
-    expect(lens(stateOn(countdownOf(FOLLOW_UP_PLAN, remainingMs)))).toEqual({
+    expect(lens(stateOn(countdownOf(SAVE_PLAN, remainingMs)))).toEqual({
       title,
       body: [bar, ...ACTIONS],
       hint: "ANY INPUT = CANCEL",
@@ -1359,7 +1342,6 @@ describe("countdown", () => {
   test("lists only the enabled items", () => {
     expect(lens(stateOn(countdownOf(FOLLOW_UP, 2500))).body).toEqual([
       "[#####-----]",
-      "-> TG msg -> @elena_tonx",
       "-> Cal hold Thu 11:00 (free)",
       "-> Cal hold Sun 03:05 (busy)",
     ]);
@@ -1376,10 +1358,10 @@ const EVERY_SCREEN: Screen[] = [
     transcript: "Elena from TonX",
     returnTo: { kind: "home", cursor: 0 },
   },
-  previewOf(FOLLOW_UP_PLAN),
+  previewOf(SAVE_PLAN),
   previewOf(FOLLOW_UP, 4),
-  countdownOf(FOLLOW_UP_PLAN, 5000),
-  countdownOf(FOLLOW_UP_PLAN, 0),
+  countdownOf(SAVE_PLAN, 5000),
+  countdownOf(SAVE_PLAN, 0),
   researchingOf(SOURCES_STARTED),
   briefOf(FIXTURE_BRIEF, 0),
   briefOf(FIXTURE_BRIEF, 3),
@@ -1429,11 +1411,11 @@ test("very long names, plans, and transcripts never exceed the line budget", () 
     },
   };
   const longPlan: ActionPlan = {
-    ...FOLLOW_UP_PLAN,
+    ...SAVE_PLAN,
     items: Array.from({ length: 9 }, (_, i) => ({
       id: `item-${i}`,
       enabled: true,
-      action: { kind: "TG_MESSAGE" as const, to: long("handle"), text: long("words") },
+      action: { kind: "NOTION_UPDATE_PERSON" as const, name: long("words") },
     })),
   };
   const screens: Screen[] = [

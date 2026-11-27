@@ -69,7 +69,6 @@ export function adapterModes(lines) {
   for (const line of lines) {
     const single = line.match(/^\[relay\] (\w+) adapter: (live|fake)\b/);
     if (single?.[1] && (single[2] === "live" || single[2] === "fake")) modes[single[1]] = single[2];
-    if (/^\[relay\] telegram bot @\w+ polling$/.test(line)) modes.telegram = "live";
     const several = line.match(/^\[relay\] research adapters: (.+)$/)?.[1] ?? "";
     for (const pair of several.split(", ")) {
       const [port, mode] = pair.split(" ");
