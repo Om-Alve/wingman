@@ -1,7 +1,15 @@
 import type { Speaker } from "@backchannel/shared";
 import { z } from "zod";
 import { tidy } from "../text";
-import type { DeciderInput, DeciderPort, Side, TurnDecision, TurnKind } from "./decider";
+import type {
+  DeciderInput,
+  DeciderPort,
+  MatchInput,
+  QuestionMatch,
+  Side,
+  TurnDecision,
+  TurnKind,
+} from "./decider";
 import type { Fetch } from "./fetch";
 
 // An option's name is what the model answers with. A speaker option with no side is a way to
@@ -114,6 +122,35 @@ export const DECISION_WORDING: DecisionWording = {
   },
 };
 
+// The match request asks one choice question: each prepared question is an option, named by its
+// place from 1 where {n} stands in optionName, and described by its own words where {question}
+// stands in description; the none option is last.
+export type MatchWording = {
+  labels: Record<Speaker, string>;
+  contextTurns: number;
+  instructions: string;
+  optionName: string;
+  description: string;
+  none: { name: string; description: string };
+};
+
+// Tuned on the tuning half of evals/match-turns.json with eval:decider -- --match. Without the
+// follow-up clause in the none option, a follow-up on an answer the wearer had just given scored
+// up to 0.89 for the question it followed.
+export const MATCH_WORDING: MatchWording = {
+  labels: DECISION_WORDING.labels,
+  contextTurns: 4,
+  instructions:
+    "Before this conversation the wearer prepared answers to questions the other person might ask. Which of the prepared questions does latest_turn ask, in any words?",
+  optionName: "question_{n}",
+  description: "{question}",
+  none: {
+    name: "none",
+    description:
+      "latest_turn asks none of the prepared questions, or follows up on an answer the wearer already gave",
+  },
+};
+
 export type MicrosoftDeciderOptions = {
   baseUrl: string;
   apiKey: string;
@@ -121,6 +158,7 @@ export type MicrosoftDeciderOptions = {
   fetchImpl: Fetch;
   timeoutMs?: number;
   wording?: DecisionWording;
+  matchWording?: MatchWording;
 };
 
 // Measured on Nov 27: median 345 ms, 99th percentile 1,100 ms over a kept-alive connection.
@@ -220,9 +258,9 @@ const ResponseSchema = z.object({
   }),
 });
 
-type Reading = { ok: true; decision: TurnDecision } | { ok: false; reason: string };
+type Reading<T> = { ok: true; value: T } | { ok: false; reason: string };
 
-export function readDecision(body: unknown, wording: DecisionWording): Reading {
+export function readDecision(body: unknown, wording: DecisionWording): Reading<TurnDecision> {
   const parsed = ResponseSchema.safeParse(body);
   if (!parsed.success) return { ok: false, reason: "response failed the schema" };
   const { speaker, kind, needs_line, turned_against, ask_made } = parsed.data.answers;
@@ -238,7 +276,7 @@ export function readDecision(body: unknown, wording: DecisionWording): Reading {
   }
   return {
     ok: true,
-    decision: {
+    value: {
       speaker: me > them ? "me" : "them",
       speakerProbability: Math.max(me, them),
       kind: chosen.kind,
@@ -249,6 +287,52 @@ export function readDecision(body: unknown, wording: DecisionWording): Reading {
   };
 }
 
+const optionName = (wording: MatchWording, index: number) =>
+  wording.optionName.replace("{n}", String(index + 1));
+
+export function matchRequestBody(model: string, input: MatchInput, wording: MatchWording) {
+  const { labels } = wording;
+  return {
+    model,
+    state: {
+      conversation_so_far: input.turns
+        .slice(-wording.contextTurns)
+        .map((turn) => `${labels[turn.speaker]}: ${turn.text}`),
+      latest_turn: input.latest,
+    },
+    questions: {
+      asks: {
+        type: "choice",
+        instructions: wording.instructions,
+        criteria: Object.fromEntries([
+          ...input.questions.map((question, index) => [
+            optionName(wording, index),
+            wording.description.replace("{question}", question),
+          ]),
+          [wording.none.name, wording.none.description],
+        ]),
+      },
+    },
+  };
+}
+
+const MatchResponseSchema = z.object({ answers: z.object({ asks: ChoiceSchema }) });
+
+export function readMatch(
+  body: unknown,
+  questions: number,
+  wording: MatchWording,
+): Reading<QuestionMatch> {
+  const parsed = MatchResponseSchema.safeParse(body);
+  if (!parsed.success) return { ok: false, reason: "response failed the schema" };
+  const { choice, probabilities } = parsed.data.answers.asks;
+  const names = Array.from({ length: questions }, (_, index) => optionName(wording, index));
+  if (choice !== wording.none.name && !names.includes(choice)) {
+    return { ok: false, reason: "answer names an unknown option" };
+  }
+  return { ok: true, value: { probabilities: names.map((name) => probabilities[name] ?? 0) } };
+}
+
 function describeError(error: unknown): string {
   return error instanceof Error ? error.constructor.name : typeof error;
 }
@@ -257,17 +341,41 @@ export function createMicrosoftDecider(options: MicrosoftDeciderOptions): Decide
   const { apiKey, model, fetchImpl } = options;
   const timeoutMs = options.timeoutMs ?? DECIDER_TIMEOUT_MS;
   const wording = options.wording ?? DECISION_WORDING;
+  const matchWording = options.matchWording ?? MATCH_WORDING;
   const url = systemOneUrl(options.baseUrl);
 
-  async function request(input: DeciderInput, signal: AbortSignal): Promise<Reading> {
-    const response = await fetchImpl(url, {
+  // Null on a timeout, an error, or an answer that could not be read, with one warning.
+  async function ask<T>(
+    what: string,
+    body: unknown,
+    read: (answer: unknown) => Reading<T>,
+  ): Promise<T | null> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const reading = await fetchImpl(url, {
       method: "POST",
       headers: { "Content-Type": "application/json", "api-key": apiKey },
-      body: JSON.stringify(decisionRequestBody(model, input, wording)),
-      signal,
-    });
-    if (!response.ok) return { ok: false, reason: `HTTP ${response.status}` };
-    return readDecision(await response.json(), wording);
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    })
+      .then(
+        async (response): Promise<Reading<T>> =>
+          response.ok
+            ? read(await response.json())
+            : { ok: false, reason: `HTTP ${response.status}` },
+      )
+      .catch(
+        (error: unknown): Reading<T> => ({
+          ok: false,
+          reason: controller.signal.aborted
+            ? `timed out after ${timeoutMs} ms`
+            : `request failed: ${describeError(error)}`,
+        }),
+      );
+    clearTimeout(timer);
+    if (reading.ok) return reading.value;
+    console.warn(`[relay] ${what} ${model} failed: ${reading.reason}`);
+    return null;
   }
 
   return {
@@ -278,21 +386,15 @@ export function createMicrosoftDecider(options: MicrosoftDeciderOptions): Decide
         .then((response) => response.arrayBuffer())
         .catch(() => undefined);
     },
-    async decide(input) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
-      const reading = await request(input, controller.signal).catch(
-        (error: unknown): Reading => ({
-          ok: false,
-          reason: controller.signal.aborted
-            ? `timed out after ${timeoutMs} ms`
-            : `request failed: ${describeError(error)}`,
-        }),
+    decide(input) {
+      return ask("decider", decisionRequestBody(model, input, wording), (answer) =>
+        readDecision(answer, wording),
       );
-      clearTimeout(timer);
-      if (reading.ok) return reading.decision;
-      console.warn(`[relay] decider ${model} failed: ${reading.reason}`);
-      return null;
+    },
+    match(input) {
+      return ask("matcher", matchRequestBody(model, input, matchWording), (answer) =>
+        readMatch(answer, input.questions.length, matchWording),
+      );
     },
   };
 }

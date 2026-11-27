@@ -1,7 +1,14 @@
 import { describe, expect, test } from "vitest";
 import type { TurnDecision } from "../ports/decider";
 import { TIM_BRIEF } from "../testing";
-import { deciderInput, planTurn, sidesByOrder, type TurnPlan } from "./decider";
+import {
+  deciderInput,
+  matchInput,
+  planTurn,
+  preparedMatch,
+  sidesByOrder,
+  type TurnPlan,
+} from "./decider";
 
 const decision = (overrides: Partial<TurnDecision>): TurnDecision => ({
   speaker: "them",
@@ -250,6 +257,100 @@ describe("planTurn and the recover flag", () => {
     ],
   ])("%s", (_label, decided, plan) => {
     expect(planTurn(null, null, decided, true)).toEqual(plan);
+  });
+});
+
+describe("preparedMatch", () => {
+  test.each<[string, number[], number[], object | null]>([
+    ["at exactly the match minimum", [0.1, 0.8, 0], [], { index: 1, probability: 0.8 }],
+    ["just below the match minimum", [0.1, 0.7999, 0], [], null],
+    ["the likeliest question wins", [0.85, 0.9, 0], [], { index: 1, probability: 0.9 }],
+    ["a question already answered gets nothing", [0.05, 0.93, 0], [1], null],
+    ["and the next likeliest is not taken in its place", [0.82, 0.9, 0], [1], null],
+    ["no question at all", [], [], null],
+  ])("%s", (_label, probabilities, used, expected) => {
+    expect(preparedMatch({ probabilities }, new Set(used))).toEqual(expected);
+  });
+
+  test("no match is no prepared answer", () => {
+    expect(preparedMatch(null, new Set())).toBeNull();
+  });
+});
+
+describe("planTurn with a prepared question asked", () => {
+  const asked = { index: 2, probability: 0.93 };
+  test.each<[string, "me" | "them" | null, TurnDecision | null, TurnPlan]>([
+    [
+      "a sure turn of theirs gets the prepared answer though it needs no line",
+      null,
+      decision({ needsLine: 0.1, kind: "statement" }),
+      { type: "prepared", index: 2, probability: 0.93, risk: false },
+    ],
+    [
+      "a tagged turn of theirs gets it whatever the decider's speaker",
+      "them",
+      decision({ speaker: "me", speakerProbability: 0.99 }),
+      { type: "prepared", index: 2, probability: 0.93, risk: false },
+    ],
+    [
+      "a turn gone against the wearer gets it as a recovery",
+      null,
+      decision({ turnedAgainst: 0.5 }),
+      { type: "prepared", index: 2, probability: 0.93, risk: true },
+    ],
+    [
+      "a close before the ask gets the prepared answer, not the ask",
+      null,
+      decision({ kind: "closing", needsLine: 0.1, askMade: 0.1 }),
+      { type: "prepared", index: 2, probability: 0.93, risk: false },
+    ],
+    ["the wearer's turn gets nothing", null, decision({ speaker: "me" }), { type: "wearer" }],
+    ["a tagged wearer's turn gets nothing", "me", decision({}), { type: "wearer" }],
+    [
+      "an unsure speaker falls back as before",
+      null,
+      decision({ speakerProbability: 0.7 }),
+      { type: "fallback" },
+    ],
+    [
+      "an unsure speaker who needs no line stays quiet as before",
+      null,
+      decision({ speakerProbability: 0.7, needsLine: 0.1 }),
+      { type: "quiet_unsure" },
+    ],
+    ["no decision falls back as before", "them", null, { type: "fallback" }],
+  ])("%s", (_label, known, decided, expected) => {
+    expect(planTurn(known, null, decided, true, asked)).toEqual(expected);
+  });
+
+  test("a trusted voice that disagrees leaves the speaker unsure, so no prepared answer", () => {
+    expect(planTurn(null, "me", decision({}), true, asked)).toEqual({ type: "fallback" });
+  });
+});
+
+describe("matchInput", () => {
+  test("carries the earlier turns, the turn, and the brief's prepared questions in order", () => {
+    const brief = {
+      ...TIM_BRIEF,
+      ifAsked: [
+        { question: "Have you shipped at scale?", answer: "StudyLoop has 1,200 weekly users." },
+        { question: "Why Apple?", answer: "I build in Swift every day." },
+      ],
+    };
+    const turns = [
+      { speaker: "me" as const, text: "Hi Tim.", atMs: 0 },
+      { speaker: "them" as const, text: "Hello.", atMs: 1 },
+      { speaker: "unknown" as const, text: "Have you shipped anything big?", atMs: 2 },
+      { speaker: "unknown" as const, text: "Later.", atMs: 3 },
+    ];
+    expect(matchInput({ brief, turns }, 2)).toEqual({
+      turns: [
+        { speaker: "me", text: "Hi Tim." },
+        { speaker: "them", text: "Hello." },
+      ],
+      latest: "Have you shipped anything big?",
+      questions: ["Have you shipped at scale?", "Why Apple?"],
+    });
   });
 });
 

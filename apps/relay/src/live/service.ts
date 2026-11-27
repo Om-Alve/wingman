@@ -7,7 +7,7 @@ import type {
 } from "@backchannel/shared";
 import type { LiveConfig } from "../config";
 import type { CueAnswer, CueDraft, CueTrigger } from "../ports/cue";
-import type { DeciderPort, Side, TurnDecision, TurnKind } from "../ports/decider";
+import type { DeciderPort, QuestionMatch, Side, TurnDecision, TurnKind } from "../ports/decider";
 import type { LlmPort } from "../ports/llm";
 import type { ProfilePort, WearerProfile } from "../ports/research";
 import type { LiveSegment, LiveStream, SttPort } from "../ports/stt";
@@ -29,8 +29,24 @@ import {
   type TurnFacts,
   turnSoFar,
 } from "./conversation";
-import { type CueEvent, type CueState, type DroppedCue, IDLE, stepCue } from "./cues";
-import { deciderInput, planTurn, sidesByOrder, type TurnPlan } from "./decider";
+import {
+  type CueEvent,
+  type CueState,
+  type DroppedCue,
+  type EarlierLine,
+  IDLE,
+  repeatOf,
+  stepCue,
+} from "./cues";
+import {
+  deciderInput,
+  matchInput,
+  type PreparedMatch,
+  planTurn,
+  preparedMatch,
+  sidesByOrder,
+  type TurnPlan,
+} from "./decider";
 import {
   type Item,
   type LensEvent,
@@ -145,8 +161,17 @@ type Entry = {
   nudge: number | null;
   // What the lens is waiting on.
   waits: Waits;
+  // When each finished turn ended, for the time to its prepared answer.
+  endedAtMs: Map<number, number>;
+  // The prepared questions whose answers a turn has taken, the turn whose line is a prepared
+  // answer still to be written, and the prepared answer on its way to the lens.
+  used: Set<number>;
+  prepared: Map<number, PreparedMatch>;
+  offered: Offered | null;
   tally: Tally;
 };
+
+type Offered = PreparedMatch & { text: string; endedAtMs: number };
 
 // What happened over a conversation, logged when it ends. Counts only, never text.
 type Tally = {
@@ -160,6 +185,8 @@ type Tally = {
   planned: Record<TurnPlan["type"], number>;
   recover: number;
   undecided: number;
+  // Prepared answers sent, and those dropped on the way to the lens.
+  prepared: { sent: number; dropped: number };
 };
 
 const EMPTY_TALLY: Tally = {
@@ -169,9 +196,10 @@ const EMPTY_TALLY: Tally = {
   noCue: 0,
   dropped: { cue: 0, said: 0, stale: 0, not_them: 0 },
   retried: 0,
-  planned: { wearer: 0, line: 0, ask: 0, quiet: 0, quiet_unsure: 0, fallback: 0 },
+  planned: { wearer: 0, prepared: 0, line: 0, ask: 0, quiet: 0, quiet_unsure: 0, fallback: 0 },
   recover: 0,
   undecided: 0,
+  prepared: { sent: 0, dropped: 0 },
 };
 
 function describeDecider({ decidedBy, planned, recover, undecided }: Tally): string {
@@ -179,6 +207,14 @@ function describeDecider({ decidedBy, planned, recover, undecided }: Tally): str
     `; decider: wearer ${planned.wearer}, line ${planned.line} (recover ${recover}), ask now ${planned.ask}, quiet ${planned.quiet}, quiet unsure who ${planned.quiet_unsure}, fallback ${planned.fallback}`,
     `(no decision ${undecided}); turns decided by the decider ${decidedBy.decider}, by order at the end ${decidedBy.order}`,
   ].join(" ");
+}
+
+// Only a conversation with a decider, whose brief has prepared answers, says what became of them.
+function describePrepared(conversation: Conversation, tally: Tally, used: number): string {
+  const count = conversation.brief?.ifAsked?.length ?? 0;
+  if (count === 0) return "";
+  const { sent, dropped } = tally.prepared;
+  return `; prepared answers ${count}: sent ${sent}, matched but dropped ${dropped}, unused ${count - used}`;
 }
 
 function describeEnd(
@@ -200,8 +236,17 @@ function describeEnd(
   ].join(" ");
 }
 
+// match is undefined when no match was asked for, and null when none came back.
+function describeMatch(match: QuestionMatch | null | undefined): string {
+  if (match === undefined) return "";
+  if (match === null) return ", no match";
+  const best = Math.max(0, ...match.probabilities);
+  return `, match question ${match.probabilities.indexOf(best) + 1} ${best.toFixed(2)}`;
+}
+
 function describeDecision(
   decision: TurnDecision | null,
+  match: QuestionMatch | null | undefined,
   voice: Side | null,
   plan: TurnPlan,
   ms: number,
@@ -210,7 +255,7 @@ function describeDecision(
     decision === null
       ? "no decision"
       : `${decision.speaker} ${decision.speakerProbability.toFixed(2)}, ${decision.kind}, need ${decision.needsLine.toFixed(2)}, against ${decision.turnedAgainst.toFixed(2)}, asked ${decision.askMade.toFixed(2)}`;
-  return `[relay] live decider ${read}, voice ${voice ?? "unsure"}: ${plan.type} in ${ms} ms`;
+  return `[relay] live decider ${read}${describeMatch(match)}, voice ${voice ?? "unsure"}: ${plan.type} in ${ms} ms`;
 }
 
 function dropKey(dropped: Dropped): keyof Tally["dropped"] {
@@ -301,7 +346,10 @@ export function createLiveService(deps: LiveDeps): LiveService {
     conversation.turns = next.turns;
     conversation.turnOpen = next.turnOpen;
     entry.facts = next.facts;
-    for (const index of next.ended) turnEnded(entry, index);
+    for (const index of next.ended) {
+      entry.endedAtMs.set(index, atMs);
+      turnEnded(entry, index);
+    }
     reply(entry);
   }
 
@@ -356,6 +404,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
     if (decision?.speaker === "me") return;
     if (decider !== undefined) {
       waitOn(entry, index, { on: "decider" });
+      findLateAnswers(entry.conversation);
       askDecider(entry, decider, index);
       return;
     }
@@ -370,28 +419,51 @@ export function createLiveService(deps: LiveDeps): LiveService {
     themSpoke(entry);
   }
 
+  // The conversation copies its brief when it starts, and the prepared answers may arrive later.
+  // Until it has them, each finished turn looks for them in the store.
+  function findLateAnswers(conversation: Conversation): void {
+    const { brief, briefId, uid } = conversation;
+    if (brief === null || briefId === null || (brief.ifAsked?.length ?? 0) > 0) return;
+    const ifAsked = deps.briefs.get(uid, briefId)?.ifAsked ?? [];
+    if (ifAsked.length > 0) conversation.brief = { ...brief, ifAsked };
+  }
+
+  // While a prepared answer is unused, a second request beside the decision asks which prepared
+  // question the turn asks. It is separate so the decision's answers stay as tuned.
   function askDecider(entry: Entry, port: DeciderPort, index: number): void {
     const startedMs = deps.nowMs();
     entry.deciding.add(index);
-    port
-      .decide(deciderInput(entry.conversation, index, shownLines(entry)))
-      .catch((cause: unknown): TurnDecision | null => {
-        console.warn(
-          `[relay] live decider failed: ${cause instanceof Error ? cause.constructor.name : typeof cause}`,
-        );
-        return null;
-      })
-      .then((decision) => {
-        entry.deciding.delete(index);
-        if (!isActive(entry)) return;
-        decided(entry, index, decision, deps.nowMs() - startedMs);
-        reply(entry);
-      });
+    const unused = (entry.conversation.brief?.ifAsked?.length ?? 0) > entry.used.size;
+    const failed = (what: string) => (cause: unknown) => {
+      console.warn(
+        `[relay] live ${what} failed: ${cause instanceof Error ? cause.constructor.name : typeof cause}`,
+      );
+      return null;
+    };
+    Promise.all([
+      port
+        .decide(deciderInput(entry.conversation, index, shownLines(entry)))
+        .catch(failed("decider")),
+      unused
+        ? port.match(matchInput(entry.conversation, index)).catch(failed("matcher"))
+        : undefined,
+    ]).then(([decision, match]) => {
+      entry.deciding.delete(index);
+      if (!isActive(entry)) return;
+      decided(entry, index, decision, match, deps.nowMs() - startedMs);
+      reply(entry);
+    });
   }
 
   // Only a turn of theirs that needs a line asks the cue model, and only that makes a cue for
   // their earlier turn stale; a quiet turn leaves a cue in flight to land.
-  function decided(entry: Entry, index: number, decision: TurnDecision | null, ms: number): void {
+  function decided(
+    entry: Entry,
+    index: number,
+    decision: TurnDecision | null,
+    match: QuestionMatch | null | undefined,
+    ms: number,
+  ): void {
     const turn = entry.conversation.turns[index];
     if (turn === undefined) return;
     if (decision !== null) {
@@ -407,9 +479,10 @@ export function createLiveService(deps: LiveDeps): LiveService {
       voice,
       decision,
       askable,
+      preparedMatch(match ?? null, entry.used),
     );
     entry.tally.planned[plan.type] += 1;
-    console.log(describeDecision(decision, voice, plan, ms));
+    console.log(describeDecision(decision, match, voice, plan, ms));
     switch (plan.type) {
       case "wearer":
         settle(entry, index, { speaker: "me", by: "decider" }, true);
@@ -426,10 +499,17 @@ export function createLiveService(deps: LiveDeps): LiveService {
         entry.quiet.add(index);
         waitOn(entry, index, { on: "nothing", why: "unsure" });
         return;
+      // A prepared answer takes the path a written line takes, and the run for the turn sends it
+      // in place of a cue call.
+      case "prepared":
       case "line":
       case "ask":
         if (plan.type === "ask") entry.nudge = index;
-        if (plan.type === "line" && plan.risk) {
+        if (plan.type === "prepared") {
+          entry.used.add(plan.index);
+          entry.prepared.set(index, { index: plan.index, probability: plan.probability });
+        }
+        if (plan.type !== "ask" && plan.risk) {
           entry.recover.add(index);
           entry.tally.recover += 1;
         }
@@ -494,12 +574,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
       nowMs: deps.nowMs(),
       themVersion: entry.themVersion,
       lastCueAtMs: last?.atMs ?? null,
-      earlier: [
-        ...entry.conversation.cues.map(({ cue }) => ({ from: "cue" as const, text: cue.text })),
-        ...entry.conversation.turns.flatMap((turn) =>
-          turn.speaker === "me" ? [{ from: "said" as const, text: turn.text }] : [],
-        ),
-      ],
+      earlier: earlierLines(entry),
       minGapMs: config.cueMinGapMs,
     });
     entry.cue = step.state;
@@ -536,8 +611,22 @@ export function createLiveService(deps: LiveDeps): LiveService {
     }
   }
 
+  // Every cue sent, oldest first, then every line the wearer said, as the repeat rule reads them.
+  function earlierLines(entry: Entry): EarlierLine[] {
+    return [
+      ...entry.conversation.cues.map(({ cue }) => ({ from: "cue" as const, text: cue.text })),
+      ...entry.conversation.turns.flatMap((turn) =>
+        turn.speaker === "me" ? [{ from: "said" as const, text: turn.text }] : [],
+      ),
+    ];
+  }
+
   function drop(entry: Entry, dropped: Dropped): void {
     entry.tally.dropped[dropKey(dropped)] += 1;
+    if (entry.offered?.text === dropped.draft.text) {
+      entry.tally.prepared.dropped += 1;
+      entry.offered = null;
+    }
     deps.onDropped?.(dropped);
   }
 
@@ -574,56 +663,64 @@ export function createLiveService(deps: LiveDeps): LiveService {
     const kind = target === null || entry.judging !== null ? undefined : entry.kinds.get(target);
     if (entry.judging !== null && trigger === "them_spoke") entry.asked.add(entry.judging);
     settleByVoice(entry, false);
-    deps.llm
-      .cue({
-        goal: conversation.brief?.goal ?? "",
-        wearer: conversation.wearer,
-        brief: conversation.brief,
-        turns: conversation.turns
-          .slice(0, target === null ? ended : target + 1)
-          .map(({ speaker, text }, index) => ({
-            speaker,
-            text,
-            voice: entry.facts[index]?.voice ?? null,
-          })),
-        cues: conversation.cues.map(({ cue }) => ({ kind: cue.kind, text: cue.text })),
-        avoid: [...avoid],
-        voiceSays:
-          target === null ? null : trustedSide(entry.voices, entry.facts[target]?.voice ?? null),
-        trigger,
-        ...(kind === undefined ? {} : { kind }),
-        ...(target !== null && target === entry.nudge ? { askNow: true } : {}),
-      })
-      .catch((cause: unknown): CueAnswer | null => {
-        console.warn(
-          `[relay] live cue failed: ${cause instanceof Error ? cause.constructor.name : typeof cause}`,
-        );
-        return null;
-      })
-      .then((answer) => {
+    const prepared = preparedAnswer(entry, target, avoid);
+    const written: Promise<CueAnswer | null> =
+      prepared !== null
+        ? Promise.resolve(prepared)
+        : deps.llm
+            .cue({
+              goal: conversation.brief?.goal ?? "",
+              wearer: conversation.wearer,
+              brief: conversation.brief,
+              turns: conversation.turns
+                .slice(0, target === null ? ended : target + 1)
+                .map(({ speaker, text }, index) => ({
+                  speaker,
+                  text,
+                  voice: entry.facts[index]?.voice ?? null,
+                })),
+              cues: conversation.cues.map(({ cue }) => ({ kind: cue.kind, text: cue.text })),
+              avoid: [...avoid],
+              voiceSays:
+                target === null
+                  ? null
+                  : trustedSide(entry.voices, entry.facts[target]?.voice ?? null),
+              trigger,
+              ...(kind === undefined ? {} : { kind }),
+              ...(target !== null && target === entry.nudge ? { askNow: true } : {}),
+            })
+            .catch((cause: unknown): CueAnswer | null => {
+              console.warn(
+                `[relay] live cue failed: ${cause instanceof Error ? cause.constructor.name : typeof cause}`,
+              );
+              return null;
+            });
+    written.then((answer) => {
+      if (prepared === null) {
         console.log(
           `[relay] live cue (${trigger}) ${answer?.cue?.kind ?? "none"} in ${deps.nowMs() - startedMs} ms`,
         );
-        if (!isActive(entry)) return;
-        const judged = entry.judging;
-        entry.judging = null;
-        if (judged !== null) {
-          const decision = decideAfterModel(
-            answer?.who ?? null,
-            entry.facts[judged]?.voice ?? null,
-            entry.voices,
-          );
-          if (decision !== null) settle(entry, judged, decision, true);
-        }
-        if (target !== null && (trigger === "requested" || entry.themVersion === version)) {
-          entry.handled.add(target);
-        }
-        const draft = usableDraft(entry, trigger, target, answer);
-        const why: NoLine = answer === null ? "failed" : answer.cue === null ? "empty" : "not_them";
-        dispatch(entry, { type: "finished", draft }, why);
-        askAboutNewest(entry);
-        reply(entry);
-      });
+      }
+      if (!isActive(entry)) return;
+      const judged = entry.judging;
+      entry.judging = null;
+      if (judged !== null) {
+        const decision = decideAfterModel(
+          answer?.who ?? null,
+          entry.facts[judged]?.voice ?? null,
+          entry.voices,
+        );
+        if (decision !== null) settle(entry, judged, decision, true);
+      }
+      if (target !== null && (trigger === "requested" || entry.themVersion === version)) {
+        entry.handled.add(target);
+      }
+      const draft = usableDraft(entry, trigger, target, answer);
+      const why: NoLine = answer === null ? "failed" : answer.cue === null ? "empty" : "not_them";
+      dispatch(entry, { type: "finished", draft }, why);
+      askAboutNewest(entry);
+      reply(entry);
+    });
   }
 
   // The turn a request about to start will be about, so a run that ends about that same turn
@@ -662,6 +759,27 @@ export function createLiveService(deps: LiveDeps): LiveService {
     themSpoke(entry);
   }
 
+  // The prepared answer planned for the turn a run is about, as the line a model would write. One
+  // the repeat rule drops leaves the run to the cue model, so the turn still gets a line.
+  function preparedAnswer(
+    entry: Entry,
+    target: number | null,
+    avoid: readonly string[],
+  ): CueAnswer | null {
+    const pick = target === null ? undefined : entry.prepared.get(target);
+    if (target === null || pick === undefined) return null;
+    entry.prepared.delete(target);
+    const item = entry.conversation.brief?.ifAsked?.[pick.index];
+    if (item === undefined || avoid.length > 0) return null;
+    const draft: CueDraft = { kind: "say", text: item.answer };
+    const endedAtMs = entry.endedAtMs.get(target) ?? deps.nowMs();
+    entry.offered = { ...pick, text: draft.text, endedAtMs };
+    const repeat = repeatOf(draft.text, earlierLines(entry));
+    if (repeat === null) return { who: "them", cue: draft };
+    drop(entry, { reason: "repeat", draft, ...repeat });
+    return null;
+  }
+
   function usableDraft(
     entry: Entry,
     trigger: CueTrigger,
@@ -690,6 +808,14 @@ export function createLiveService(deps: LiveDeps): LiveService {
     };
     entry.conversation.cues.push({ cue, atMs: deps.nowMs() });
     entry.tally.sent += 1;
+    if (entry.offered?.text === draft.text) {
+      const { index, probability, endedAtMs } = entry.offered;
+      entry.tally.prepared.sent += 1;
+      entry.offered = null;
+      console.log(
+        `[relay] live prepared answer to question ${index + 1} (${probability.toFixed(2)}) sent ${deps.nowMs() - endedAtMs} ms after the turn ended`,
+      );
+    }
     entry.sink?.send({ type: "cue", cue });
     note(entry, { type: "cue" });
   }
@@ -715,7 +841,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
     }
     const seconds = Math.round((deps.nowMs() - conversation.startedAtMs) / 1000);
     console.log(
-      `[relay] live conversation ended (${reason}) after ${seconds} s: ${describeEnd(conversation, entry.tally, entry.roleCounts, decider !== undefined)}`,
+      `[relay] live conversation ended (${reason}) after ${seconds} s: ${describeEnd(conversation, entry.tally, entry.roleCounts, decider !== undefined)}${decider === undefined ? "" : describePrepared(conversation, entry.tally, entry.used.size)}`,
     );
   }
 
@@ -806,6 +932,10 @@ export function createLiveService(deps: LiveDeps): LiveService {
       target: null,
       nudge: null,
       waits: NO_WAITS,
+      endedAtMs: new Map(),
+      used: new Set(),
+      prepared: new Map(),
+      offered: null,
       tally: structuredClone(EMPTY_TALLY),
     };
     active.set(uid, entry);

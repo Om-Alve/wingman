@@ -2,7 +2,8 @@
 // in-process and without audio, under three ways the speech recogniser can label voices, once
 // without the decider and once with it when DECISION_* is set. It prints every turn and cue,
 // then scores who-said-what, repeated cues, cue model calls, and how long a turn waits for its
-// decided speaker and its cue. Printing transcript and cue text is the point of this eval; the
+// decided speaker and its cue. The brief predicts one of the founder's questions, so with the
+// decider that turn's cue is its prepared answer. Printing transcript and cue text is the point of this eval; the
 // relay itself never logs them.
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
@@ -76,7 +77,20 @@ const BRIEF = {
   sources: [{ title: "Throttle blog", url: "https://throttle.example/blog" }],
   coverage: "partial",
   createdAt: "2026-11-26T09:00:00.000Z",
+  ifAsked: [
+    {
+      question: "What have you built with agents yourself?",
+      answer:
+        "Mostly inference and evaluation tooling at TurboML. The agents are the part I test hardest.",
+    },
+    {
+      question: "Have you run rate limiting in production?",
+      answer:
+        "Not in production. I have seen what limits do to agents, which is why this team interests me.",
+    },
+  ],
 };
+const PREPARED = new Set(BRIEF.ifAsked.map((item) => item.answer));
 
 // `echo` turns are the wearer reading the newest cue aloud as the recogniser hears it, or the
 // fixed line when no cue was shown since the wearer last spoke. `deserves` marks the founder's
@@ -272,6 +286,7 @@ async function runCondition(condition, withDecider) {
   const inFlight = new Set();
   const latencies = [];
   const decisions = [];
+  const matches = [];
   const streams = [];
   const sent = [];
   const sentAtMs = [];
@@ -288,6 +303,15 @@ async function runCondition(condition, withDecider) {
               const started = performance.now();
               const call = decider.decide(input).finally(() => {
                 decisions.push(Math.round(performance.now() - started));
+                inFlight.delete(call);
+              });
+              inFlight.add(call);
+              return call;
+            },
+            match(input) {
+              const started = performance.now();
+              const call = decider.match(input).finally(() => {
+                matches.push(Math.round(performance.now() - started));
                 inFlight.delete(call);
               });
               inFlight.add(call);
@@ -383,6 +407,7 @@ async function runCondition(condition, withDecider) {
     decided,
     latencies,
     decisions,
+    matches,
     dropped,
     merged: decided.length !== SCRIPT.length,
   };
@@ -407,8 +432,12 @@ function score({ rows, decided }) {
   }
   const missed = rows.filter((row) => row.turn.deserves === true && row.cues.length === 0);
   const heardMs = rows.flatMap((row) => (row.heardMs === null ? [] : [row.heardMs]));
-  const cueMs = rows.flatMap((row) => (row.cueMs === null ? [] : [row.cueMs]));
-  return { attributed, wearerCues, repeats, missed, heardMs, cueMs };
+  const prepared = (row) => row.cues.some((cue) => PREPARED.has(cue.text));
+  const cueMs = rows.flatMap((row) => (row.cueMs === null || prepared(row) ? [] : [row.cueMs]));
+  const preparedMs = rows.flatMap((row) =>
+    row.cueMs !== null && prepared(row) ? [{ turn: row.index + 1, ms: row.cueMs }] : [],
+  );
+  return { attributed, wearerCues, repeats, missed, heardMs, cueMs, preparedMs };
 }
 
 const DROP_RULES = {
@@ -440,7 +469,7 @@ function printCondition(condition, mode, result, scored) {
     );
     for (const cue of row.cues)
       console.log(
-        `${" ".repeat(32)}cue ${cue.risk === true ? "RECOVER " : ""}${cue.kind.toUpperCase()}: ${cue.text}`,
+        `${" ".repeat(32)}cue ${cue.risk === true ? "RECOVER " : ""}${cue.kind.toUpperCase()}${PREPARED.has(cue.text) ? " (prepared)" : ""}: ${cue.text}`,
       );
   }
   if (result.merged)
@@ -469,8 +498,13 @@ function printCondition(condition, mode, result, scored) {
       `   decider calls ${result.decisions.length}: median ${median(result.decisions)} ms, worst ${Math.max(...result.decisions)} ms`,
     );
   }
+  if (result.matches.length > 0) {
+    console.log(
+      `   match calls ${result.matches.length}: median ${median(result.matches)} ms, worst ${Math.max(...result.matches)} ms`,
+    );
+  }
   console.log(
-    `   end of turn to its decided heard: median ${middle(scored.heardMs)} over ${scored.heardMs.length} turns shown with a speaker; to a cue: median ${middle(scored.cueMs)} over ${scored.cueMs.length} cues`,
+    `   end of turn to its decided heard: median ${middle(scored.heardMs)} over ${scored.heardMs.length} turns shown with a speaker; to a written cue: median ${middle(scored.cueMs)} over ${scored.cueMs.length} cues; to a prepared answer: ${scored.preparedMs.map(({ turn, ms }) => `${ms} ms after turn ${turn}`).join(", ") || "none"}`,
   );
 }
 
@@ -493,7 +527,7 @@ for (const mode of MODES) {
 }
 
 console.log(
-  "\nsummary              attributed  wearer-turn cues  repeats  missed founder cues  cue calls  dropped  decided heard  cue",
+  "\nsummary              attributed  wearer-turn cues  repeats  missed founder cues  cue calls  dropped  decided heard  written cue  prepared",
 );
 let passed = true;
 for (const { condition, mode, scored, result } of summaries) {
@@ -501,7 +535,7 @@ for (const { condition, mode, scored, result } of summaries) {
     scored.attributed >= MIN_ATTRIBUTED && scored.wearerCues === 0 && scored.repeats.length === 0;
   passed &&= ok;
   console.log(
-    `${condition.name.slice(0, 3)} ${mode === "with the decider" ? "with   " : "without"}          ${`${scored.attributed}/${SCRIPT.length}`.padStart(10)}  ${String(scored.wearerCues).padStart(16)}  ${String(scored.repeats.length).padStart(7)}  ${String(scored.missed.length).padStart(19)}  ${String(result.latencies.length).padStart(9)}  ${String(result.dropped.length).padStart(7)}  ${middle(scored.heardMs).padStart(13)}  ${middle(scored.cueMs).padStart(7)}  ${ok ? "pass" : "FAIL"}`,
+    `${condition.name.slice(0, 3)} ${mode === "with the decider" ? "with   " : "without"}          ${`${scored.attributed}/${SCRIPT.length}`.padStart(10)}  ${String(scored.wearerCues).padStart(16)}  ${String(scored.repeats.length).padStart(7)}  ${String(scored.missed.length).padStart(19)}  ${String(result.latencies.length).padStart(9)}  ${String(result.dropped.length).padStart(7)}  ${middle(scored.heardMs).padStart(13)}  ${middle(scored.cueMs).padStart(11)}  ${(scored.preparedMs.map(({ ms }) => `${ms} ms`).join(" ") || "-").padStart(8)}  ${ok ? "pass" : "FAIL"}`,
   );
 }
 console.log(

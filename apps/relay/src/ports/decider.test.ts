@@ -50,3 +50,17 @@ describe("fake decider", () => {
     expect(decided).toMatchObject(expected);
   });
 });
+
+describe("fake matcher", () => {
+  const questions = ["Have you shipped an app at scale?", "Why do you want Apple?"];
+  test.each<[string, number[]]>([
+    ["Have you ever shipped an app at real scale?", [0.95, 0]],
+    ["Why Apple, of all places?", [0, 0.95]],
+    ["Do you ship at scale yet?", [0, 0]],
+    ["Nice weather today.", [0, 0]],
+  ])("%j", async (latest, probabilities) => {
+    expect(await createFakeDecider().match({ turns: [], latest, questions })).toEqual({
+      probabilities,
+    });
+  });
+});

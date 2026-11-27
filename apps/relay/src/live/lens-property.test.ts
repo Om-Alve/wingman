@@ -1,14 +1,20 @@
 import type { ServerMessage } from "@backchannel/shared";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CueAnswer, CueInput } from "../ports/cue";
-import type { DeciderInput, TurnDecision, TurnKind } from "../ports/decider";
+import type {
+  DeciderInput,
+  MatchInput,
+  QuestionMatch,
+  TurnDecision,
+  TurnKind,
+} from "../ports/decider";
 import type { LiveSegment } from "../ports/stt";
 import { TIM_BRIEF } from "../testing";
 import type { Outcome } from "./lens";
 import { createLiveService, type LiveService } from "./service";
 
-// Random interleavings of turns, decider answers, cue-model answers, taps, and time, run through
-// the real service with stub ports and a fake clock. Once a sequence settles, every turn the lens
+// Random interleavings of turns, decider answers, matches of prepared questions, cue-model answers,
+// taps, and time, run through the real service with stub ports and a fake clock. Once a sequence settles, every turn the lens
 // showed as waiting and every tap has exactly one outcome, and the message that ended it is the
 // one on the wire.
 
@@ -67,19 +73,29 @@ const ENDINGS = [
   "no_cue unasked",
 ];
 
-type Run = { log: string[]; problems: string[]; endings: string[] };
+// How the prepared answers fared, so a run of sequences that never sends or drops one fails.
+type Run = { log: string[]; problems: string[]; endings: string[]; prepared: string[] };
 
 async function runSequence(seed: number): Promise<Run> {
   vi.useFakeTimers({ now: new Date("2026-11-27T10:00:00.000Z") });
   const rng = random(seed);
   const pick = <T>(items: readonly T[]): T => items[Math.floor(rng() * items.length)] as T;
   const withDecider = rng() < 0.75;
+  const answers = Array.from({ length: Math.floor(rng() * 4) }, () => freshLine());
+  const brief = {
+    ...TIM_BRIEF,
+    ifAsked: answers.map((answer) => ({ question: freshLine(), answer })),
+  };
+  const prepared: string[] = [];
   const seen: Seen[] = [];
   const said: string[] = [];
   const decisions: Array<Pending<DeciderInput, TurnDecision | null>> = [];
+  const matches: Array<Pending<MatchInput, QuestionMatch | null>> = [];
   const cueCalls: Array<Pending<CueInput, CueAnswer>> = [];
   const callOfCue = new Map<string, CueInput>();
-  const log: string[] = [`decider ${withDecider ? "on" : "off"}`];
+  const log: string[] = [
+    `decider ${withDecider ? "on" : "off"}, prepared answers ${JSON.stringify(answers)}`,
+  ];
   let segment: (segment: LiveSegment) => void = () => undefined;
 
   const live: LiveService = createLiveService({
@@ -105,6 +121,10 @@ async function runSequence(seed: number): Promise<Run> {
       ? {
           decider: {
             warm: () => undefined,
+            match: (input: MatchInput) =>
+              new Promise<QuestionMatch | null>((resolve, reject) => {
+                matches.push({ input, resolve, reject: () => reject(new Error("down")) });
+              }),
             decide: (input: DeciderInput) =>
               new Promise<TurnDecision | null>((resolve, reject) => {
                 decisions.push({ input, resolve, reject: () => reject(new Error("down")) });
@@ -113,20 +133,24 @@ async function runSequence(seed: number): Promise<Run> {
         }
       : {}),
     profile: { wearerProfile: async () => ({ name: "Om Alve", summary: "Builds StudyLoop." }) },
-    briefs: { get: () => TIM_BRIEF },
+    briefs: { get: () => brief },
     contacts: { listAll: () => [] },
     wearerName: () => "Om Alve",
     newId: () => `id-${seen.length}-${rng().toString(36).slice(2, 7)}`,
     nowMs: () => Date.now(),
     config: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
     onOutcome: (outcome) => seen.push({ type: "outcome", outcome }),
+    onDropped: ({ draft }) => {
+      if (answers.includes(draft.text)) prepared.push("dropped");
+    },
   });
-  live.start("u1", TIM_BRIEF.id, {
+  live.start("u1", brief.id, {
     send: (message) => {
       seen.push({ type: "message", message });
       if (message.type !== "heard" || message.speaker !== "unknown") {
         log.push(`  lens gets ${JSON.stringify(message)}`);
       }
+      if (message.type === "cue" && answers.includes(message.cue.text)) prepared.push("sent");
     },
   });
   await vi.advanceTimersByTimeAsync(0);
@@ -206,6 +230,28 @@ async function runSequence(seed: number): Promise<Run> {
     await vi.advanceTimersByTimeAsync(0);
   }
 
+  // A sure match, one at the edge of the minimum, a doubtful one, no match, or a failure.
+  async function answerMatch(): Promise<void> {
+    const at = Math.floor(rng() * matches.length);
+    const [call] = matches.splice(at, 1);
+    if (call === undefined) return;
+    const roll = rng();
+    if (roll < 0.05) {
+      log.push(`matcher fails on "${call.input.latest}"`);
+      call.reject();
+    } else {
+      const index = Math.floor(rng() * call.input.questions.length);
+      const probability = pick([0.95, 0.8, 0.7999, 0.3]);
+      const answer =
+        roll < 0.15
+          ? null
+          : { probabilities: call.input.questions.map((_, n) => (n === index ? probability : 0)) };
+      log.push(`matcher on "${call.input.latest}": ${JSON.stringify(answer)}`);
+      call.resolve(answer);
+    }
+    await vi.advanceTimersByTimeAsync(0);
+  }
+
   async function answerCue(): Promise<void> {
     const at = Math.floor(rng() * cueCalls.length);
     const [call] = cueCalls.splice(at, 1);
@@ -234,7 +280,13 @@ async function runSequence(seed: number): Promise<Run> {
       const cues = sentCues();
       const voice = pick([0, 1, null]);
       const echo = cues.at(-1);
-      const text = rng() < 0.1 && echo !== undefined && !said.includes(echo) ? echo : freshLine();
+      const answer = pick(answers);
+      const text =
+        rng() < 0.1 && echo !== undefined && !said.includes(echo)
+          ? echo
+          : rng() < 0.1 && answer !== undefined && !said.includes(answer)
+            ? answer
+            : freshLine();
       if (voice !== null && rng() < 0.2) {
         const rest = freshLine();
         said.push(`${text} ${rest}`);
@@ -250,8 +302,10 @@ async function runSequence(seed: number): Promise<Run> {
       log.push("tap");
       seen.push({ type: "tap" });
       expect(live.requestCue("u1")).toBe(true);
-    } else if (roll < 0.55) {
+    } else if (roll < 0.5) {
       await answerDecider();
+    } else if (roll < 0.58) {
+      await answerMatch();
     } else if (roll < 0.75) {
       await answerCue();
     } else {
@@ -265,10 +319,11 @@ async function runSequence(seed: number): Promise<Run> {
   for (let at = 0; at < steps; at++) await step();
   for (let round = 0; round < 200; round++) {
     if (decisions.length > 0) await answerDecider();
+    else if (matches.length > 0) await answerMatch();
     else if (cueCalls.length > 0) await answerCue();
     else {
       await vi.advanceTimersByTimeAsync(10_000);
-      if (decisions.length === 0 && cueCalls.length === 0) break;
+      if (decisions.length === 0 && matches.length === 0 && cueCalls.length === 0) break;
     }
   }
   log.push("settled");
@@ -279,7 +334,7 @@ async function runSequence(seed: number): Promise<Run> {
       ? [item.outcome.by === "no_cue" ? `no_cue ${item.outcome.why}` : item.outcome.by]
       : [],
   );
-  return { log, problems: check(seen, said, callOfCue), endings };
+  return { log, problems: check(seen, said, callOfCue), endings, prepared };
 }
 
 // The lens model ends a turn's wait on its line shown as the wearer's, and every wait on a cue
@@ -359,11 +414,17 @@ test(`every wait on the lens ends exactly once, over ${SEQUENCES} random sequenc
   const reached = new Map<string, number>();
   for (let at = 0; at < SEQUENCES; at++) {
     const seed = SEED + at;
-    const { log, problems, endings } = await runSequence(seed);
+    const { log, problems, endings, prepared } = await runSequence(seed);
     if (problems.length > 0) {
       expect.fail(`seed ${seed}: ${problems.join("; ")}\n  ${log.join("\n  ")}`);
     }
-    for (const ending of endings) reached.set(ending, (reached.get(ending) ?? 0) + 1);
+    for (const ending of [...endings, ...prepared.map((fate) => `prepared ${fate}`)]) {
+      reached.set(ending, (reached.get(ending) ?? 0) + 1);
+    }
   }
-  expect(ENDINGS.filter((ending) => (reached.get(ending) ?? 0) < 5)).toEqual([]);
+  expect(
+    [...ENDINGS, "prepared sent", "prepared dropped"].filter(
+      (ending) => (reached.get(ending) ?? 0) < 5,
+    ),
+  ).toEqual([]);
 });

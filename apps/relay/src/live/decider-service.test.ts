@@ -1,7 +1,7 @@
 import type { ServerMessage } from "@backchannel/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { CueDraft, CueInput, Who } from "../ports/cue";
-import type { DeciderInput, TurnDecision } from "../ports/decider";
+import type { DeciderInput, MatchInput, QuestionMatch, TurnDecision } from "../ports/decider";
 import type { LiveSegment } from "../ports/stt";
 import { TIM_BRIEF } from "../testing";
 import { createLiveService, type LiveService } from "./service";
@@ -16,6 +16,7 @@ let live: LiveService;
 let sent: ServerMessage[];
 let cueCalls: Array<Pending<CueInput, { draft: CueDraft | null; who?: Who }>>;
 let decisions: Array<Pending<DeciderInput, TurnDecision | null>>;
+let matches: Array<Pending<MatchInput, QuestionMatch | null>>;
 let nextId: number;
 let warmed: number;
 
@@ -41,6 +42,7 @@ beforeEach(async () => {
   sent = [];
   cueCalls = [];
   decisions = [];
+  matches = [];
   nextId = 0;
   warmed = 0;
   live = createLiveService({
@@ -58,6 +60,7 @@ beforeEach(async () => {
     },
     decider: {
       decide: (input) => pending(decisions, input, (answer) => answer),
+      match: (input) => pending(matches, input, (answer) => answer),
       warm: () => {
         warmed += 1;
       },

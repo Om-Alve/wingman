@@ -1,10 +1,13 @@
 import type { Speaker } from "@backchannel/shared";
 import {
   DECIDER_ASK_MADE_MAX,
+  DECIDER_MATCH_MIN,
   DECIDER_NEED_MIN,
   DECIDER_RISK_MIN,
   DECIDER_SPEAKER_MIN,
   type DeciderInput,
+  type MatchInput,
+  type QuestionMatch,
   type Side,
   type TurnDecision,
   type TurnKind,
@@ -16,15 +19,42 @@ import type { Conversation } from "./conversation";
 // quiet, stay quiet without knowing who spoke, or fall back to the combined cue call that decides
 // the speaker and may write a cue. A line is a recovery when the conversation has just turned
 // against the wearer. ask is the line that makes the ask, when they close before the wearer has.
+// prepared sends the brief's prepared answer to the question their turn asks, with no cue call.
 export type TurnPlan =
   | { type: "wearer" }
+  | { type: "prepared"; index: number; probability: number; risk: boolean }
   | { type: "line"; kind: TurnKind; risk: boolean }
   | { type: "ask" }
   | { type: "quiet" }
   | { type: "quiet_unsure" }
   | { type: "fallback" };
 
-function forThem(decision: TurnDecision, askable: boolean): TurnPlan {
+// A prepared question the matcher is sure a turn asks, by its place in the brief.
+export type PreparedMatch = { index: number; probability: number };
+
+// The question with the highest probability, when it reaches DECIDER_MATCH_MIN and its answer
+// has not been used. A question asked again gets no second answer, and a less likely one is
+// not taken in its place.
+export function preparedMatch(
+  match: QuestionMatch | null,
+  used: ReadonlySet<number>,
+): PreparedMatch | null {
+  if (match === null) return null;
+  const probability = Math.max(0, ...match.probabilities);
+  const index = match.probabilities.indexOf(probability);
+  if (index < 0 || probability < DECIDER_MATCH_MIN || used.has(index)) return null;
+  return { index, probability };
+}
+
+// A predicted question that is asked gets its answer, whatever the need for a line.
+function forThem(
+  decision: TurnDecision,
+  askable: boolean,
+  prepared: PreparedMatch | null,
+): TurnPlan {
+  if (prepared !== null) {
+    return { type: "prepared", ...prepared, risk: decision.turnedAgainst >= DECIDER_RISK_MIN };
+  }
   if (decision.needsLine >= DECIDER_NEED_MIN) {
     return { type: "line", kind: decision.kind, risk: decision.turnedAgainst >= DECIDER_RISK_MIN };
   }
@@ -38,20 +68,24 @@ function forThem(decision: TurnDecision, askable: boolean): TurnPlan {
 // when it names the other side, however sure, the combined cue call decides with the voice as a
 // hint. Its need for a line assumes the other person spoke, so a turn that needs none is quiet
 // whoever spoke it, and the combined call is not worth its two seconds. askable says the
-// conversation has a goal and has not yet prompted the ask.
+// conversation has a goal and has not yet prompted the ask. prepared is the unused prepared
+// question the turn asks, which only a turn of theirs answers.
 export function planTurn(
   known: Side | null,
   voice: Side | null,
   decision: TurnDecision | null,
   askable: boolean,
+  prepared: PreparedMatch | null = null,
 ): TurnPlan {
   if (known === "me") return { type: "wearer" };
   if (decision === null) return { type: "fallback" };
-  if (known === "them") return forThem(decision, askable);
+  if (known === "them") return forThem(decision, askable, prepared);
   const sure =
     (voice === null || decision.speaker === voice) &&
     decision.speakerProbability >= DECIDER_SPEAKER_MIN;
-  if (sure) return decision.speaker === "me" ? { type: "wearer" } : forThem(decision, askable);
+  if (sure) {
+    return decision.speaker === "me" ? { type: "wearer" } : forThem(decision, askable, prepared);
+  }
   return decision.needsLine < DECIDER_NEED_MIN ? { type: "quiet_unsure" } : { type: "fallback" };
 }
 
@@ -72,6 +106,18 @@ export function deciderInput(
     latest: turns[index]?.text ?? "",
     shown: [...shown],
     ask: brief === null || brief.ask === "" ? (brief?.goal ?? "") : brief.ask,
+  };
+}
+
+export function matchInput(
+  conversation: Pick<Conversation, "brief" | "turns">,
+  index: number,
+): MatchInput {
+  const { brief, turns } = conversation;
+  return {
+    turns: turns.slice(0, index).map(({ speaker, text }) => ({ speaker, text })),
+    latest: turns[index]?.text ?? "",
+    questions: (brief?.ifAsked ?? []).map((item) => item.question),
   };
 }
 

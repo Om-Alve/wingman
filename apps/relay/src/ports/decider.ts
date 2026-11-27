@@ -1,4 +1,5 @@
 import type { Speaker } from "@backchannel/shared";
+import { sharedWith } from "../live/words";
 import type { WearerProfile } from "./research";
 
 export type Side = "me" | "them";
@@ -43,19 +44,33 @@ export type TurnDecision = {
   askMade: number;
 };
 
+// The brief's prepared questions, in their own words, and a finished turn that may ask one.
+export type MatchInput = {
+  turns: Array<{ speaker: Speaker; text: string }>;
+  latest: string;
+  questions: string[];
+};
+
+// The probability that the latest turn asks each prepared question, in the order given. What is
+// left is the probability that it asks none of them.
+export type QuestionMatch = { probabilities: number[] };
+
 // The live coach acts on a decision whose speaker probability reaches DECIDER_SPEAKER_MIN,
 // writes a line for the other person's turn when needsLine reaches DECIDER_NEED_MIN, and shows
 // that line as a recovery when turnedAgainst reaches DECIDER_RISK_MIN. When the other person
-// closes and askMade is below DECIDER_ASK_MADE_MAX, it prompts the wearer to make the ask.
+// closes and askMade is below DECIDER_ASK_MADE_MAX, it prompts the wearer to make the ask. A turn
+// of theirs that asks a prepared question with at least DECIDER_MATCH_MIN gets its answer.
 export const DECIDER_SPEAKER_MIN = 0.9;
 export const DECIDER_NEED_MIN = 0.6;
 export const DECIDER_RISK_MIN = 0.5;
 export const DECIDER_ASK_MADE_MAX = 0.3;
+export const DECIDER_MATCH_MIN = 0.8;
 
-// Null is no decision: a timeout, an error, or an answer that could not be read. warm opens the
-// connection before the first turn needs it, and never fails.
+// Null is no decision or no match: a timeout, an error, or an answer that could not be read.
+// warm opens the connection before the first turn needs it, and never fails.
 export type DeciderPort = {
   decide(input: DeciderInput): Promise<TurnDecision | null>;
+  match(input: MatchInput): Promise<QuestionMatch | null>;
   warm(): void;
 };
 
@@ -74,11 +89,23 @@ function kindByRules(text: string): TurnKind {
   return "statement";
 }
 
+// A turn asks the prepared question whose content words it shares most, when it has at least
+// half of them.
+function matchByWords({ latest, questions }: MatchInput): QuestionMatch {
+  const shares = questions.map((question) => sharedWith(question, latest));
+  const best = Math.max(0, ...shares);
+  const at = shares.indexOf(best);
+  return {
+    probabilities: questions.map((_, index) => (best >= 0.5 && index === at ? 0.95 : 0)),
+  };
+}
+
 // Speakers take turns, so a turn after a decided one is the other side's. With nothing decided
 // before it the fake is no surer than a coin.
 export function createFakeDecider(): DeciderPort {
   return {
     warm: () => undefined,
+    match: async (input) => matchByWords(input),
     async decide(input) {
       const previous = [...input.turns]
         .reverse()

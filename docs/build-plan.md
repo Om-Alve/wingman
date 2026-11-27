@@ -155,6 +155,7 @@ In every run the second brief, for a different person and goal, quoted a lesson 
 | L3b1b | On `main`. The brief goes out as soon as it is written, and again with the same id when its prepared answers arrive, up to 20 s later. The lens updates it in place. With `DECISION_*` set, the decision model checks each answer against the profile first. The live conversation copies its brief when it starts, so one started before the answers arrive never sees them. |
 | D2 | On `main`. A voice id the coach trusts overrules the decider's speaker. The relay sends `no_cue` when a turn or a tap gets nothing, and the lens leaves `ANALYZING...` at once. A line on a turn that has gone against the wearer shows as `RECOVER - SAY THIS`. |
 | D3 | On `main`. Every turn the lens shows as waiting, and every tap, ends in exactly one cue, `no_cue`, or line shown as the wearer's, decided in one place and checked over 600 random sequences. A turn that needs no line makes no cue call, even when the speaker is unsure. When the other person closes before the wearer has made the ask, the coach prompts it once. `sim:loop` passes every check but the objection's cue, which the repeat rule still drops in most runs. |
+| L3b2 | With `DECISION_*` set and a brief with prepared answers, a second decision request beside each turn's decision asks which prepared question the turn asks. A turn of theirs that asks one at 0.8 or more gets its prepared answer as the cue, with no cue-model call, once per answer. The live conversation reads answers that arrive after it started from the store. The prepared answer still waits out the four-second gap after the last cue, which in `sim:loop` made it as late as a written cue. |
 
 Measured on Nov 27 in unit D1. The decision model reads a finished turn and answers who spoke it, what kind of turn it is, and the probability that the wearer needs a line. `eval:decider` scores it on 96 simulated gym conversations with the gym judge's labels, split by scenario into a tuning half and a holdout half. A fragment is one piece of a turn as the gym's recogniser cut it, with its recognition errors. The coach acts on a decision when its speaker probability is at least 0.9, and writes a line when the need is at least 0.6.
 
@@ -283,6 +284,57 @@ The first wording dropped concessions and questions back as unsupported: 7 of 55
 The one miss gave up at 20 s while the endpoint was slow for both calls. Two calls at once slow the brief's own writing by about 0.4 s, paired. Run 3 also had an arm that asked for the answers only after the brief was written: the brief took 6.6 s, the same as without, and the answers came 14.8 s after the request instead of 10.0 s. Run 4 shipped 54 answers, and reading each against the profile found no unsupported claim. The check dropped 3: one invented a story ("your minimal LLM code is what got me started") and two were supported.
 
 `sim:loop` on the final code: utterance to brief 9.3 s and 9.1 s, to its prepared answers 10.4 s and 9.8 s, two IF ASKED pages in each brief.
+
+Measured on Nov 27 in unit L3b2. The relay's answers writer wrote four prepared answers for each of the 24 scenarios in `evals/decider-turns.json`, from the wearer's profile, the goal, and the person's name, role, and company. In one conversation per scenario, every turn of the other person was labelled by hand with the prepared question it asks, or none, before any matcher ran. The set is `apps/relay/evals/match-turns.json`, and `eval:decider -- --match` scores it.
+
+| By the hand labels | Tuning half | Holdout half |
+| --- | --- | --- |
+| Question and objection turns that ask a prepared question | 11 of 39, 28% | 7 of 46, 15% |
+| All their turns that ask one | 11 of 57 | 9 of 64 |
+
+The match request is one choice question: the prepared questions in their own words, then none, with the last four turns as context. Precision is the share of matches that agree with the label, and recall the share of labelled turns matched to their question. Wordings tried on the tuning half:
+
+| Wording, tuning half | 0.5 | 0.7 | 0.8 | 0.9 |
+| --- | --- | --- | --- | --- |
+| First: which prepared question does latest_turn ask | 65%, 100% | 73%, 100% | 77%, 91% | 100%, 73% |
+| Same, with no context, or eight turns of it | 61%, 100% | 79%, 100% | 77%, 91% | 100%, 73% |
+| A follow-up or another question on the topic asks none, in the instructions | 85%, 100% | 100%, 45% | 100%, 27% | 100%, 9% |
+| Does it ask the same thing, so its prepared answer replies to it | 73%, 100% | 85%, 100% | 91%, 91% | 90%, 82% |
+| The same, with the follow-up clause on the none option | 79%, 100% | 100%, 91% | 100%, 73% | 100%, 27% |
+| First, with "or follows up on an answer the wearer already gave" on the none option, kept | 73%, 100% | 83%, 91% | 100%, 91% | 100%, 55% |
+
+The relay matches at 0.8. On the tuning half the highest score for a wrong match is 0.72 and the lowest right one above 0.8 is 0.82. The first wording also reached 100% at 0.9, but with a wrong match at 0.89. The holdout half, once:
+
+| Kept wording, holdout half | 0.5 | 0.7 | 0.8, the relay's | 0.9 |
+| --- | --- | --- | --- | --- |
+| Precision, recall | 64%, 78% | 83%, 56% | 75% (3 of 4), 33% (3 of 9) | 75%, 33% |
+| Each answer sent at most once, as the relay does | 75%, 67% | 100%, 56% | 100% (3 of 3), 33% | 100%, 33% |
+
+The wrong holdout match at 0.8 is a follow-up on a reorder the wearer had already described, scored 0.91 for "Does anyone actually reorder?", whose answer had gone out two turns earlier. A match takes a median of 333 ms, the same as a decision.
+
+Reading the 20 highest-scoring matches across both halves against what had been said: 12 prepared answers are good replies and 8 would sound off. Six of the 8 are off because the conversation had moved on: the wearer had already said the answer, or the turn asked for detail on it. Two asked a different question on the same topic. Of the 12 the relay would send, at 0.8 with each answer once, 11 are good. The one that is not repeats a line the wearer had just said.
+
+`eval:attribution` now gives the brief two prepared answers, one for the founder's "What have you built with agents yourself?". With the decider, that turn's cue was its prepared answer in every condition of two runs:
+
+| With the decider, two runs | (a) correct ids | (b) one id | (c) id changes |
+| --- | --- | --- | --- |
+| End of that turn to its prepared answer | 370 ms, 366 ms | 357 ms, 357 ms | 375 ms, 394 ms |
+| End of a turn to a written cue, median | 2,032 ms, 2,450 ms | 1,999 ms, 1,857 ms | 1,915 ms, 1,976 ms |
+| Cue model calls | 6, 3 | 5, 6 | 5, 4 |
+
+The second run failed in condition (c) without the decider, which this unit does not touch: the eval counted a written cue as a repeat at 50% of its words, where the relay's own rule, which stems words differently, measured 45%.
+
+`sim:loop`, four runs on the final relay code, the last also on the final walk:
+
+| Run | Prepared answer sent | End of the turn to it, at the relay | Its decided line to it, on the lens | The objection gets a cue |
+| --- | --- | --- | --- | --- |
+| 1 | The objection, as "Why wouldn't Copilot or GitHub just build this?", at 0.99 | 3,413 ms | 3,028 ms | Yes, the prepared answer, as RECOVER |
+| 2 | None. This brief predicted no Copilot question | - | - | No: the repeat rule dropped the written cue |
+| 3 | The objection, as "Copilot already does this. Why do we need you?", at 0.86 | 3,141 ms | 2,787 ms | Yes, the prepared answer |
+| 4 | "What does it do?", as "What have you built with agents so far?", at 0.82, a wrong match | 1,080 ms | 2 ms | - |
+| 4 | The objection, as "Why wouldn't GitHub Copilot just build this?", at 0.99 | 2,621 ms | 2,241 ms | Yes, the prepared answer, as RECOVER |
+
+For the objection, the prepared answer was ready 0.36 to 0.39 s after the turn ended and then waited out the four-second gap after the cue for the walk's tap, which landed just before the objection. The new check that a sent prepared answer is on the lens within 1 s of its decided line fails in every run that sent one for the objection. The one answer not held, in run 4, reached the lens 2 ms after its line; its decision and match took 1,080 ms. That answer replied to "What does it do?" with what the wearer builds at TurboML, so a match at 0.82 was wrong on live speech. In an earlier run the prepared answer shared half its words with the tap's cue, the repeat rule dropped it, and the cue model's line was dropped too.
 
 Measured on Nov 26 after unit P1, which changed how cues are scheduled and how the debrief is laid out.
 

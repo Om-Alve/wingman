@@ -10,23 +10,39 @@
 // --unknown-share shows that share of earlier turns as undecided in each request's context, as
 // the live coach leaves a turn it stayed quiet on without knowing who spoke.
 //   eval:decider -- --build <gym directory> <run> <run>
+//
+// --match scores the request that asks which prepared question a turn of the other person asks,
+// on evals/match-turns.json: prepared answers written by the relay's answers writer for each
+// scenario, and one conversation per scenario labelled by hand. --prepare writes a new such file,
+// with every label unset, and never over the labelled one.
+//   eval:decider -- --match [--set tuning|holdout|both] [--wording <name>] [--verbose] [--out <file>]
+//   eval:decider -- --prepare
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { performance } from "node:perf_hooks";
+import Anthropic from "@anthropic-ai/sdk";
+import { keepIfAsked } from "../src/briefs/draft.ts";
 import { parseConfig, RELAY_DIR } from "../src/config.ts";
 import { planTurn } from "../src/live/decider.ts";
 import {
   createFakeDecider,
   DECIDER_ASK_MADE_MAX,
+  DECIDER_MATCH_MIN,
   DECIDER_NEED_MIN,
   DECIDER_RISK_MIN,
   DECIDER_SPEAKER_MIN,
   TURN_KINDS,
 } from "../src/ports/decider.ts";
-import { createMicrosoftDecider, DECISION_WORDING } from "../src/ports/decider-microsoft.ts";
+import {
+  createMicrosoftDecider,
+  DECISION_WORDING,
+  MATCH_WORDING,
+} from "../src/ports/decider-microsoft.ts";
 import { createKeptAliveFetch } from "../src/ports/fetch.ts";
+import { createClaudeLlm } from "../src/ports/llm-claude.ts";
 
 const SET_FILE = resolve(RELAY_DIR, "evals/decider-turns.json");
+const MATCH_SET_FILE = resolve(RELAY_DIR, "evals/match-turns.json");
 const RETRIES = 4;
 const BANDS = [
   [0.5, 0.7],
@@ -895,9 +911,321 @@ async function evaluate() {
   if (out !== null) writeFileSync(out, JSON.stringify(all));
 }
 
+// The conversation of each scenario whose turns of the other person are labelled for matching.
+const matchConversationOf = (set, scenario) =>
+  set.conversations.find((c) => c.id.endsWith(`-a/${scenario}/follows`));
+
+function loadConfig() {
+  const rootEnvFile = resolve(RELAY_DIR, "../../.env");
+  if (existsSync(rootEnvFile)) process.loadEnvFile(rootEnvFile);
+  const parsed = parseConfig(process.env);
+  if (!parsed.ok) {
+    for (const problem of parsed.problems) console.error(`decider eval: config: ${problem}`);
+    process.exit(2);
+  }
+  return parsed.config;
+}
+
+function fellBack() {
+  throw new Error("fell back to the rules");
+}
+
+// Prepared answers for every scenario, written by the relay's own answers writer from a brief
+// input built from the scenario: the wearer's profile, the goal, and the person with their role.
+// The answers are kept as the relay keeps them for the lens. Every turn label starts unset, to be
+// filled in by hand before any matcher runs.
+async function prepare() {
+  if (existsSync(MATCH_SET_FILE)) {
+    console.error(
+      `decider eval: ${MATCH_SET_FILE} holds hand labels; move it away first to write a new set.`,
+    );
+    process.exit(2);
+  }
+  const { anthropic } = loadConfig();
+  if (anthropic === null) {
+    console.error("decider eval: --prepare needs ANTHROPIC_API_KEY in the repository root .env.");
+    process.exit(2);
+  }
+  const llm = createClaudeLlm({
+    client: new Anthropic({
+      apiKey: anthropic.apiKey,
+      maxRetries: 2,
+      ...(anthropic.baseUrl === null ? {} : { baseURL: anthropic.baseUrl }),
+    }),
+    model: anthropic.model,
+    briefModel: anthropic.briefModel,
+    fallback: { routeIntent: fellBack, planFollowUp: fellBack, writeBrief: fellBack },
+  });
+  const set = JSON.parse(readFileSync(SET_FILE, "utf8"));
+  const today = new Date().toISOString().slice(0, 10);
+  const scenarios = {};
+  const ids = Object.keys(set.scenarios).sort();
+  const queue = [...ids];
+  await Promise.all(
+    Array.from({ length: 4 }, async () => {
+      while (queue.length > 0) {
+        const id = queue.shift();
+        const scenario = set.scenarios[id];
+        const { name, role, company } = scenario.other;
+        const written = await llm.prepareAnswers({
+          person: name,
+          company,
+          goal: scenario.goal,
+          today,
+          profile: scenario.wearer,
+          playbook: [],
+          record: null,
+          personFinding: {
+            headline: `${role} at ${company}`,
+            finding: {
+              title: `${name}, ${role} at ${company}`,
+              url: `https://scenario.invalid/${id}`,
+              text: `${name} is ${role} at ${company}.`,
+              label: "scenario",
+            },
+          },
+          posts: [],
+          web: [],
+          social: [],
+        });
+        const prepared = keepIfAsked(written, { opener: "", ask: "" });
+        const conversation = matchConversationOf(set, id);
+        scenarios[id] = {
+          half: id.endsWith("-1") ? "tuning" : "holdout",
+          conversation: conversation.id,
+          prepared,
+          labels: Object.fromEntries(
+            conversation.turns.flatMap((turn, index) =>
+              turn.speaker === "them" ? [[String(index + 1), "?"]] : [],
+            ),
+          ),
+        };
+        console.log(`${id}: ${prepared.length} prepared answers`);
+      }
+    }),
+  );
+  const out = {
+    source: `prepared answers by ${anthropic.briefModel} through prepareAnswers on ${today}; each scenario's labelled conversation is run a, policy follows; labels give, for each one-based turn of the other person, the one-based prepared question it asks, or 0 for none, or a list when the turn asks two of them; labelled by hand before any matcher runs`,
+    scenarios: Object.fromEntries(ids.map((id) => [id, scenarios[id]])),
+  };
+  writeFileSync(MATCH_SET_FILE, `${JSON.stringify(out, null, 2)}\n`);
+  console.log(`decider eval: wrote ${MATCH_SET_FILE}`);
+}
+
+// Wordings tried for the match request, on the tuning half.
+const MATCH_FIRST = {
+  labels: DECISION_WORDING.labels,
+  contextTurns: 4,
+  instructions:
+    "Before this conversation the wearer prepared answers to questions the other person might ask. Which of the prepared questions does latest_turn ask, in any words?",
+  optionName: "question_{n}",
+  description: "{question}",
+  none: { name: "none", description: "latest_turn asks none of the prepared questions" },
+};
+
+const MATCH_STRICT = {
+  ...MATCH_FIRST,
+  instructions: `${MATCH_FIRST.instructions} A follow-up on details the wearer already gave, or another question on the same topic, asks none of them.`,
+  none: {
+    name: "none",
+    description:
+      "latest_turn asks something else: a follow-up on what the wearer already said, a different question on the same topic, or no question",
+  },
+};
+
+const MATCH_SAME_THING = {
+  ...MATCH_FIRST,
+  instructions:
+    "Before this conversation the wearer prepared answers to questions the other person might ask. Does latest_turn ask the same thing as one of the prepared questions, in other words, so that its prepared answer replies to it?",
+};
+
+const MATCH_NONE_FOLLOW_UP = {
+  ...MATCH_FIRST,
+  none: {
+    name: "none",
+    description:
+      "latest_turn asks none of the prepared questions, or follows up on an answer the wearer already gave",
+  },
+};
+
+const MATCH_WORDINGS = {
+  first: MATCH_FIRST,
+  "none-follow-up": MATCH_NONE_FOLLOW_UP,
+  "same-thing-follow-up": { ...MATCH_SAME_THING, none: MATCH_NONE_FOLLOW_UP.none },
+  strict: MATCH_STRICT,
+  "same-thing": MATCH_SAME_THING,
+  "no-context": { ...MATCH_FIRST, contextTurns: 0 },
+  "long-context": { ...MATCH_FIRST, contextTurns: 8 },
+  current: MATCH_WORDING,
+};
+
+const MATCH_MINS = [0.5, 0.7, 0.8, 0.9];
+
+const labelList = (label) => (Array.isArray(label) ? label : label === 0 ? [] : [label]);
+
+// The matcher on every labelled turn of the other person: its best prepared question and how
+// sure it is, against the hand label.
+async function matchHalf(decision, wording, half, set, matchSet) {
+  const jobs = Object.entries(matchSet.scenarios)
+    .filter(([, scenario]) => scenario.half === half)
+    .flatMap(([id, scenario]) => {
+      const conversation = set.conversations.find((c) => c.id === scenario.conversation);
+      return Object.entries(scenario.labels).map(([turn, label]) => {
+        const index = Number(turn) - 1;
+        return {
+          id,
+          turn: Number(turn),
+          kind: conversation.turns[index].kind,
+          label: labelList(label),
+          questions: scenario.prepared.map((item) => item.question),
+          input: {
+            turns: conversation.turns
+              .slice(0, index)
+              .map(({ speaker, text }) => ({ speaker, text })),
+            latest: conversation.turns[index].text,
+            questions: scenario.prepared.map((item) => item.question),
+          },
+        };
+      });
+    });
+  const rows = [];
+  const queue = [...jobs];
+  // Each worker opens its own connection first, as the live coach does.
+  await Promise.all(
+    Array.from({ length: 4 }, async () => {
+      const kept = createKeptAliveFetch();
+      let last = { status: 0, ms: 0 };
+      const fetchImpl = async (url, init) => {
+        const started = performance.now();
+        const response = await kept(url, init);
+        last = { status: response.status, ms: performance.now() - started };
+        return response;
+      };
+      const matcher = createMicrosoftDecider({ ...decision, fetchImpl, matchWording: wording });
+      await kept(decision.baseUrl, { method: "GET" })
+        .then((response) => response.arrayBuffer())
+        .catch(() => undefined);
+      while (queue.length > 0) {
+        const job = queue.shift();
+        let match = null;
+        let ms = null;
+        for (let attempt = 0; attempt <= RETRIES; attempt++) {
+          match = await matcher.match(job.input);
+          if (match !== null) {
+            ms = last.ms;
+            break;
+          }
+          if (last.status !== 429) break;
+          failures.rateLimited += 1;
+          await new Promise((done) => setTimeout(done, 400 * 2 ** attempt));
+        }
+        if (match === null) failures.failed += 1;
+        const probabilities = match?.probabilities ?? [];
+        const best = Math.max(0, ...probabilities);
+        rows.push({ ...job, best, pick: probabilities.indexOf(best) + 1, ms });
+      }
+    }),
+  );
+  return rows.sort((a, b) => a.id.localeCompare(b.id) || a.turn - b.turn);
+}
+
+function matchReport(rows, half, set, matchSet, verbose) {
+  const asking = rows.filter((row) => row.kind === "question" || row.kind === "objection");
+  const predicted = (group) => group.filter((row) => row.label.length > 0).length;
+  console.log(
+    `\n== ${half} half: ${rows.length} turns of the other person in ${new Set(rows.map((row) => row.id)).size} conversations`,
+  );
+  console.log(
+    `  asked a prepared question, by the hand labels: ${predicted(asking)}/${asking.length} question and objection turns = ${pct(predicted(asking), asking.length)}; ${predicted(rows)}/${rows.length} of all their turns`,
+  );
+  // Live, each prepared answer is sent once a conversation, so a later match of a question
+  // already answered sends nothing.
+  const acted = (min) => {
+    const used = new Set();
+    return rows.filter((row) => {
+      if (row.best < min || used.has(`${row.id}#${row.pick}`)) return false;
+      used.add(`${row.id}#${row.pick}`);
+      return true;
+    });
+  };
+  const score = (made) => {
+    const right = made.filter((row) => row.label.includes(row.pick)).length;
+    return `${String(made.length).padStart(7)}   ${`${right}/${made.length}`.padStart(5)} ${pct(right, made.length).padStart(6)}   ${`${right}/${predicted(rows)}`.padStart(5)} ${pct(right, predicted(rows)).padStart(6)}`;
+  };
+  console.log(
+    "  minimum   matches   precision   recall    | answers sent once each: sent   precision   recall",
+  );
+  for (const min of MATCH_MINS) {
+    console.log(
+      `  ${min.toFixed(2)}${min === DECIDER_MATCH_MIN ? "*" : " "}  ${score(rows.filter((row) => row.best >= min))}    | ${score(acted(min))}`,
+    );
+  }
+  const ms = rows.flatMap((row) => (row.ms === null ? [] : [row.ms]));
+  console.log(
+    `  latency ms: median ${percentile(ms, 0.5)}, 90th ${percentile(ms, 0.9)}, worst ${percentile(ms, 1)}`,
+  );
+  if (!verbose) return;
+  // Every labelled turn, and every turn the matcher gave a question at least half its weight.
+  for (const row of rows) {
+    if (row.label.length === 0 && row.best < 0.5) continue;
+    const conversation = set.conversations.find(
+      (c) => c.id === matchSet.scenarios[row.id].conversation,
+    );
+    console.log(
+      `\n[${row.id} turn ${row.turn}] label ${row.label.join(",") || "none"}; matcher question ${row.pick} at ${row.best.toFixed(3)}`,
+    );
+    for (const [at, question] of row.questions.entries()) console.log(`  Q${at + 1}: ${question}`);
+    console.log(`  them: ${conversation.turns[row.turn - 1].text}`);
+  }
+}
+
+async function matchEval() {
+  const { decision } = loadConfig();
+  if (decision === null) {
+    console.error("decider eval: --match needs DECISION_* in the repository root .env.");
+    process.exit(2);
+  }
+  const wordingName = flag("wording", "current");
+  const wording = MATCH_WORDINGS[wordingName];
+  if (wording === undefined) {
+    console.error(
+      `decider eval: no match wording "${wordingName}"; try ${Object.keys(MATCH_WORDINGS).join(", ")}`,
+    );
+    process.exit(2);
+  }
+  const set = JSON.parse(readFileSync(SET_FILE, "utf8"));
+  const matchSet = JSON.parse(readFileSync(MATCH_SET_FILE, "utf8"));
+  const halves = flag("set", "tuning") === "both" ? ["tuning", "holdout"] : [flag("set", "tuning")];
+  console.log(
+    `decider eval --match: ${decision.model}, match wording ${wordingName}, the relay acts at ${DECIDER_MATCH_MIN} (marked *)`,
+  );
+  const warn = console.warn;
+  console.warn = (line) => {
+    const reason = String(line).replace(/^.*failed: /, "");
+    failures.reasons.set(reason, (failures.reasons.get(reason) ?? 0) + 1);
+  };
+  const all = {};
+  for (const half of halves) {
+    all[half] = await matchHalf(decision, wording, half, set, matchSet);
+    matchReport(all[half], half, set, matchSet, args.includes("--verbose"));
+  }
+  console.warn = warn;
+  console.log(
+    `\nrate limited ${failures.rateLimited} times; ${failures.failed} turns got no match after retries`,
+  );
+  for (const [reason, count] of failures.reasons)
+    console.log(`  adapter warned ${count} times: ${reason}`);
+  const out = flag("out", null);
+  if (out !== null) writeFileSync(out, JSON.stringify(all));
+}
+
 if (args.includes("--build")) {
   const at = args.indexOf("--build");
   build(args[at + 1], args.slice(at + 2));
+} else if (args.includes("--prepare")) {
+  await prepare();
+} else if (args.includes("--match")) {
+  await matchEval();
 } else {
   await evaluate();
 }

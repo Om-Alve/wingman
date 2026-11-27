@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import type { DeciderInput } from "./decider";
+import type { DeciderInput, MatchInput } from "./decider";
 import { createMicrosoftDecider, DECISION_WORDING } from "./decider-microsoft";
 
 type Captured = { url: string; init: RequestInit };
@@ -265,6 +265,116 @@ describe("Microsoft decider", () => {
     expect(await decided).toBeNull();
     expect(warned.mock.calls).toEqual([
       ["[relay] decider Decision-1.1 failed: timed out after 1200 ms"],
+    ]);
+  });
+});
+
+const MATCH_INPUT: MatchInput = {
+  turns: [
+    { speaker: "me", text: "Tim, I built StudyLoop." },
+    { speaker: "them", text: "Nice." },
+  ],
+  latest: "Have you ever shipped something people use every day?",
+  questions: ["Have you shipped at scale?", "Why Apple?"],
+};
+
+const matchAnswer = (choice: string, probabilities: Record<string, number>) => ({
+  model: "microsoft-decision-1.1",
+  answers: { asks: { type: "choice", choice, confidence: 0.9, probabilities } },
+});
+
+describe("Microsoft matcher", () => {
+  test("posts one choice question: the prepared questions in their own words, then none", async () => {
+    const { decider, calls } = deciderWith(async () =>
+      json(matchAnswer("none", { question_1: 0.1, question_2: 0, none: 0.9 })),
+    );
+    await decider.match(MATCH_INPUT);
+    expect(calls.map(({ url, init }) => [url, init.method, init.headers])).toEqual([
+      [
+        "https://res.example.services.ai.azure.com/providers/microsoft/v1/systemone",
+        "POST",
+        { "Content-Type": "application/json", "api-key": "decision-test-key" },
+      ],
+    ]);
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({
+      model: "Decision-1.1",
+      state: {
+        conversation_so_far: ["wearer: Tim, I built StudyLoop.", "other: Nice."],
+        latest_turn: "Have you ever shipped something people use every day?",
+      },
+      questions: {
+        asks: {
+          type: "choice",
+          instructions:
+            "Before this conversation the wearer prepared answers to questions the other person might ask. Which of the prepared questions does latest_turn ask, in any words?",
+          criteria: {
+            question_1: "Have you shipped at scale?",
+            question_2: "Why Apple?",
+            none: "latest_turn asks none of the prepared questions, or follows up on an answer the wearer already gave",
+          },
+        },
+      },
+    });
+  });
+
+  test("the state keeps the last four turns", async () => {
+    const { decider, calls } = deciderWith(async () => json(matchAnswer("none", { none: 1 })));
+    await decider.match({
+      ...MATCH_INPUT,
+      turns: Array.from({ length: 6 }, (_, n) => ({ speaker: "unknown", text: `turn ${n}` })),
+    });
+    expect(JSON.parse(String(calls[0]?.init.body)).state.conversation_so_far).toEqual(
+      [2, 3, 4, 5].map((n) => `someone: turn ${n}`),
+    );
+  });
+
+  test.each<[string, string, Record<string, number>, number[]]>([
+    ["a match", "question_1", { question_1: 0.86, question_2: 0.04, none: 0.1 }, [0.86, 0.04]],
+    ["none", "none", { question_1: 0.2, question_2: 0.05, none: 0.75 }, [0.2, 0.05]],
+    ["an answer missing a question's probability", "none", { none: 1 }, [0, 0]],
+  ])("%s becomes each question's probability, in order", async (_label, choice, odds, expected) => {
+    const { decider } = deciderWith(async () => json(matchAnswer(choice, odds)));
+    expect(await decider.match(MATCH_INPUT)).toEqual({ probabilities: expected });
+  });
+
+  test.each<[string, () => Promise<Response>, string]>([
+    [
+      "an answer with no asks question",
+      async () => json(GOOD_ANSWER),
+      "response failed the schema",
+    ],
+    [
+      "an answer that names an option it was not given",
+      async () => json(matchAnswer("question_3", { question_3: 1 })),
+      "answer names an unknown option",
+    ],
+    ["a 500", async () => json({ error: "down" }, 500), "HTTP 500"],
+  ])("%s is no match and one warning without turn text", async (_label, answer, reason) => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { decider } = deciderWith(answer);
+    expect(await decider.match(MATCH_INPUT)).toBeNull();
+    expect(warned.mock.calls).toEqual([[`[relay] matcher Decision-1.1 failed: ${reason}`]]);
+  });
+
+  test("a match that outlasts 1,200 ms is aborted and is no match", async () => {
+    vi.useFakeTimers();
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { decider } = deciderWith(
+      (init) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          );
+        }),
+    );
+    const matched = decider.match(MATCH_INPUT);
+    await vi.advanceTimersByTimeAsync(1_199);
+    expect(warned).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(await matched).toBeNull();
+    expect(warned.mock.calls).toEqual([
+      ["[relay] matcher Decision-1.1 failed: timed out after 1200 ms"],
     ]);
   });
 });
