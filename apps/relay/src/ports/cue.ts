@@ -21,6 +21,9 @@ export type CueInput = {
   cues: CueDraft[];
   // Lines a cue just repeated, so the retry must not say them again.
   avoid: string[];
+  // Set under the avoid experiment, when avoid also lists the wearer's last two lines and every
+  // cue shown, on a first try as well as a retry.
+  avoidAll?: true;
   // Who the newest line's voice id has belonged to on recent lines, when it has been
   // consistent; null when it has not, or is new.
   voiceSays: "me" | "them" | null;
@@ -190,6 +193,12 @@ function wearerLines(turns: readonly CueTurn[]): string[] {
     .map((turn) => tidy(turn.text, CUE_PROMPT_LIMITS.wearerLineChars));
 }
 
+function avoidTitle(input: CueInput): string {
+  return input.avoidAll === true
+    ? "Do not repeat any of these, even in new words"
+    : "Your last cue repeated these. Suggest something else";
+}
+
 const labelled = (title: string, lines: readonly string[]) => [
   `${title}:`,
   ...(lines.length === 0 ? ["(none)"] : lines.map((line) => `- ${line}`)),
@@ -213,9 +222,7 @@ export function cueUserMessage(input: CueInput): string {
     "",
     ...labelled("Things the wearer has already said, oldest first", wearerLines(input.turns)),
     "",
-    ...(input.avoid.length === 0
-      ? []
-      : [...labelled("Your last cue repeated these. Suggest something else", input.avoid), ""]),
+    ...(input.avoid.length === 0 ? [] : [...labelled(avoidTitle(input), input.avoid), ""]),
     "Transcript, newest last:",
     ...(transcript.length === 0 ? ["(nothing yet)"] : transcript),
     ...(input.voiceSays === null

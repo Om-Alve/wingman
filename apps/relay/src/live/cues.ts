@@ -3,7 +3,7 @@ import { sharedWith } from "./words";
 
 // themVersion counts the turns that ended and might be the other person's, so a run can tell
 // whether they said something after it started. retried marks the one extra attempt a
-// requested cue gets after repeating an earlier line.
+// requested cue, or a retried planned line, gets after repeating an earlier line.
 type Run = { trigger: CueTrigger; themVersion: number; retried: boolean };
 
 // Every request runs at once, because it also decides who spoke. A cue for the other person
@@ -15,11 +15,13 @@ export type CueState =
   | { kind: "generating_dirty"; run: Run; next: CueTrigger }
   | { kind: "holding"; draft: CueDraft; untilMs: number };
 
-// prepared is the brief's prepared answer to the question their turn just asked.
+// prepared is the brief's prepared answer to the question their turn just asked. retryRepeat
+// gives a line the decider planned the one retry after a repeat that a tap gets, under the avoid
+// experiment.
 export type CueEvent =
   | { type: "trigger"; trigger: CueTrigger }
   | { type: "gap_ended" }
-  | { type: "finished"; draft: CueDraft | null }
+  | { type: "finished"; draft: CueDraft | null; retryRepeat?: true }
   | { type: "prepared"; draft: CueDraft };
 
 // A line a new cue may say again: a cue the lens showed, or a line the wearer said.
@@ -126,10 +128,12 @@ function sendOrHold(draft: CueDraft, requested: boolean, context: CueContext): C
 }
 
 // An empty answer sends nothing. A repeat for a request gets one retry that is told what to
-// avoid, then COVERED. Other repeats are dropped.
+// avoid, then COVERED. A repeat for a line that may be retried gets one retry, then nothing.
+// Other repeats are dropped.
 function answer(
   run: Run,
   requested: boolean,
+  retryRepeat: boolean,
   draft: CueDraft | null,
   context: CueContext,
 ): CueStep {
@@ -139,9 +143,15 @@ function answer(
   const repeated = repeatOf(draft.text, context.earlier);
   if (repeated === null) return sendOrHold(draft, requested, context);
   const drop: CueEffect = { type: "drop", dropped: { reason: "repeat", draft, ...repeated } };
-  if (!requested) return { state: IDLE, effects: [drop, { type: "nothing", stale: false }] };
-  if (run.retried) return { state: IDLE, effects: [drop, { type: "send", draft: COVERED }] };
-  const retry = generate("requested", context.themVersion, [repeated.of.text, draft.text]);
+  const nothing: CueEffect = { type: "nothing", stale: false };
+  if (!requested && !retryRepeat) return { state: IDLE, effects: [drop, nothing] };
+  if (run.retried) {
+    return { state: IDLE, effects: [drop, requested ? { type: "send", draft: COVERED } : nothing] };
+  }
+  const retry = generate(requested ? "requested" : "them_spoke", context.themVersion, [
+    repeated.of.text,
+    draft.text,
+  ]);
   return { state: retry.state, effects: [drop, ...retry.effects] };
 }
 
@@ -149,7 +159,12 @@ function answer(
 // result for the other person's turn is dropped, and redone when a newer turn made the run
 // dirty. The wearer's own request is answered all the same, since a turn that has only just
 // ended may be the wearer's.
-function onFinished(state: CueState, draft: CueDraft | null, context: CueContext): CueStep {
+function onFinished(
+  state: CueState,
+  draft: CueDraft | null,
+  retryRepeat: boolean,
+  context: CueContext,
+): CueStep {
   if (state.kind === "idle" || state.kind === "holding") return stay(state);
   const dirty = state.kind === "generating_dirty";
   const requested = state.run.trigger === "requested" || (dirty && state.next === "requested");
@@ -162,7 +177,7 @@ function onFinished(state: CueState, draft: CueDraft | null, context: CueContext
     const step = generate(requested ? "requested" : "them_spoke", context.themVersion);
     return { state: step.state, effects: [...dropped, ...step.effects] };
   }
-  return answer(state.run, requested, draft, context);
+  return answer(state.run, requested, retryRepeat, draft, context);
 }
 
 // A prepared answer is the newest and most relevant line there is, so it goes at once, whatever
@@ -182,7 +197,7 @@ export function stepCue(state: CueState, event: CueEvent, context: CueContext): 
     case "gap_ended":
       return onGapEnded(state);
     case "finished":
-      return onFinished(state, event.draft, context);
+      return onFinished(state, event.draft, event.retryRepeat === true, context);
     case "prepared":
       return onPrepared(state, event.draft);
   }

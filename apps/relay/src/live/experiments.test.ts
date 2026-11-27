@@ -279,3 +279,95 @@ describe("speculate", () => {
     expect(logged).toContain("[relay] live conversation started (with brief)");
   });
 });
+
+describe("avoid", () => {
+  const A = "I build StudyLoop in Swift.";
+  const B = "I came over for the internship talk.";
+  const C = "It was a good keynote.";
+  const X = "Ask what his team ships next.";
+  const REPEAT_OF_A: CueDraft = { kind: "say", text: "Swift is what I build StudyLoop in." };
+  const FRESH: CueDraft = { kind: "say", text: "Mention the 1,200 weekly users." };
+
+  async function wearer(text: string): Promise<void> {
+    say(0, text);
+    await decisions.at(-1)?.answer(decided({ speaker: "me" }));
+  }
+
+  // Three wearer lines and one cue shown, then their question, decided to need a line.
+  async function upToTheQuestion(on: Experiment[]): Promise<void> {
+    await start(on);
+    await wearer(A);
+    say(1, "What brings you here?");
+    await decisions.at(-1)?.answer(decided({}));
+    await cueCalls.at(-1)?.answer({ kind: "ask", text: X });
+    await wearer(B);
+    await wearer(C);
+    await vi.advanceTimersByTimeAsync(5_000);
+    say(1, QUESTION);
+    await decisions.at(-1)?.answer(decided({}));
+  }
+
+  test("off: a write request avoids nothing, and a repeat ends in no_cue with no retry", async () => {
+    await upToTheQuestion([]);
+    expect(cueCalls[1]?.input.avoid).toEqual([]);
+    expect(cueCalls[1]?.input.avoidAll).toBeUndefined();
+    await cueCalls[1]?.answer(REPEAT_OF_A);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(told().slice(-2)).toEqual(["them", "no_cue"]);
+    expect(cueCalls).toHaveLength(2);
+  });
+
+  test("on: every write request carries the wearer's last two lines and the cues shown", async () => {
+    await upToTheQuestion(["avoid"]);
+    expect(cueCalls.map(({ input }) => [input.avoid, input.avoidAll])).toEqual([
+      [[A], true],
+      [[B, C, X], true],
+    ]);
+  });
+
+  test("on: a combined call for an unsure speaker carries nothing to avoid, as before", async () => {
+    await start(["avoid"]);
+    await wearer(A);
+    say(1, QUESTION);
+    await decisions.at(-1)?.answer(decided({ speakerProbability: 0.7 }));
+    await vi.advanceTimersByTimeAsync(250);
+    expect(cueCalls.map(({ input }) => [input.kind, input.avoid, input.avoidAll])).toEqual([
+      [undefined, [], undefined],
+    ]);
+  });
+
+  test("on: a planned line dropped as a repeat is retried once about the same turn, with the draft added", async () => {
+    await upToTheQuestion(["avoid"]);
+    await cueCalls[1]?.answer(REPEAT_OF_A);
+    expect(cueCalls.map(({ input }) => input.avoid)).toEqual([
+      [A],
+      [B, C, X],
+      [B, C, X, A, REPEAT_OF_A.text],
+    ]);
+    expect(cueCalls[2]?.input).toMatchObject({
+      trigger: "them_spoke",
+      kind: "question",
+      avoidAll: true,
+    });
+    expect(cueCalls[2]?.input.turns.at(-1)?.text).toBe(QUESTION);
+    await cueCalls[2]?.answer(FRESH);
+    expect(told().slice(-2)).toEqual(["them", `cue say ${FRESH.text}`]);
+    live.stop("u1");
+    expect(endLine()).toMatch(
+      /; planned lines dropped as repeats on a first try 1, retried 1, retries that gave a cue 1$/,
+    );
+  });
+
+  test("on: a retry that repeats too ends in no_cue, with no third call", async () => {
+    await upToTheQuestion(["avoid"]);
+    await cueCalls[1]?.answer(REPEAT_OF_A);
+    await cueCalls[2]?.answer({ kind: "say", text: B });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(told().slice(-2)).toEqual(["them", "no_cue"]);
+    expect(cueCalls).toHaveLength(3);
+    live.stop("u1");
+    expect(endLine()).toMatch(
+      /; planned lines dropped as repeats on a first try 1, retried 1, retries that gave a cue 0$/,
+    );
+  });
+});

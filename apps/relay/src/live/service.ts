@@ -30,6 +30,7 @@ import {
   turnSoFar,
 } from "./conversation";
 import {
+  type CueEffect,
   type CueEvent,
   type CueState,
   type DroppedCue,
@@ -186,6 +187,8 @@ type Tally = {
   prepared: { sent: number; dropped: number };
   // Lines written while the decider decided, and what became of them.
   speculative: { started: number; kept: number; discarded: number };
+  // Planned lines dropped as repeats on a first try, their retries, and retries that gave a cue.
+  avoid: { repeats: number; retries: number; cued: number };
 };
 
 const EMPTY_TALLY: Tally = {
@@ -200,6 +203,7 @@ const EMPTY_TALLY: Tally = {
   undecided: 0,
   prepared: { sent: 0, dropped: 0 },
   speculative: { started: 0, kept: 0, discarded: 0 },
+  avoid: { repeats: 0, retries: 0, cued: 0 },
 };
 
 function describeDecider({ decidedBy, planned, recover, undecided }: Tally): string {
@@ -261,11 +265,29 @@ function describeDecision(
 // Only the experiments that are on say what they did.
 function describeExperiments(on: ReadonlySet<Experiment>, tally: Tally): string {
   const { started, kept, discarded } = tally.speculative;
+  const { repeats, retries, cued } = tally.avoid;
   return [
     ...(on.has("speculate")
       ? [`; speculative writes started ${started}, kept ${kept}, discarded ${discarded}`]
       : []),
+    ...(on.has("avoid")
+      ? [
+          `; planned lines dropped as repeats on a first try ${repeats}, retried ${retries}, retries that gave a cue ${cued}`,
+        ]
+      : []),
   ].join("");
+}
+
+// What a finished request for a planned line did: a repeat on a first try, a retry started, or a
+// retry's line sent or held for the gap.
+function countAvoid(avoid: Tally["avoid"], run: { retried: boolean }, effects: CueEffect[]) {
+  for (const effect of effects) {
+    if (effect.type === "drop" && effect.dropped.reason === "repeat" && !run.retried) {
+      avoid.repeats += 1;
+    }
+    if (effect.type === "generate" && effect.trigger === "them_spoke") avoid.retries += 1;
+    if ((effect.type === "send" || effect.type === "wait") && run.retried) avoid.cued += 1;
+  }
 }
 
 function dropKey(dropped: Dropped): keyof Tally["dropped"] {
@@ -580,6 +602,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
   function dispatch(entry: Entry, event: CueEvent, why: NoLine = "empty"): void {
     if (!isActive(entry)) return;
     const last = entry.conversation.cues.at(-1);
+    const before = entry.cue;
     const step = stepCue(entry.cue, event, {
       nowMs: deps.nowMs(),
       themVersion: entry.themVersion,
@@ -588,6 +611,9 @@ export function createLiveService(deps: LiveDeps): LiveService {
       minGapMs: config.cueMinGapMs,
     });
     entry.cue = step.state;
+    if (event.type === "finished" && event.retryRepeat === true && "run" in before) {
+      countAvoid(entry.tally.avoid, before.run, step.effects);
+    }
     let ended = why;
     for (const effect of step.effects) {
       switch (effect.type) {
@@ -661,7 +687,9 @@ export function createLiveService(deps: LiveDeps): LiveService {
   function generateCue(entry: Entry, trigger: CueTrigger, avoid: readonly string[]): void {
     const { conversation } = entry;
     const startedMs = deps.nowMs();
-    const target = targetOf(entry, trigger);
+    // A retry after a repeat is about the turn its first try was about.
+    const retry = trigger === "them_spoke" && avoid.length > 0;
+    const target = retry ? entry.target : targetOf(entry, trigger);
     const version = entry.themVersion;
     entry.target = target;
     entry.judging =
@@ -673,7 +701,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
       trigger === "them_spoke" && avoid.length === 0 && target !== null
         ? keepSpeculation(entry, target)
         : undefined;
-    const written = speculated ?? callCue(cueInput(entry, target, trigger, avoid, kind));
+    const written = speculated ?? callCue(cueInput(entry, target, trigger, avoid, kind, false));
     written.then((answer) => {
       console.log(
         `[relay] live cue (${trigger}) ${answer?.cue?.kind ?? "none"} in ${deps.nowMs() - startedMs} ms`,
@@ -694,40 +722,56 @@ export function createLiveService(deps: LiveDeps): LiveService {
       }
       const draft = usableDraft(entry, trigger, target, answer);
       const why: NoLine = answer === null ? "failed" : answer.cue === null ? "empty" : "not_them";
-      dispatch(entry, { type: "finished", draft }, why);
+      const retryRepeat = experiment("avoid") && kind !== undefined && trigger === "them_spoke";
+      dispatch(
+        entry,
+        { type: "finished", draft, ...(retryRepeat ? { retryRepeat: true as const } : {}) },
+        why,
+      );
       askAboutNewest(entry);
       reply(entry);
     });
   }
 
   // What the cue model is told for a request about the target turn, or about every finished turn
-  // when there is none.
+  // when there is none. A speculative request takes the target as theirs, as a request with a
+  // kind does. Under the avoid experiment, every request that only writes the line lists the
+  // wearer's last two lines and every cue shown as lines not to repeat.
   function cueInput(
     entry: Entry,
     target: number | null,
     trigger: CueTrigger,
     avoid: readonly string[],
     kind: TurnKind | undefined,
+    speculative: boolean,
   ): CueInput {
     const { conversation } = entry;
+    const turns = conversation.turns
+      .slice(0, target === null ? endedTurns(conversation) : target + 1)
+      .map(({ speaker, text }, index) => ({
+        speaker: speculative && index === target ? ("them" as const) : speaker,
+        text,
+        voice: entry.facts[index]?.voice ?? null,
+      }));
+    const cues = conversation.cues.map(({ cue }) => ({ kind: cue.kind, text: cue.text }));
+    const avoidAll = experiment("avoid") && (kind !== undefined || speculative);
+    const said = turns.filter((turn) => turn.speaker === "me").slice(-2);
     return {
       goal: conversation.brief?.goal ?? "",
       wearer: conversation.wearer,
       brief: conversation.brief,
-      turns: conversation.turns
-        .slice(0, target === null ? endedTurns(conversation) : target + 1)
-        .map(({ speaker, text }, index) => ({
-          speaker,
-          text,
-          voice: entry.facts[index]?.voice ?? null,
-        })),
-      cues: conversation.cues.map(({ cue }) => ({ kind: cue.kind, text: cue.text })),
-      avoid: [...avoid],
+      turns,
+      cues,
+      avoid: avoidAll
+        ? [...new Set([...said.map((turn) => turn.text), ...cues.map((cue) => cue.text), ...avoid])]
+        : [...avoid],
       voiceSays:
         target === null ? null : trustedSide(entry.voices, entry.facts[target]?.voice ?? null),
       trigger,
       ...(kind === undefined ? {} : { kind }),
       ...(target !== null && target === entry.nudge ? { askNow: true } : {}),
+      ...(avoidAll ? { avoidAll: true } : {}),
+      ...(speculative ? { speculative: true } : {}),
     };
   }
 
@@ -741,17 +785,12 @@ export function createLiveService(deps: LiveDeps): LiveService {
   }
 
   // Under the speculate experiment the line for a turn that may be theirs is written while the
-  // decider decides it. Not knowing the turn's kind, it is the write-only request without one,
-  // and it takes the turn as theirs, as that request does.
+  // decider decides it. Not knowing the turn's kind, it is the write-only request without one.
   function speculate(entry: Entry, index: number): void {
     if (!experiment("speculate")) return;
     const startedMs = deps.nowMs();
-    const input = cueInput(entry, index, "them_spoke", [], undefined);
-    const turns = input.turns.map((turn, at) =>
-      at === index ? { ...turn, speaker: "them" as const } : turn,
-    );
     entry.tally.speculative.started += 1;
-    const written = callCue({ ...input, turns, speculative: true });
+    const written = callCue(cueInput(entry, index, "them_spoke", [], undefined, true));
     entry.speculating.set(index, written);
     written.then((answer) => {
       console.log(

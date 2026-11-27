@@ -532,11 +532,16 @@ describe("parseConfig COACH_EXPERIMENTS", () => {
     expect(parsed.ok && parsed.config.live.experiments).toEqual(new Set(["speculate"]));
   });
 
+  test("reads several, with spaces and empty entries around them", () => {
+    const parsed = parseConfig({ COACH_EXPERIMENTS: " avoid ,, speculate," });
+    expect(parsed.ok && parsed.config.live.experiments).toEqual(new Set(["avoid", "speculate"]));
+  });
+
   test("rejects a name it does not know", () => {
     expect(parseConfig({ COACH_EXPERIMENTS: "speculate,faster" })).toEqual({
       ok: false,
       problems: [
-        "COACH_EXPERIMENTS must name only speculate, separated by commas; unknown: faster",
+        "COACH_EXPERIMENTS must name only speculate, avoid, separated by commas; unknown: faster",
       ],
     });
   });

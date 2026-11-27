@@ -426,6 +426,25 @@ describe("cue prompt", () => {
     ]);
   });
 
+  test("lines to avoid on every request are labelled as such, not as a repeat just made", () => {
+    const input: CueInput = {
+      ...INPUT,
+      turns: [said("them", 1, "Why hire a student?")],
+      trigger: "them_spoke",
+      kind: "objection",
+      avoid: ["I build StudyLoop.", "Ask about the team."],
+    };
+    const block = (message: string) =>
+      message.split("\n").filter((line) => line.endsWith(":") || line.startsWith("- I build"));
+    expect(block(cueUserMessage(input))).toContain(
+      "Your last cue repeated these. Suggest something else:",
+    );
+    expect(block(cueUserMessage({ ...input, avoidAll: true }))).toContain(
+      "Do not repeat any of these, even in new words:",
+    );
+    expect(cueUserMessage({ ...input, avoidAll: true })).not.toContain("Your last cue repeated");
+  });
+
   test("the profile is cut to 1,500 characters", () => {
     const message = cueUserMessage({
       ...INPUT,

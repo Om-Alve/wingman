@@ -469,6 +469,53 @@ describe("stepCue", () => {
   });
 });
 
+describe("stepCue with a planned line that may be retried", () => {
+  const REPEATING = { ...CONTEXT, earlier: [said("I ship StudyLoop every week.")] };
+  const repeat: CueDraft = { kind: "say", text: "StudyLoop ships every week." };
+  const dropped: CueEffect = {
+    type: "drop",
+    dropped: {
+      reason: "repeat",
+      draft: repeat,
+      of: said("I ship StudyLoop every week."),
+      share: 1,
+    },
+  };
+  const retryable: CueEvent = { type: "finished", draft: repeat, retryRepeat: true };
+
+  test("a repeat on a first try is retried once, told the line it repeated and itself", () => {
+    expect(stepCue(GENERATING_THEM, retryable, REPEATING)).toEqual({
+      state: { kind: "generating", run: { trigger: "them_spoke", themVersion: 3, retried: true } },
+      effects: [
+        dropped,
+        {
+          type: "generate",
+          trigger: "them_spoke",
+          avoid: ["I ship StudyLoop every week.", "StudyLoop ships every week."],
+        },
+      ],
+    });
+  });
+
+  test("a repeat on the retry ends with nothing, not COVERED", () => {
+    const retrying: CueState = {
+      kind: "generating",
+      run: { trigger: "them_spoke", themVersion: 3, retried: true },
+    };
+    expect(stepCue(retrying, retryable, REPEATING)).toEqual({
+      state: IDLE,
+      effects: [dropped, NOTHING],
+    });
+  });
+
+  test("without the flag a repeat is dropped as before", () => {
+    expect(stepCue(GENERATING_THEM, finished(repeat), REPEATING)).toEqual({
+      state: IDLE,
+      effects: [dropped, NOTHING],
+    });
+  });
+});
+
 describe("stepCue with a prepared answer", () => {
   const PREPARED: CueDraft = { kind: "say", text: "StudyLoop has 1,200 weekly users." };
   const prepared: CueEvent = { type: "prepared", draft: PREPARED };
