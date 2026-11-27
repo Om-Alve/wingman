@@ -172,6 +172,7 @@ function coachingFigures(focus: readonly StoredConversation[]) {
     ask: 0,
     quiet: 0,
     quiet_unsure: 0,
+    prepared: 0,
     fallback: 0,
   };
   for (const record of decisions) if (record.plan !== null) plans[record.plan] += 1;

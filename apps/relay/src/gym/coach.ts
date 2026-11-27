@@ -273,6 +273,7 @@ export async function startCoach(setup: CoachSetup): Promise<Coach> {
       ? undefined
       : {
           warm: () => realDecider.warm(),
+          match: (input) => realDecider.match(input),
           async decide(input) {
             const record: DecisionRecord = {
               turn: coachToGym[input.turns.length] ?? null,

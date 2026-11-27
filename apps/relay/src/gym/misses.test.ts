@@ -43,7 +43,11 @@ async function play(script: Script): Promise<ConversationRecord> {
       makeDecider:
         decide === undefined
           ? null
-          : () => ({ warm: () => undefined, decide: async (input) => decide(input) }),
+          : () => ({
+              warm: () => undefined,
+              decide: async (input) => decide(input),
+              match: async () => null,
+            }),
       live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
       calls: newCallCounter(),
       nowMs: () => Date.now(),
