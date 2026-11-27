@@ -275,7 +275,10 @@ const MATCH_INPUT: MatchInput = {
     { speaker: "them", text: "Nice." },
   ],
   latest: "Have you ever shipped something people use every day?",
-  questions: ["Have you shipped at scale?", "Why Apple?"],
+  prepared: [
+    { question: "Have you shipped at scale?", answer: "Cite 1,200 weekly users" },
+    { question: "Why Apple?", answer: "Mention Swift every day" },
+  ],
 };
 
 const matchAnswer = (choice: string, probabilities: Record<string, number>) => ({
@@ -284,7 +287,7 @@ const matchAnswer = (choice: string, probabilities: Record<string, number>) => (
 });
 
 describe("Microsoft matcher", () => {
-  test("posts one choice question: the prepared questions in their own words, then none", async () => {
+  test("posts one choice question: each prepared question in its own words with its answer, then none", async () => {
     const { decider, calls } = deciderWith(async () =>
       json(matchAnswer("none", { question_1: 0.1, question_2: 0, none: 0.9 })),
     );
@@ -308,8 +311,8 @@ describe("Microsoft matcher", () => {
           instructions:
             "Before this conversation the wearer prepared answers to questions the other person might ask. Which of the prepared questions does latest_turn ask, in any words?",
           criteria: {
-            question_1: "Have you shipped at scale?",
-            question_2: "Why Apple?",
+            question_1: "Have you shipped at scale? (prepared answer: Cite 1,200 weekly users)",
+            question_2: "Why Apple? (prepared answer: Mention Swift every day)",
             none: "latest_turn asks none of the prepared questions, or follows up on an answer the wearer already gave",
           },
         },

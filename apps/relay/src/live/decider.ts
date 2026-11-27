@@ -133,7 +133,7 @@ export function matchInput(
   return {
     turns: turns.slice(0, index).map(({ speaker, text }) => ({ speaker, text })),
     latest: turns[index]?.text ?? "",
-    questions: (brief?.ifAsked ?? []).map((item) => item.question),
+    prepared: [...(brief?.ifAsked ?? [])],
   };
 }
 

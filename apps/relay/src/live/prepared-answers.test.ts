@@ -9,15 +9,13 @@ import { createLiveService, type Dropped, type LiveService } from "./service";
 const WEARER = { name: "Om Alve", summary: "Builds StudyLoop in Swift." };
 const SCALE = "Have you ever shipped anything at scale?";
 const WHY = "Why Apple and not a startup?";
-const SCALE_ANSWER = "StudyLoop has 1,200 weekly users on the App Store.";
-const WHY_ANSWER = "I want to learn how Swift tooling is built where it started.";
-const ANSWERED: Brief = {
-  ...TIM_BRIEF,
-  ifAsked: [
-    { question: SCALE, answer: SCALE_ANSWER },
-    { question: WHY, answer: WHY_ANSWER },
-  ],
-};
+const SCALE_ANSWER = "Cite StudyLoop 1,200 weekly users";
+const WHY_ANSWER = "Learn Swift tooling at source";
+const PREPARED = [
+  { question: SCALE, answer: SCALE_ANSWER },
+  { question: WHY, answer: WHY_ANSWER },
+];
+const ANSWERED: Brief = { ...TIM_BRIEF, ifAsked: PREPARED };
 
 type Pending<Input, Answer> = { input: Input; answer(answer: Answer): Promise<void> };
 
@@ -139,11 +137,11 @@ describe("the match request", () => {
     await matches[0]?.answer(null);
     say(1, "Have you shipped anything big?");
     expect(matches.map(({ input }) => input)).toEqual([
-      { turns: [], latest: "Hi Tim, I build iOS apps.", questions: [SCALE, WHY] },
+      { turns: [], latest: "Hi Tim, I build iOS apps.", prepared: PREPARED },
       {
         turns: [{ speaker: "me", text: "Hi Tim, I build iOS apps." }],
         latest: "Have you shipped anything big?",
-        questions: [SCALE, WHY],
+        prepared: PREPARED,
       },
     ]);
     expect(decisions).toHaveLength(2);
@@ -196,8 +194,8 @@ describe("a turn of theirs that asks a prepared question", () => {
   });
 
   test.each<[string, number, string[], number]>([
-    ["at exactly the match minimum gets the prepared answer", 0.9, [`cue say ${SCALE_ANSWER}`], 0],
-    ["just below it goes to the cue model as before", 0.8999, [], 1],
+    ["at exactly the match minimum gets the prepared answer", 0.8, [`cue say ${SCALE_ANSWER}`], 0],
+    ["just below it goes to the cue model as before", 0.7999, [], 1],
   ])("%s", async (_label, probability, cues, calls) => {
     await start(ANSWERED);
     await theirTurn(SCALE, asks(0, probability));
@@ -298,7 +296,7 @@ describe("a turn of theirs that asks a prepared question", () => {
         reason: "repeat",
         draft: { kind: "say", text: SCALE_ANSWER },
         of: { from: "said", text: "My app StudyLoop has 1,200 weekly users on the App Store." },
-        share: 1,
+        share: 0.8,
       },
     ]);
     expect(
@@ -360,14 +358,11 @@ describe("prepared answers that arrive after the conversation started", () => {
     expect(matches).toEqual([]);
     stored = ANSWERED;
     await theirTurn(SCALE, asks(0, 0.9));
-    expect(matches.map(({ input }) => input.questions)).toEqual([[SCALE, WHY]]);
+    expect(matches.map(({ input }) => input.prepared)).toEqual([PREPARED]);
     expect(told()).toEqual(["me", "them", `cue say ${SCALE_ANSWER}`]);
     stored = TIM_BRIEF;
     say(1, WHY);
-    expect(matches.map(({ input }) => input.questions)).toEqual([
-      [SCALE, WHY],
-      [SCALE, WHY],
-    ]);
+    expect(matches.map(({ input }) => input.prepared)).toEqual([PREPARED, PREPARED]);
   });
 });
 

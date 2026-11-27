@@ -251,12 +251,12 @@ async function runSequence(seed: number): Promise<Run> {
       log.push(`matcher fails on "${call.input.latest}"`);
       call.reject();
     } else {
-      const index = Math.floor(rng() * call.input.questions.length);
+      const index = Math.floor(rng() * call.input.prepared.length);
       const probability = pick([0.95, 0.9, 0.8999, 0.3]);
       const answer =
         roll < 0.15
           ? null
-          : { probabilities: call.input.questions.map((_, n) => (n === index ? probability : 0)) };
+          : { probabilities: call.input.prepared.map((_, n) => (n === index ? probability : 0)) };
       log.push(`matcher on "${call.input.latest}": ${JSON.stringify(answer)}`);
       call.resolve(answer);
     }

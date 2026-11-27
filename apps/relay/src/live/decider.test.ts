@@ -302,9 +302,9 @@ describe("planTurn under the need experiment", () => {
 
 describe("preparedMatch", () => {
   test.each<[string, number[], number[], object | null]>([
-    ["at exactly the match minimum", [0.1, 0.9, 0], [], { index: 1, probability: 0.9 }],
-    ["just below the match minimum", [0.1, 0.8999, 0], [], null],
-    ["the likeliest question wins", [0.85, 0.9, 0], [], { index: 1, probability: 0.9 }],
+    ["at exactly the match minimum", [0.1, 0.8, 0], [], { index: 1, probability: 0.8 }],
+    ["just below the match minimum", [0.1, 0.7999, 0], [], null],
+    ["the likeliest question wins", [0.05, 0.9, 0.05], [], { index: 1, probability: 0.9 }],
     ["a question already answered gets nothing", [0.05, 0.93, 0], [1], null],
     ["and the next likeliest is not taken in its place", [0.82, 0.9, 0], [1], null],
     ["no question at all", [], [], null],
@@ -369,14 +369,12 @@ describe("planTurn with a prepared question asked", () => {
 });
 
 describe("matchInput", () => {
-  test("carries the earlier turns, the turn, and the brief's prepared questions in order", () => {
-    const brief = {
-      ...TIM_BRIEF,
-      ifAsked: [
-        { question: "Have you shipped at scale?", answer: "StudyLoop has 1,200 weekly users." },
-        { question: "Why Apple?", answer: "I build in Swift every day." },
-      ],
-    };
+  test("carries the earlier turns, the turn, and the brief's prepared answers in order", () => {
+    const ifAsked = [
+      { question: "Have you shipped at scale?", answer: "Cite 1,200 weekly users" },
+      { question: "Why Apple?", answer: "Mention Swift every day" },
+    ];
+    const brief = { ...TIM_BRIEF, ifAsked };
     const turns = [
       { speaker: "me" as const, text: "Hi Tim.", atMs: 0 },
       { speaker: "them" as const, text: "Hello.", atMs: 1 },
@@ -389,7 +387,7 @@ describe("matchInput", () => {
         { speaker: "them", text: "Hello." },
       ],
       latest: "Have you shipped anything big?",
-      questions: ["Have you shipped at scale?", "Why Apple?"],
+      prepared: ifAsked,
     });
   });
 });
