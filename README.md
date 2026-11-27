@@ -17,9 +17,8 @@ To run it on real glasses with your phone, follow `docs/phone-setup.md`.
 | Path | Owns |
 | --- | --- |
 | `packages/shared` | Domain types, wire protocol, and pure logic shared by every app. |
-| `apps/relay` | Node backend: HTTP, WebSocket hub, SQLite, Telegram bot, third-party calls. |
+| `apps/relay` | Node backend: HTTP, WebSocket hub, SQLite, pairing, third-party calls. |
 | `apps/glasses` | Even Hub plugin for the G2 lens. |
-| `apps/miniapp` | Telegram Mini App for onboarding and pairing. |
 | `docs` | Build plan, SDK notes, setup and demo instructions. |
 
 ## Commands
@@ -27,4 +26,5 @@ To run it on real glasses with your phone, follow `docs/phone-setup.md`.
 - `pnpm install` installs the workspace. Needs Node 22 and pnpm 11.
 - `pnpm check` runs lint, typecheck, and tests across every package.
 - `pnpm demo` starts the relay, the plugin, and the simulator, paired, for trying the product by voice.
+- `pnpm --filter @backchannel/relay pair -- --url <relay URL>` prints a code that pairs real glasses with a running relay. It needs `PAIRING_SECRET` in `.env`, the same value the relay runs with.
 - The build plan lives in `docs/build-plan.md`; the product spec is `spec.md`.

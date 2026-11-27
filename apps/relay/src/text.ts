@@ -43,14 +43,3 @@ export function sentences(text: string): string[] {
 export function firstWord(name: string): string {
   return name.trim().split(/\s+/)[0] ?? name;
 }
-
-// Whole lines up to maxChars, or the first line cut when even it is too long.
-export function cutOnLines(text: string, maxChars: number): string {
-  let kept = "";
-  for (const line of text.split("\n")) {
-    const next = kept === "" ? line : `${kept}\n${line}`;
-    if (next.length > maxChars) break;
-    kept = next;
-  }
-  return kept.trim() === "" ? tidy(text, maxChars) : kept.trim();
-}

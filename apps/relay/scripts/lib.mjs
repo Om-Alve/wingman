@@ -17,8 +17,6 @@ const SMOKE_PORTS = {
 // Smoke relays never reach a live service, whatever the developer .env holds. The relay
 // loads .env without overriding variables that are already set, even to an empty string.
 const OFFLINE_ENV = {
-  TELEGRAM_BOT_TOKEN: "",
-  TELEGRAM_BOT_USERNAME: "",
   DEEPGRAM_API_KEY: "",
   ANTHROPIC_API_KEY: "",
   OPENAI_COMPAT_API_KEY: "",
@@ -30,7 +28,7 @@ const OFFLINE_ENV = {
   NOTION_TOKEN: "",
   NOTION_PROFILE_PAGE_ID: "",
   X_BEARER_TOKEN: "",
-  PUBLIC_URL: "",
+  PAIRING_SECRET: "",
   DEMO_MEETING: "",
 };
 

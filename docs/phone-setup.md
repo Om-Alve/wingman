@@ -43,9 +43,12 @@ The app asks for the microphone permission the first time it uses it.
 
 ## Pair with the relay
 
-1. In Telegram, open the bot's Mini App and go to the Pair tab. It shows a 6-digit code that expires after 10 minutes.
-2. On the plugin's phone page, enter the relay's HTTPS URL and the code, then tap Pair. The URL must match the origin the pack whitelists.
-3. The status line reads "Paired with" and the relay URL. Pairing is stored on the phone; Unpair forgets it.
+The relay serves one wearer, named by `WEARER_NAME`.
+
+1. Set `PAIRING_SECRET` in the repository root `.env` on the machine that runs the relay, and on the machine you pair from if it is another one. Use the same value on both. Restart the relay so it reads the secret.
+2. Run `pnpm --filter @backchannel/relay pair -- --url https://your-relay.example`. It prints a 6-digit code, when the code expires (after 10 minutes), and the relay URL. Without `--url` it asks `http://localhost:8787`.
+3. On the plugin's phone page, enter the relay's HTTPS URL and the code, then tap Pair. The URL must match the origin the pack whitelists.
+4. The status line reads "Paired with" and the relay URL. Pairing is stored on the phone; Unpair forgets it.
 
 Unverified: how the Even app shows the plugin's phone page.
 

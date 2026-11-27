@@ -8,8 +8,6 @@ const RELAY_DIR = path.resolve(GLASSES_DIR, "../relay");
 // Blank values beat a developer's .env, because the relay never overwrites a variable that is
 // already set, so every adapter stays on its fake.
 const FAKE_ADAPTERS = {
-  TELEGRAM_BOT_TOKEN: "",
-  TELEGRAM_BOT_USERNAME: "",
   DEEPGRAM_API_KEY: "",
   ANTHROPIC_API_KEY: "",
   EXA_API_KEY: "",

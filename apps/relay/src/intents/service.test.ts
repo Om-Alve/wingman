@@ -70,9 +70,6 @@ describe("intent service handleUtterance", () => {
     ["a person with a company and no goal", "Elena from TonX", brief("Elena", "TonX", "")],
     ["a bare name", "Tim Cook", brief("Tim Cook", "", "")],
     ["who is a person", "who is Elena?", brief("Elena", "", "")],
-    ["a known handle", "@elena_tonx", brief("Elena Volkova", "TonX", "")],
-    ["a known handle in another case", " @AlexChen ", brief("Alex Chen", "Sequoia", "")],
-    ["an unknown handle", "@zed_nobody", brief("@zed_nobody", "", "")],
     [
       "a goal sentence",
       "Tim Cook from Apple, I want an internship",
@@ -101,26 +98,6 @@ describe("intent service handleUtterance", () => {
     const reply = await service().handleUtterance(UID, transcript, session);
     expect({ reply, started: session.started }).toEqual(expected);
     expect(plans.get(UID, "p_1")).toBeNull();
-  });
-
-  test("a handle names its contact without asking the model", async () => {
-    const llm: LlmPort = {
-      ...createRuleBasedLlm(),
-      routeIntent: () => Promise.reject(new Error("the model was called")),
-    };
-    const session = recordingSession();
-    expect(await service(llm).handleUtterance(UID, "@alexchen", session)).toBeNull();
-    expect(session.started).toEqual([
-      { kind: "BRIEF", person: "Alex Chen", company: "Sequoia", goal: "" },
-    ]);
-  });
-
-  test("another wearer's contact does not resolve a handle", async () => {
-    const session = recordingSession();
-    await service().handleUtterance(OTHER, "@elena_tonx", session);
-    expect(session.started).toEqual([
-      { kind: "BRIEF", person: "@elena_tonx", company: "", goal: "" },
-    ]);
   });
 
   test("routes the transcript with the wearer's contacts as known people", async () => {

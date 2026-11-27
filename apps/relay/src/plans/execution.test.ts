@@ -356,8 +356,8 @@ describe("debrief plans", () => {
     ]);
     expect(crm.lessons).toEqual(["Nov 26 (Tim Cook): Name the decider early."]);
     expect(invalidated).toBe(1);
-    expect(conversations.get(UID, "conv-1")).toEqual({
-      summary: {
+    expect(conversations.recent(UID)).toEqual([
+      {
         conversationId: "conv-1",
         personName: "Tim Cook",
         company: "Apple",
@@ -365,21 +365,9 @@ describe("debrief plans", () => {
         outcome: "progress",
         atIso: "2026-11-25T21:20:00.000Z",
       },
-      minutes: 4,
-      debrief: DEBRIEF,
-      notionUrl: null,
-    });
+    ]);
     expect(dropped).toEqual([PLAN.id]);
     expect(refreshed).toEqual([UID]);
-  });
-
-  test("the saved page's url is kept with the conversation", async () => {
-    const withUrl: CrmPort = {
-      ...crm,
-      saveConversation: async () => ({ pageId: "pg", url: "https://www.notion.so/pg" }),
-    };
-    await debriefExecution({ crm: withUrl }).execute(UID, PLAN.id, ["save_conversation"]);
-    expect(conversations.get(UID, "conv-1")?.notionUrl).toBe("https://www.notion.so/pg");
   });
 
   test("a port that fails reports its error, the rest still run, and a failed lesson write keeps the playbook cache", async () => {
@@ -408,7 +396,7 @@ describe("debrief plans", () => {
       ],
     });
     expect(invalidated).toBe(0);
-    expect(conversations.get(UID, "conv-1")?.notionUrl).toBeNull();
+    expect(conversations.recent(UID).map((summary) => summary.conversationId)).toEqual(["conv-1"]);
   });
 
   test("an expired debrief fails each write with Debrief expired and keeps no row", async () => {
@@ -424,12 +412,12 @@ describe("debrief plans", () => {
     });
     expect([crm.conversations.length, crm.people.length, crm.lessons.length]).toEqual([0, 0, 0]);
     expect(invalidated).toBe(0);
-    expect(conversations.list(UID)).toEqual([]);
+    expect(conversations.recent(UID)).toEqual([]);
   });
 
   test("a plan run with nothing selected keeps no row but still forgets the debrief", async () => {
     await debriefExecution().execute(UID, PLAN.id, []);
-    expect(conversations.list(UID)).toEqual([]);
+    expect(conversations.recent(UID)).toEqual([]);
     expect(dropped).toEqual([PLAN.id]);
   });
 

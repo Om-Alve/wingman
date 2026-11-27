@@ -1,5 +1,4 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
-import { normalizeHandle } from "@backchannel/shared";
 import { z } from "zod";
 import { type Database, transaction } from "../db/database";
 
@@ -15,17 +14,11 @@ export type RedeemFailure = "unknown_code" | "expired" | "already_used";
 
 export type RedeemResult = { ok: true; deviceToken: string } | { ok: false; reason: RedeemFailure };
 
-export type UserRecord = {
-  uid: string;
-  name: string;
-  telegram: { userId: number; handle: string | undefined } | null;
-};
-
 export type DeviceSummary = { count: number; lastSeenAtIso: string | null };
 
 export type Pairing = {
+  // Creates the user, or renames them when the configured name changed.
   ensureUser(uid: string, name: string): void;
-  upsertUser(user: UserRecord): void;
   userName(uid: string): string | null;
   deviceSummary(uid: string): DeviceSummary;
   issueCode(uid: string): IssuedCode;
@@ -69,16 +62,9 @@ function classifyCode(row: CodeRow | null, now: Date): CodeState {
 }
 
 export function createPairing(db: Database, deps: PairingDeps): Pairing {
-  const insertUser = db.prepare(
-    "INSERT INTO users (uid, name, created_at) VALUES (?, ?, ?) ON CONFLICT (uid) DO NOTHING",
+  const upsertUser = db.prepare(
+    "INSERT INTO users (uid, name, created_at) VALUES (?, ?, ?) ON CONFLICT (uid) DO UPDATE SET name = excluded.name",
   );
-  const upsertUserRow = db.prepare(`
-    INSERT INTO users (uid, name, telegram_user_id, telegram_handle, created_at) VALUES (?, ?, ?, ?, ?)
-    ON CONFLICT (uid) DO UPDATE SET
-      name = excluded.name,
-      telegram_user_id = excluded.telegram_user_id,
-      telegram_handle = excluded.telegram_handle
-  `);
   const selectUserName = db.prepare("SELECT name FROM users WHERE uid = ?");
   const selectDeviceSummary = db.prepare(
     "SELECT COUNT(*) AS count, MAX(last_seen_at) AS last_seen_at FROM devices WHERE uid = ?",
@@ -116,18 +102,7 @@ export function createPairing(db: Database, deps: PairingDeps): Pairing {
 
   return {
     ensureUser(uid, name) {
-      insertUser.run(uid, name, deps.now().toISOString());
-    },
-
-    upsertUser({ uid, name, telegram }) {
-      const handle = telegram?.handle;
-      upsertUserRow.run(
-        uid,
-        name,
-        telegram?.userId ?? null,
-        handle === undefined ? null : normalizeHandle(handle),
-        deps.now().toISOString(),
-      );
+      upsertUser.run(uid, name, deps.now().toISOString());
     },
 
     userName(uid) {

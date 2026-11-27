@@ -46,7 +46,6 @@ Claude reads the transcript against the goal and produces a debrief: the outcome
 | Add lessons to the playbook | Notion, Playbook page | One or two dated lines, such as "Led with the project, not the resume. He asked a follow-up." The next brief reads them. |
 | Hold the next step | Google Calendar | A hold when a time was agreed. |
 | Draft the follow-up | Telegram to yourself, or Gmail draft | A follow-up message that cites what was said and what you promised. |
-| Send yourself the recap | Telegram bot | The brief before and the debrief after, as messages in your own chat. |
 
 The playbook is the part that makes this more than a transcript logger. Every conversation writes lessons, and every later brief reads them, so the coaching reflects how this wearer actually performs.
 
@@ -88,8 +87,8 @@ Track 04, AI Assistants and Work. Listed services used: Claude, Notion, Google C
 ```text
 G2 glasses and R1 ring
    | BLE
-Even Hub plugin (apps/glasses)        Telegram Mini App (apps/miniapp)
-   | HTTPS and WebSocket                 | HTTPS
+Even Hub plugin (apps/glasses)        pair command (apps/relay)
+   | HTTPS and WebSocket                 | HTTPS, PAIRING_SECRET
 Relay (apps/relay) -------------------------------------------------
    | ports, each with a fake and a live adapter
    +-- ProfilePort    Notion: wearer profile, playbook
@@ -97,7 +96,7 @@ Relay (apps/relay) -------------------------------------------------
    +-- LlmPort        Claude: intent, brief, cues, debrief
    +-- SttPort        Deepgram: streaming speech with speaker labels
    +-- CrmPort        Notion: conversations, people, playbook writes
-   +-- CalendarPort   Google Calendar              TelegramPort  bot messages
+   +-- CalendarPort   Google Calendar
 ```
 
 ## Data shapes

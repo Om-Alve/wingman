@@ -1,10 +1,7 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { MINIAPP_PATHS } from "@backchannel/shared";
 import { z } from "zod";
 import { isTimeZone, processTimeZone } from "./time-zone";
-
-export type TelegramConfig = { botToken: string; botUsername: string };
 
 export type DeepgramConfig = { apiKey: string; model: string };
 
@@ -59,7 +56,10 @@ export type Config = {
   port: number;
   databasePath: string;
   devRoutes: boolean;
-  telegram: TelegramConfig | null;
+  // The one wearer this relay serves. WEARER_NAME names them.
+  owner: { uid: string; name: string };
+  // Unlocks POST /pairing-code, which the pair command calls. Without it the route is absent.
+  pairingSecret: string | null;
   deepgram: DeepgramConfig | null;
   anthropic: AnthropicConfig | null;
   openAiCompat: OpenAiCompatConfig | null;
@@ -67,8 +67,6 @@ export type Config = {
   exa: ExaConfig | null;
   notion: NotionConfig | null;
   x: XConfig | null;
-  publicUrl: string | null;
-  miniappDist: string;
   timeZone: string;
   deckUrl: string | null;
   researchTimeoutMs: number;
@@ -78,10 +76,6 @@ export type Config = {
   briefWriter: BriefWriterConfig;
 };
 
-export function miniappUrl(publicUrl: string): string {
-  return `${publicUrl}${MINIAPP_PATHS.app}`;
-}
-
 export type ConfigResult = { ok: true; config: Config } | { ok: false; problems: string[] };
 
 export const RELAY_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -90,25 +84,9 @@ export const REPO_ROOT = resolve(RELAY_DIR, "../..");
 
 const IN_MEMORY = ":memory:";
 
-const PublicUrlSchema = z.string().transform((raw, ctx) => {
-  const url = URL.parse(raw);
-  if (url === null) {
-    ctx.addIssue({ code: "custom", message: "must be an absolute https:// URL" });
-    return z.NEVER;
-  }
-  if (url.protocol !== "https:") {
-    ctx.addIssue({
-      code: "custom",
-      message: "must start with https://, because Telegram opens Mini Apps only over HTTPS",
-    });
-    return z.NEVER;
-  }
-  if (url.search !== "" || url.hash !== "" || raw.includes("?") || raw.includes("#")) {
-    ctx.addIssue({ code: "custom", message: "must not have a query or fragment" });
-    return z.NEVER;
-  }
-  return url.href.replace(/\/$/, "");
-});
+// The uid every dev pairing has always used, kept so an existing database keeps its talks.
+export const OWNER_UID = "demo";
+export const DEFAULT_OWNER_NAME = "Demo Wearer";
 
 // Measured on Nov 26: GPT-6 Luna with reasoning off wrote grounded cues in about 2 seconds.
 export const DEFAULT_CUE_MODEL = "luna-hermes";
@@ -160,17 +138,9 @@ const EnvSchema = z
       .enum(["1", "0", "true", "false"], { error: "must be 1, 0, true, or false" })
       .default("false")
       .transform((flag) => flag === "1" || flag === "true"),
-    TELEGRAM_BOT_TOKEN: z
+    PAIRING_SECRET: z
       .string()
-      .regex(/^\d+:[A-Za-z0-9_-]{35,}$/, {
-        error: "must look like <digits>:<35 or more letters, digits, _ or ->",
-      })
-      .optional(),
-    TELEGRAM_BOT_USERNAME: z
-      .string()
-      .regex(/^[A-Za-z0-9_]{5,32}$/, {
-        error: "must be the bot username without @, 5 to 32 letters, digits, or _",
-      })
+      .regex(/^\S{16,}$/, { error: "must be at least 16 characters with no whitespace" })
       .optional(),
     DEEPGRAM_API_KEY: z
       .string()
@@ -240,12 +210,6 @@ const EnvSchema = z
       .min(1)
       .max(80, { error: "must be at most 80 characters" })
       .optional(),
-    PUBLIC_URL: PublicUrlSchema.optional(),
-    MINIAPP_DIST: z
-      .string()
-      .min(1)
-      .default("apps/miniapp/dist")
-      .transform((path) => resolve(REPO_ROOT, path)),
     DEFAULT_TIME_ZONE: z
       .string()
       .refine(isTimeZone, { error: "must be an IANA time zone such as Asia/Dubai" })
@@ -295,22 +259,6 @@ const EnvSchema = z
       .default("low"),
   })
   .superRefine((env, ctx) => {
-    const token = env.TELEGRAM_BOT_TOKEN !== undefined;
-    const username = env.TELEGRAM_BOT_USERNAME !== undefined;
-    if (token && !username) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["TELEGRAM_BOT_USERNAME"],
-        message: "is required when TELEGRAM_BOT_TOKEN is set",
-      });
-    }
-    if (username && !token) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["TELEGRAM_BOT_TOKEN"],
-        message: "is required when TELEGRAM_BOT_USERNAME is set",
-      });
-    }
     const compatUrl = env.OPENAI_COMPAT_BASE_URL !== undefined;
     const compatKey = env.OPENAI_COMPAT_API_KEY !== undefined;
     if (compatUrl && !compatKey) {
@@ -384,8 +332,7 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     PORT: env.PORT,
     DATABASE_PATH: env.DATABASE_PATH,
     DEV_ROUTES: env.DEV_ROUTES,
-    TELEGRAM_BOT_TOKEN: unlessBlank(env.TELEGRAM_BOT_TOKEN),
-    TELEGRAM_BOT_USERNAME: unlessBlank(env.TELEGRAM_BOT_USERNAME),
+    PAIRING_SECRET: unlessBlank(env.PAIRING_SECRET),
     DEEPGRAM_API_KEY: unlessBlank(env.DEEPGRAM_API_KEY),
     DEEPGRAM_MODEL: unlessBlank(env.DEEPGRAM_MODEL),
     ANTHROPIC_API_KEY: unlessBlank(env.ANTHROPIC_API_KEY),
@@ -406,8 +353,6 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     WEARER_NAME: unlessBlank(env.WEARER_NAME),
     NOTION_TEST_PREFIX: unlessBlank(env.NOTION_TEST_PREFIX),
     X_BEARER_TOKEN: unlessBlank(env.X_BEARER_TOKEN),
-    PUBLIC_URL: unlessBlank(env.PUBLIC_URL),
-    MINIAPP_DIST: unlessBlank(env.MINIAPP_DIST),
     DEFAULT_TIME_ZONE: unlessBlank(env.DEFAULT_TIME_ZONE),
     DECK_URL: unlessBlank(env.DECK_URL),
     RESEARCH_TIMEOUT_MS: unlessBlank(env.RESEARCH_TIMEOUT_MS),
@@ -428,8 +373,6 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     };
   }
   const {
-    TELEGRAM_BOT_TOKEN: botToken,
-    TELEGRAM_BOT_USERNAME: botUsername,
     DEEPGRAM_API_KEY: deepgramKey,
     DEEPGRAM_MODEL: deepgramModel,
     ANTHROPIC_API_KEY: anthropicKey,
@@ -452,8 +395,8 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
       port: parsed.data.PORT,
       databasePath: parsed.data.DATABASE_PATH,
       devRoutes: parsed.data.DEV_ROUTES,
-      telegram:
-        botToken === undefined || botUsername === undefined ? null : { botToken, botUsername },
+      owner: { uid: OWNER_UID, name: parsed.data.WEARER_NAME ?? DEFAULT_OWNER_NAME },
+      pairingSecret: parsed.data.PAIRING_SECRET ?? null,
       deepgram: deepgramKey === undefined ? null : { apiKey: deepgramKey, model: deepgramModel },
       anthropic:
         anthropicKey === undefined
@@ -494,8 +437,6 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
               testPrefix: parsed.data.NOTION_TEST_PREFIX ?? null,
             },
       x: xToken === undefined ? null : { bearerToken: xToken },
-      publicUrl: parsed.data.PUBLIC_URL ?? null,
-      miniappDist: parsed.data.MINIAPP_DIST,
       timeZone: parsed.data.DEFAULT_TIME_ZONE,
       deckUrl: parsed.data.DECK_URL ?? null,
       researchTimeoutMs: parsed.data.RESEARCH_TIMEOUT_MS,

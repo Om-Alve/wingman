@@ -7,13 +7,16 @@ import { type FakeDeps, fakeDeps } from "./testing";
 let deps: FakeDeps;
 let services: Services;
 
-function appWith(devRoutes: boolean) {
+const OWNER = { uid: "demo", name: "Om Alve" };
+const SECRET = "pairing-secret-0123456789";
+
+function appWith(devRoutes: boolean, pairingSecret: string | null = null) {
   return createApp({
     services,
     startedAt: new Date("2026-11-25T10:00:00.000Z"),
     devRoutes,
-    telegram: null,
-    miniappDist: "/nonexistent/miniapp/dist",
+    owner: OWNER,
+    pairingSecret,
   });
 }
 
@@ -334,7 +337,7 @@ describe("relay app", () => {
 
   test("CORS allows any origin", async () => {
     const res = await appWith(false).request("/health", {
-      headers: { Origin: "https://miniapp.example" },
+      headers: { Origin: "https://plugin.example" },
     });
     expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
   });
@@ -455,6 +458,47 @@ describe("relay app", () => {
     const again = await app.request("/pair", postJson({ code: "482913" }));
     expect(again.status).toBe(400);
     expect(await again.json()).toEqual({ ok: false, error: "already_used" });
+  });
+
+  test("POST /pairing-code with the right secret issues a code for the owner that /pair redeems", async () => {
+    const app = appWith(false, SECRET);
+    const issued = await app.request("/pairing-code", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${SECRET}` },
+    });
+    expect(issued.status).toBe(200);
+    expect(await issued.json()).toEqual({
+      ok: true,
+      code: "482913",
+      expiresAtIso: "2026-11-25T10:11:30.900Z",
+      pairedDevices: 0,
+    });
+    expect(services.pairing.userName("demo")).toBe("Om Alve");
+    expect(services.contacts.listAll("demo")).toEqual([]);
+
+    const paired = await app.request("/pair", postJson({ code: "482913" }));
+    expect(await paired.json()).toEqual({ ok: true, deviceToken: "tok_demo" });
+    expect(services.pairing.authenticate("tok_demo")).toEqual({ uid: "demo" });
+  });
+
+  test.each([
+    ["a wrong secret", { Authorization: "Bearer pairing-secret-wrong-0000" }],
+    ["the secret without Bearer", { Authorization: SECRET }],
+    ["no Authorization header", {}],
+  ])("POST /pairing-code with %s is a 401 and issues nothing", async (_label, headers) => {
+    const res = await appWith(true, SECRET).request("/pairing-code", { method: "POST", headers });
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ ok: false, error: "unauthorized" });
+    expect(services.pairing.userName("demo")).toBeNull();
+  });
+
+  test("POST /pairing-code is a 404 when no PAIRING_SECRET is configured, even with dev routes", async () => {
+    const res = await appWith(true).request("/pairing-code", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${SECRET}` },
+    });
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ ok: false, error: "not_found" });
   });
 
   test("POST /pair with an unknown code is a 400", async () => {

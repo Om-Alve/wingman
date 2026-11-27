@@ -1,11 +1,5 @@
 import { describe, expect, test } from "vitest";
-import {
-  formatPlaybookLine,
-  lessonText,
-  parsePlaybookLine,
-  playbookLesson,
-  shortDate,
-} from "./playbook";
+import { formatPlaybookLine, lessonText, parsePlaybookLine, shortDate } from "./playbook";
 
 describe("playbook lines", () => {
   test("a line the debrief wrote splits into its date, subject, and lesson", () => {
@@ -26,25 +20,6 @@ describe("playbook lines", () => {
   ])("%s is a hand-written line", (line) => {
     expect(parsePlaybookLine(line)).toBeNull();
     expect(lessonText(line)).toBe(line);
-  });
-});
-
-describe("playbookLesson", () => {
-  const NOW = new Date("2026-11-26T09:00:00.000Z");
-
-  test.each([
-    [
-      "Nov 26 (Tim Cook): Name the decider.",
-      { text: "Name the decider. (Tim Cook)", atIso: "2026-11-26T00:00:00.000Z" },
-    ],
-    [
-      "Dec 3 (Ada): Bring numbers.",
-      { text: "Bring numbers. (Ada)", atIso: "2025-12-03T00:00:00.000Z" },
-    ],
-    ["Nov 26 (): Ask early.", { text: "Ask early.", atIso: "2026-11-26T00:00:00.000Z" }],
-    ["  Lead with something you built. ", { text: "Lead with something you built.", atIso: null }],
-  ])("%j", (line, lesson) => {
-    expect(playbookLesson(line, NOW)).toEqual(lesson);
   });
 });
 

@@ -1,12 +1,4 @@
-import type {
-  ActionPlan,
-  ContactDossier,
-  ErrorCode,
-  Intent,
-  PlanItem,
-  ServerMessage,
-} from "@backchannel/shared";
-import { parseTelegramHandle } from "@backchannel/shared";
+import type { ActionPlan, ErrorCode, Intent, PlanItem, ServerMessage } from "@backchannel/shared";
 import type { BriefIntent } from "../briefs/service";
 import type { CalendarPort } from "../ports/calendar";
 import { type FollowUpMeeting, firstName, type LlmPort } from "../ports/llm";
@@ -54,18 +46,6 @@ const error = (code: ErrorCode, message: string): ServerMessage => ({
 const noMatch = (query: string): ServerMessage => error("not_found", `No match for "${query}"`);
 
 const KNOWN_PEOPLE_LIMIT = 50;
-
-// A lone @handle is what the badge scan sends.
-function loneHandle(transcript: string): string | null {
-  const text = transcript.trim();
-  return text.startsWith("@") ? parseTelegramHandle(text) : null;
-}
-
-export function handleBrief(contact: ContactDossier | null, transcript: string): BriefIntent {
-  return contact === null
-    ? { kind: "BRIEF", person: transcript.trim(), company: "", goal: "" }
-    : { kind: "BRIEF", person: contact.name, company: contact.company, goal: "" };
-}
 
 export function createIntentService(deps: IntentServiceDeps): IntentService {
   const { llm, contacts, plans, calendar, newId, now, timeZone, deckUrl } = deps;
@@ -126,11 +106,6 @@ export function createIntentService(deps: IntentServiceDeps): IntentService {
 
   return {
     async handleUtterance(uid, transcript, session) {
-      const handle = loneHandle(transcript);
-      if (handle !== null) {
-        session.startBrief(handleBrief(contacts.findByHandle(uid, handle), transcript));
-        return null;
-      }
       const knownPeople = contacts
         .listAll(uid)
         .slice(0, KNOWN_PEOPLE_LIMIT)

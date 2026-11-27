@@ -45,14 +45,8 @@ export type Services = {
   cueModel: string;
   briefModel: string;
   timeZone: string;
-  notionUrls: NotionUrls;
   notionCleanup: NotionCleanup | null;
 };
-
-export type NotionUrls = { profile: string | null; playbook: string | null };
-
-const notionPageUrl = (id: string | null) =>
-  id === null ? null : `https://www.notion.so/${id.replaceAll("-", "")}`;
 
 export type ServiceDeps = StoreDeps & PairingDeps;
 
@@ -128,10 +122,6 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
     cueModel: adapters.cueModel,
     briefModel: adapters.briefModel,
     timeZone: config.timeZone,
-    notionUrls: {
-      profile: notionPageUrl(config.notion?.profilePageId ?? null),
-      playbook: notionPageUrl(config.notion?.playbookPageId ?? null),
-    },
     notionCleanup: adapters.notionCleanup,
   };
 }

@@ -1,27 +1,22 @@
-import { MINIAPP_PATHS, PROTOCOL_VERSION } from "@backchannel/shared";
+import { PROTOCOL_VERSION } from "@backchannel/shared";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { z } from "zod";
-import type { TelegramConfig } from "./config";
+import type { Config } from "./config";
 import { registerFollowUpDevRoutes } from "./dev/follow-up-routes";
 import { registerNotionDevRoutes } from "./dev/notion-routes";
 import { registerResearchDevRoutes } from "./dev/research-routes";
 import { seedDemo } from "./dev/seed";
-import { createMiniappApi } from "./miniapp/api";
-import { miniappStaticHandler } from "./miniapp/static";
+import { bearerMatches, OWNER_CODE_PATH, type OwnerCode } from "./pairing/owner-code";
 import type { Services } from "./services";
 
 export type AppDeps = {
   services: Services;
   startedAt: Date;
   devRoutes: boolean;
-  telegram: TelegramConfig | null;
-  miniappDist: string;
+  owner: Config["owner"];
+  pairingSecret: string | null;
 };
-
-const MINIAPP_ROOT = MINIAPP_PATHS.app.replace(/\/$/, "");
-
-const DEMO_USER = { uid: "demo", name: "Demo Wearer" } as const;
 
 const PairBodySchema = z.object({ code: z.string() });
 
@@ -41,13 +36,7 @@ const LiveScriptBodySchema = z.object({
   ),
 });
 
-export function createApp({
-  services,
-  startedAt,
-  devRoutes,
-  telegram,
-  miniappDist,
-}: AppDeps): Hono {
+export function createApp({ services, startedAt, devRoutes, owner, pairingSecret }: AppDeps): Hono {
   const { db, now, pairing } = services;
   const app = new Hono();
 
@@ -73,11 +62,24 @@ export function createApp({
     return c.json({ ok: true, deviceToken: result.deviceToken });
   });
 
+  const ownerCode = (): OwnerCode => {
+    pairing.ensureUser(owner.uid, owner.name);
+    const { code, expiresAtIso } = pairing.issueCode(owner.uid);
+    return { ok: true, code, expiresAtIso, pairedDevices: pairing.deviceSummary(owner.uid).count };
+  };
+
+  if (pairingSecret !== null) {
+    app.post(OWNER_CODE_PATH, (c) =>
+      bearerMatches(c.req.header("Authorization"), pairingSecret)
+        ? c.json(ownerCode())
+        : c.json({ ok: false, error: "unauthorized" }, 401),
+    );
+  }
+
   if (devRoutes) {
     app.post("/dev/pairing-code", (c) => {
-      pairing.ensureUser(DEMO_USER.uid, DEMO_USER.name);
-      seedDemo(services, DEMO_USER.uid);
-      const { code, expiresAtIso } = pairing.issueCode(DEMO_USER.uid);
+      const { code, expiresAtIso } = ownerCode();
+      seedDemo(services, owner.uid);
       return c.json({ ok: true, code, expiresAtIso });
     });
   }
@@ -130,21 +132,6 @@ export function createApp({
   if (devRoutes) registerFollowUpDevRoutes(app, services);
   if (devRoutes) registerResearchDevRoutes(app, services);
   if (devRoutes) registerNotionDevRoutes(app, services);
-
-  app.route(
-    "/",
-    createMiniappApi({
-      services,
-      auth: { botToken: telegram?.botToken ?? null, devRoutes },
-      botUsername: telegram?.botUsername ?? null,
-    }),
-  );
-
-  app.get(MINIAPP_ROOT, (c) => {
-    const query = new URL(c.req.url).search;
-    return c.redirect(`${MINIAPP_PATHS.app}${query}`);
-  });
-  app.get(`${MINIAPP_PATHS.app}*`, miniappStaticHandler(miniappDist));
 
   app.notFound((c) => c.json({ ok: false, error: "not_found" }, 404));
 

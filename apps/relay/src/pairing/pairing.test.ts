@@ -112,78 +112,18 @@ describe("pairing", () => {
     });
   });
 
-  test("ensureUser is idempotent and keeps the first name", () => {
+  test("ensureUser keeps one row per uid, its creation time, and the newest name", () => {
+    deps.setNow("2026-11-25T11:00:00.000Z");
     pairing.ensureUser("u_wearer", "Renamed");
-    expect(db.prepare("SELECT uid, name FROM users ORDER BY uid").all()).toEqual([
-      { uid: "u_other", name: "Other" },
-      { uid: "u_wearer", name: "Wearer" },
+    pairing.ensureUser("u_wearer", "Renamed");
+    expect(db.prepare("SELECT uid, name, created_at FROM users ORDER BY uid").all()).toEqual([
+      { uid: "u_other", name: "Other", created_at: "2026-11-25T10:00:00.000Z" },
+      { uid: "u_wearer", name: "Renamed", created_at: "2026-11-25T10:00:00.000Z" },
     ]);
   });
 
   test("userName returns the stored name, or null for an unknown uid", () => {
     expect([pairing.userName("u_wearer"), pairing.userName("u_nobody")]).toEqual(["Wearer", null]);
-  });
-
-  test("upsertUser inserts once, then updates a changed name or handle", () => {
-    const users = () =>
-      db
-        .prepare(
-          "SELECT uid, name, telegram_user_id, telegram_handle, created_at FROM users WHERE uid = 'tg:42'",
-        )
-        .all();
-    const ada = { uid: "tg:42", name: "Ada", telegram: { userId: 42, handle: "Ada_W" } };
-    pairing.upsertUser(ada);
-    deps.setNow("2026-11-25T11:00:00.000Z");
-    pairing.upsertUser(ada);
-    expect(users()).toEqual([
-      {
-        uid: "tg:42",
-        name: "Ada",
-        telegram_user_id: 42,
-        telegram_handle: "ada_w",
-        created_at: "2026-11-25T10:00:00.000Z",
-      },
-    ]);
-
-    const renamed = {
-      uid: "tg:42",
-      name: "Ada Lovelace",
-      telegram: { userId: 42, handle: "countess" },
-    };
-    pairing.upsertUser(renamed);
-    pairing.upsertUser(renamed);
-    expect(users()).toEqual([
-      {
-        uid: "tg:42",
-        name: "Ada Lovelace",
-        telegram_user_id: 42,
-        telegram_handle: "countess",
-        created_at: "2026-11-25T10:00:00.000Z",
-      },
-    ]);
-
-    pairing.upsertUser({ uid: "tg:42", name: "Ada", telegram: { userId: 42, handle: undefined } });
-    expect(users()).toEqual([
-      {
-        uid: "tg:42",
-        name: "Ada",
-        telegram_user_id: 42,
-        telegram_handle: null,
-        created_at: "2026-11-25T10:00:00.000Z",
-      },
-    ]);
-
-    pairing.upsertUser({ uid: "dev:ada", name: "Ada Dev", telegram: null });
-    pairing.upsertUser({ uid: "dev:ada", name: "Ada Renamed", telegram: null });
-    expect(
-      db
-        .prepare(
-          "SELECT uid, name, telegram_user_id, telegram_handle FROM users WHERE uid = 'dev:ada'",
-        )
-        .all(),
-    ).toEqual([
-      { uid: "dev:ada", name: "Ada Renamed", telegram_user_id: null, telegram_handle: null },
-    ]);
   });
 
   test("deviceSummary counts a user's devices and reports the latest last-seen time", () => {

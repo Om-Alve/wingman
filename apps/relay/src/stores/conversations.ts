@@ -1,8 +1,6 @@
 import {
-  type ConversationDetail,
   type ConversationSummary,
   type Debrief,
-  DebriefSchema,
   OutcomeSchema,
   RECENT_CONVERSATIONS_MAX,
 } from "@backchannel/shared";
@@ -23,9 +21,7 @@ export type ConversationRecord = {
 
 export type ConversationStore = {
   save(record: ConversationRecord): void;
-  list(uid: string): ConversationSummary[];
   recent(uid: string): ConversationSummary[];
-  get(uid: string, conversationId: string): ConversationDetail | null;
 };
 
 const SummaryRowSchema = z.object({
@@ -35,12 +31,6 @@ const SummaryRowSchema = z.object({
   goal: z.string(),
   outcome: OutcomeSchema,
   at: z.string(),
-});
-
-const DetailRowSchema = SummaryRowSchema.extend({
-  minutes: z.number().int(),
-  debrief_json: z.string(),
-  notion_url: z.string().nullable(),
 });
 
 function summaryOf(raw: unknown): ConversationSummary {
@@ -62,14 +52,8 @@ export function createConversationStore(db: Database): ConversationStore {
     INSERT INTO conversations (id, uid, person_name, company, goal, outcome, at, minutes, debrief_json, notion_url)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
-  const selectAll = db.prepare(
-    `SELECT ${SUMMARY_COLUMNS} FROM conversations WHERE uid = ? ORDER BY at DESC, rowid DESC`,
-  );
   const selectRecent = db.prepare(
     `SELECT ${SUMMARY_COLUMNS} FROM conversations WHERE uid = ? ORDER BY at DESC, rowid DESC LIMIT ?`,
-  );
-  const selectOne = db.prepare(
-    `SELECT ${SUMMARY_COLUMNS}, minutes, debrief_json, notion_url FROM conversations WHERE uid = ? AND id = ?`,
   );
 
   return {
@@ -88,20 +72,6 @@ export function createConversationStore(db: Database): ConversationStore {
       );
     },
 
-    list: (uid) => selectAll.all(uid).map(summaryOf),
-
     recent: (uid) => selectRecent.all(uid, RECENT_CONVERSATIONS_MAX).map(summaryOf),
-
-    get(uid, conversationId) {
-      const raw = selectOne.get(uid, conversationId);
-      if (raw === undefined) return null;
-      const row = DetailRowSchema.parse(raw);
-      return {
-        summary: summaryOf(raw),
-        minutes: row.minutes,
-        debrief: DebriefSchema.parse(JSON.parse(row.debrief_json)),
-        notionUrl: row.notion_url,
-      };
-    },
   };
 }

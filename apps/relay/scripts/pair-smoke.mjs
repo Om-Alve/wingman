@@ -1,3 +1,6 @@
+import { spawnSync } from "node:child_process";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   check,
   helloSocket,
@@ -12,6 +15,18 @@ import {
 } from "./lib.mjs";
 
 const MINUTE_MS = 60_000;
+const RELAY_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const SECRET = "smoke-pairing-secret-0123456789";
+
+// The pair command as the owner runs it, with the secret it would read from .env.
+function pairCommand(relay, secret) {
+  const run = spawnSync(
+    process.execPath,
+    ["--import", "tsx", "scripts/pair.mjs", "--url", relay.base],
+    { cwd: RELAY_DIR, env: { ...process.env, PAIRING_SECRET: secret }, encoding: "utf8" },
+  );
+  return { status: run.status, out: `${run.stdout}${run.stderr}` };
+}
 
 async function devRelayChecks() {
   const relay = await startRelay(true, { DEMO_MEETING: "1" });
@@ -96,16 +111,13 @@ async function intentChecks(socket, relay, deviceToken) {
       elenaBrief.history[0] === ELENA_HISTORY,
     JSON.stringify(elena.at(-1)),
   );
-
-  const scanned = await untilBrief(socket, "@elena_tonx", "scanned handle brief");
-  const scannedBrief = briefIn(scanned);
+  const answered = await socket.next("the brief again with its prepared answers");
   check(
-    '"@elena_tonx" yields a brief for Elena Volkova at TonX',
-    scanned.some((message) => message.type === "research_progress") &&
-      scannedBrief?.person.name === "Elena Volkova" &&
-      scannedBrief.person.company === "TonX" &&
-      scannedBrief.goal === "",
-    JSON.stringify(scanned.at(-1)),
+    "the same brief follows with its prepared answers",
+    answered.type === "brief" &&
+      answered.brief.id === elenaBrief?.id &&
+      (answered.brief.ifAsked ?? []).length > 0,
+    JSON.stringify(answered),
   );
 
   const junk = await request(
@@ -162,8 +174,33 @@ async function intentChecks(socket, relay, deviceToken) {
 }
 
 async function prodRelayChecks() {
-  const relay = await startRelay(false);
+  const relay = await startRelay(false, { PAIRING_SECRET: SECRET, WEARER_NAME: "Smoke Owner" });
   try {
+    const refused = pairCommand(relay, "smoke-pairing-secret-wrong-0000");
+    check(
+      "the pair command with a wrong secret exits 1 and says the relay refused it",
+      refused.status === 1 && refused.out.includes("refused PAIRING_SECRET"),
+      refused.out,
+    );
+    const issued = pairCommand(relay, SECRET);
+    const code = /^Pairing code: (\d{6})$/m.exec(issued.out)?.[1];
+    check(
+      "the pair command prints a 6-digit code, its expiry, and the relay URL",
+      issued.status === 0 &&
+        code !== undefined &&
+        issued.out.includes(`Relay URL: ${relay.base}`) &&
+        /^Expires: \S+, in 10 minutes$/m.test(issued.out),
+      issued.out,
+    );
+    const paired = await postJson(`${relay.base}/pair`, { code });
+    check(
+      "that code pairs with POST /pair, as the plugin's pairing form sends it",
+      paired.status === 200 &&
+        paired.json.ok === true &&
+        typeof paired.json.deviceToken === "string",
+      JSON.stringify(paired),
+    );
+
     for (const [method, path] of [
       ["POST", "/dev/pairing-code"],
       ["GET", "/dev/stt/last"],

@@ -1,8 +1,6 @@
 import { join, resolve } from "node:path";
 import { describe, expect, test } from "vitest";
-import { parseConfig, RELAY_DIR, REPO_ROOT } from "./config";
-
-const DEFAULT_MINIAPP_DIST = join(REPO_ROOT, "apps", "miniapp", "dist");
+import { parseConfig, RELAY_DIR } from "./config";
 
 const PROCESS_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -14,7 +12,8 @@ describe("parseConfig", () => {
         port: 8787,
         databasePath: resolve(RELAY_DIR, "data/backchannel.db"),
         devRoutes: false,
-        telegram: null,
+        owner: { uid: "demo", name: "Demo Wearer" },
+        pairingSecret: null,
         deepgram: null,
         anthropic: null,
         openAiCompat: null,
@@ -22,8 +21,6 @@ describe("parseConfig", () => {
         exa: null,
         notion: null,
         x: null,
-        publicUrl: null,
-        miniappDist: DEFAULT_MINIAPP_DIST,
         timeZone: PROCESS_ZONE,
         deckUrl: null,
         researchTimeoutMs: 8000,
@@ -42,7 +39,8 @@ describe("parseConfig", () => {
         port: 8787,
         databasePath: join(RELAY_DIR, "tmp", "x.db"),
         devRoutes: false,
-        telegram: null,
+        owner: { uid: "demo", name: "Demo Wearer" },
+        pairingSecret: null,
         deepgram: null,
         anthropic: null,
         openAiCompat: null,
@@ -50,8 +48,6 @@ describe("parseConfig", () => {
         exa: null,
         notion: null,
         x: null,
-        publicUrl: null,
-        miniappDist: DEFAULT_MINIAPP_DIST,
         timeZone: PROCESS_ZONE,
         deckUrl: null,
         researchTimeoutMs: 8000,
@@ -69,7 +65,8 @@ describe("parseConfig", () => {
         port: 9000,
         databasePath: "/var/lib/backchannel/relay.db",
         devRoutes: false,
-        telegram: null,
+        owner: { uid: "demo", name: "Demo Wearer" },
+        pairingSecret: null,
         deepgram: null,
         anthropic: null,
         openAiCompat: null,
@@ -77,8 +74,6 @@ describe("parseConfig", () => {
         exa: null,
         notion: null,
         x: null,
-        publicUrl: null,
-        miniappDist: DEFAULT_MINIAPP_DIST,
         timeZone: PROCESS_ZONE,
         deckUrl: null,
         researchTimeoutMs: 8000,
@@ -96,7 +91,8 @@ describe("parseConfig", () => {
         port: 8787,
         databasePath: ":memory:",
         devRoutes: false,
-        telegram: null,
+        owner: { uid: "demo", name: "Demo Wearer" },
+        pairingSecret: null,
         deepgram: null,
         anthropic: null,
         openAiCompat: null,
@@ -104,8 +100,6 @@ describe("parseConfig", () => {
         exa: null,
         notion: null,
         x: null,
-        publicUrl: null,
-        miniappDist: DEFAULT_MINIAPP_DIST,
         timeZone: PROCESS_ZONE,
         deckUrl: null,
         researchTimeoutMs: 8000,
@@ -128,7 +122,8 @@ describe("parseConfig", () => {
         port: 8787,
         databasePath: resolve(RELAY_DIR, "data/backchannel.db"),
         devRoutes,
-        telegram: null,
+        owner: { uid: "demo", name: "Demo Wearer" },
+        pairingSecret: null,
         deepgram: null,
         anthropic: null,
         openAiCompat: null,
@@ -136,8 +131,6 @@ describe("parseConfig", () => {
         exa: null,
         notion: null,
         x: null,
-        publicUrl: null,
-        miniappDist: DEFAULT_MINIAPP_DIST,
         timeZone: PROCESS_ZONE,
         deckUrl: null,
         researchTimeoutMs: 8000,
@@ -170,60 +163,28 @@ describe("parseConfig", () => {
   });
 });
 
-describe("parseConfig Telegram", () => {
-  const TOKEN = "123456789:AAH4fakeFAKEfake_fake-FAKEfake12345678";
-
-  test("both variables set gives the bot token and username", () => {
-    const parsed = parseConfig({ TELEGRAM_BOT_TOKEN: TOKEN, TELEGRAM_BOT_USERNAME: "bc_demo_bot" });
-    expect(parsed.ok && parsed.config.telegram).toEqual({
-      botToken: TOKEN,
-      botUsername: "bc_demo_bot",
-    });
-  });
-
-  test("neither variable set, or both blank, gives no Telegram", () => {
+describe("parseConfig owner and pairing", () => {
+  test("WEARER_NAME names the owner, who otherwise is the demo wearer", () => {
+    const named = parseConfig({ WEARER_NAME: "  Om Alve " });
     const unset = parseConfig({});
-    const blank = parseConfig({ TELEGRAM_BOT_TOKEN: "", TELEGRAM_BOT_USERNAME: "" });
-    expect(unset.ok && unset.config.telegram).toBe(null);
-    expect(blank.ok && blank.config.telegram).toBe(null);
+    expect(named.ok && named.config.owner).toEqual({ uid: "demo", name: "Om Alve" });
+    expect(unset.ok && unset.config.owner).toEqual({ uid: "demo", name: "Demo Wearer" });
   });
 
-  test("a token without a username names the missing username", () => {
-    expect(parseConfig({ TELEGRAM_BOT_TOKEN: TOKEN })).toEqual({
-      ok: false,
-      problems: ["TELEGRAM_BOT_USERNAME is required when TELEGRAM_BOT_TOKEN is set"],
-    });
-  });
-
-  test("a username without a token names the missing token", () => {
-    expect(parseConfig({ TELEGRAM_BOT_USERNAME: "bc_demo_bot" })).toEqual({
-      ok: false,
-      problems: ["TELEGRAM_BOT_TOKEN is required when TELEGRAM_BOT_USERNAME is set"],
-    });
+  test("PAIRING_SECRET turns on the pair command, and blank leaves it off", () => {
+    const set = parseConfig({ PAIRING_SECRET: "pairing-secret-0123456789" });
+    const blank = parseConfig({ PAIRING_SECRET: "" });
+    expect(set.ok && set.config.pairingSecret).toBe("pairing-secret-0123456789");
+    expect(blank.ok && blank.config.pairingSecret).toBe(null);
   });
 
   test.each([
-    ["no colon", "123456789AAH4fakeFAKEfake_fake-FAKEfake12345678"],
-    ["a non-numeric bot id", "bot:AAH4fakeFAKEfake_fake-FAKEfake12345678"],
-    ["a short secret", "123456789:tooShort"],
-    ["a character outside the url-safe set", "123456789:AAH4fakeFAKEfake_fake-FAKEfake1234567+"],
-  ])("rejects a token with %s", (_label, token) => {
-    expect(
-      parseConfig({ TELEGRAM_BOT_TOKEN: token, TELEGRAM_BOT_USERNAME: "bc_demo_bot" }),
-    ).toEqual({
+    ["a short secret", "short-secret"],
+    ["whitespace", "pairing secret 0123456789"],
+  ])("rejects a PAIRING_SECRET with %s", (_label, secret) => {
+    expect(parseConfig({ PAIRING_SECRET: secret })).toEqual({
       ok: false,
-      problems: ["TELEGRAM_BOT_TOKEN must look like <digits>:<35 or more letters, digits, _ or ->"],
-    });
-  });
-
-  test("rejects a username given with @", () => {
-    expect(
-      parseConfig({ TELEGRAM_BOT_TOKEN: TOKEN, TELEGRAM_BOT_USERNAME: "@bc_demo_bot" }),
-    ).toEqual({
-      ok: false,
-      problems: [
-        "TELEGRAM_BOT_USERNAME must be the bot username without @, 5 to 32 letters, digits, or _",
-      ],
+      problems: ["PAIRING_SECRET must be at least 16 characters with no whitespace"],
     });
   });
 });
@@ -738,63 +699,6 @@ describe("parseConfig decision model", () => {
     ],
   ])("rejects %j", (env, problems) => {
     expect(parseConfig(env)).toEqual({ ok: false, problems });
-  });
-});
-
-describe("parseConfig PUBLIC_URL", () => {
-  test.each([
-    ["https://bc.trycloudflare.com", "https://bc.trycloudflare.com"],
-    ["https://bc.trycloudflare.com/", "https://bc.trycloudflare.com"],
-    ["https://relay.example/backchannel/", "https://relay.example/backchannel"],
-    ["https://relay.example:8443", "https://relay.example:8443"],
-  ])("accepts %s as %s", (raw, publicUrl) => {
-    const parsed = parseConfig({ PUBLIC_URL: raw });
-    expect(parsed.ok && parsed.config.publicUrl).toBe(publicUrl);
-  });
-
-  test("unset or blank gives no public URL", () => {
-    const unset = parseConfig({});
-    const blank = parseConfig({ PUBLIC_URL: "" });
-    expect(unset.ok && unset.config.publicUrl).toBe(null);
-    expect(blank.ok && blank.config.publicUrl).toBe(null);
-  });
-
-  test("rejects http, because Telegram opens Mini Apps only over HTTPS", () => {
-    expect(parseConfig({ PUBLIC_URL: "http://localhost:8787" })).toEqual({
-      ok: false,
-      problems: [
-        "PUBLIC_URL must start with https://, because Telegram opens Mini Apps only over HTTPS",
-      ],
-    });
-  });
-
-  test.each(["not a url", "bc.trycloudflare.com", "/miniapp"])("rejects %j", (raw) => {
-    expect(parseConfig({ PUBLIC_URL: raw })).toEqual({
-      ok: false,
-      problems: ["PUBLIC_URL must be an absolute https:// URL"],
-    });
-  });
-
-  test("rejects a query or fragment", () => {
-    expect(parseConfig({ PUBLIC_URL: "https://relay.example/?x=1" })).toEqual({
-      ok: false,
-      problems: ["PUBLIC_URL must not have a query or fragment"],
-    });
-  });
-});
-
-describe("parseConfig MINIAPP_DIST", () => {
-  test("defaults to apps/miniapp/dist under the repository root", () => {
-    expect(REPO_ROOT).toBe(resolve(RELAY_DIR, "..", ".."));
-    const parsed = parseConfig({});
-    expect(parsed.ok && parsed.config.miniappDist).toBe(join(REPO_ROOT, "apps/miniapp/dist"));
-  });
-
-  test("a relative path resolves against the repository root, an absolute one stays", () => {
-    const relative = parseConfig({ MINIAPP_DIST: "build/miniapp" });
-    const absolute = parseConfig({ MINIAPP_DIST: "/srv/miniapp" });
-    expect(relative.ok && relative.config.miniappDist).toBe(join(REPO_ROOT, "build", "miniapp"));
-    expect(absolute.ok && absolute.config.miniappDist).toBe("/srv/miniapp");
   });
 });
 
