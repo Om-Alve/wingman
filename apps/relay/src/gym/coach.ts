@@ -1,8 +1,7 @@
 import type { Brief, ServerMessage, Speaker } from "@backchannel/shared";
-import { planTurn, type TurnPlan } from "../live/decider";
 import { createLiveService, type LiveSink } from "../live/service";
 import type { CueAnswer, CueDraft, CueInput } from "../ports/cue";
-import { DECIDER_NEED_MIN, type DeciderPort, type TurnDecision } from "../ports/decider";
+import type { DeciderPort } from "../ports/decider";
 import type { WearerProfile } from "../ports/research";
 import type { LiveSegment, SttPort } from "../ports/stt";
 import type {
@@ -15,29 +14,6 @@ import type {
   TurnRecord,
 } from "./run";
 import { askOfCue, type CueAsk, dropReasonOf, timeCue, turnOfHeard } from "./tracking";
-
-// The plan the coach made of the decider's answer, worked out again from the answer and from the
-// side the coach announced while handling it. The voice map the coach consults is not visible
-// here, but it only matters when it disagrees with a sure decider: then the coach announces no
-// side for a line (it falls back to the combined call) or the voice's side when no line is
-// needed (quiet_unsure), never the side the decider named. askable says no earlier turn of the
-// conversation was planned as the ask prompt.
-export function planOf(
-  before: Speaker | null,
-  after: Speaker | null,
-  decision: TurnDecision | null,
-  askable: boolean,
-): TurnPlan["type"] {
-  if (before === "me") return "wearer";
-  const known = before === "them" ? "them" : null;
-  const plan = planTurn(known, null, decision, askable).type;
-  if (decision === null || known !== null) return plan;
-  const side =
-    plan === "wearer" ? "me" : plan === "quiet_unsure" || plan === "fallback" ? null : "them";
-  const announced = after !== before ? after : null;
-  if (side === null || announced === side) return plan;
-  return decision.needsLine < DECIDER_NEED_MIN ? "quiet_unsure" : "fallback";
-}
 
 const LATE_DELAY_MS = 3_000;
 const UID = "gym";
@@ -225,6 +201,8 @@ export async function startCoach(setup: CoachSetup): Promise<Coach> {
   const { turns, cues, asks, noCues, cueErrors, coachToGym, coachTexts } = tracked;
   const timers = new Set<ReturnType<typeof setTimeout>>();
   const decisions: DecisionRecord[] = [];
+  // The decision asked about each coach turn, which the plan for that turn fills in.
+  const decisionOf = new Map<number, DecisionRecord>();
   const later = (run: () => void, ms: number) => {
     const timer = setTimeout(() => {
       timers.delete(timer);
@@ -265,8 +243,6 @@ export async function startCoach(setup: CoachSetup): Promise<Coach> {
     return answer;
   };
 
-  // The service handles an answer in the promise reactions that follow it, so a zero-delay
-  // timer reads the plan from what the coach announced while acting on it.
   const realDecider = deps.makeDecider?.() ?? null;
   const decider: DeciderPort | undefined =
     realDecider === null
@@ -283,17 +259,12 @@ export async function startCoach(setup: CoachSetup): Promise<Coach> {
               plan: null,
             };
             decisions.push(record);
+            decisionOf.set(input.turns.length, record);
             deps.calls.decider++;
             const decision = await realDecider.decide(input);
             if (stopped) return decision;
             record.answeredAtMs = Math.round(now());
             record.decision = decision;
-            const turn = record.turn === null ? undefined : turns[record.turn];
-            const before = turn?.decidedSpeaker ?? null;
-            const askable = !decisions.some((earlier) => earlier.plan === "ask");
-            later(() => {
-              record.plan = planOf(before, turn?.decidedSpeaker ?? null, decision, askable);
-            }, 0);
             return decision;
           },
         };
@@ -316,6 +287,11 @@ export async function startCoach(setup: CoachSetup): Promise<Coach> {
       const ask = index === null ? undefined : asks[index];
       if (ask === undefined) cueErrors.push("dropped cue matched no request");
       else ask.dropped = dropReasonOf(dropped);
+    },
+    onPlan(turn, plan) {
+      const record = decisionOf.get(turn);
+      if (record === undefined) cueErrors.push("plan matched no decision");
+      else record.plan = plan.type;
     },
     onOutcome(outcome) {
       if (outcome.by !== "no_cue") return;

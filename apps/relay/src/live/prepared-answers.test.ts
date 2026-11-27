@@ -4,6 +4,7 @@ import type { CueDraft, CueInput } from "../ports/cue";
 import type { DeciderInput, MatchInput, QuestionMatch, TurnDecision } from "../ports/decider";
 import type { LiveSegment } from "../ports/stt";
 import { TIM_BRIEF } from "../testing";
+import type { TurnPlan } from "./decider";
 import { createLiveService, type Dropped, type LiveService } from "./service";
 
 const WEARER = { name: "Om Alve", summary: "Builds StudyLoop in Swift." };
@@ -28,6 +29,7 @@ let matches: Array<Pending<MatchInput, QuestionMatch | null>>;
 let dropped: Dropped[];
 let stored: Brief;
 let logged: string[];
+let plans: Array<[number, TurnPlan]>;
 
 function pending<Input, Answer, Result>(
   list: Array<Pending<Input, Answer>>,
@@ -62,6 +64,7 @@ beforeEach(() => {
   decisions = [];
   matches = [];
   dropped = [];
+  plans = [];
   let nextId = 0;
   live = createLiveService({
     stt: {
@@ -87,6 +90,7 @@ beforeEach(() => {
     nowMs: () => Date.now(),
     config: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
     onDropped: (cue) => dropped.push(cue),
+    onPlan: (turn, plan) => plans.push([turn, plan]),
   });
 });
 
@@ -128,6 +132,23 @@ async function theirTurn(text: string, match: QuestionMatch | null, need = 0.9):
   await decisions[at]?.answer(decided({ needsLine: need }));
   await matches[matchAt]?.answer(match);
 }
+
+describe("the plan hook", () => {
+  test("hears each turn's plan once the decision and the match have both settled", async () => {
+    await start(ANSWERED);
+    say(0, "Hi Tim, I build iOS apps.");
+    await decisions[0]?.answer(decided({ speaker: "me" }));
+    expect(plans).toEqual([]);
+    await matches[0]?.answer(null);
+    await theirTurn(WHY, asks(1, 0.93), 0.1);
+    await theirTurn("Nice weather today.", null, 0.1);
+    expect(plans).toEqual([
+      [0, { type: "wearer" }],
+      [1, { type: "prepared", index: 1, probability: 0.93, risk: false }],
+      [2, { type: "quiet" }],
+    ]);
+  });
+});
 
 describe("the match request", () => {
   test("goes beside the decision, at once, with the turn, the turns before it, and the prepared questions", async () => {

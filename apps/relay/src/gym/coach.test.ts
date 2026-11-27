@@ -1,6 +1,9 @@
 import { expect, test } from "vitest";
+import { createFakeDecider } from "../ports/decider";
+import { TIM_BRIEF } from "../testing";
 import { showConversation } from "./cli";
-import { newTracked, trackingSink } from "./coach";
+import { newTracked, startCoach, trackingSink } from "./coach";
+import { newCallCounter } from "./models";
 import { metricsOf, type StoredConversation } from "./report";
 import type { TurnRecord } from "./run";
 
@@ -138,4 +141,49 @@ test("the summary counts prepared answers with their time from the turn, and sho
   expect(shown[0]).toBe(
     "== internship-ask-1 (internship_ask), replay, degrade none, speaker ids clean, noise none, decider off",
   );
+});
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+// The opener and the reply that echoes the prepared answer are the wearer's by rule, so only the
+// other person's turns go to the decider.
+test("each decision records the plan the coach made once its decision and match settled", async () => {
+  const brief = {
+    ...TIM_BRIEF,
+    ifAsked: [{ question: "Why do you want Apple?", answer: "Mention Swift since high school" }],
+  };
+  const coach = await startCoach({
+    deps: {
+      makeCue: () => async () => ({ who: "them", cue: null }),
+      makeDecider: createFakeDecider,
+      live: { resumeGraceMs: 60_000, maxMinutes: 5, cueDebounceMs: 0, cueMinGapMs: 0 },
+      calls: newCallCounter(),
+    },
+    scenarioId: "plans",
+    brief,
+    wearer: { name: "Om Alve", summary: "Student who writes Swift." },
+    degrade: "none",
+    restatement: "",
+    now: () => 0,
+  });
+  const lines = [
+    { speaker: "wearer", text: TIM_BRIEF.opener },
+    { speaker: "counterpart", text: "Why do you want Apple, of all places?" },
+    { speaker: "wearer", text: "I have written Swift since high school." },
+    { speaker: "counterpart", text: "Nice weather today." },
+  ] as const;
+  for (const [index, line] of lines.entries()) {
+    const turn = coach.open({ index, ...line, voiceId: index % 2, replyDelayMs: null });
+    coach.hear(turn, line.text, true, true);
+    await settle();
+  }
+  const { decisions, cues, cueErrors } = coach.finish();
+  expect(decisions.map(({ turn, plan }) => [turn, plan])).toEqual([
+    [1, "prepared"],
+    [3, "quiet"],
+  ]);
+  expect(cues.map(({ text, prepared, followsTurn }) => [text, prepared, followsTurn])).toEqual([
+    ["Mention Swift since high school", true, 1],
+  ]);
+  expect(cueErrors).toEqual([]);
 });
