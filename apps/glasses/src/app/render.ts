@@ -344,6 +344,12 @@ const CARD_LINES = 4;
 const ABOUT_LINES = 2;
 const ASK_LINES = 2;
 const HEARING = "Hearing: ";
+const LISTENING_BAR = "Listening...";
+// One quiet character, so a card being read is not wiped to say the coach is working.
+const THINKING_MARK = " ~";
+
+const marked = (title: string, thinking: boolean): string =>
+  thinking ? `${title}${THINKING_MARK}` : title;
 
 function coachTitle(screen: LiveScreen, coach: Coach): string {
   switch (coach.kind) {
@@ -354,29 +360,13 @@ function coachTitle(screen: LiveScreen, coach: Coach): string {
     case "analyzing":
       return "ANALYZING...";
     case "suggestion":
-      return CUE_TITLES[coach.cue.kind];
+      return marked(CUE_TITLES[coach.cue.kind], coach.thinking);
     case "suggestion_earlier":
-      return `${CUE_TITLES[coach.cue.kind]} (earlier)`;
+      return marked(`${CUE_TITLES[coach.cue.kind]} (earlier)`, coach.thinking);
     case "used":
       return "GOOD - KEEP GOING";
     case "recover":
-      return "RECOVER - SAY THIS";
-  }
-}
-
-// The other person's line the card already shows: the turn being thought about, or the line a
-// suggestion answers.
-function cardLine(coach: Coach): string | null {
-  switch (coach.kind) {
-    case "analyzing":
-      return coach.about;
-    case "suggestion":
-    case "suggestion_earlier":
-    case "recover":
-      return coach.re;
-    case "listening":
-    case "used":
-      return null;
+      return marked("RECOVER - SAY THIS", coach.thinking);
   }
 }
 
@@ -386,15 +376,17 @@ const normalised = (text: string): string =>
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 
-// The newest words stay in view, so a long turn loses its start. Words the card already shows
-// are not shown twice.
+// Words streaming past a card pull the eye off the other person, so the words being heard show
+// only while there is no card to read. The newest stay in view, so a long turn loses its start.
+// A turn the card is already thinking about is not shown twice.
 function hearingBar(screen: LiveScreen, coach: Coach, nowMs: number): string {
   if (screen.phase === "starting") return "Starting...";
   if (screen.phase === "ending") return "Ending...";
+  if (coach.kind !== "listening" && coach.kind !== "analyzing") return LISTENING_BAR;
   const words = hearing(screen.heard, nowMs);
-  const shown = cardLine(coach);
-  if (words === null || (shown !== null && normalised(shown) === normalised(words))) {
-    return "Listening...";
+  const about = coach.kind === "analyzing" ? coach.about : null;
+  if (words === null || (about !== null && normalised(about) === normalised(words))) {
+    return LISTENING_BAR;
   }
   return `${HEARING}${fitTail(words, LINE_CHARS - HEARING.length)}`;
 }

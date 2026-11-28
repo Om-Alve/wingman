@@ -13,7 +13,7 @@ import {
   togglePlanItem,
 } from "@backchannel/shared";
 import type { InputType } from "../input/input";
-import { cueStale, hearing, requestPending, turnAwaiting, usedOver } from "./coach";
+import { cueStale, dwelling, hearing, requestPending, turnAwaiting, usedOver } from "./coach";
 import { addStaging, loseInFlight, onStageMessage } from "./staging";
 import {
   type AppState,
@@ -35,6 +35,7 @@ import {
   type ListeningScreen,
   type LiveScreen,
   micOpen,
+  type PendingCue,
   type PreviewScreen,
   prepareUtterance,
   previewRows,
@@ -42,6 +43,7 @@ import {
   type ResearchEntry,
   type ResearchingScreen,
   type Screen,
+  type ShownCue,
   STALE_TICK_MS,
   samePage,
   WRAPPING_TIMEOUT_MS,
@@ -275,6 +277,7 @@ function startLive(state: AppState, brief: Brief | null, from: BaseScreen): Step
       phase: "starting",
       view: { kind: "cue" },
       cue: null,
+      pendingCue: null,
       cueRequestedAtMs: null,
       heard: null,
       turn: null,
@@ -318,7 +321,7 @@ const armedWithin = (armedAtMs: number | null, nowMs: number): boolean =>
 
 const endLive: Gesture<LiveScreen> = (state, screen) =>
   armedWithin(screen.endArmedAtMs, state.nowMs)
-    ? goTo(state, { ...screen, phase: "ending", endArmedAtMs: null }, [
+    ? goTo(state, { ...screen, phase: "ending", endArmedAtMs: null, pendingCue: null }, [
         { type: "mic", open: false },
         { type: "send", message: { type: "live_stop" } },
       ])
@@ -556,27 +559,44 @@ function tickCountdown(state: AppState, ticked: AppState, screen: CountdownScree
 const olderThan = (atMs: number | null, nowMs: number, limitMs: number): boolean =>
   atMs !== null && nowMs - atMs > limitMs;
 
-// Clears what the clock has ended, so the state matches what coachState derives from it.
+const NEW_CUE_NOTICE = "New cue - scroll up";
+
+// A cue goes on the lens when it is shown, not when it arrived. One that waited answers an older
+// line if they have spoken since.
+const shownNow = ({ cue, re }: PendingCue, nowMs: number, lastThem: string | null): ShownCue => ({
+  cue,
+  atMs: nowMs,
+  earlier: re !== lastThem,
+  re,
+  usedAtMs: null,
+});
+
+// Clears what the clock has ended, so the state matches what coachState derives from it, and
+// shows a waiting cue once the one before it has been on the lens long enough to read.
 function tickLive(state: AppState, screen: LiveScreen): Step {
   const { nowMs } = state;
-  const { cue, turn, heard } = screen;
+  const { cue, turn, heard, pendingCue } = screen;
   const cleared = cue !== null && (cueStale(cue, nowMs) || usedOver(cue, nowMs));
+  const promoted = pendingCue !== null && (cue === null || !dwelling(cue, nowMs));
   const unanswered =
     screen.cueRequestedAtMs !== null && !requestPending(screen.cueRequestedAtMs, nowMs);
   const expired = olderThan(screen.endArmedAtMs, nowMs, END_CONFIRM_MS);
   const settled = turn?.awaiting === true && !turnAwaiting(turn, nowMs);
   const quiet = heard !== null && hearing(heard, nowMs) === null;
-  if (!cleared && !unanswered && !expired && !settled && !quiet) return stay(state);
+  if (!cleared && !promoted && !unanswered && !expired && !settled && !quiet) return stay(state);
   const notice = unanswered
     ? "No cue"
-    : expired && state.notice === END_ARMED_NOTICE
-      ? null
-      : state.notice;
+    : promoted && screen.view.kind === "brief"
+      ? NEW_CUE_NOTICE
+      : expired && state.notice === END_ARMED_NOTICE
+        ? null
+        : state.notice;
   return goTo(
     { ...state, notice },
     {
       ...screen,
       ...(cleared ? { cue: null } : {}),
+      ...(promoted ? { cue: shownNow(pendingCue, nowMs, screen.lastThem), pendingCue: null } : {}),
       ...(unanswered ? { cueRequestedAtMs: null } : {}),
       ...(expired ? { endArmedAtMs: null } : {}),
       ...(settled ? { turn: { ...turn, awaiting: false } } : {}),
@@ -781,6 +801,7 @@ function onHeard(screen: LiveScreen, message: HeardMessage, nowMs: number): Live
         cue: cue === null || cue.re === text ? cue : { ...cue, earlier: true },
       };
     }
+    // The wearer has moved on, so a cue still waiting for its turn on the lens is dropped.
     case "me": {
       const { cue, turn } = screen;
       const said = cue !== null && cue.usedAtMs === null && saidCue(text, cue.cue.text);
@@ -788,6 +809,7 @@ function onHeard(screen: LiveScreen, message: HeardMessage, nowMs: number): Live
         ...screen,
         turn: turn?.text === text ? { ...turn, awaiting: false } : turn,
         cue: said ? { ...cue, usedAtMs: nowMs } : cue,
+        pendingCue: null,
       };
     }
   }
@@ -815,31 +837,40 @@ function onLiveMessage(state: AppState, message: LiveMessage): Step {
         : stay(state);
     case "heard":
       return goTo(state, onHeard(screen, message, state.nowMs));
-    // A cue answers the pending request and the turn that awaited it.
+    // A cue answers the pending request and the turn that awaited it. A different cue the wearer
+    // did not ask for waits while the one on the lens is still being read, unless it is a
+    // recovery.
     case "cue": {
-      const { turn } = screen;
-      const cued: LiveScreen = {
+      const { turn, cue } = screen;
+      const incoming: PendingCue = { cue: message.cue, re: screen.lastThem };
+      const answered: LiveScreen = {
         ...screen,
-        cue: {
-          cue: message.cue,
-          atMs: state.nowMs,
-          earlier: false,
-          re: screen.lastThem,
-          usedAtMs: null,
-        },
         cueRequestedAtMs: null,
         turn: turn === null ? null : { ...turn, awaiting: false },
       };
+      const waits =
+        screen.cueRequestedAtMs === null &&
+        message.cue.risk !== true &&
+        cue !== null &&
+        cue.cue.id !== message.cue.id &&
+        dwelling(cue, state.nowMs);
+      if (waits) return goTo(state, { ...answered, pendingCue: incoming });
+      const cued: LiveScreen = {
+        ...answered,
+        cue: shownNow(incoming, state.nowMs, screen.lastThem),
+        pendingCue: null,
+      };
       return screen.view.kind === "brief"
-        ? goTo(withNotice(state, "New cue - scroll up"), cued)
+        ? goTo(withNotice(state, NEW_CUE_NOTICE), cued)
         : goTo(state, cued);
     }
     // Nothing is coming for the turn or the tap, so the lens stops analyzing at once and keeps
-    // any suggestion it shows.
+    // any suggestion it shows. A cue still waiting answers an older line, so it is dropped.
     case "no_cue": {
       const { turn } = screen;
       const ended: LiveScreen = {
         ...screen,
+        pendingCue: null,
         cueRequestedAtMs: null,
         turn: turn === null ? null : { ...turn, awaiting: false },
       };

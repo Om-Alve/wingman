@@ -660,6 +660,7 @@ const liveOf = (overrides: Partial<LiveScreen> = {}): LiveScreen => ({
   phase: "listening",
   view: { kind: "cue" },
   cue: null,
+  pendingCue: null,
   cueRequestedAtMs: null,
   heard: null,
   turn: null,
@@ -751,7 +752,62 @@ describe("live", () => {
         heard: { text: "And who pays", atMs: NOW_MS },
       }),
       "ASK THIS (earlier)",
-      ["Hearing: And who pays", "", ASK_CUE.text, "", "", "", `Re: ${THEM_LINE}`],
+      ["Listening...", "", ASK_CUE.text, "", "", "", `Re: ${THEM_LINE}`],
+    ],
+    [
+      "a cue while their next turn is analyzing, which keeps the card and marks the title",
+      liveOf({
+        cue: shown(SAY_CUE, NOW_MS, { re: THEM_LINE }),
+        heard: { text: "And who pays", atMs: NOW_MS },
+        turn: pending("And who pays"),
+      }),
+      "SAY THIS ~",
+      ["Listening...", "", SAY_CUE.text, "", "", "", `Re: ${THEM_LINE}`],
+    ],
+    [
+      "an earlier cue while their next turn is analyzing",
+      liveOf({ cue: shown(ASK_CUE, NOW_MS, { earlier: true }), turn: pending("And who pays") }),
+      "ASK THIS (earlier) ~",
+      ["Listening...", "", ASK_CUE.text],
+    ],
+    [
+      "a recovery while their next turn is analyzing",
+      liveOf({ cue: shown(RISK_CUE), turn: pending("And who pays") }),
+      "RECOVER - SAY THIS ~",
+      [
+        "Listening...",
+        "",
+        "Fair. Nothing is recorded or stored, and I tell people",
+        "before we start.",
+      ],
+    ],
+    [
+      "a cue with a newer one waiting behind it",
+      liveOf({ cue: shown(SAY_CUE), pendingCue: { cue: ASK_CUE, re: null } }),
+      "SAY THIS ~",
+      ["Listening...", "", SAY_CUE.text],
+    ],
+    [
+      "a tap over a cue, which analyzes at once",
+      liveOf({ cue: shown(SAY_CUE, NOW_MS, { re: THEM_LINE }), cueRequestedAtMs: NOW_MS }),
+      "ANALYZING...",
+      ["Listening...", "", "Thinking about:", "Your next line"],
+    ],
+    [
+      "a turn ending over a used cue, which analyzes it",
+      liveOf({
+        cue: shown(SAY_CUE, NOW_MS - 1000, { usedAtMs: NOW_MS - 500 }),
+        heard: { text: "And who pays", atMs: NOW_MS },
+        turn: pending(THEM_LINE),
+      }),
+      "ANALYZING...",
+      ["Hearing: And who pays", "", "Thinking about:", THEM_LINE],
+    ],
+    [
+      "a turn ending over a stale cue, which analyzes it",
+      liveOf({ cue: shown(SAY_CUE, NOW_MS - 25_001), turn: pending(THEM_LINE) }),
+      "ANALYZING...",
+      ["Listening...", "", "Thinking about:", THEM_LINE],
     ],
     [
       "a cue the wearer said",
@@ -834,36 +890,82 @@ describe("live", () => {
 
   test.each<[string, LiveScreen, string]>([
     [
-      "a suggestion whose Re: line is the heard words, in other case and punctuation",
-      liveOf({
-        cue: shown(SAY_CUE, NOW_MS, { re: THEM_LINE }),
-        heard: { text: "so, what are you building on the glasses", atMs: NOW_MS },
-      }),
-      "Listening...",
-    ],
-    [
-      "a recovery whose Re: line is the heard words",
-      liveOf({ cue: shown(RISK_CUE, NOW_MS, { re: THEM_LINE }), heard: THEM }),
-      "Listening...",
-    ],
-    [
-      "a suggestion whose Re: line is only the start of the heard words",
+      "a suggestion while words arrive, which keeps the card still",
       liveOf({
         cue: shown(SAY_CUE, NOW_MS, { re: THEM_LINE }),
         heard: { text: `${THEM_LINE} And who pays?`, atMs: NOW_MS },
       }),
-      "Hearing: ...you building on the glasses? And who pays?",
+      "Listening...",
     ],
     [
-      "the wearer saying the cue, which the card does not show as a line of theirs",
+      "a recovery while words arrive",
+      liveOf({ cue: shown(RISK_CUE, NOW_MS, { re: THEM_LINE }), heard: THEM }),
+      "Listening...",
+    ],
+    [
+      "an earlier suggestion while their next turn is analyzing",
+      liveOf({
+        cue: shown(SAY_CUE, NOW_MS, { earlier: true, re: THEM_LINE }),
+        heard: { text: "And who pays?", atMs: NOW_MS },
+        turn: pending("And who pays?"),
+      }),
+      "Listening...",
+    ],
+    [
+      "the wearer saying the cue",
       liveOf({
         cue: shown(SAY_CUE, NOW_MS, { re: THEM_LINE }),
         heard: { text: SAY_CUE.text, atMs: NOW_MS },
       }),
-      `Hearing: ${SAY_CUE.text}`,
+      "Listening...",
+    ],
+    [
+      "a used cue while their answer arrives",
+      liveOf({
+        cue: shown(SAY_CUE, NOW_MS, { usedAtMs: NOW_MS }),
+        heard: { text: "Nice, and who pays?", atMs: NOW_MS },
+      }),
+      "Listening...",
+    ],
+    [
+      "a turn being analyzed whose words are heard, in other case and punctuation",
+      liveOf({
+        heard: { text: "so, what are you building on the glasses", atMs: NOW_MS },
+        turn: pending(THEM_LINE),
+      }),
+      "Listening...",
+    ],
+    [
+      "a turn being analyzed whose words are only the start of the heard words",
+      liveOf({
+        heard: { text: `${THEM_LINE} And who pays?`, atMs: NOW_MS },
+        turn: pending(THEM_LINE),
+      }),
+      "Hearing: ...you building on the glasses? And who pays?",
     ],
   ])("the bar with %s", (_, screen, bar) => {
     expect(lens(stateOn(screen)).body?.[0]).toBe(bar);
+  });
+
+  test("a card being read does not change as their words stream and their turn ends", () => {
+    const card = shown(SAY_CUE, NOW_MS, { re: THEM_LINE });
+    const frames = [
+      liveOf({ cue: card }),
+      liveOf({ cue: card, heard: { text: "And who", atMs: NOW_MS + 200 } }),
+      liveOf({ cue: card, heard: { text: "And who pays for", atMs: NOW_MS + 400 } }),
+      liveOf({
+        cue: card,
+        heard: { text: "And who pays for it?", atMs: NOW_MS + 600 },
+        turn: pending("And who pays for it?", NOW_MS + 600),
+      }),
+    ].map((screen) => lens(stateOn(screen, { nowMs: NOW_MS + 700 })));
+    for (const frame of frames) expect(frame.body).toEqual(frames[0]?.body);
+    expect(frames.map((frame) => frame.title)).toEqual([
+      "SAY THIS",
+      "SAY THIS",
+      "SAY THIS",
+      "SAY THIS ~",
+    ]);
   });
 
   test("a brief with no ask leaves the card empty while listening", () => {
@@ -962,7 +1064,7 @@ describe("live", () => {
       return body;
     });
     expect(bodies[0]).toEqual([
-      `Hearing: ...${"x".repeat(44)}`,
+      "Listening...",
       "",
       "a",
       "b".repeat(56),
@@ -1003,17 +1105,10 @@ describe("live", () => {
       ),
     ).toEqual({
       title: "SAY THIS",
-      body: [
-        "Hearing: Cafe demo?",
-        "",
-        'Say "we\'re live" - then pause...',
-        "",
-        "",
-        "",
-        "Re: Cafe?",
-      ],
+      body: ["Listening...", "", 'Say "we\'re live" - then pause...', "", "", "", "Re: Cafe?"],
       hint: "Saved - done",
     });
+    expect(lens(stateOn(liveOf({ heard }))).body?.[0]).toBe("Hearing: Cafe demo?");
   });
 });
 
