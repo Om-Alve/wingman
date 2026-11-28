@@ -18,7 +18,7 @@ Everything described here is on `main` and pushed. `pnpm check` passes with 2,02
 | Live lens states: `LISTENING`, `ANALYZING...`, `SAY THIS`, `GOOD - KEEP GOING`, `RECOVER - SAY THIS` | Works | `sim:live` |
 | Decision model (`Decision-1.1`) decides each turn: who spoke, kind, whether a line is needed, whether the talk turned against you, whether the ask was made | Works, on | `eval:decider`, `eval:attribution`, gym runs |
 | Prepared answer shown when a predicted question is asked | Works, sent at once | `sim:loop` on `main`: the objection got its prepared answer 958 ms after the turn ended |
-| Four candidate changes to the coach (`speculate`, `avoid`, `need`, `opener`) | In the code, off by default, not yet scored | Unit tests and the worker's walks; turn on with `COACH_EXPERIMENTS` |
+| Two changes to the coach (`speculate`, `avoid`) | On by default; `COACH_EXPERIMENTS=` turns them off for a gym comparison. `need` and `opener` were removed on Nov 28: `need` replaced the ask on a close and failed both loop walks, `opener` changed no line | Unit tests and the worker's walks |
 | Pre-endpointing: the decider, the matcher, and (when the decision says a line is needed) the cue model start on the other person's turn before speech recognition ends it, and the work is used only if the turn ends with the same words. Nothing reaches the lens before the turn ends | On by default; `LIVE_PRE_ENDPOINT=0` turns it off. Not yet measured on live audio or scored by the gym, whose scripts have no interim results | `apps/relay/src/live/pre-endpoint.test.ts` and the lens property test with interim results and utterance ends |
 | Debrief, preview with five-second undo, Notion writes | Works | `sim:loop` with real Notion, pages created and cleaned up |
 | Pairing | `pnpm --filter @backchannel/relay pair` prints a code for the plugin's form | Relay smoke test; never tried on a phone |
@@ -45,8 +45,8 @@ Where the points go on `main`, in the recorded replay run (headline 11.3):
 | Cue arrived after the wearer started replying | 38.3 | `speculate`, prepared answers |
 | Draft dropped as a repeat of the wearer's words | 17.5 | `avoid` |
 | Draft dropped as a repeat of an earlier cue | 4.4 | `avoid` |
-| Decider planned quiet on a turn that needed a line | 2.0, plus some of the 5.8 mislabelled as unsure who spoke | `need` |
-| Harmful cue shown in time, often the ask made too early | about 6 in closed-loop runs | `opener` |
+| Decider planned quiet on a turn that needed a line | 2.0, plus some of the 5.8 mislabelled as unsure who spoke | `need`, removed |
+| Harmful cue shown in time, often the ask made too early | about 6 in closed-loop runs | `opener`, removed |
 
 Read the repeat figure with care. In replay the frozen wearer and the cue model are the same model, so a cue often says what the wearer says next and is counted as a repeat. The gym inflates that loss.
 
@@ -112,7 +112,7 @@ From the repository root. Live services are chosen by what is in `.env`; with no
 | Brief timing and prepared answers for five people | `pnpm --filter @backchannel/relay eval:brief -- --panel 3 --ab` |
 | A gym run, replay, the standard for comparing changes | `pnpm --filter @backchannel/relay gym:run -- --set dev --mode replay --decider on --repeats 3 --concurrency 25 --label <name>` |
 | A gym run, closed loop | `pnpm --filter @backchannel/relay gym:run -- --set dev --policies follows --decider on --concurrency 12 --label <name>` |
-| The full walk with the candidate switches on | `COACH_EXPERIMENTS=speculate,avoid,need,opener pnpm --filter @backchannel/glasses sim:loop` |
+| The full walk with the coach switches off | `COACH_EXPERIMENTS= pnpm --filter @backchannel/glasses sim:loop` |
 | Compare two gym runs | `pnpm --filter @backchannel/relay gym:compare -- <run A> <run B>` |
 | Read one gym conversation | `pnpm --filter @backchannel/relay gym:show -- <run> <scenario>` |
 
