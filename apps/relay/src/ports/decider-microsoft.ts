@@ -10,7 +10,7 @@ import type {
   TurnDecision,
   TurnKind,
 } from "./decider";
-import type { Fetch } from "./fetch";
+import { type Fetch, postJson, type Reading, warmSockets } from "./fetch";
 
 // An option's name is what the model answers with. A speaker option with no side is a way to
 // abstain, which lowers the probability of both sides.
@@ -264,8 +264,6 @@ const ResponseSchema = z.object({
   }),
 });
 
-type Reading<T> = { ok: true; value: T } | { ok: false; reason: string };
-
 export function readDecision(body: unknown, wording: DecisionWording): Reading<TurnDecision> {
   const parsed = ResponseSchema.safeParse(body);
   if (!parsed.success) return { ok: false, reason: "response failed the schema" };
@@ -347,10 +345,6 @@ export function readMatch(
   };
 }
 
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.constructor.name : typeof error;
-}
-
 export function createMicrosoftDecider(options: MicrosoftDeciderOptions): DeciderPort {
   const { apiKey, model, fetchImpl } = options;
   const timeoutMs = options.timeoutMs ?? DECIDER_TIMEOUT_MS;
@@ -358,47 +352,21 @@ export function createMicrosoftDecider(options: MicrosoftDeciderOptions): Decide
   const matchWording = options.matchWording ?? MATCH_WORDING;
   const url = systemOneUrl(options.baseUrl);
 
-  function warmOne() {
-    void fetchImpl(options.baseUrl, { method: "GET" })
-      .then((response) => response.arrayBuffer())
-      .catch(() => undefined);
-  }
-
-  // Null on a timeout, an error, or an answer that could not be read, with one warning.
+  // Null on a timeout, an error, or an answer that could not be read, with one warning. A
+  // timeout or network failure destroys the socket, so another is opened in its place.
   async function ask<T>(
     what: string,
     body: unknown,
     read: (answer: unknown) => Reading<T>,
   ): Promise<T | null> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    let transportFailed = false;
-    const reading = await fetchImpl(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "api-key": apiKey },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    })
-      .then(
-        async (response): Promise<Reading<T>> =>
-          response.ok
-            ? read(await response.json())
-            : { ok: false, reason: `HTTP ${response.status}` },
-      )
-      .catch((error: unknown): Reading<T> => {
-        // An abort or network failure destroys the socket; a SyntaxError came from reading a
-        // response over a working connection.
-        transportFailed = controller.signal.aborted || !(error instanceof SyntaxError);
-        return {
-          ok: false,
-          reason: controller.signal.aborted
-            ? `timed out after ${timeoutMs} ms`
-            : `request failed: ${describeError(error)}`,
-        };
-      });
-    clearTimeout(timer);
+    const reading = await postJson(
+      fetchImpl,
+      url,
+      { headers: { "api-key": apiKey }, body, timeoutMs },
+      read,
+    );
     if (reading.ok) return reading.value;
-    if (transportFailed) warmOne();
+    if (reading.transport === true) warmSockets(fetchImpl, options.baseUrl, 1);
     console.warn(`[relay] ${what} ${model} failed: ${reading.reason}`);
     return null;
   }
@@ -409,7 +377,7 @@ export function createMicrosoftDecider(options: MicrosoftDeciderOptions): Decide
     // turn, so warming two sockets keeps match() from hitting a cold TLS handshake and aborting on
     // every turn before its socket can enter the pool.
     warm() {
-      for (let slot = 0; slot < DECIDER_WARM_SOCKETS; slot++) warmOne();
+      warmSockets(fetchImpl, options.baseUrl, DECIDER_WARM_SOCKETS);
     },
     decide(input) {
       return ask("decider", decisionRequestBody(model, input, wording), (answer) =>

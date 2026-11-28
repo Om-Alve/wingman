@@ -8,7 +8,7 @@ import {
   readBriefAnswer,
 } from "../briefs/prompt";
 import { type CueAnswer, type CueInput, cueSystem, cueUserMessage, parseCueAnswer } from "./cue";
-import type { Fetch } from "./fetch";
+import { type Fetch, postJson, type Reading } from "./fetch";
 import type { LlmPort } from "./llm";
 
 // How each OpenAI-compatible host takes its key, and what it needs in every request.
@@ -52,8 +52,6 @@ const ResponseSchema = z.object({
   choices: z.array(z.object({ message: z.object({ content: z.string().nullable() }) })).min(1),
 });
 
-type Outcome = { ok: true; answer: CueAnswer } | { ok: false; reason: string };
-
 export function chatCompletionsUrl(baseUrl: string): string {
   return `${baseUrl.replace(/\/+$/, "")}/chat/completions`;
 }
@@ -77,47 +75,49 @@ export function cueRequestBody(
   };
 }
 
-function requestHeaders(dialect: OpenAiCompatDialect, apiKey: string): Record<string, string> {
-  return { "Content-Type": "application/json", ...DIALECTS[dialect].headers(apiKey) };
-}
-
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.constructor.name : typeof error;
+// One chat completion, read from the first choice's text.
+function complete<T>(
+  {
+    dialect,
+    apiKey,
+    fetchImpl,
+  }: { dialect: OpenAiCompatDialect; apiKey: string; fetchImpl: Fetch },
+  url: string,
+  body: Record<string, unknown>,
+  timeoutMs: number,
+  read: (content: string) => Reading<T>,
+): Promise<Reading<T>> {
+  return postJson(
+    fetchImpl,
+    url,
+    { headers: DIALECTS[dialect].headers(apiKey), body, timeoutMs },
+    (answer) => {
+      const parsed = ResponseSchema.safeParse(answer);
+      if (!parsed.success) return { ok: false, reason: "response failed the schema" };
+      return read(parsed.data.choices[0]?.message.content ?? "");
+    },
+  );
 }
 
 export function createOpenAiCompatCue(options: OpenAiCompatCueOptions): CueFunction {
-  const { dialect, apiKey, model, reasoningEffort, fetchImpl } = options;
+  const { dialect, model, reasoningEffort } = options;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const url = chatCompletionsUrl(options.baseUrl);
 
-  async function request(input: CueInput, signal: AbortSignal): Promise<Outcome> {
-    const response = await fetchImpl(url, {
-      method: "POST",
-      headers: requestHeaders(dialect, apiKey),
-      body: JSON.stringify(cueRequestBody(dialect, model, reasoningEffort, input)),
-      signal,
-    });
-    if (!response.ok) return { ok: false, reason: `HTTP ${response.status}` };
-    const parsed = ResponseSchema.safeParse(await response.json());
-    if (!parsed.success) return { ok: false, reason: "response failed the schema" };
-    const answer = parseCueAnswer(parsed.data.choices[0]?.message.content ?? "");
-    if (answer === null) return { ok: false, reason: "unparseable answer" };
-    return { ok: true, answer };
-  }
-
   return async (input) => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    const outcome = await request(input, controller.signal).catch(
-      (error: unknown): Outcome => ({
-        ok: false,
-        reason: controller.signal.aborted
-          ? `timed out after ${timeoutMs} ms`
-          : `request failed: ${describeError(error)}`,
-      }),
+    const outcome = await complete(
+      options,
+      url,
+      cueRequestBody(dialect, model, reasoningEffort, input),
+      timeoutMs,
+      (content): Reading<CueAnswer> => {
+        const answer = parseCueAnswer(content);
+        return answer === null
+          ? { ok: false, reason: "unparseable answer" }
+          : { ok: true, value: answer };
+      },
     );
-    clearTimeout(timer);
-    if (outcome.ok) return outcome.answer;
+    if (outcome.ok) return outcome.value;
     console.warn(`[relay] cue model ${model} failed: ${outcome.reason}`);
     return null;
   };
@@ -175,37 +175,22 @@ function parseJson(text: string): { ok: true; value: unknown } | { ok: false } {
 }
 
 export function createOpenAiCompatBrief(options: OpenAiCompatBriefOptions): LlmPort["writeBrief"] {
-  const { dialect, apiKey, model, reasoningEffort, fetchImpl, fallback } = options;
+  const { dialect, model, reasoningEffort, fallback } = options;
   const timeoutMs = options.timeoutMs ?? DEFAULT_BRIEF_TIMEOUT_MS;
   const url = chatCompletionsUrl(options.baseUrl);
 
-  async function request(input: BriefInput, signal: AbortSignal): Promise<BriefReading> {
-    const response = await fetchImpl(url, {
-      method: "POST",
-      headers: requestHeaders(dialect, apiKey),
-      body: JSON.stringify(briefRequestBody(dialect, model, reasoningEffort, input)),
-      signal,
-    });
-    if (!response.ok) return { ok: false, reason: `HTTP ${response.status}` };
-    const parsed = ResponseSchema.safeParse(await response.json());
-    if (!parsed.success) return { ok: false, reason: "response failed the schema" };
-    const answer = parseJson(parsed.data.choices[0]?.message.content ?? "");
-    if (!answer.ok) return { ok: false, reason: "the brief is not JSON" };
-    return readBriefAnswer(answer.value, input, "the brief");
-  }
-
   return async (input) => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    const reading = await request(input, controller.signal).catch(
-      (error: unknown): BriefReading => ({
-        ok: false,
-        reason: controller.signal.aborted
-          ? `timed out after ${timeoutMs} ms`
-          : `request failed: ${describeError(error)}`,
-      }),
+    const reading = await complete(
+      options,
+      url,
+      briefRequestBody(dialect, model, reasoningEffort, input),
+      timeoutMs,
+      (content): BriefReading => {
+        const answer = parseJson(content);
+        if (!answer.ok) return { ok: false, reason: "the brief is not JSON" };
+        return readBriefAnswer(answer.value, input, "the brief");
+      },
     );
-    clearTimeout(timer);
     if (reading.ok) return reading.value;
     console.warn(`[relay] brief model ${model} fell back to rules: ${reading.reason}`);
     return fallback.writeBrief(input);

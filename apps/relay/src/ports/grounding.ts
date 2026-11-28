@@ -1,7 +1,7 @@
 import type { IfAsked } from "@backchannel/shared";
 import { z } from "zod";
 import { systemOneUrl } from "./decider-microsoft";
-import type { Fetch } from "./fetch";
+import { type Fetch, postJson, warmSockets } from "./fetch";
 import type { WearerProfile } from "./research";
 
 // Keeps the prepared answers whose claims about the wearer the wearer's profile states. An answer
@@ -105,10 +105,6 @@ export type DecisionGroundingOptions = {
   wording?: GroundingWording;
 };
 
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.constructor.name : typeof error;
-}
-
 // Runs each item through work, at most limit at a time, and gives the results in item order.
 async function inTurns<T, R>(
   items: readonly T[],
@@ -142,37 +138,29 @@ export function createDecisionGrounding(options: DecisionGroundingOptions): Grou
     goal: string,
     item: IfAsked,
   ): Promise<number | null> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    const reading = await fetchImpl(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "api-key": apiKey },
-      body: JSON.stringify(groundingRequestBody(model, profile, goal, item, wording)),
-      signal: controller.signal,
-    })
-      .then(async (response) => {
-        if (!response.ok) return `HTTP ${response.status}`;
-        const parsed = ResponseSchema.safeParse(await response.json());
-        return parsed.success ? parsed.data.answers.supported.noul : "response failed the schema";
-      })
-      .catch((error: unknown) =>
-        controller.signal.aborted
-          ? `timed out after ${timeoutMs} ms`
-          : `request failed: ${describeError(error)}`,
-      );
-    clearTimeout(timer);
-    if (typeof reading === "number") return reading;
-    console.warn(`[relay] grounding ${model} failed: ${reading}`);
+    const reading = await postJson(
+      fetchImpl,
+      url,
+      {
+        headers: { "api-key": apiKey },
+        body: groundingRequestBody(model, profile, goal, item, wording),
+        timeoutMs,
+      },
+      (answer) => {
+        const parsed = ResponseSchema.safeParse(answer);
+        return parsed.success
+          ? { ok: true, value: parsed.data.answers.supported.noul }
+          : { ok: false, reason: "response failed the schema" };
+      },
+    );
+    if (reading.ok) return reading.value;
+    console.warn(`[relay] grounding ${model} failed: ${reading.reason}`);
     return null;
   }
 
   return {
     warm() {
-      for (let slot = 0; slot < GROUNDING_CONCURRENCY; slot++) {
-        void fetchImpl(options.baseUrl, { method: "GET" })
-          .then((response) => response.arrayBuffer())
-          .catch(() => undefined);
-      }
+      warmSockets(fetchImpl, options.baseUrl, GROUNDING_CONCURRENCY);
     },
     support,
     async supported(profile, goal, items) {
