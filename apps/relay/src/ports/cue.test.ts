@@ -242,6 +242,8 @@ const said = (speaker: CueTurn["speaker"], voice: number | null, text: string): 
   voice,
 });
 
+const nowOf = (message: string) => message.split("\n").find((line) => line.startsWith("Now: "));
+
 describe("cueByRules", () => {
   test.each<[string, Partial<CueInput>, CueAnswer["cue"]]>([
     [
@@ -398,7 +400,6 @@ describe("cue prompt", () => {
     ).toBe(
       [
         "Goal: an internship",
-        "Now: Someone just finished speaking.",
         "",
         "Wearer: Om Alve",
         "Wearer profile:",
@@ -428,6 +429,8 @@ describe("cue prompt", () => {
         "- Lead with StudyLoop.",
         "- Start with StudyLoop.",
         "",
+        "Now: Someone just finished speaking.",
+        "",
         "Transcript, newest last:",
         "Wearer: Hi Tim.",
         "Them: What do you build?",
@@ -443,7 +446,6 @@ describe("cue prompt", () => {
     expect(cueUserMessage({ ...INPUT, goal: "", wearer: null, brief: null })).toBe(
       [
         "Goal: (none stated)",
-        "Now: The wearer tapped for a cue. The newest line may be either person's.",
         "",
         "Wearer profile: (none)",
         "",
@@ -454,6 +456,8 @@ describe("cue prompt", () => {
         "",
         "Things the wearer has already said, oldest first:",
         "(none)",
+        "",
+        "Now: The wearer tapped for a cue. The newest line may be either person's.",
         "",
         "Transcript, newest last:",
         "(nothing yet)",
@@ -471,10 +475,9 @@ describe("cue prompt", () => {
     expect(cueSystem(input)).toBe(CUE_WRITE_SYSTEM);
     expect(cueSystem({ ...input, kind: undefined })).toBe(CUE_SYSTEM);
     expect(CUE_WRITE_SYSTEM).not.toContain("WHO");
-    expect(cueUserMessage(input).split("\n").slice(0, 2)).toEqual([
-      "Goal: an internship",
+    expect(nowOf(cueUserMessage(input))).toBe(
       "Now: The other person just raised an objection. Write a SAY naming the point that answers it.",
-    ]);
+    );
   });
 
   test("a close before the ask tells the model to cue the ask", () => {
@@ -486,10 +489,9 @@ describe("cue prompt", () => {
       askNow: true,
     };
     expect(cueSystem(input)).toBe(CUE_WRITE_SYSTEM);
-    expect(cueUserMessage(input).split("\n").slice(0, 2)).toEqual([
-      "Goal: an internship",
+    expect(nowOf(cueUserMessage(input))).toBe(
       "Now: The other person is wrapping up, and the wearer has not made the ask yet. Write one SAY that cues the ask now, in words the wearer has not used.",
-    ]);
+    );
   });
 
   test("a line written while the turn is decided is the write-only request with no kind", () => {
@@ -500,10 +502,9 @@ describe("cue prompt", () => {
       speculative: true,
     };
     expect(cueSystem(input)).toBe(CUE_WRITE_SYSTEM);
-    expect(cueUserMessage(input).split("\n").slice(0, 2)).toEqual([
-      "Goal: an internship",
+    expect(nowOf(cueUserMessage(input))).toBe(
       "Now: The other person just finished speaking. Write the line the wearer needs now.",
-    ]);
+    );
   });
 
   test("lines to avoid on every request are labelled as such, not as a repeat just made", () => {
@@ -539,10 +540,25 @@ describe("cue prompt", () => {
     );
     expect(CUE_EARLY_SYSTEM).not.toContain("the cue makes the ask");
     expect(cueSystem({ ...input, early: undefined })).toBe(CUE_WRITE_SYSTEM);
-    expect(cueUserMessage(input).split("\n").slice(0, 2)).toEqual([
-      "Goal: an internship",
+    expect(nowOf(cueUserMessage(input))).toBe(
       "Now: Early in the conversation, the other person just invited the wearer to talk. Do not make the ask yet. If they named a problem or time pressure, write a SAY that cues acknowledging it first. Otherwise write a SAY that cues the brief's opener or the reason for coming over.",
-    ]);
+    );
+  });
+
+  test("every turn of a conversation shares the message up to what was shown, so its prefix caches", () => {
+    const first = cueUserMessage({ ...INPUT, trigger: "them_spoke" });
+    const later = cueUserMessage({
+      ...INPUT,
+      turns: [said("them", 1, "Why hire a student?")],
+      cues: [{ kind: "say", text: "Cite StudyLoop users" }],
+      trigger: "requested",
+      kind: "objection",
+    });
+    const prefix = first.slice(0, first.indexOf("Lines the lens has shown"));
+    expect(prefix).toContain("Brief on Tim Cook, Apple:");
+    expect(prefix).not.toContain("Now:");
+    expect(later.startsWith(prefix)).toBe(true);
+    expect(later.indexOf("Now: ")).toBeLessThan(later.indexOf("Transcript, newest last:"));
   });
 
   test("the profile is cut to 1,500 characters", () => {
@@ -550,7 +566,7 @@ describe("cue prompt", () => {
       ...INPUT,
       wearer: { name: "Om", summary: "word ".repeat(600) },
     });
-    const profile = message.split("\n")[5] ?? "";
+    const profile = message.split("\n")[4] ?? "";
     expect(profile.length).toBeLessThanOrEqual(1_500);
     expect(profile.endsWith("...")).toBe(true);
   });

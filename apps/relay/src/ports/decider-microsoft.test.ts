@@ -354,13 +354,39 @@ describe("Microsoft matcher", () => {
     );
   });
 
-  test.each<[string, string, Record<string, number>, number[]]>([
-    ["a match", "question_1", { question_1: 0.86, question_2: 0.04, none: 0.1 }, [0.86, 0.04]],
-    ["none", "none", { question_1: 0.2, question_2: 0.05, none: 0.75 }, [0.2, 0.05]],
-    ["an answer missing a question's probability", "none", { none: 1 }, [0, 0]],
-  ])("%s becomes each question's probability, in order", async (_label, choice, odds, expected) => {
-    const { decider } = deciderWith(async () => json(matchAnswer(choice, odds)));
-    expect(await decider.match(MATCH_INPUT)).toEqual({ probabilities: expected });
+  test.each<[string, string, Record<string, number>, number[], number]>([
+    ["a match", "question_1", { question_1: 0.86, question_2: 0.04, none: 0.1 }, [0.86, 0.04], 0.1],
+    ["none", "none", { question_1: 0.2, question_2: 0.05, none: 0.75 }, [0.2, 0.05], 0.75],
+    ["an answer missing a question's probability", "none", { none: 1 }, [0, 0], 1],
+    [
+      "a split between two questions",
+      "question_1",
+      { question_1: 0.5, question_2: 0.45, none: 0.05 },
+      [0.5, 0.45],
+      0.05,
+    ],
+  ])(
+    "%s becomes each question's probability, in order, and none's",
+    async (_label, choice, odds, expected, none) => {
+      const { decider } = deciderWith(async () => json(matchAnswer(choice, odds)));
+      expect(await decider.match(MATCH_INPUT)).toEqual({
+        probabilities: expected,
+        noneProbability: none,
+      });
+    },
+  );
+
+  test("an answer missing none's probability leaves none what the questions do not take", async () => {
+    const { decider } = deciderWith(async () =>
+      json(matchAnswer("question_1", { question_1: 0.7, question_2: 0.2 })),
+    );
+    const match = await decider.match(MATCH_INPUT);
+    expect(match?.probabilities).toEqual([0.7, 0.2]);
+    expect(match?.noneProbability).toBeCloseTo(0.1, 10);
+    const over = deciderWith(async () =>
+      json(matchAnswer("question_1", { question_1: 0.7, question_2: 0.4 })),
+    );
+    expect((await over.decider.match(MATCH_INPUT))?.noneProbability).toBe(0);
   });
 
   test.each<[string, () => Promise<Response>, string]>([
