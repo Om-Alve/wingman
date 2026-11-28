@@ -1,3 +1,5 @@
+import type { WebSocket } from "ws";
+
 export interface SttStream {
   write(pcm: Uint8Array): void;
   finish(): Promise<string>;
@@ -15,6 +17,12 @@ export type LiveSegment = {
   final: boolean;
   turnEnd: boolean;
   span?: SegmentSpan;
+  // On an interim: a turn detector expects the turn to end with these words, so work on a reply
+  // may start before the turn ends. Absent is false.
+  eagerTurnEnd?: boolean;
+  // On an interim: the speaker went on after an eagerTurnEnd, so work started on it is stale.
+  // Absent is false.
+  turnResumed?: boolean;
 };
 
 export type LiveOptions = {
@@ -31,6 +39,106 @@ export interface LiveStream {
 export interface SttPort {
   open(options: { hints: string[]; onInterim(text: string): void }): SttStream;
   openLive(options: LiveOptions): LiveStream;
+}
+
+// What a streaming recogniser's WebSocket expects around the audio: an optional first text
+// frame, a frame that keeps an idle stream open, and a frame that ends the audio.
+export type AudioSocketProtocol = {
+  name: string;
+  start?: string;
+  keepAlive: string | Uint8Array;
+  keepAliveMs: number;
+  end: string;
+  closeTimeoutMs: number;
+};
+
+export type AudioSocket = {
+  write(pcm: Uint8Array): void;
+  // Ends the audio and waits for the upstream to close, or for the close timeout.
+  close(): Promise<void>;
+  // Drops the socket, reporting error unless the stream was already closing.
+  abort(error?: Error): void;
+};
+
+// Audio written before the socket opens waits for it, and only a failure that close or abort
+// did not cause reaches onFailure, once.
+export function driveAudioSocket(
+  socket: WebSocket,
+  protocol: AudioSocketProtocol,
+  events: { onText(text: string): void; onFailure(error: Error): void },
+): AudioSocket {
+  type Phase =
+    | { kind: "connecting"; pending: Uint8Array[]; closeRequested: boolean }
+    | { kind: "streaming" }
+    | { kind: "closing" }
+    | { kind: "ended" };
+  let phase: Phase = { kind: "connecting", pending: [], closeRequested: false };
+  let audioSinceKeepAlive = false;
+  let keepAlive: ReturnType<typeof setInterval> | undefined;
+  const closed = new Promise<void>((resolve) => socket.once("close", () => resolve()));
+
+  function endAudio(): void {
+    socket.send(protocol.end);
+    phase = { kind: "closing" };
+  }
+
+  function fail(error: Error): void {
+    const expected =
+      phase.kind === "closing" ||
+      phase.kind === "ended" ||
+      (phase.kind === "connecting" && phase.closeRequested);
+    phase = { kind: "ended" };
+    clearInterval(keepAlive);
+    if (!expected) events.onFailure(error);
+  }
+
+  socket.on("open", () => {
+    if (phase.kind !== "connecting") return;
+    const { pending, closeRequested } = phase;
+    if (protocol.start !== undefined) socket.send(protocol.start);
+    for (const pcm of pending) socket.send(pcm);
+    phase = { kind: "streaming" };
+    keepAlive = setInterval(() => {
+      if (phase.kind === "streaming" && !audioSinceKeepAlive) socket.send(protocol.keepAlive);
+      audioSinceKeepAlive = false;
+    }, protocol.keepAliveMs);
+    if (closeRequested) endAudio();
+  });
+  socket.on("message", (data, isBinary) => {
+    if (!isBinary && phase.kind !== "ended") events.onText(data.toString());
+  });
+  socket.on("error", (error) => fail(new Error(`${protocol.name}: ${error.message}`)));
+  socket.on("close", (code) => fail(new Error(`${protocol.name}: connection closed (${code})`)));
+
+  return {
+    write(pcm) {
+      if (phase.kind === "connecting") {
+        if (!phase.closeRequested) phase.pending.push(pcm);
+      } else if (phase.kind === "streaming") {
+        socket.send(pcm);
+        audioSinceKeepAlive = true;
+      }
+    },
+
+    async close() {
+      if (phase.kind === "connecting") phase.closeRequested = true;
+      if (phase.kind === "streaming") endAudio();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timedOut = new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(true), protocol.closeTimeoutMs);
+      });
+      const late = await Promise.race([closed.then(() => false), timedOut]);
+      clearTimeout(timer);
+      clearInterval(keepAlive);
+      if (late) socket.terminate();
+    },
+
+    abort(error) {
+      if (error === undefined) phase = { kind: "ended" };
+      fail(error ?? new Error(`${protocol.name}: aborted`));
+      socket.close();
+    },
+  };
 }
 
 export type SttCounts = { frames: number; bytes: number };
@@ -101,8 +209,15 @@ export function createScriptedStt(): ScriptedStt {
             next = liveQueue[0]
           ) {
             liveQueue = liveQueue.slice(1);
-            const { speaker, text, final, turnEnd } = next;
-            onSegment({ speaker, text, final, turnEnd });
+            const { speaker, text, final, turnEnd, eagerTurnEnd, turnResumed } = next;
+            onSegment({
+              speaker,
+              text,
+              final,
+              turnEnd,
+              ...(eagerTurnEnd === true ? { eagerTurnEnd } : {}),
+              ...(turnResumed === true ? { turnResumed } : {}),
+            });
           }
         },
         async close() {

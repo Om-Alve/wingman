@@ -3,7 +3,20 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { isTimeZone, processTimeZone } from "./time-zone";
 
-export type DeepgramConfig = { apiKey: string; model: string };
+// liveModel, when set, streams conversations; model still transcribes commands.
+export type DeepgramConfig = { apiKey: string; model: string; liveModel?: string };
+
+export type SonioxConfig = { apiKey: string; model: string };
+
+// Which recogniser transcribes. Unset is Deepgram when it has a key; deepgram-flux is
+// Deepgram with Flux streaming conversations.
+export const STT_PROVIDERS = ["deepgram", "deepgram-flux", "soniox"] as const;
+
+export type SttProvider = (typeof STT_PROVIDERS)[number];
+
+export const DEFAULT_FLUX_MODEL = "flux-general-en";
+
+export const DEFAULT_SONIOX_MODEL = "stt-rt-v6";
 
 export type AnthropicConfig = {
   apiKey: string;
@@ -89,6 +102,8 @@ export type Config = {
   // Unlocks POST /pairing-code, which the pair command calls. Without it the route is absent.
   pairingSecret: string | null;
   deepgram: DeepgramConfig | null;
+  soniox: SonioxConfig | null;
+  sttProvider: SttProvider | null;
   anthropic: AnthropicConfig | null;
   openAiCompat: OpenAiCompatConfig | null;
   groq: GroqConfig | null;
@@ -159,6 +174,10 @@ const NotionIdSchema = z
     return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
   });
 
+const DeepgramModelSchema = z.string().regex(/^[a-z0-9][a-z0-9.-]*$/, {
+  error: "must be a Deepgram model name such as nova-3",
+});
+
 const NOTION_IDS = [
   "NOTION_PROFILE_PAGE_ID",
   "NOTION_PLAYBOOK_PAGE_ID",
@@ -194,12 +213,18 @@ const EnvSchema = z
       .string()
       .regex(/^\S+$/, { error: "must not contain whitespace" })
       .optional(),
-    DEEPGRAM_MODEL: z
+    DEEPGRAM_MODEL: DeepgramModelSchema.default("nova-3"),
+    DEEPGRAM_LIVE_MODEL: DeepgramModelSchema.optional(),
+    SONIOX_API_KEY: z.string().regex(/^\S+$/, { error: "must not contain whitespace" }).optional(),
+    SONIOX_MODEL: z
       .string()
       .regex(/^[a-z0-9][a-z0-9.-]*$/, {
-        error: "must be a Deepgram model name such as nova-3",
+        error: `must be a Soniox model name such as ${DEFAULT_SONIOX_MODEL}`,
       })
-      .default("nova-3"),
+      .default(DEFAULT_SONIOX_MODEL),
+    STT_PROVIDER: z
+      .enum(STT_PROVIDERS, { error: "must be deepgram, deepgram-flux, or soniox" })
+      .optional(),
     ANTHROPIC_API_KEY: z
       .string()
       .regex(/^\S+$/, { error: "must not contain whitespace" })
@@ -411,6 +436,26 @@ const EnvSchema = z
         ctx.addIssue({ code: "custom", path: [name], message: "groq needs GROQ_API_KEY" });
       }
     }
+    const sttKey = env.STT_PROVIDER === "soniox" ? "SONIOX_API_KEY" : "DEEPGRAM_API_KEY";
+    if (env.STT_PROVIDER !== undefined && env[sttKey] === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["STT_PROVIDER"],
+        message: `${env.STT_PROVIDER} needs ${sttKey}`,
+      });
+    }
+    const liveModel = env.DEEPGRAM_LIVE_MODEL;
+    if (
+      env.STT_PROVIDER === "deepgram-flux" &&
+      liveModel !== undefined &&
+      !liveModel.startsWith("flux-")
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["DEEPGRAM_LIVE_MODEL"],
+        message: `must be a Flux model such as ${DEFAULT_FLUX_MODEL} when STT_PROVIDER is deepgram-flux`,
+      });
+    }
     if (env.NOTION_TEST_PREFIX !== undefined && !env.DEV_ROUTES) {
       ctx.addIssue({
         code: "custom",
@@ -432,6 +477,10 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     PAIRING_SECRET: unlessBlank(env.PAIRING_SECRET),
     DEEPGRAM_API_KEY: unlessBlank(env.DEEPGRAM_API_KEY),
     DEEPGRAM_MODEL: unlessBlank(env.DEEPGRAM_MODEL),
+    DEEPGRAM_LIVE_MODEL: unlessBlank(env.DEEPGRAM_LIVE_MODEL),
+    SONIOX_API_KEY: unlessBlank(env.SONIOX_API_KEY),
+    SONIOX_MODEL: unlessBlank(env.SONIOX_MODEL),
+    STT_PROVIDER: unlessBlank(env.STT_PROVIDER),
     ANTHROPIC_API_KEY: unlessBlank(env.ANTHROPIC_API_KEY),
     ANTHROPIC_MODEL: unlessBlank(env.ANTHROPIC_MODEL),
     ANTHROPIC_BRIEF_MODEL: unlessBlank(env.ANTHROPIC_BRIEF_MODEL),
@@ -480,6 +529,8 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
   const {
     DEEPGRAM_API_KEY: deepgramKey,
     DEEPGRAM_MODEL: deepgramModel,
+    STT_PROVIDER: sttProvider,
+    SONIOX_API_KEY: sonioxKey,
     ANTHROPIC_API_KEY: anthropicKey,
     ANTHROPIC_MODEL: anthropicModel,
     ANTHROPIC_BRIEF_MODEL: briefModel = anthropicModel,
@@ -496,6 +547,9 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     X_BEARER_TOKEN: xToken,
     COACH_EXPERIMENTS: experiments,
   } = parsed.data;
+  const liveModel =
+    parsed.data.DEEPGRAM_LIVE_MODEL ??
+    (sttProvider === "deepgram-flux" ? DEFAULT_FLUX_MODEL : undefined);
   return {
     ok: true,
     config: {
@@ -504,7 +558,17 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
       devRoutes: parsed.data.DEV_ROUTES,
       owner: { uid: OWNER_UID, name: parsed.data.WEARER_NAME ?? DEFAULT_OWNER_NAME },
       pairingSecret: parsed.data.PAIRING_SECRET ?? null,
-      deepgram: deepgramKey === undefined ? null : { apiKey: deepgramKey, model: deepgramModel },
+      deepgram:
+        deepgramKey === undefined
+          ? null
+          : {
+              apiKey: deepgramKey,
+              model: deepgramModel,
+              ...(liveModel === undefined ? {} : { liveModel }),
+            },
+      soniox:
+        sonioxKey === undefined ? null : { apiKey: sonioxKey, model: parsed.data.SONIOX_MODEL },
+      sttProvider: sttProvider ?? null,
       anthropic:
         anthropicKey === undefined
           ? null

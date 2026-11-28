@@ -15,6 +15,8 @@ describe("parseConfig", () => {
         owner: { uid: "demo", name: "Demo Wearer" },
         pairingSecret: null,
         deepgram: null,
+        soniox: null,
+        sttProvider: null,
         anthropic: null,
         openAiCompat: null,
         groq: null,
@@ -50,6 +52,8 @@ describe("parseConfig", () => {
         owner: { uid: "demo", name: "Demo Wearer" },
         pairingSecret: null,
         deepgram: null,
+        soniox: null,
+        sttProvider: null,
         anthropic: null,
         openAiCompat: null,
         groq: null,
@@ -84,6 +88,8 @@ describe("parseConfig", () => {
         owner: { uid: "demo", name: "Demo Wearer" },
         pairingSecret: null,
         deepgram: null,
+        soniox: null,
+        sttProvider: null,
         anthropic: null,
         openAiCompat: null,
         groq: null,
@@ -118,6 +124,8 @@ describe("parseConfig", () => {
         owner: { uid: "demo", name: "Demo Wearer" },
         pairingSecret: null,
         deepgram: null,
+        soniox: null,
+        sttProvider: null,
         anthropic: null,
         openAiCompat: null,
         groq: null,
@@ -157,6 +165,8 @@ describe("parseConfig", () => {
         owner: { uid: "demo", name: "Demo Wearer" },
         pairingSecret: null,
         deepgram: null,
+        soniox: null,
+        sttProvider: null,
         anthropic: null,
         openAiCompat: null,
         groq: null,
@@ -265,6 +275,87 @@ describe("parseConfig Deepgram", () => {
       ok: false,
       problems: ["DEEPGRAM_MODEL must be a Deepgram model name such as nova-3"],
     });
+  });
+});
+
+describe("parseConfig speech recognisers", () => {
+  test("DEEPGRAM_LIVE_MODEL streams conversations on its model and keeps nova-3 for commands", () => {
+    const parsed = parseConfig({
+      DEEPGRAM_API_KEY: "dg_key_123",
+      DEEPGRAM_LIVE_MODEL: "flux-general-en",
+    });
+    expect(parsed.ok && [parsed.config.deepgram, parsed.config.sttProvider]).toEqual([
+      { apiKey: "dg_key_123", model: "nova-3", liveModel: "flux-general-en" },
+      null,
+    ]);
+  });
+
+  test("STT_PROVIDER=deepgram-flux streams on flux-general-en unless a live model is set", () => {
+    const flux = parseConfig({ DEEPGRAM_API_KEY: "dg_key_123", STT_PROVIDER: "deepgram-flux" });
+    expect(flux.ok && [flux.config.deepgram, flux.config.sttProvider]).toEqual([
+      { apiKey: "dg_key_123", model: "nova-3", liveModel: "flux-general-en" },
+      "deepgram-flux",
+    ]);
+    const multi = parseConfig({
+      DEEPGRAM_API_KEY: "dg_key_123",
+      STT_PROVIDER: "deepgram-flux",
+      DEEPGRAM_LIVE_MODEL: "flux-general-multi",
+    });
+    expect(multi.ok && multi.config.deepgram?.liveModel).toBe("flux-general-multi");
+  });
+
+  test("a Soniox key gives Soniox on stt-rt-v6, used only when STT_PROVIDER says soniox", () => {
+    const keyed = parseConfig({ DEEPGRAM_API_KEY: "dg_key_123", SONIOX_API_KEY: "soniox_key" });
+    expect(keyed.ok && [keyed.config.soniox, keyed.config.sttProvider]).toEqual([
+      { apiKey: "soniox_key", model: "stt-rt-v6" },
+      null,
+    ]);
+    const chosen = parseConfig({
+      SONIOX_API_KEY: "soniox_key",
+      SONIOX_MODEL: "stt-rt-v5",
+      STT_PROVIDER: "soniox",
+    });
+    expect(chosen.ok && [chosen.config.soniox, chosen.config.sttProvider]).toEqual([
+      { apiKey: "soniox_key", model: "stt-rt-v5" },
+      "soniox",
+    ]);
+  });
+
+  test("blank values leave the defaults", () => {
+    const parsed = parseConfig({
+      DEEPGRAM_API_KEY: "dg_key_123",
+      DEEPGRAM_LIVE_MODEL: "",
+      SONIOX_API_KEY: "",
+      STT_PROVIDER: "",
+    });
+    expect(
+      parsed.ok && [parsed.config.deepgram, parsed.config.soniox, parsed.config.sttProvider],
+    ).toEqual([{ apiKey: "dg_key_123", model: "nova-3" }, null, null]);
+  });
+
+  test.each([
+    [{ STT_PROVIDER: "whisper" }, "STT_PROVIDER must be deepgram, deepgram-flux, or soniox"],
+    [{ STT_PROVIDER: "soniox" }, "STT_PROVIDER soniox needs SONIOX_API_KEY"],
+    [{ STT_PROVIDER: "deepgram-flux" }, "STT_PROVIDER deepgram-flux needs DEEPGRAM_API_KEY"],
+    [
+      {
+        DEEPGRAM_API_KEY: "dg_key_123",
+        STT_PROVIDER: "deepgram-flux",
+        DEEPGRAM_LIVE_MODEL: "nova-3",
+      },
+      "DEEPGRAM_LIVE_MODEL must be a Flux model such as flux-general-en when STT_PROVIDER is deepgram-flux",
+    ],
+    [
+      { DEEPGRAM_LIVE_MODEL: "Flux 1" },
+      "DEEPGRAM_LIVE_MODEL must be a Deepgram model name such as nova-3",
+    ],
+    [{ SONIOX_API_KEY: "soniox key" }, "SONIOX_API_KEY must not contain whitespace"],
+    [
+      { SONIOX_API_KEY: "soniox_key", SONIOX_MODEL: "STT v6" },
+      "SONIOX_MODEL must be a Soniox model name such as stt-rt-v6",
+    ],
+  ])("rejects %j", (env, problem) => {
+    expect(parseConfig(env)).toEqual({ ok: false, problems: [problem] });
   });
 });
 
