@@ -1,5 +1,5 @@
-import { type CueDraft, type CueTrigger, cueKeyWords } from "../ports/cue";
-import { sharedWith } from "./words";
+import { cueKeyWords, sharedWith } from "@backchannel/shared";
+import type { CueDraft, CueTrigger } from "../ports/cue";
 
 // themVersion counts the turns that ended and might be the other person's, so a run can tell
 // whether they said something after it started. retried marks the one extra attempt a

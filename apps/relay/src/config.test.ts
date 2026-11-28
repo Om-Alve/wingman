@@ -612,7 +612,7 @@ describe("parseConfig COACH_EXPERIMENTS", () => {
     expect(parseConfig({ COACH_EXPERIMENTS: "speculate,faster" })).toEqual({
       ok: false,
       problems: [
-        "COACH_EXPERIMENTS must name only speculate, avoid, need, opener, separated by commas; unknown: faster",
+        "COACH_EXPERIMENTS must name only speculate, avoid, separated by commas; unknown: faster",
       ],
     });
   });

@@ -5,6 +5,7 @@ import {
   type ContactDossier,
   type Debrief,
   type ErrorCode,
+  echoes,
   enabledItemIds,
   type RadarSnapshot,
   type ServerMessage,
@@ -50,7 +51,6 @@ import {
   type WrappingScreen,
   withStep,
 } from "./state";
-import { saidCue } from "./words";
 
 export type AppEvent =
   | { type: "input"; input: InputType; atMs: number }
@@ -804,7 +804,7 @@ function onHeard(screen: LiveScreen, message: HeardMessage, nowMs: number): Live
     // The wearer has moved on, so a cue still waiting for its turn on the lens is dropped.
     case "me": {
       const { cue, turn } = screen;
-      const said = cue !== null && cue.usedAtMs === null && saidCue(text, cue.cue.text);
+      const said = cue !== null && cue.usedAtMs === null && echoes(text, [cue.cue.text]);
       return {
         ...screen,
         turn: turn?.text === text ? { ...turn, awaiting: false } : turn,

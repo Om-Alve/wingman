@@ -7,7 +7,6 @@ import {
   MEMORY_CUE_WORDS,
   type Speaker,
 } from "@backchannel/shared";
-import { contentWords } from "../live/words";
 import { tidy } from "../text";
 import type { TurnKind } from "./decider";
 import type { WearerProfile } from "./research";
@@ -45,9 +44,6 @@ export type CueInput = {
   // Set when the line is written while the decider still decides the newest turn, under the
   // speculate experiment. The model only writes the line, as with a kind, without knowing it.
   speculative?: true;
-  // Set under the opener experiment when the other person's first or second turn opens or asks,
-  // so the line holds the ask back.
-  early?: true;
 };
 
 // The model's reading of who spoke the newest turn.
@@ -109,26 +105,16 @@ export const CUE_SYSTEM = [
   "When the wearer asked for a cue, answer NONE only if nothing at all would help.",
 ].join(" ");
 
-const OPENING_ASK_RULE =
-  "When they give the wearer an opening, the cue makes the ask, in words the wearer has not used yet.";
-
-const CUE_WRITE_LINES = [
+// Who spoke is already decided, and the wearer needs a line, so the model only writes it.
+export const CUE_WRITE_SYSTEM = [
   ...CUE_INTRO,
   "The other person said the newest transcript line, and the message says what kind of line it is.",
   `Answer in one line: ${CUE_LINE}`,
   ...CUE_RULES,
   "When they raise an objection, the cue is a SAY naming the evidence from the profile that answers it, or an honest concession, such as Concede, ask their metric.",
-  OPENING_ASK_RULE,
+  "When they give the wearer an opening, the cue makes the ask, in words the wearer has not used yet.",
   "Answer NONE only if nothing at all would help.",
-];
-
-// Who spoke is already decided, and the wearer needs a line, so the model only writes it.
-export const CUE_WRITE_SYSTEM = CUE_WRITE_LINES.join(" ");
-
-// The same, early in the conversation under the opener experiment, where the ask waits.
-export const CUE_EARLY_SYSTEM = CUE_WRITE_LINES.filter((line) => line !== OPENING_ASK_RULE).join(
-  " ",
-);
+].join(" ");
 
 const VOICE_NOTES: Record<"me" | "them", string> = {
   me: "the wearer's recent lines",
@@ -155,21 +141,16 @@ const KIND_LINES: Record<TurnKind, string> = {
 const SPECULATIVE_LINE =
   "The other person just finished speaking. Write the line the wearer needs now.";
 
-const EARLY_LINE =
-  "Early in the conversation, the other person just invited the wearer to talk. Do not make the ask yet. If they named a problem or time pressure, write a SAY that cues acknowledging it first. Otherwise write a SAY that cues the brief's opener or the reason for coming over.";
-
 const ASK_NOW_LINE =
   "The other person is wrapping up, and the wearer has not made the ask yet. Write one SAY that cues the ask now, in words the wearer has not used.";
 
 function nowLine(input: CueInput): string {
   if (input.askNow === true) return ASK_NOW_LINE;
-  if (input.early === true) return EARLY_LINE;
   if (input.kind !== undefined) return KIND_LINES[input.kind];
   return input.speculative === true ? SPECULATIVE_LINE : TRIGGER_LINES[input.trigger];
 }
 
 export function cueSystem(input: CueInput): string {
-  if (input.early === true) return CUE_EARLY_SYSTEM;
   return input.kind === undefined && input.speculative !== true ? CUE_SYSTEM : CUE_WRITE_SYSTEM;
 }
 
@@ -360,16 +341,6 @@ export function memoryCue(text: string): string {
   }
   const cue = cutCue(kept.join(" "), MEMORY_CUE_MAX_CHARS).replace(/[,;:.]+$/, "");
   return `${cue.charAt(0).toUpperCase()}${cue.slice(1)}`;
-}
-
-// The verbs a memory cue leads with, as in "Cite 40ms p95 proof". They tell the wearer what to
-// do with the point and are not said aloud, so repeats and echoes are matched on the rest.
-const CUE_VERBS = contentWords(
-  "acknowledge admit answer bring cite compare concede flag highlight keep link make mention name note offer pivot probe push raise say share slow stress thank tie",
-);
-
-export function cueKeyWords(text: string): Set<string> {
-  return new Set([...contentWords(text)].filter((word) => !CUE_VERBS.has(word)));
 }
 
 export function cleanCueText(text: string): string {

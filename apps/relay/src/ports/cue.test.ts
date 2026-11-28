@@ -1,14 +1,12 @@
 import { describe, expect, test } from "vitest";
 import { TIM_BRIEF } from "../testing";
 import {
-  CUE_EARLY_SYSTEM,
   CUE_SYSTEM,
   CUE_WRITE_SYSTEM,
   type CueAnswer,
   type CueInput,
   type CueTurn,
   cueByRules,
-  cueKeyWords,
   cueSystem,
   cueUserMessage,
   cutCue,
@@ -138,7 +136,6 @@ describe("memory cue prompts", () => {
   test.each([
     ["CUE_SYSTEM", CUE_SYSTEM],
     ["CUE_WRITE_SYSTEM", CUE_WRITE_SYSTEM],
-    ["CUE_EARLY_SYSTEM", CUE_EARLY_SYSTEM],
   ])("%s asks for a 3 to 5 word memory cue by kind, grounded in the profile", (_name, system) => {
     for (const rule of [
       "glance at a memory cue of 3 to 5 words while keeping eye contact, then say the point in their own words.",
@@ -187,14 +184,6 @@ describe("memoryCue", () => {
     ],
   ])("%s", (_label, text, expected) => {
     expect(memoryCue(text)).toBe(expected);
-  });
-});
-
-describe("cueKeyWords", () => {
-  test("drops the verb a cue leads with and filler, keeping names and numbers", () => {
-    expect([...cueKeyWords("Cite 40ms p95 proof")]).toEqual(["40m", "p95", "proof"]);
-    expect([...cueKeyWords("Mention Stripe migration win")]).toEqual(["strip", "migration", "win"]);
-    expect([...cueKeyWords("Ask about their Q3 budget")]).toEqual(["q3", "budget"]);
   });
 });
 
@@ -524,25 +513,6 @@ describe("cue prompt", () => {
       "Do not repeat any of these, even in new words:",
     );
     expect(cueUserMessage({ ...input, avoidAll: true })).not.toContain("Your last cue repeated");
-  });
-
-  test("an early opening tells the model to hold the ask back, without the rule that makes it", () => {
-    const input: CueInput = {
-      ...INPUT,
-      turns: [said("them", 1, "What did you want to discuss?")],
-      trigger: "them_spoke",
-      kind: "opening",
-      early: true,
-    };
-    expect(cueSystem(input)).toBe(CUE_EARLY_SYSTEM);
-    expect(CUE_WRITE_SYSTEM).toContain(
-      "When they give the wearer an opening, the cue makes the ask",
-    );
-    expect(CUE_EARLY_SYSTEM).not.toContain("the cue makes the ask");
-    expect(cueSystem({ ...input, early: undefined })).toBe(CUE_WRITE_SYSTEM);
-    expect(nowOf(cueUserMessage(input))).toBe(
-      "Now: Early in the conversation, the other person just invited the wearer to talk. Do not make the ask yet. If they named a problem or time pressure, write a SAY that cues acknowledging it first. Otherwise write a SAY that cues the brief's opener or the reason for coming over.",
-    );
   });
 
   test("every turn of a conversation shares the message up to what was shown, so its prefix caches", () => {

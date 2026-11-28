@@ -3,7 +3,6 @@ import {
   type Decision,
   decideAfterModel,
   decideBeforeModel,
-  echoes,
   effectiveVoice,
   type FinishedTurn,
   learn,
@@ -15,86 +14,8 @@ import {
   vote,
   type Who,
 } from "./attribution";
-import { contentWords } from "./words";
 
-const BURSTY =
-  "Which Cloudflare team works on helping agent developers manage bursty traffic, retries, and rate limits?";
-const INTERN =
-  "What advice would you give someone aiming to intern at Cloudflare on AI agents or inference?";
 const OPENER = "Dana, I build computer-use and search agents at TurboML.";
-
-describe("contentWords", () => {
-  test("drops filler and punctuation, splits hyphens, and stems lightly", () => {
-    expect([
-      ...contentWords("Retries, managing the rate-limits of our AGENTS' internship?"),
-    ]).toEqual(["retry", "manag", "rate", "limit", "agent", "intern"]);
-  });
-});
-
-describe("echoes", () => {
-  test.each<[string, string, readonly string[], boolean]>([
-    [
-      "the owner's session: a cue read aloud with one word misheard",
-      "Which Cloudflare team works on helping agent developers manage postage traffic and retry?",
-      [BURSTY],
-      true,
-    ],
-    [
-      "the owner's session: the next cue read aloud",
-      "What advice would you give someone aiming to intern at Cloudflare on AI agents or entrance?",
-      [OPENER, BURSTY, INTERN],
-      true,
-    ],
-    [
-      "part of a line is enough when most of the turn is that line",
-      "manage postage traffic and retry",
-      ["manage bursty traffic, retries, and rate limits"],
-      true,
-    ],
-    [
-      "the brief's opener said with recognition errors",
-      "Dana, I build computer use and search agents at Turbo ML.",
-      [OPENER],
-      true,
-    ],
-    [
-      "an answer that reuses a few of the cue's words is not an echo",
-      "We handle bursty traffic with a token bucket per agent run and a shared budget for retries.",
-      [BURSTY],
-      false,
-    ],
-    ["a short turn is never an echo", "Bursty traffic, right.", [BURSTY], false],
-    [
-      "a memory cue's point said in the wearer's own sentence",
-      "Honestly our p95 is 40ms, and the proof is on the dashboard.",
-      ["Cite 40ms p95 proof"],
-      true,
-    ],
-    [
-      "a memory cue's point among other shown lines",
-      "At Stripe I led the payments migration, and it was a real win for us.",
-      [OPENER, "Ask about Q3 budget", "Mention Stripe migration win"],
-      true,
-    ],
-    [
-      "a turn with only some of a memory cue's key words",
-      "Our p95 is something we watch closely across every region.",
-      ["Cite 40ms p95 proof"],
-      false,
-    ],
-    [
-      "a memory cue of two key words, which the other person may say again",
-      "Honestly the Q3 bottleneck for us is hiring senior engineers.",
-      ["Ask their Q3 bottleneck"],
-      false,
-    ],
-    ["a short generic reply to a memory cue", "Sounds good.", ["Cite 40ms p95 proof"], false],
-    ["a one-word reply to a memory cue", "Right.", ["Ask about Q3 budget"], false],
-    ["nothing shown, nothing echoed", "Which team manages bursty traffic and retries?", [], false],
-  ])("%s", (_label, text, shown, expected) => {
-    expect(echoes(text, shown)).toBe(expected);
-  });
-});
 
 function votesOf(sides: readonly Side[]): VoiceVotes {
   return sides.reduce((voices, side) => vote(voices, 1, side), NO_VOTES);

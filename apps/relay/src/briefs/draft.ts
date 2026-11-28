@@ -4,9 +4,9 @@ import {
   type ContactDossier,
   IF_ASKED_LIMITS,
   type IfAsked,
+  sharedWith,
 } from "@backchannel/shared";
 import { repeatOf } from "../live/cues";
-import { sharedWith } from "../live/words";
 import { cleanCueText, toPrintableAscii } from "../ports/cue";
 import type { Finding, PersonFinding, WearerProfile } from "../ports/research";
 import { firstWord, sentences, tidy } from "../text";
