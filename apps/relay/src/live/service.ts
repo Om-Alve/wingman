@@ -89,12 +89,6 @@ import {
   segmentRole,
 } from "./roles";
 import { createTurnDetector, type TurnDetector } from "./turn-detector";
-import {
-  type AcousticClassifier,
-  createAcousticClassifier,
-  enrollWearerVoiceprint,
-  type WearerVoiceprint,
-} from "./voiceprint";
 
 export type LiveSink = { send(message: ServerMessage): void };
 
@@ -130,8 +124,6 @@ export type LiveService = {
   ): { conversationId: string; resumed: boolean };
   // role is the Even app's guess at who is speaking in this frame.
   write(uid: string, pcm: Uint8Array, role: SpeakerRole): void;
-  // Enrolls the wearer's voiceprint from briefing PCM so live mono audio can tag self vs other.
-  enrollVoice?(uid: string, pcm: Uint8Array): boolean;
   stop(uid: string): string | null;
   detach(uid: string, sink: LiveSink): void;
   // False when the wearer has no conversation to ask about.
@@ -144,9 +136,6 @@ export const ENDED_KEEP_MS = 10 * 60_000;
 export const HINT_WAIT_MS = 1_500;
 // 1.5 seconds of 16 kHz, 16-bit, mono PCM with room to spare.
 const OPENING_BUFFER_BYTES = 128 * 1024;
-// Silence after the other person finishes before a borderline-quiet turn promotes to a rescue cue.
-export const STALL_RESCUE_MS = 1_300;
-const STALL_RESCUE_NEED_MIN = 0.35;
 
 type Timer = ReturnType<typeof setTimeout>;
 
@@ -208,11 +197,7 @@ type Entry = {
   drafted: Draft | null;
   // Latest interim segment so the local turn detector can trigger an eager head start.
   lastInterim: FinalSegment | null;
-  // Acoustic voiceprint classifier and local prosodic turn detector.
-  classifier: AcousticClassifier;
   turnDetector: TurnDetector;
-  // Promotes a borderline-quiet turn if the wearer stays silent past STALL_RESCUE_MS.
-  stallTimer: Timer | null;
   // Rolling summary of earlier covered points, referred people, and commitments.
   ledger: ConversationLedger;
   tally: Tally;
@@ -408,7 +393,6 @@ export function createLiveService(deps: LiveDeps): LiveService {
   const experiment = (name: Experiment) => experiments.has(name);
   const active = new Map<string, Entry>();
   const ended = new Map<string, { conversation: Conversation; timer: Timer }>();
-  const voiceprints = new Map<string, WearerVoiceprint>();
 
   const isActive = (entry: Entry) => active.get(entry.conversation.uid) === entry;
 
@@ -559,11 +543,6 @@ export function createLiveService(deps: LiveDeps): LiveService {
   function clearHeadStartTimer(entry: Entry): void {
     if (entry.headStartTimer !== null) clearTimeout(entry.headStartTimer);
     entry.headStartTimer = null;
-  }
-
-  function clearStallTimer(entry: Entry): void {
-    if (entry.stallTimer !== null) clearTimeout(entry.stallTimer);
-    entry.stallTimer = null;
   }
 
   // Null when the turn is too short, ends more than one turn, or is known to be the wearer's.
@@ -758,7 +737,6 @@ export function createLiveService(deps: LiveDeps): LiveService {
   // nothing. Any other turn goes to the decider when there is one, else asks for a cue, and an
   // undecided one is decided by that request.
   function turnEnded(entry: Entry, index: number): void {
-    clearStallTimer(entry);
     const turn = entry.conversation.turns[index];
     const facts = entry.facts[index];
     if (turn === undefined || facts === undefined) return;
@@ -855,25 +833,6 @@ export function createLiveService(deps: LiveDeps): LiveService {
         settle(entry, index, { speaker: "them", by: "decider" }, true);
         entry.quiet.add(index);
         waitOn(entry, index, { on: "nothing", why: "quiet" });
-        // When a voiceprint is enrolled we can detect wearer onset; if the wearer stays silent
-        // after a borderline-quiet turn, rescue the stall with a cue instead of leaving them blank.
-        if (
-          entry.classifier.profile !== null &&
-          decision !== null &&
-          decision.kind !== "closing" &&
-          decision.needsLine >= STALL_RESCUE_NEED_MIN
-        ) {
-          clearStallTimer(entry);
-          entry.stallTimer = setTimeout(() => {
-            entry.stallTimer = null;
-            if (!isActive(entry) || !entry.quiet.has(index)) return;
-            entry.quiet.delete(index);
-            entry.themVersion++;
-            waitOn(entry, index, { on: "cue", line: true, run: false });
-            dispatch(entry, { type: "trigger", trigger: "them_spoke" });
-            reply(entry);
-          }, STALL_RESCUE_MS);
-        }
         return;
       // No cue call. A voice the coach trusts says who spoke; with none, the turn waits for the
       // end of the conversation, which decides every turn left.
@@ -1280,7 +1239,6 @@ export function createLiveService(deps: LiveDeps): LiveService {
     entry.tally.speculative.discarded += entry.speculating.size;
     entry.speculating.clear();
     clearHeadStartTimer(entry);
-    clearStallTimer(entry);
     dropHeadStart(entry, "dropped");
     entry.drafted = null;
     settleAtEnd(entry);
@@ -1394,9 +1352,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
       headStartTimer: null,
       drafted: null,
       lastInterim: null,
-      classifier: createAcousticClassifier(voiceprints.get(uid) ?? null),
       turnDetector: createTurnDetector(),
-      stallTimer: null,
       ledger: EMPTY_LEDGER,
       tally: structuredClone(EMPTY_TALLY),
     };
@@ -1440,21 +1396,10 @@ export function createLiveService(deps: LiveDeps): LiveService {
       if (entry === undefined || entry.stt.kind === "stopped") return;
       const nowMs = deps.nowMs();
       entry.conversation.lastActivityMs = nowMs;
-      let effectiveRole: SpeakerRole = role;
-      let wearerSpeaking = false;
-      if (entry.classifier.profile !== null) {
-        const acoustic = entry.classifier.push(pcm, nowMs);
-        wearerSpeaking = acoustic.wearerSpeaking;
-        if (effectiveRole === "unknown") effectiveRole = acoustic.role;
-        if (acoustic.events.some((event) => event.type === "wearer_onset")) {
-          clearStallTimer(entry);
-        }
-      }
       const turnSignal = entry.turnDetector.pushAudio(pcm, nowMs);
       if (
         config.preEndpoint === true &&
         turnSignal?.type === "eager_turn_end" &&
-        !wearerSpeaking &&
         entry.lastInterim !== null
       ) {
         startEagerHeadStart(entry, entry.lastInterim);
@@ -1462,28 +1407,14 @@ export function createLiveService(deps: LiveDeps): LiveService {
         clearHeadStartTimer(entry);
         dropHeadStart(entry, "changed");
       }
-      entry.roleCounts = countRoles(entry.roleCounts, [effectiveRole]);
+      entry.roleCounts = countRoles(entry.roleCounts, [role]);
       if (entry.stt.kind === "open") {
-        send(entry, { pcm, role: effectiveRole });
+        send(entry, { pcm, role });
         return;
       }
       if (entry.stt.bytes + pcm.byteLength > OPENING_BUFFER_BYTES) return;
-      entry.stt.buffered.push({ pcm, role: effectiveRole });
+      entry.stt.buffered.push({ pcm, role });
       entry.stt.bytes += pcm.byteLength;
-    },
-
-    enrollVoice(uid, pcm) {
-      const profile = enrollWearerVoiceprint([pcm]);
-      if (profile === null) return false;
-      voiceprints.set(uid, profile);
-      const existing = active.get(uid);
-      if (existing !== undefined) {
-        existing.classifier = createAcousticClassifier(profile);
-      }
-      console.log(
-        `[relay] live wearer voiceprint enrolled (${Math.round(profile.voicedMs)} ms voiced, ${profile.rmsDb.toFixed(1)} dB)`,
-      );
-      return true;
     },
 
     stop(uid) {

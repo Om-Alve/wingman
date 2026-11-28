@@ -234,7 +234,7 @@ export const IF_ASKED_INSTRUCTIONS = [
   `When the other person says something you predicted, the glasses show your prepared answer: a memory cue of ${CUE_LENGTH} the wearer takes in at a glance while keeping eye contact, then says in their own words.`,
   "The message gives the wearer's profile verbatim, their goal, what public research found about the person, the wearer's own record of the person, and the wearer's playbook of lessons from earlier conversations.",
   "ifAsked: a bank of the moments in this conversation where the wearer will need a line, each as what the person says and the cue the wearer needs.",
-  "The first two or three items are the broad, open questions the person is likeliest to ask first, whatever the goal, such as what the wearer has built, why they want this, or why the person should pick them. Each answer names the wearer's strongest point from the profile for it.",
+  "The first two or three items are the broad, open questions the person is likeliest to ask first, whatever the goal, such as tell me about yourself, what the wearer has built, why they want this, or why the person should pick them. Each answer names the wearer's strongest point from the profile for it.",
   "After them, cover all four kinds, likeliest first within each:",
   "1. hard questions about the wearer's experience, evidence, or results;",
   "2. objections, pushback, and scepticism, including the one the wearer would least like to hear and the doubt a sceptical person in their role would raise about the wearer's weakest point for this goal;",

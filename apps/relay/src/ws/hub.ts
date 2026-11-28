@@ -20,9 +20,6 @@ export function sessionDeps(
     live: services.live,
     debriefs: services.debriefs,
     radar: (uid) => buildRadar({ ...services, briefStore }, uid, services.now()),
-    onBriefingAudio: (uid, pcm) => {
-      services.live.enrollVoice?.(uid, pcm);
-    },
   };
 }
 

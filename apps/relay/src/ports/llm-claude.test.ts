@@ -657,7 +657,7 @@ describe("Claude prepareAnswers", () => {
     ]);
     const system = String(request?.system);
     for (const kind of [
-      "The first two or three items are the broad, open questions the person is likeliest to ask first, whatever the goal, such as what the wearer has built, why they want this, or why the person should pick them.",
+      "The first two or three items are the broad, open questions the person is likeliest to ask first, whatever the goal, such as tell me about yourself, what the wearer has built, why they want this, or why the person should pick them.",
       "After them, cover all four kinds, likeliest first within each:",
       "1. hard questions about the wearer's experience, evidence, or results;",
       "2. objections, pushback, and scepticism, including the one the wearer would least like to hear",
