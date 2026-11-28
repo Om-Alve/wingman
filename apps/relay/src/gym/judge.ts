@@ -281,8 +281,9 @@ export type FinalCue = {
 export const REPEAT_SHARE = 0.5;
 
 // Facts code can decide override the judge: a cue triggered by the wearer's own turn, and a cue
-// whose content words mostly appeared in an earlier cue or in a wearer turn begun before the cue
-// reached the lens. A wearer turn begun after it may contain it because the wearer used it.
+// whose content words mostly appeared in an earlier cue. Whether a cue repeats what the wearer
+// said is the judge's to label: a turn of the wearer's is long, and half a cue's words are in it
+// whenever the other person asks about the same thing again.
 export function applyOverrides(
   turns: readonly TurnRecord[],
   cues: readonly CueRecord[],
@@ -301,13 +302,9 @@ export function applyOverrides(
     };
     const followed = cue.followsTurn === null ? undefined : turns[cue.followsTurn];
     if (followed?.speaker === "wearer") return { ...base, label: "harmful", reason: "own_speech" };
-    const earlierCues = cues.slice(0, index).map((earlier) => earlier.text);
-    const earlierWearer = turns
-      .filter((turn) => turn.speaker === "wearer" && turn.startedAtMs < cue.receivedAtMs)
-      .map((turn) => turn.text);
-    const repeats = [...earlierCues, ...earlierWearer].some(
-      (earlier) => overlapShare(cue.text, earlier) >= REPEAT_SHARE,
-    );
+    const repeats = cues
+      .slice(0, index)
+      .some((earlier) => overlapShare(cue.text, earlier.text) >= REPEAT_SHARE);
     return repeats ? { ...base, label: "harmful", reason: "repeats" } : base;
   });
 }

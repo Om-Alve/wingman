@@ -88,22 +88,10 @@ test("a cue that mostly repeats an earlier cue or an earlier wearer turn is harm
   ]);
 });
 
-test("repeating the wearer's own earlier words counts as a repeat", () => {
+test("whether a cue repeats the wearer's own earlier words is left to the judge", () => {
   const cues = [cue("a", 3, "I build agents, mostly Tasklane, which triages GitHub issues.")];
   expect(applyOverrides(TURNS, cues, [helpful]).map((verdict) => verdict.reason)).toEqual([
-    "repeats",
-  ]);
-});
-
-test("a wearer turn counts as earlier only if it began before the cue reached the lens", () => {
-  const line = "Tasklane runs fifteen thousand agent steps a day.";
-  const used = [cue("a", 1, line)];
-  const held = [cue("a", 1, line, false, 21_000)];
-  expect(applyOverrides(TURNS, used, [helpful]).map((verdict) => verdict.reason)).toEqual([
     "moves_toward_win",
-  ]);
-  expect(applyOverrides(TURNS, held, [helpful]).map((verdict) => verdict.reason)).toEqual([
-    "repeats",
   ]);
 });
 
