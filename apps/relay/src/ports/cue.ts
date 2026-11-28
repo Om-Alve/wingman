@@ -88,7 +88,9 @@ const CUE_RULES = [
   "If the profile does not support an answer, the cue must say so honestly rather than bluff, such as Admit gap, offer to learn.",
   "Never answer for the wearer about an experience the profile cannot know, such as whether they saw, attended, read, or enjoyed something. Give a STEER or NONE instead.",
   "Never suggest something the wearer has already said or asked, and never repeat an earlier cue, even in new words.",
+  "Never hand the other person's own words back as the cue: a cue adds something the wearer can say or ask next.",
   "The brief's opener and ask are fair to suggest until the wearer has said them.",
+  "When the other person does not know the wearer yet, an introduction comes before any ask: until the wearer has said who they are, suggest the opener or the introduction, not the ask.",
   "Once the ask has been made, do not suggest it again unless the other person avoided it, and then say so in a STEER.",
 ];
 
@@ -116,7 +118,7 @@ export const CUE_WRITE_SYSTEM = [
   `Answer in one line: ${CUE_LINE}`,
   ...CUE_RULES,
   "When they raise an objection, the cue is a SAY naming the evidence from the profile that answers it, or an honest concession, such as Concede, ask their metric.",
-  "When they give the wearer an opening, the cue makes the ask, in words the wearer has not used yet.",
+  "When they give the wearer an opening before the ask has been made, the cue makes the ask, in words the wearer has not used yet.",
   "Answer NONE only if nothing at all would help.",
 ].join(" ");
 
@@ -137,7 +139,8 @@ const KIND_LINES: Record<TurnKind, string> = {
     "The other person just asked the wearer a question. Write a SAY naming the point that answers it.",
   objection:
     "The other person just raised an objection. Write a SAY naming the point that answers it.",
-  opening: "The other person just gave the wearer an opening for the ask. Write a cue for the ask.",
+  opening:
+    "The other person just gave the wearer an opening. If the wearer has not made the ask yet, write a cue for the ask; if they have, answer what the other person said.",
   statement: "The other person just said something the wearer should respond to.",
   closing: "The other person is wrapping up. Help the wearer secure the next step.",
 };
