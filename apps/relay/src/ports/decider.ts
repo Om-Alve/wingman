@@ -51,9 +51,9 @@ export type MatchInput = {
   prepared: IfAsked[];
 };
 
-// The probability that the latest turn asks each prepared question, in the order given. What is
-// left is the probability that it asks none of them.
-export type QuestionMatch = { probabilities: number[] };
+// The probability that the latest turn asks each prepared question, in the order given, and,
+// when the matcher reports it, the probability that it asks none of them.
+export type QuestionMatch = { probabilities: number[]; noneProbability?: number };
 
 // The live coach acts on a decision whose speaker probability reaches DECIDER_SPEAKER_MIN,
 // writes a line for the other person's turn when needsLine reaches DECIDER_NEED_MIN, and shows
@@ -69,6 +69,12 @@ export const DECIDER_ASK_MADE_MAX = 0.3;
 // at 0.9. The answer arrives in about 350 ms, where a written line takes 2 to 3 s and often lands
 // after the wearer has started to reply.
 export const DECIDER_MATCH_MIN = 0.8;
+// Two prepared questions that ask much the same thing split the matcher's probability between
+// them, so neither reaches DECIDER_MATCH_MIN though none is unlikely. When none is at most
+// 1 - DECIDER_MATCH_MIN, the likeliest question still gets its answer if it reaches
+// DECIDER_MATCH_SPLIT_MIN and leads every other question by DECIDER_MATCH_SPLIT_LEAD.
+export const DECIDER_MATCH_SPLIT_MIN = 0.35;
+export const DECIDER_MATCH_SPLIT_LEAD = 0.05;
 // Under the need experiment, a turn of theirs also gets a line when needsLine reaches
 // DECIDER_NEED_WIDE_MIN, or when turnedAgainst reaches DECIDER_AGAINST_LINE_MIN.
 export const DECIDER_NEED_WIDE_MIN = 0.45;

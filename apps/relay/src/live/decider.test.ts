@@ -317,6 +317,64 @@ describe("preparedMatch", () => {
   });
 });
 
+describe("preparedMatch when two prepared questions split the probability", () => {
+  test.each<[string, number[], number, number[], object | null]>([
+    [
+      "the clear leader of a sure split gets its answer",
+      [0.55, 0.4, 0],
+      0.05,
+      [],
+      { index: 0, probability: 0.55 },
+    ],
+    [
+      "a leader at exactly the split minimum and lead",
+      [0.25, 0.35, 0.3],
+      0.1,
+      [],
+      { index: 1, probability: 0.35 },
+    ],
+    ["a leader just below the split minimum", [0.3499, 0.29, 0.29], 0.0701, [], null],
+    ["a lead just below the split lead", [0.5, 0.4501, 0], 0.0499, [], null],
+    ["a tie is no answer", [0.475, 0.475, 0], 0.05, [], null],
+    [
+      "none at exactly one minus the match minimum",
+      [0.45, 0.35, 0],
+      0.2,
+      [],
+      { index: 0, probability: 0.45 },
+    ],
+    ["none just above one minus the match minimum", [0.45, 0.3499, 0], 0.2001, [], null],
+    [
+      "a used leader gets no answer, and the runner-up is not taken",
+      [0.55, 0.4, 0],
+      0.05,
+      [0],
+      null,
+    ],
+    [
+      "a used runner-up does not stop the leader",
+      [0.55, 0.4, 0],
+      0.05,
+      [1],
+      { index: 0, probability: 0.55 },
+    ],
+    ["a sure none is no answer", [0.06, 0.04], 0.9, [], null],
+    [
+      "a question at the match minimum needs no lead",
+      [0.8, 0.2],
+      0,
+      [],
+      { index: 0, probability: 0.8 },
+    ],
+  ])("%s", (_label, probabilities, noneProbability, used, expected) => {
+    expect(preparedMatch({ probabilities, noneProbability }, new Set(used))).toEqual(expected);
+  });
+
+  test("without a none probability only the match minimum counts", () => {
+    expect(preparedMatch({ probabilities: [0.55, 0.4, 0] }, new Set())).toBeNull();
+  });
+});
+
 describe("planTurn with a prepared question asked", () => {
   const asked = { index: 2, probability: 0.93 };
   test.each<[string, "me" | "them" | null, TurnDecision | null, TurnPlan]>([

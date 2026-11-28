@@ -336,7 +336,15 @@ export function readMatch(
   if (choice !== wording.none.name && !names.includes(choice)) {
     return { ok: false, reason: "answer names an unknown option" };
   }
-  return { ok: true, value: { probabilities: names.map((name) => probabilities[name] ?? 0) } };
+  const asked = names.map((name) => probabilities[name] ?? 0);
+  const total = asked.reduce((sum, probability) => sum + probability, 0);
+  return {
+    ok: true,
+    value: {
+      probabilities: asked,
+      noneProbability: probabilities[wording.none.name] ?? Math.max(0, 1 - total),
+    },
+  };
 }
 
 function describeError(error: unknown): string {

@@ -43,8 +43,10 @@ export type OpenAiCompatCueOptions = {
 export type CueFunction = (input: CueInput) => Promise<CueAnswer | null>;
 
 const DEFAULT_TIMEOUT_MS = 5_000;
-// A cue is one short line. The cap only bounds a model that rambles or reasons.
+// A cue is a WHO line and one short line. The cap only bounds a model that rambles or reasons;
+// reasoning tokens count toward it, so only a model with reasoning off gets the tight one.
 const MAX_COMPLETION_TOKENS = 400;
+const NO_REASONING_MAX_COMPLETION_TOKENS = 64;
 
 const ResponseSchema = z.object({
   choices: z.array(z.object({ message: z.object({ content: z.string().nullable() }) })).min(1),
@@ -68,7 +70,8 @@ export function cueRequestBody(
       { role: "system", content: cueSystem(input) },
       { role: "user", content: cueUserMessage(input) },
     ],
-    max_completion_tokens: MAX_COMPLETION_TOKENS,
+    max_completion_tokens:
+      reasoningEffort === "none" ? NO_REASONING_MAX_COMPLETION_TOKENS : MAX_COMPLETION_TOKENS,
     ...(reasoningEffort === "" ? {} : { reasoning_effort: reasoningEffort }),
     ...DIALECTS[dialect].body,
   };

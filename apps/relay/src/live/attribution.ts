@@ -26,6 +26,9 @@ const QUESTION_END = /\?\s*$/;
 const CUE_ECHO_KEY_WORDS = 3;
 const VOTE_WINDOW = 4;
 const VOTES_TO_TRUST = 2;
+// Two people talking take turns, so a recogniser that has given every one of this many turns the
+// same voice id, or none, has merged both voices, as one mono mic can.
+export const COLLAPSED_VOICE_TURNS = 6;
 
 // Each voice id's votes, oldest first, at most VOTE_WINDOW of them.
 export type VoiceVotes = ReadonlyMap<number, readonly Side[]>;
@@ -48,6 +51,21 @@ export function trustedSide(voices: VoiceVotes, voice: number | null): Side | nu
   if (me >= VOTES_TO_TRUST && them === 0) return "me";
   if (them >= VOTES_TO_TRUST && me === 0) return "them";
   return null;
+}
+
+// Whether voice ids can still tell the speakers apart, after totalTurns finished turns. voices
+// holds every id the map has learned.
+export function voiceMapHealthy(voices: VoiceVotes, totalTurns: number): boolean {
+  return totalTurns < COLLAPSED_VOICE_TURNS || voices.size > 1;
+}
+
+// The trusted side of a voice id, or none once the recogniser has merged both voices into one.
+export function effectiveVoice(
+  voices: VoiceVotes,
+  voice: number | null,
+  totalTurns: number,
+): Side | null {
+  return voiceMapHealthy(voices, totalTurns) ? trustedSide(voices, voice) : null;
 }
 
 // The wearer reading a line the lens showed, even through recognition errors, or saying a

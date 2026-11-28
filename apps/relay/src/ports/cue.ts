@@ -240,12 +240,13 @@ const labelled = (title: string, lines: readonly string[]) => [
   ...(lines.length === 0 ? ["(none)"] : lines.map((line) => `- ${line}`)),
 ];
 
+// What stays the same through a conversation comes first and what changes every turn last, so
+// hosts that cache a prompt's prefix reuse the goal, profile, and brief.
 export function cueUserMessage(input: CueInput): string {
   const { wearer } = input;
   const transcript = recentTranscript(input.turns);
   return [
     `Goal: ${input.goal === "" ? "(none stated)" : input.goal}`,
-    `Now: ${nowLine(input)}`,
     "",
     wearer === null ? "Wearer profile: (none)" : `Wearer: ${wearer.name}`,
     ...(wearer === null
@@ -259,6 +260,8 @@ export function cueUserMessage(input: CueInput): string {
     ...labelled("Things the wearer has already said, oldest first", wearerLines(input.turns)),
     "",
     ...(input.avoid.length === 0 ? [] : [...labelled(avoidTitle(input), input.avoid), ""]),
+    `Now: ${nowLine(input)}`,
+    "",
     "Transcript, newest last:",
     ...(transcript.length === 0 ? ["(nothing yet)"] : transcript),
     ...(input.voiceSays === null

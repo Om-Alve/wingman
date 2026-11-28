@@ -106,10 +106,20 @@ describe("OpenAI-compatible cue", () => {
     ]);
     expect(sent).toMatchObject({
       model: "luna-hermes",
-      max_completion_tokens: 400,
+      max_completion_tokens: 64,
       reasoning_effort: "none",
     });
     expect(messages(calls[0]).map((message) => message.role)).toEqual(["system", "user"]);
+  });
+
+  test.each<[string, number]>([
+    ["none", 64],
+    ["low", 400],
+    ["", 400],
+  ])("reasoning effort %j caps the answer at %i tokens", async (effort, cap) => {
+    const { cue, calls } = cueWith(async () => reply("NONE"), effort);
+    await cue(INPUT);
+    expect(body(calls[0]).max_completion_tokens).toBe(cap);
   });
 
   test("Groq gets a bearer token and hidden reasoning, so no think text reaches the parser", async () => {
