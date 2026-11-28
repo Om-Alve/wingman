@@ -3,14 +3,12 @@ import {
   type Decision,
   decideAfterModel,
   decideBeforeModel,
-  effectiveVoice,
   type FinishedTurn,
   learn,
   NO_VOTES,
   type Side,
   trustedSide,
   type VoiceVotes,
-  voiceMapHealthy,
   vote,
   type Who,
 } from "./attribution";
@@ -53,40 +51,6 @@ describe("trustedSide", () => {
     expect(trustedSide(learn(voices, 1, byOrder), 1)).toBeNull();
     expect(trustedSide(learn(voices, 1, byModel), 1)).toBe("me");
     expect(trustedSide(learn(voices, 1, byDecider), 1)).toBe("me");
-  });
-});
-
-describe("a recogniser that merged both voices into one", () => {
-  const ONE_VOICE = votesOf(["me", "me"]);
-  const TWO_VOICES = vote(ONE_VOICE, 2, "them");
-
-  test.each<[string, VoiceVotes, number, boolean]>([
-    ["one voice over five turns is still early", ONE_VOICE, 5, true],
-    ["one voice over six turns has collapsed", ONE_VOICE, 6, false],
-    ["no voice at all over six turns has collapsed", NO_VOTES, 6, false],
-    ["two voices over many turns are healthy", TWO_VOICES, 40, true],
-    ["no turns yet", NO_VOTES, 0, true],
-  ])("%s", (_label, voices, turns, healthy) => {
-    expect(voiceMapHealthy(voices, turns)).toBe(healthy);
-  });
-
-  test("the one voice is trusted early, and no longer once six turns share it", () => {
-    expect(effectiveVoice(ONE_VOICE, 1, 5)).toBe("me");
-    expect(effectiveVoice(ONE_VOICE, 1, 6)).toBeNull();
-    expect(trustedSide(ONE_VOICE, 1)).toBe("me");
-  });
-
-  test("a map with two voices trusts each as before", () => {
-    expect([effectiveVoice(TWO_VOICES, 1, 40), effectiveVoice(TWO_VOICES, 2, 40)]).toEqual([
-      "me",
-      null,
-    ]);
-    const settled = vote(TWO_VOICES, 2, "them");
-    expect([effectiveVoice(settled, 1, 40), effectiveVoice(settled, 2, 40)]).toEqual([
-      "me",
-      "them",
-    ]);
-    expect(effectiveVoice(settled, null, 40)).toBeNull();
   });
 });
 
