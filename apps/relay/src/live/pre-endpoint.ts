@@ -14,27 +14,18 @@ export const PRE_ENDPOINT_HOLD_MS = 400;
 // decider calls.
 export const PRE_ENDPOINT_RUNS_MAX = 2;
 
-// Hesitations a recogniser may add at the end of a turn, or drop from it once it is final.
-const HESITATIONS = new Set(["um", "uh", "uhm", "umm", "er", "erm", "ah", "hmm", "mm", "mhm"]);
-const HESITATIONS_MAX = 2;
 const SENTENCE_END = /[.?!]["')\]]?$/;
 
-// The words of a line as two results of one turn are compared: lower case, without punctuation or
-// up to two hesitations at the end.
+// The words of a line as two results of one turn are compared: lower case, without punctuation,
+// which smart_format may place differently once the turn is final. The recogniser is asked to
+// leave out filler words, so a final result does not gain or lose an "um".
 export function spokenWords(text: string): string {
-  const words = text
+  return text
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\s]/gu, "")
     .split(/\s+/)
-    .filter((word) => word !== "");
-  for (
-    let dropped = 0;
-    dropped < HESITATIONS_MAX && HESITATIONS.has(words.at(-1) ?? "");
-    dropped++
-  ) {
-    words.pop();
-  }
-  return words.join(" ");
+    .filter((word) => word !== "")
+    .join(" ");
 }
 
 export function wordCount(text: string): number {
