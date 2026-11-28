@@ -28,12 +28,16 @@ export type SessionDeps = {
   live: LiveService;
   debriefs: DebriefService;
   radar(uid: string): Promise<RadarSnapshot>;
+  // The start of each voice briefing that was transcribed, so the wearer's voice can be learned.
+  onBriefingAudio?(uid: string, pcm: Uint8Array): void;
 };
 
 export const HELLO_TIMEOUT_MS = 5_000;
 export const AUDIO_FRAME_LIMIT_BYTES = 64 * 1024;
 // 60 seconds of 16 kHz, 16-bit, mono PCM.
 export const AUDIO_STREAM_LIMIT_BYTES = 60 * 16_000 * 2;
+// The first 10 seconds of a briefing are kept for onBriefingAudio.
+export const BRIEFING_AUDIO_LIMIT_BYTES = 10 * 16_000 * 2;
 const HINT_LIMIT = 50;
 // Staged briefs researching at once for one session, so a form sent over and over cannot fan
 // out research without bound.
@@ -44,7 +48,7 @@ const NEVER_ABORTED = new AbortController().signal;
 
 type AudioState =
   | { kind: "idle" }
-  | { kind: "streaming"; stream: SttStream; bytes: number }
+  | { kind: "streaming"; stream: SttStream; bytes: number; kept: Uint8Array[] }
   | { kind: "live"; sink: LiveSink; roleTagged: boolean };
 
 type ReadyState = {
@@ -64,7 +68,7 @@ type MessageOfType = { [M in ClientMessage as M["type"]]: M };
 
 type ReadyContext = Pick<
   SessionDeps,
-  "contacts" | "intents" | "execution" | "stt" | "briefs" | "live" | "debriefs"
+  "contacts" | "intents" | "execution" | "stt" | "briefs" | "live" | "debriefs" | "onBriefingAudio"
 > & {
   uid: string;
   ready: ReadyState;
@@ -110,7 +114,7 @@ function startAudio({ uid, contacts, stt, ready, send }: ReadyContext): Reply {
       }
     },
   });
-  ready.audio = { kind: "streaming", stream, bytes: 0 };
+  ready.audio = { kind: "streaming", stream, bytes: 0, kept: [] };
   return null;
 }
 
@@ -125,7 +129,22 @@ async function stopAudio(ctx: ReadyContext): Promise<Reply> {
   });
   if (text === null) return error("upstream_failed", "Speech recognition failed");
   send({ type: "transcript", text, final: true });
+  shareBriefingAudio(ctx, audio.kept);
   return intents.handleUtterance(uid, text, ctx);
+}
+
+function shareBriefingAudio({ uid, onBriefingAudio }: ReadyContext, kept: Uint8Array[]): void {
+  if (onBriefingAudio === undefined || kept.length === 0) return;
+  const pcm = new Uint8Array(kept.reduce((sum, chunk) => sum + chunk.byteLength, 0));
+  kept.reduce((offset, chunk) => {
+    pcm.set(chunk, offset);
+    return offset + chunk.byteLength;
+  }, 0);
+  try {
+    onBriefingAudio(uid, pcm);
+  } catch (cause) {
+    console.error("[relay] briefing audio handler failed", cause);
+  }
 }
 
 // A cancelled recording is never transcribed, so no brief starts from it.
@@ -386,7 +405,8 @@ export class Session {
           this.io.send(error("bad_message", frame.error));
           return;
         }
-        const { contacts, intents, execution, stt, briefs, live, debriefs } = this.deps;
+        const { contacts, intents, execution, stt, briefs, live, debriefs, onBriefingAudio } =
+          this.deps;
         const ready = this.state;
         const send = (message: ServerMessage) => {
           if (this.state === ready) this.io.send(message);
@@ -402,6 +422,7 @@ export class Session {
           briefs,
           live,
           debriefs,
+          onBriefingAudio,
           send,
           startBrief,
           startDebrief: (conversationId: string) => this.startDebrief(ready, conversationId),
@@ -425,6 +446,8 @@ export class Session {
     }
     if (audio.kind !== "streaming") return;
     if (audio.bytes + pcm.byteLength > AUDIO_STREAM_LIMIT_BYTES) return;
+    const keep = Math.min(pcm.byteLength, BRIEFING_AUDIO_LIMIT_BYTES - audio.bytes);
+    if (keep > 0) audio.kept.push(new Uint8Array(pcm.subarray(0, keep)));
     audio.bytes += pcm.byteLength;
     audio.stream.write(pcm);
   }

@@ -18,7 +18,7 @@ import { createServices, type Services } from "../services";
 import { ALEX, ELENA, fakeDeps } from "../testing";
 import { wireRelay } from "../wiring";
 import { Hub, sessionDeps } from "./hub";
-import { type SessionDeps, STAGING_LIMIT, sttHints } from "./session";
+import { BRIEFING_AUDIO_LIMIT_BYTES, type SessionDeps, STAGING_LIMIT, sttHints } from "./session";
 
 const DEMO_TOKEN = "tok_demo";
 const OTHER_TOKEN = "tok_other";
@@ -619,7 +619,10 @@ type StubStream = {
   onInterim(text: string): void;
 };
 
-function stubStt(finish: () => Promise<string> = async () => "") {
+function stubStt(
+  finish: () => Promise<string> = async () => "",
+  overrides: Partial<SessionDeps> = {},
+) {
   const streams: StubStream[] = [];
   const port: SttPort = {
     open({ hints, onInterim }) {
@@ -637,7 +640,7 @@ function stubStt(finish: () => Promise<string> = async () => "") {
     },
     openLive: () => ({ write: () => undefined, close: async () => undefined }),
   };
-  useDeps({ stt: port });
+  useDeps({ stt: port, ...overrides });
   return streams;
 }
 
@@ -767,6 +770,78 @@ describe("session audio", () => {
     expect(client.sent).toEqual([]);
     await client.receive({ type: "audio_stop" });
     expect(client.sent).toEqual([{ type: "error", code: "bad_message", message: "Not recording" }]);
+  });
+
+  function briefingAudio(finish: () => Promise<string> = async () => SPOKEN) {
+    const shared: Array<{ uid: string; pcm: number[] }> = [];
+    stubStt(finish, {
+      onBriefingAudio: (uid, pcm) => shared.push({ uid, pcm: [...pcm] }),
+    });
+    return shared;
+  }
+
+  test("a transcribed briefing's audio is shared once, in order, after its transcript", async () => {
+    const shared = briefingAudio();
+    const client = await readySession();
+    await client.receive({ type: "audio_start" });
+    await client.session.receiveAudio(Uint8Array.of(1, 2, 3));
+    await client.session.receiveAudio(Uint8Array.of(4, 5));
+    expect(shared).toEqual([]);
+    await client.receive({ type: "audio_stop" });
+
+    expect(shared).toEqual([{ uid: "demo", pcm: [1, 2, 3, 4, 5] }]);
+    expect(client.sent[0]).toEqual({ type: "transcript", text: SPOKEN, final: true });
+  });
+
+  test("only the first 10 seconds of a briefing are kept", async () => {
+    const shared: Uint8Array[] = [];
+    stubStt(async () => SPOKEN, { onBriefingAudio: (_uid, pcm) => shared.push(pcm) });
+    const client = await readySession();
+    await client.receive({ type: "audio_start" });
+    for (let frame = 0; frame < 101; frame++) {
+      await client.session.receiveAudio(new Uint8Array(3_201).fill(frame % 256));
+    }
+    await client.receive({ type: "audio_stop" });
+
+    expect(shared.map((pcm) => pcm.byteLength)).toEqual([BRIEFING_AUDIO_LIMIT_BYTES]);
+    expect(shared[0]?.at(-1)).toBe(99);
+  });
+
+  test("a cancelled, failed, or abandoned recording shares no audio", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const shared = briefingAudio(() => Promise.reject(new Error("Deepgram down")));
+    const client = await readySession();
+    await client.receive({ type: "audio_start" });
+    await client.session.receiveAudio(FRAME);
+    await client.receive({ type: "audio_cancel" });
+    await client.receive({ type: "audio_start" });
+    await client.session.receiveAudio(FRAME);
+    await client.receive({ type: "audio_stop" });
+    await client.receive({ type: "audio_start" });
+    hub.disconnect(client.session);
+
+    expect(shared).toEqual([]);
+    logged.mockRestore();
+  });
+
+  test("a briefing audio handler that throws does not stop the reply", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    stubStt(async () => SPOKEN, {
+      onBriefingAudio: () => {
+        throw new Error("enrollment failed");
+      },
+    });
+    const client = await readySession();
+    await client.receive({ type: "audio_start" });
+    await client.session.receiveAudio(FRAME);
+    await client.receive({ type: "audio_stop" });
+
+    expect(client.sent).toEqual([
+      { type: "transcript", text: SPOKEN, final: true },
+      { type: "error", code: "bad_message", message: "Did not catch that" },
+    ]);
+    expect(logged).toHaveBeenCalledWith("[relay] briefing audio handler failed", expect.any(Error));
+    logged.mockRestore();
   });
 
   test("disposing the session aborts an open stream", async () => {
