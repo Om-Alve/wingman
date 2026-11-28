@@ -1,3 +1,5 @@
+import { lensAscii } from "@backchannel/shared";
+
 const STOP_WORDS = new Set(
   (
     "a about after again all also am an and any are as at be because been before being but by can " +
@@ -46,33 +48,11 @@ export function jaccard(a: string, b: string): number {
   return [...left].filter((word) => right.has(word)).length / union.size;
 }
 
-export function splitSentences(text: string): string[] {
-  return text
-    .trim()
-    .split(/(?<=[.!?])\s+/)
-    .map((sentence) => sentence.trim())
-    .filter((sentence) => sentence !== "");
-}
-
-const ASCII_REPLACEMENTS: ReadonlyArray<readonly [RegExp, string]> = [
-  [/\s*[\u2014\u2015]\s*/g, " - "],
-  [/[\u2018\u2019\u201a\u201b\u2032]/g, "'"],
-  [/[\u201c\u201d\u201e\u201f\u2033]/g, '"'],
-  [/[\u2010-\u2013\u2212]/g, "-"],
-  [/\u2026/g, "..."],
-  [/[\u00a0\u2009\u202f]/g, " "],
-];
-
-// Plain ASCII, keeping line breaks, so a profile keeps its lines.
+// Plain ASCII as the lens draws it, keeping line breaks, so a profile keeps its lines.
 export function toAscii(text: string): string {
-  let ascii = text;
-  for (const [pattern, replacement] of ASCII_REPLACEMENTS)
-    ascii = ascii.replace(pattern, replacement);
-  return ascii
-    .replace(/\r\n?/g, "\n")
-    .replace(/[^\x20-\x7e\n]/g, "")
-    .split("\n")
-    .map((line) => line.replace(/ {2,}/g, " ").trimEnd())
+  return text
+    .split(/\r\n?|\n/)
+    .map((line) => lensAscii(line).replace(/ {2,}/g, " ").trimEnd())
     .join("\n")
     .trim();
 }

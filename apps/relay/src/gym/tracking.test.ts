@@ -4,7 +4,7 @@ import { createLiveService } from "../live/service";
 import type { CueAnswer, CueDraft, CueInput, Who } from "../ports/cue";
 import type { LiveSegment } from "../ports/stt";
 import { TIM_BRIEF } from "../testing";
-import { askOfCue, type CueAsk, coachText, timeCue, turnOfHeard } from "./tracking";
+import { askOfCue, type CueAsk, timeCue, turnOfHeard } from "./tracking";
 
 const ask = (coachTurn: number | null, draft: CueDraft | null, sent = false): CueAsk => ({
   coachTurn,
@@ -30,11 +30,7 @@ test("a cue belongs to the newest unclaimed request that wrote it", () => {
   expect(askOfCue([], A)).toBe(null);
 });
 
-test("the coach's text of a turn joins what recognition kept of it", () => {
-  expect(coachText(["Speed, mostly. ", "", "We ship weekly."])).toBe(
-    "Speed, mostly. We ship weekly.",
-  );
-  expect(coachText(["", ""])).toBe("");
+test("a turn is found by the coach's text of it", () => {
   expect(turnOfHeard(["Hi.", "Why not Copilot?", "Hi."], "Hi.")).toBe(2);
   expect(turnOfHeard(["Hi.", "Why not Copilot?"], "Why not")).toBe(null);
 });

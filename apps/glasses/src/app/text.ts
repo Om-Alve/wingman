@@ -1,3 +1,5 @@
+import { lensAscii } from "@backchannel/shared";
+
 // Simulator 0.9.5, full-width box: mixed-case text wraps after 66 characters and upper case
 // after 56, so a line is budgeted for upper case.
 export const LINE_CHARS = 56;
@@ -5,24 +7,6 @@ export const LINE_CHARS = 56;
 export const BODY_LINES = 7;
 
 const ELLIPSIS = "...";
-
-// The firmware font drops glyphs it lacks, and model output contains them. Accented letters
-// lose their accent instead of vanishing, so a name stays readable.
-const LENS_ASCII: ReadonlyArray<readonly [RegExp, string]> = [
-  [/[\u2018\u2019\u201a\u201b\u2032]/g, "'"],
-  [/[\u201c\u201d\u201e\u201f\u2033]/g, '"'],
-  [/[\u2010-\u2015\u2212]/g, "-"],
-  [/\u2026/g, ELLIPSIS],
-  [/\s/g, " "],
-  [/[^\x20-\x7e]/g, ""],
-];
-
-export function lensAscii(text: string): string {
-  return LENS_ASCII.reduce(
-    (out, [pattern, replacement]) => out.replace(pattern, replacement),
-    text.normalize("NFD"),
-  );
-}
 
 // Cuts after the last whole word that fits beside the ellipsis, so a word is never cut in half.
 // Only a single word longer than the line is cut inside it.

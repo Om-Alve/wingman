@@ -1,7 +1,7 @@
-import { MEMORY_CUE_MAX_WORDS } from "@backchannel/shared";
+import { MEMORY_CUE_MAX_WORDS } from "./coach";
 
-// A copy of the relay's apps/relay/src/live/words.ts, so the lens decides that the wearer said a
-// cue by the same rule the relay uses to decide that a turn was the wearer's.
+// The words two lines are compared on, shared by the relay, which decides that a turn was the
+// wearer's or that a cue repeats, and the lens, which decides that the wearer said a cue.
 const FILLER_WORDS = new Set([
   "a",
   "about",
@@ -109,7 +109,7 @@ function stem(word: string): string {
   return stemmed.length > 4 && stemmed.endsWith("e") ? stemmed.slice(0, -1) : stemmed;
 }
 
-function contentWords(text: string): Set<string> {
+export function contentWords(text: string): Set<string> {
   return new Set(
     text
       .toLowerCase()
@@ -120,33 +120,42 @@ function contentWords(text: string): Set<string> {
   );
 }
 
-export const SAID_SHARE = 0.6;
-// Fewer content words than this is a short turn, such as "Sure." or "Good one, let me think."
-export const SAID_MIN_WORDS = 4;
-const CUE_ECHO_KEY_WORDS = 3;
+// The share of the line's content words that the other line also has.
+export function sharedWith(line: string, other: string): number {
+  const words = contentWords(line);
+  if (words.size === 0) return 0;
+  const others = contentWords(other);
+  return [...words].filter((word) => others.has(word)).length / words.size;
+}
 
+// The verbs a memory cue leads with, as in "Cite 40ms p95 proof". They tell the wearer what to
+// do with the point and are not said aloud, so repeats and echoes are matched on the rest.
 const CUE_VERBS = contentWords(
   "acknowledge admit answer bring cite compare concede flag highlight keep link make mention name note offer pivot probe push raise say share slow stress thank tie",
 );
 
-function cueKeyWords(text: string): Set<string> {
+export function cueKeyWords(text: string): Set<string> {
   return new Set([...contentWords(text)].filter((word) => !CUE_VERBS.has(word)));
 }
 
-function carriesCue(words: ReadonlySet<string>, cue: string): boolean {
-  if (cue.split(" ").length > MEMORY_CUE_MAX_WORDS) return false;
-  const keys = cueKeyWords(cue);
+const ECHO_SHARE = 0.6;
+// Fewer content words than this is a short turn, such as "Sure." or "Good one, let me think."
+const SHORT_TURN_WORDS = 4;
+const CUE_ECHO_KEY_WORDS = 3;
+
+// A turn carries a memory cue when it has every one of the cue's key words. A cue needs three of
+// them, since a cue that answers the other person often takes two of its words from them, and
+// they may well say those again.
+function carriesCue(words: ReadonlySet<string>, line: string): boolean {
+  if (line.split(" ").length > MEMORY_CUE_MAX_WORDS) return false;
+  const keys = cueKeyWords(line);
   return keys.size >= CUE_ECHO_KEY_WORDS && [...keys].every((word) => words.has(word));
 }
 
-// The wearer reading the cue aloud, even through recognition errors, or working a short memory
-// cue's key words into their own sentence.
-export function saidCue(spoken: string, cue: string): boolean {
-  const words = contentWords(spoken);
-  if (words.size < SAID_MIN_WORDS) return false;
-  const cueWords = contentWords(cue);
-  if ([...words].filter((word) => cueWords.has(word)).length / words.size >= SAID_SHARE) {
-    return true;
-  }
-  return carriesCue(words, cue);
+// The wearer reading a line the lens showed, even through recognition errors, or saying a
+// memory cue's point in their own sentence.
+export function echoes(text: string, shown: readonly string[]): boolean {
+  const words = contentWords(text);
+  if (words.size < SHORT_TURN_WORDS) return false;
+  return shown.some((line) => sharedWith(text, line) >= ECHO_SHARE || carriesCue(words, line));
 }

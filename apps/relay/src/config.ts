@@ -44,9 +44,9 @@ export type NotionConfig = {
   testPrefix: string | null;
 };
 
-// Candidate changes to the live coach, each off unless COACH_EXPERIMENTS names it, so the gym
-// can score each alone and together.
-export const EXPERIMENTS = ["speculate", "avoid", "need", "opener"] as const;
+// Changes to the live coach that COACH_EXPERIMENTS can switch, so the gym can score each alone
+// and together. Both are on by default; an empty list turns them off.
+export const EXPERIMENTS = ["speculate", "avoid"] as const;
 
 export type Experiment = (typeof EXPERIMENTS)[number];
 

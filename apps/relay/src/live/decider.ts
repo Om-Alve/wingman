@@ -1,12 +1,10 @@
 import type { Speaker } from "@backchannel/shared";
 import {
-  DECIDER_AGAINST_LINE_MIN,
   DECIDER_ASK_MADE_MAX,
   DECIDER_MATCH_MIN,
   DECIDER_MATCH_SPLIT_LEAD,
   DECIDER_MATCH_SPLIT_MIN,
   DECIDER_NEED_MIN,
-  DECIDER_NEED_WIDE_MIN,
   DECIDER_RISK_MIN,
   DECIDER_SPEAKER_MIN,
   type DeciderInput,
@@ -60,27 +58,18 @@ export function preparedMatch(
   return { index, probability };
 }
 
-// wide is the need experiment: a lower need, or a turn against the wearer, also needs a line.
-function needsLine(decision: TurnDecision, wide: boolean): boolean {
-  if (decision.needsLine >= DECIDER_NEED_MIN) return true;
-  return (
-    wide &&
-    (decision.needsLine >= DECIDER_NEED_WIDE_MIN ||
-      decision.turnedAgainst >= DECIDER_AGAINST_LINE_MIN)
-  );
-}
+const needsLine = (decision: TurnDecision) => decision.needsLine >= DECIDER_NEED_MIN;
 
 // A predicted question that is asked gets its answer, whatever the need for a line.
 function forThem(
   decision: TurnDecision,
   askable: boolean,
   prepared: PreparedMatch | null,
-  wide: boolean,
 ): TurnPlan {
   if (prepared !== null) {
     return { type: "prepared", ...prepared, risk: decision.turnedAgainst >= DECIDER_RISK_MIN };
   }
-  if (needsLine(decision, wide)) {
+  if (needsLine(decision)) {
     return { type: "line", kind: decision.kind, risk: decision.turnedAgainst >= DECIDER_RISK_MIN };
   }
   const unasked = askable && decision.kind === "closing" && decision.askMade < DECIDER_ASK_MADE_MAX;
@@ -94,27 +83,24 @@ function forThem(
 // hint. Its need for a line assumes the other person spoke, so a turn that needs none is quiet
 // whoever spoke it, and the combined call is not worth its two seconds. askable says the
 // conversation has a goal and has not yet prompted the ask. prepared is the unused prepared
-// question the turn asks, which only a turn of theirs answers. wide turns on the need experiment.
+// question the turn asks, which only a turn of theirs answers.
 export function planTurn(
   known: Side | null,
   voice: Side | null,
   decision: TurnDecision | null,
   askable: boolean,
   prepared: PreparedMatch | null = null,
-  wide = false,
 ): TurnPlan {
   if (known === "me") return { type: "wearer" };
   if (decision === null) return { type: "fallback" };
-  if (known === "them") return forThem(decision, askable, prepared, wide);
+  if (known === "them") return forThem(decision, askable, prepared);
   const sure =
     (voice === null || decision.speaker === voice) &&
     decision.speakerProbability >= DECIDER_SPEAKER_MIN;
   if (sure) {
-    return decision.speaker === "me"
-      ? { type: "wearer" }
-      : forThem(decision, askable, prepared, wide);
+    return decision.speaker === "me" ? { type: "wearer" } : forThem(decision, askable, prepared);
   }
-  return needsLine(decision, wide) ? { type: "fallback" } : { type: "quiet_unsure" };
+  return needsLine(decision) ? { type: "fallback" } : { type: "quiet_unsure" };
 }
 
 export function deciderInput(

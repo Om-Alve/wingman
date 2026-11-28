@@ -1,4 +1,5 @@
-import { lensAscii } from "../src/app/text.ts";
+// Plain node loads this one shared file, which imports nothing.
+import { lensAscii } from "../../../packages/shared/src/lens.ts";
 
 const NOTION_API_URL = "https://api.notion.com/v1";
 const NOTION_VERSION = "2026-03-11";

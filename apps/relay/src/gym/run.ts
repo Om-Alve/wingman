@@ -8,6 +8,7 @@ import type { CueDraft } from "../ports/cue";
 import type { DeciderPort, TurnDecision } from "../ports/decider";
 import type { CueFunction } from "../ports/llm-openai";
 import type { Finding, PersonFinding, WearerProfile } from "../ports/research";
+import { sentences as splitSentences } from "../text";
 import { startCoach } from "./coach";
 import {
   applyNoise,
@@ -27,7 +28,6 @@ import type { CounterpartLine, Policy, SpokenTurn } from "./people";
 import { seeded } from "./random";
 import type { Scenario } from "./scenario";
 import type { CueAsk } from "./tracking";
-import { splitSentences } from "./words";
 
 export type Degrade = "none" | "no_cues" | "late_3s" | "always_restate";
 

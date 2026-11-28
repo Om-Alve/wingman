@@ -379,7 +379,7 @@ function replyToAudio(...messages: string[]): Behaviour {
 }
 
 const LIVE_QUERY =
-  "model=nova-3&encoding=linear16&sample_rate=16000&channels=1&interim_results=true&diarize=true&endpointing=300&utterance_end_ms=1000&smart_format=true";
+  "model=nova-3&encoding=linear16&sample_rate=16000&channels=1&interim_results=true&diarize=true&endpointing=300&utterance_end_ms=1000&smart_format=true&filler_words=false";
 
 describe("Deepgram live stream", () => {
   test("the live URL adds diarization, endpointing, utterance end, and smart formatting", () => {

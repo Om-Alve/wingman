@@ -1,5 +1,4 @@
-import type { IfAsked, Speaker } from "@backchannel/shared";
-import { sharedWith } from "../live/words";
+import { type IfAsked, type Speaker, sharedWith } from "@backchannel/shared";
 import type { WearerProfile } from "./research";
 
 export type Side = "me" | "them";
@@ -75,10 +74,6 @@ export const DECIDER_MATCH_MIN = 0.8;
 // DECIDER_MATCH_SPLIT_MIN and leads every other question by DECIDER_MATCH_SPLIT_LEAD.
 export const DECIDER_MATCH_SPLIT_MIN = 0.35;
 export const DECIDER_MATCH_SPLIT_LEAD = 0.05;
-// Under the need experiment, a turn of theirs also gets a line when needsLine reaches
-// DECIDER_NEED_WIDE_MIN, or when turnedAgainst reaches DECIDER_AGAINST_LINE_MIN.
-export const DECIDER_NEED_WIDE_MIN = 0.45;
-export const DECIDER_AGAINST_LINE_MIN = 0.5;
 
 // Null is no decision or no match: a timeout, an error, or an answer that could not be read.
 // warm opens the connection before the first turn needs it, and never fails.

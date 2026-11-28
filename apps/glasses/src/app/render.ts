@@ -5,6 +5,7 @@ import {
   DISPLAY,
   IF_ASKED_LIMITS,
   type IfAsked,
+  lensAscii,
   type PlannedAction,
   type RadarSnapshot,
   type ResearchStep,
@@ -36,16 +37,7 @@ import {
   relativeDay,
   talkLabel,
 } from "./state";
-import {
-  BODY_LINES,
-  fitBody,
-  fitLine,
-  fitLines,
-  fitTail,
-  LINE_CHARS,
-  lensAscii,
-  wrap,
-} from "./text";
+import { BODY_LINES, fitBody, fitLine, fitLines, fitTail, LINE_CHARS, wrap } from "./text";
 
 type Layout = Omit<TextBox, "content">;
 

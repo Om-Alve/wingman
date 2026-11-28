@@ -43,6 +43,8 @@ const LIVE_PARAMETERS: ReadonlyArray<readonly [string, string]> = [
   ["endpointing", "300"],
   ["utterance_end_ms", "1000"],
   ["smart_format", "true"],
+  // Deepgram's default, stated so the live coach can rely on it: no "uh" or "um" in any result.
+  ["filler_words", "false"],
 ];
 
 export function listenUrl(base: string, model: string, hints: readonly string[]): string {

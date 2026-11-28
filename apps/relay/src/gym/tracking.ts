@@ -27,14 +27,6 @@ export type CueAsk = {
   dropped: DropReason | null;
 };
 
-// The coach's text for a turn: its non-empty final segments joined by spaces.
-export function coachText(heard: readonly string[]): string {
-  return heard
-    .map((sentence) => sentence.trim())
-    .filter((sentence) => sentence !== "")
-    .join(" ");
-}
-
 // The newest request whose answer is this cue and that no earlier cue or drop claimed. The text
 // alone identifies it, as the coach sends the ask prompt as a line to say whatever kind the
 // model gave it.
