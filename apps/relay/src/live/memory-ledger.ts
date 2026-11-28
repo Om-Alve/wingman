@@ -1,4 +1,10 @@
-import { type Brief, type IfAsked, MEMORY_CUE_WORDS, type Speaker } from "@backchannel/shared";
+import {
+  type Brief,
+  type IfAsked,
+  MEMORY_CUE_WORDS,
+  type Speaker,
+  sharedWith,
+} from "@backchannel/shared";
 import { z } from "zod";
 import { keepIfAsked } from "../briefs/draft";
 import { IF_ASKED_PROMPT_CHARS } from "../briefs/prompt";
@@ -6,7 +12,6 @@ import { commitmentsOf } from "../debrief/draft";
 import { toPrintableAscii } from "../ports/cue";
 import { sentences, tidy } from "../text";
 import { profileTerms } from "./conversation";
-import { sharedWith } from "./words";
 
 // The decider sees the last 6 turns and the cue writer the last 12, so in a long conversation the
 // people named, the promises made, and the proof the wearer gave fall out of view. The ledger
