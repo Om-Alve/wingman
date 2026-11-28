@@ -117,8 +117,8 @@ test("the lab asks once about each turn of theirs that needed a line, and counts
   ]);
 });
 
-test("a line that repeats the wearer gets one retry told what it repeated, and a second repeat sends nothing", async () => {
-  const repeat = "Cite release tooling, rollback time";
+test("a line that repeats an earlier cue gets one retry told what it repeated, and a second repeat sends nothing", async () => {
+  const repeat = "Cite lead of pager rotation";
   const retried = await lab(["Cite pager rotation lead", repeat, "Cite 40-service migration"]);
   expect(retried.asked.map((input) => input.turns.length)).toEqual([1, 3, 3]);
   expect(retried.asked[2]?.kind).toBe("objection");
@@ -129,7 +129,7 @@ test("a line that repeats the wearer gets one retry told what it repeated, and a
   ]);
   expect(retried.record.asks.map(({ sent, dropped }) => ({ sent, dropped }))).toEqual([
     { sent: true, dropped: null },
-    { sent: false, dropped: "repeat_said" },
+    { sent: false, dropped: "repeat_cue" },
     { sent: true, dropped: null },
   ]);
   expect(retried.record.cues.map((cue) => cue.text)).toEqual([
@@ -139,9 +139,5 @@ test("a line that repeats the wearer gets one retry told what it repeated, and a
 
   const dropped = await lab(["Cite pager rotation lead", repeat, repeat]);
   expect(dropped.record.cues.map((cue) => cue.text)).toEqual(["Cite pager rotation lead"]);
-  expect(dropped.record.asks.map((ask) => ask.dropped)).toEqual([
-    null,
-    "repeat_said",
-    "repeat_said",
-  ]);
+  expect(dropped.record.asks.map((ask) => ask.dropped)).toEqual([null, "repeat_cue", "repeat_cue"]);
 });

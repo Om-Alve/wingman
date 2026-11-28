@@ -179,33 +179,42 @@ function loggedPlans(): string[] {
     );
 }
 
-const REPEATED = "I build deployment tooling for small teams and ship it every week.";
 const LATE_CUE = "Start with the flaky release checks you mentioned.";
+const REPEAT_OF_LATE_CUE = "Start with the flaky release checks.";
 
+// The first turn of theirs gets nothing, the second a cue that comes late, and the third a line
+// that repeats that cue.
 async function offConversation(): Promise<ConversationRecord> {
   return play({
     counterpart: [
       { line: "Hi there, I run the platform team. What brings you over today?", ended: false },
-      { line: "How do you know the tooling actually works for them?", ended: false },
       { line: "What would you change first on our team?", ended: false },
+      { line: "And how would you know the change actually worked?", ended: false },
       { line: "Thanks, we will follow up soon.", ended: true },
     ],
     wearer: [
-      REPEATED,
-      "Our users tell us it saves them hours.",
+      "I build deployment tooling for small teams and ship it every week.",
       "Honestly I would want to spend the first weeks listening to the people on call, reading the old incident notes, and learning where the pager wakes people up at night before I propose any change at all to the process.",
+      "The people on call would tell us it saves them hours.",
     ],
     cues: [
       { answer: { who: "them", cue: null }, ms: 0 },
       { answer: { who: "me", cue: null }, ms: 0 },
-      { answer: { who: "them", cue: { kind: "say", text: REPEATED } }, ms: 0 },
-      { answer: { who: "me", cue: null }, ms: 0 },
       { answer: { who: "them", cue: { kind: "say", text: LATE_CUE } }, ms: 8_000 },
+      { answer: { who: "me", cue: null }, ms: 0 },
+      { answer: { who: "them", cue: { kind: "say", text: REPEAT_OF_LATE_CUE } }, ms: 0 },
       { answer: { who: "me", cue: null }, ms: 0 },
       { answer: { who: "them", cue: null }, ms: 0 },
     ],
   });
 }
+
+const OFF_NEEDS = [
+  judgedTurn(1, "question_to_wearer", true),
+  judgedTurn(3, "question_to_wearer", true),
+  judgedTurn(5, "objection", true),
+  judgedTurn(7, "closing", false),
+];
 
 const HELPFUL: JudgedCue = {
   cue: "C1",
@@ -311,9 +320,9 @@ test("without the decider, each miss is explained by what the coach did with the
     [
       [0, null, false],
       [1, null, false],
-      [2, "repeat_said", false],
+      [2, null, true],
       [3, null, false],
-      [4, null, true],
+      [4, "repeat_cue", false],
       [5, null, false],
       [6, null, false],
     ],
@@ -325,8 +334,8 @@ test("without the decider, each miss is explained by what the coach did with the
       latencyMs,
       inTime,
     ]),
-  ).toEqual([[LATE_CUE, 4, 8_850, false]]);
-  expect(record.turns[4]?.replyDelayMs).toBe(1_100);
+  ).toEqual([[LATE_CUE, 2, 8_850, false]]);
+  expect(record.turns[2]?.replyDelayMs).toBe(600);
   expect(
     record.noCues.map(({ turn, atMs }) => [
       turn,
@@ -334,23 +343,14 @@ test("without the decider, each miss is explained by what the coach did with the
     ]),
   ).toEqual([
     [0, 251],
-    [2, 251],
+    [4, 251],
     [6, 251],
   ]);
-  const row = stored(
-    record,
-    [
-      judgedTurn(1, "question_to_wearer", true),
-      judgedTurn(3, "objection", true),
-      judgedTurn(5, "question_to_wearer", true),
-      judgedTurn(7, "closing", false),
-    ],
-    [HELPFUL],
-  );
+  const row = stored(record, OFF_NEEDS, [HELPFUL]);
   expect(missesOf(row)).toEqual([
     { turn: 0, reason: "nothing", detail: "", loss: 1 },
-    { turn: 2, reason: "repeat_said", detail: "", loss: 1 },
-    { turn: 4, reason: "late", detail: "by 6.3 s", loss: 0.75 },
+    { turn: 2, reason: "late", detail: "by 6.8 s", loss: 0.75 },
+    { turn: 4, reason: "repeat_cue", detail: "", loss: 1 },
   ]);
 });
 
@@ -383,16 +383,7 @@ test("the summary counts model calls by kind and prices each miss in headline po
     [judgedTurn(1, "question_to_wearer", true), judgedTurn(3, "closing", false)],
     [],
   );
-  const off = stored(
-    await offConversation(),
-    [
-      judgedTurn(1, "question_to_wearer", true),
-      judgedTurn(3, "objection", true),
-      judgedTurn(5, "question_to_wearer", true),
-      judgedTurn(7, "closing", false),
-    ],
-    [HELPFUL],
-  );
+  const off = stored(await offConversation(), OFF_NEEDS, [HELPFUL]);
   const metrics = metricsOf([quiet, off]);
   expect([
     metrics.cueCallsPerConversation,
@@ -428,12 +419,24 @@ test("the summary counts model calls by kind and prices each miss in headline po
     "| --- | --- | --- |",
     "| decider planned quiet | 1 | 50.0 |",
     "| cue model returned nothing | 1 | 16.7 |",
-    "| dropped as a repeat of the wearer's words | 1 | 16.7 |",
+    "| dropped as a repeat of an earlier cue | 1 | 16.7 |",
     "| arrived late | 1 | 12.5 |",
   ]);
   expect(
     summary.filter((line) => /ignores|goal diff/.test(line) && !line.includes("No ignores run")),
   ).toEqual([]);
+});
+
+// No coach drops a cue for this since Nov 28. Runs stored before then still carry it.
+test("a stored ask dropped as a repeat of the wearer's words keeps its row in the table", async () => {
+  const record = await offConversation();
+  const asks = record.asks.map((ask) =>
+    ask.dropped === "repeat_cue" ? { ...ask, dropped: "repeat_said" as const } : ask,
+  );
+  const row = stored({ ...record, asks }, OFF_NEEDS, [HELPFUL]);
+  expect(summaryMarkdown(META, [row])).toContain(
+    "| dropped as a repeat of the wearer's words | 1 | 33.3 |",
+  );
 });
 
 test("the summary counts the new plans and prices the misses they leave", async () => {

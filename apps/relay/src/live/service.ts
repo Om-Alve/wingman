@@ -36,7 +36,6 @@ import {
   type CueEvent,
   type CueState,
   type DroppedCue,
-  type EarlierLine,
   IDLE,
   repeatOf,
   stepCue,
@@ -238,8 +237,8 @@ type Tally = {
   sent: number;
   empty: number;
   noCue: number;
-  // Repeats of an earlier cue, repeats of the wearer's own words, stale, and not theirs.
-  dropped: { cue: number; said: number; stale: number; not_them: number };
+  // Repeats of an earlier cue, stale, and not theirs.
+  dropped: { repeat: number; stale: number; not_them: number };
   retried: number;
   planned: Record<TurnPlan["type"], number>;
   recover: number;
@@ -268,7 +267,7 @@ const EMPTY_TALLY: Tally = {
   sent: 0,
   empty: 0,
   noCue: 0,
-  dropped: { cue: 0, said: 0, stale: 0, not_them: 0 },
+  dropped: { repeat: 0, stale: 0, not_them: 0 },
   retried: 0,
   planned: { wearer: 0, prepared: 0, line: 0, ask: 0, quiet: 0, quiet_unsure: 0, fallback: 0 },
   recover: 0,
@@ -307,7 +306,7 @@ function describeEnd(
     `${conversation.turns.length} turns (me ${said("me")}, them ${said("them")}, unknown ${said("unknown")};`,
     `decided by role ${decidedBy.role}, echo ${decidedBy.echo}, model ${decidedBy.model}, voice ${decidedBy.voice}),`,
     `cues sent ${tally.sent}, none from the model ${tally.empty}, no_cue sent ${tally.noCue},`,
-    `dropped as repeats of a cue ${dropped.cue}, of the wearer's words ${dropped.said}, as stale ${dropped.stale}, as not theirs ${dropped.not_them},`,
+    `dropped as repeats of a cue ${dropped.repeat}, as stale ${dropped.stale}, as not theirs ${dropped.not_them},`,
     `retried ${tally.retried};`,
     `audio roles self ${roles.self}, other ${roles.other}, unknown ${roles.unknown}${withDecider ? describeDecider(tally) : ""}`,
   ].join(" ");
@@ -366,10 +365,6 @@ function countAvoid(avoid: Tally["avoid"], run: { retried: boolean }, effects: C
     if (effect.type === "generate" && effect.trigger === "them_spoke") avoid.retries += 1;
     if ((effect.type === "send" || effect.type === "wait") && run.retried) avoid.cued += 1;
   }
-}
-
-function dropKey(dropped: Dropped): keyof Tally["dropped"] {
-  return dropped.reason === "repeat" ? dropped.of.from : dropped.reason;
 }
 
 type EndReason = "stopped" | "max length" | "detached" | "replaced";
@@ -955,18 +950,13 @@ export function createLiveService(deps: LiveDeps): LiveService {
     }
   }
 
-  // Every cue sent, oldest first, then every line the wearer said, as the repeat rule reads them.
-  function earlierLines(entry: Entry): EarlierLine[] {
-    return [
-      ...entry.conversation.cues.map(({ cue }) => ({ from: "cue" as const, text: cue.text })),
-      ...entry.conversation.turns.flatMap((turn) =>
-        turn.speaker === "me" ? [{ from: "said" as const, text: turn.text }] : [],
-      ),
-    ];
+  // Every cue sent, oldest first, as the repeat rule reads them.
+  function earlierLines(entry: Entry): string[] {
+    return entry.conversation.cues.map(({ cue }) => cue.text);
   }
 
   function drop(entry: Entry, dropped: Dropped): void {
-    entry.tally.dropped[dropKey(dropped)] += 1;
+    entry.tally.dropped[dropped.reason] += 1;
     deps.onDropped?.(dropped);
   }
 

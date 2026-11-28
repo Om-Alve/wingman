@@ -5,7 +5,7 @@ import {
   IF_ASKED_LIMITS,
   type IfAsked,
 } from "@backchannel/shared";
-import { type EarlierLine, repeatOf } from "../live/cues";
+import { repeatOf } from "../live/cues";
 import { cleanCueText, toPrintableAscii } from "../ports/cue";
 import type { Finding, PersonFinding, WearerProfile } from "../ports/research";
 import { firstWord, sentences, tidy } from "../text";
@@ -91,17 +91,12 @@ export function keepIfAsked(
 ): IfAsked[] {
   const seen = new Set<string>();
   const kept: IfAsked[] = [];
-  const shown: EarlierLine[] = [said.opener, said.ask]
-    .filter((line) => line !== "")
-    .map((text) => ({ from: "said", text }));
+  const shown = [said.opener, said.ask].filter((line) => line !== "");
   for (const item of items) {
     const prepared = { question: flatAscii(item.question), answer: cleanCueText(item.answer) };
     const key = questionKey(prepared.question);
     if (!fitsTheLens(prepared) || key === "" || seen.has(key)) continue;
-    const earlier = [
-      ...shown,
-      ...kept.map(({ answer }) => ({ from: "cue" as const, text: answer })),
-    ];
+    const earlier = [...shown, ...kept.map(({ answer }) => answer)];
     if (repeatOf(prepared.answer, earlier) !== null) continue;
     seen.add(key);
     kept.push(prepared);

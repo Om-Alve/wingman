@@ -24,11 +24,9 @@ export type CueEvent =
   | { type: "finished"; draft: CueDraft | null; retryRepeat?: true }
   | { type: "prepared"; draft: CueDraft };
 
-// A line a new cue may say again: a cue the lens showed, or a line the wearer said.
-export type EarlierLine = { from: "cue" | "said"; text: string };
-
-// share is the part of the cue's content words that the earlier line also has.
-export type Repeat = { of: EarlierLine; share: number };
+// of is the earlier line the lens showed, and share the part of the cue's content words that
+// line also has.
+export type Repeat = { of: string; share: number };
 
 // A cue the model wrote that was not sent, and why.
 export type DroppedCue =
@@ -50,8 +48,8 @@ export type CueContext = {
   nowMs: number;
   themVersion: number;
   lastCueAtMs: number | null;
-  // Every cue sent, oldest first, then every line the wearer said, oldest first.
-  earlier: readonly EarlierLine[];
+  // Every cue sent, oldest first.
+  earlier: readonly string[];
   minGapMs: number;
 };
 
@@ -87,14 +85,19 @@ function merge(a: CueTrigger, b: CueTrigger): CueTrigger {
   return a === "requested" || b === "requested" ? "requested" : "them_spoke";
 }
 
-// The first earlier line a cue says again, if any: half or more of its content words are in it,
-// and two of its key words, or the only one either line has.
-export function repeatOf(text: string, earlier: readonly EarlierLine[]): Repeat | null {
+// The first line the lens showed that a cue says again, if any: half or more of its content words
+// are in it, and two of its key words, or the only one either line has. Only lines as short as a
+// cue are compared. Whether a cue repeats what the wearer said is the cue model's to judge, from
+// the wearer's lines in its request: a turn of the wearer's is long and shares half a cue's words
+// whenever the other person asks about the same thing again. On Nov 28 that comparison dropped 19
+// of 107 written cues in replay, 13 of which the judge called helpful or acceptable, and 3 a
+// repeat.
+export function repeatOf(text: string, earlier: readonly string[]): Repeat | null {
   const keys = cueKeyWords(text);
   for (const line of earlier) {
-    const share = sharedWith(text, line.text);
+    const share = sharedWith(text, line);
     if (share < REPEAT_SHARE) continue;
-    const others = cueKeyWords(line.text);
+    const others = cueKeyWords(line);
     const needed = Math.min(REPEAT_KEY_WORDS, keys.size, others.size);
     if ([...keys].filter((word) => others.has(word)).length >= needed) return { of: line, share };
   }
@@ -157,7 +160,7 @@ function answer(
     return { state: IDLE, effects: [drop, requested ? { type: "send", draft: COVERED } : nothing] };
   }
   const retry = generate(requested ? "requested" : "them_spoke", context.themVersion, [
-    repeated.of.text,
+    repeated.of,
     draft.text,
   ]);
   return { state: retry.state, effects: [drop, ...retry.effects] };

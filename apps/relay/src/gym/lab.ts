@@ -1,5 +1,5 @@
 import type { Brief } from "@backchannel/shared";
-import { type EarlierLine, repeatOf } from "../live/cues";
+import { repeatOf } from "../live/cues";
 import { EMPTY_LEDGER, extractLedgerUpdate, formatLedgerContext } from "../live/memory-ledger";
 import type { CueDraft, CueInput, CueTurn } from "../ports/cue";
 import type { TurnKind } from "../ports/decider";
@@ -102,20 +102,15 @@ export async function runLab(
     });
     if (turn.speaker !== "counterpart" || !needsLine(turn.need)) continue;
     const shown = cues.map(({ kind, text }) => ({ kind, text }));
-    const earlier: EarlierLine[] = [
-      ...shown.map(({ text }) => ({ from: "cue" as const, text })),
-      ...heard.flatMap(({ speaker, text }) =>
-        speaker === "me" ? [{ from: "said" as const, text }] : [],
-      ),
-    ];
+    const earlier = shown.map(({ text }) => text);
     // A repeat gets the one retry the live coach gives a planned line, told what it repeated.
     let draft = await ask(index, turn.endedAtMs, shown, { speculative: true }, []);
     for (const retry of [true, false]) {
       const repeat = draft === null ? null : repeatOf(draft.text, earlier);
       const last = asks.at(-1);
       if (draft === null || repeat === null || last === undefined) break;
-      last.dropped = repeat.of.from === "cue" ? "repeat_cue" : "repeat_said";
-      const avoid = [repeat.of.text, draft.text];
+      last.dropped = "repeat_cue";
+      const avoid = [repeat.of, draft.text];
       draft = retry
         ? await ask(index, turn.endedAtMs, shown, { kind: KINDS[turn.need.kind] }, avoid)
         : null;

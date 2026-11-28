@@ -408,16 +408,10 @@ function score({ rows, decided }) {
     .reduce((sum, row) => sum + row.cues.length, 0);
   const repeats = [];
   const shown = [];
-  const said = [];
   for (const row of rows) {
-    if (row.turn.who === "wearer") said.push(row.text);
     for (const cue of row.cues) {
-      const earlier = [
-        ...shown.map((text) => ({ from: "cue", text })),
-        ...said.map((text) => ({ from: "said", text })),
-      ];
-      const repeat = repeatOf(cue.text, earlier);
-      if (repeat !== null) repeats.push({ turn: row.index + 1, cue, match: repeat.of.text });
+      const repeat = repeatOf(cue.text, shown);
+      if (repeat !== null) repeats.push({ turn: row.index + 1, cue, match: repeat.of });
       shown.push(cue.text);
     }
   }
@@ -431,17 +425,12 @@ function score({ rows, decided }) {
   return { attributed, wearerCues, repeats, missed, heardMs, cueMs, preparedMs };
 }
 
-const DROP_RULES = {
-  cue: "repeats an earlier cue",
-  said: "repeats the wearer's words",
-};
-
-// Which rule dropped a cue the model wrote, and for a repeat, how much of it the earlier line
-// shares and what that line was.
+// Which rule dropped a cue the model wrote, and for a repeat, how much of it the earlier cue
+// shares and what that cue was.
 function describeDrop(drop) {
   const head = `dropped after turn ${drop.turn}, ${drop.draft.kind.toUpperCase()}: "${drop.draft.text}"`;
   if (drop.reason === "repeat") {
-    return `${head} ${DROP_RULES[drop.of.from]} (${Math.round(drop.share * 100)}% of its words): "${drop.of.text}"`;
+    return `${head} repeats an earlier cue (${Math.round(drop.share * 100)}% of its words): "${drop.of}"`;
   }
   return `${head} ${drop.reason === "stale" ? "as stale" : "as not theirs"}`;
 }

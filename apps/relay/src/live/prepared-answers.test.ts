@@ -12,6 +12,8 @@ const SCALE = "Have you ever shipped anything at scale?";
 const WHY = "Why Apple and not a startup?";
 const SCALE_ANSWER = "Cite StudyLoop 1,200 weekly users";
 const WHY_ANSWER = "Learn Swift tooling at source";
+// A written cue that makes the point of SCALE_ANSWER.
+const SCALE_CUE = "Mention StudyLoop 1,200 weekly users";
 const PREPARED = [
   { question: SCALE, answer: SCALE_ANSWER },
   { question: WHY, answer: WHY_ANSWER },
@@ -306,25 +308,39 @@ describe("a turn of theirs that asks a prepared question", () => {
     expect(told().at(-1)).toBe(`cue say ${WHY_ANSWER}`);
   });
 
-  test("that the wearer already said is dropped by the repeat rule, and the cue model writes the line", async () => {
+  test("that repeats an earlier cue is dropped by the repeat rule, and the cue model writes the line", async () => {
+    await start(ANSWERED);
+    await theirTurn("What are you building?", asks(0, 0.1));
+    await cueCalls[0]?.answer({ kind: "say", text: SCALE_CUE });
+    await vi.advanceTimersByTimeAsync(5_000);
+    await theirTurn(SCALE, asks(0, 0.95));
+    expect(dropped).toEqual([
+      { reason: "repeat", draft: { kind: "say", text: SCALE_ANSWER }, of: SCALE_CUE, share: 0.8 },
+    ]);
+    expect(
+      cueCalls.map(({ input }) => [input.trigger, input.kind, input.turns.at(-1)?.text]),
+    ).toEqual([
+      ["them_spoke", "question", "What are you building?"],
+      ["them_spoke", "question", SCALE],
+    ]);
+    await cueCalls[1]?.answer({ kind: "say", text: "Offer to show the retention numbers." });
+    expect(told()).toEqual([
+      "them",
+      `cue say ${SCALE_CUE}`,
+      "them",
+      "cue say Offer to show the retention numbers.",
+    ]);
+  });
+
+  test("that the wearer already said is sent all the same", async () => {
     await start(ANSWERED);
     say(0, "My app StudyLoop has 1,200 weekly users on the App Store.");
     await decisions[0]?.answer(decided({ speaker: "me" }));
     await matches[0]?.answer(null);
     await theirTurn(SCALE, asks(0, 0.95));
-    expect(dropped).toEqual([
-      {
-        reason: "repeat",
-        draft: { kind: "say", text: SCALE_ANSWER },
-        of: { from: "said", text: "My app StudyLoop has 1,200 weekly users on the App Store." },
-        share: 0.8,
-      },
-    ]);
-    expect(
-      cueCalls.map(({ input }) => [input.trigger, input.kind, input.turns.at(-1)?.text]),
-    ).toEqual([["them_spoke", "question", SCALE]]);
-    await cueCalls[0]?.answer({ kind: "say", text: "Offer to show the retention numbers." });
-    expect(told()).toEqual(["me", "them", "cue say Offer to show the retention numbers."]);
+    expect(told()).toEqual(["me", "them", `cue say ${SCALE_ANSWER}`]);
+    expect(dropped).toEqual([]);
+    expect(cueCalls).toEqual([]);
   });
 });
 
@@ -416,13 +432,12 @@ describe("logs", () => {
 
   test("count a prepared answer the repeat rule dropped", async () => {
     await start(ANSWERED);
-    say(0, "StudyLoop has 1,200 weekly users on the App Store.");
-    await decisions[0]?.answer(decided({ speaker: "me" }));
-    await matches[0]?.answer(null);
+    await theirTurn("What are you building?", asks(0, 0.1));
+    await cueCalls[0]?.answer({ kind: "say", text: SCALE_CUE });
     await theirTurn(SCALE, asks(0, 0.95));
     live.stop("u1");
     expect(logged.find((line) => line.includes("conversation ended"))).toMatch(
-      /dropped as repeats of a cue 0, of the wearer's words 1,.*; prepared answers 2: sent 0, matched but dropped 1, unused 1$/,
+      /dropped as repeats of a cue 1, as stale 0,.*; prepared answers 2: sent 0, matched but dropped 1, unused 1$/,
     );
   });
 

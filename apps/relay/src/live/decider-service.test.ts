@@ -310,7 +310,7 @@ describe("live coach with a decider", () => {
     expect(
       logged.mock.calls.flat().find((line) => String(line).includes("conversation ended")),
     ).toBe(
-      "[relay] live conversation ended (stopped) after 0 s: 4 turns (me 2, them 2, unknown 0; decided by role 0, echo 0, model 0, voice 0), cues sent 0, none from the model 1, no_cue sent 1, dropped as repeats of a cue 0, of the wearer's words 0, as stale 0, as not theirs 0, retried 0; audio roles self 0, other 0, unknown 0; decider: wearer 1, line 0 (recover 0), ask now 0, quiet 0, quiet unsure who 0, fallback 1 (no decision 0); turns decided by the decider 2, by order at the end 2",
+      "[relay] live conversation ended (stopped) after 0 s: 4 turns (me 2, them 2, unknown 0; decided by role 0, echo 0, model 0, voice 0), cues sent 0, none from the model 1, no_cue sent 1, dropped as repeats of a cue 0, as stale 0, as not theirs 0, retried 0; audio roles self 0, other 0, unknown 0; decider: wearer 1, line 0 (recover 0), ask now 0, quiet 0, quiet unsure who 0, fallback 1 (no decision 0); turns decided by the decider 2, by order at the end 2",
     );
   });
 
@@ -553,33 +553,41 @@ describe("no_cue with a decider", () => {
     expect(told()).toEqual(["them", "me", "no_cue"]);
   });
 
-  // The walk on Nov 27: the wearer's reply ends while the objection's line is written, and the
-  // line repeats the wearer's earlier words.
+  // As on the walk on Nov 27, the wearer's reply ends while the objection's line is written.
+  // Here the line repeats an earlier cue.
   test("the objection's line dropped as a repeat is told no_cue while the wearer's reply is still asked about", async () => {
-    const CI = "Three teams at TurboML run it in CI, and it caught a regression last week.";
+    const USERS = "Who runs it today?";
+    const CI = "Three teams at TurboML run it in CI.";
     const OBJECTION =
       "That is a small sample. Why wouldn't a company like ours just build this into Copilot?";
     const REPLY =
       "Well, I think we are faster, and we really care about agents, so we would just keep shipping.";
     say(0, "Hi Satya, I'm Om. I build developer tools for AI agents.");
     await decisions[0]?.answer(decided({ speaker: "me", speakerProbability: 0.99 }));
-    say(0, CI);
-    await decisions[1]?.answer(decided({ speaker: "me", speakerProbability: 0.98 }));
+    say(1, USERS);
+    await decisions[1]?.answer(decided({ kind: "question", needsLine: 0.95 }));
+    await cueCalls[0]?.answer({ draft: { kind: "say", text: CI } });
+    say(0, "It caught a regression for them last week.");
+    await decisions[2]?.answer(decided({ speaker: "me", speakerProbability: 0.98 }));
     say(1, OBJECTION);
-    await decisions[2]?.answer(decided({ kind: "objection", needsLine: 0.95 }));
+    await decisions[3]?.answer(decided({ kind: "objection", needsLine: 0.95 }));
     say(0, REPLY);
-    await decisions[3]?.answer(
+    await decisions[4]?.answer(
       decided({ speaker: "them", speakerProbability: 0.98, kind: "statement", needsLine: 0.7 }),
     );
     await vi.advanceTimersByTimeAsync(250);
-    await cueCalls[0]?.answer({
+    await cueCalls[1]?.answer({
       draft: { kind: "say", text: "Three teams at TurboML run it in CI today." },
     });
-    expect(told()).toEqual(["me", "me", "them", "no_cue"]);
+    expect(told()).toEqual(["me", "them", `cue ${CI}`, "me", "them", "no_cue"]);
     await vi.advanceTimersByTimeAsync(250);
-    await cueCalls[1]?.answer({ draft: null, who: "me" });
-    expect(cueCalls.map(({ input }) => input.turns.at(-1)?.text)).toEqual([OBJECTION, REPLY]);
-    expect(told()).toEqual(["me", "me", "them", "no_cue", "me"]);
+    await cueCalls[2]?.answer({ draft: null, who: "me" });
+    expect(cueCalls.map(({ input }) => input.turns.at(-1)?.text)).toEqual([
+      USERS,
+      OBJECTION,
+      REPLY,
+    ]);
+    expect(told()).toEqual(["me", "them", `cue ${CI}`, "me", "them", "no_cue", "me"]);
   });
 
   test("a tap on a quiet turn is told no_cue when the cue model writes nothing", async () => {

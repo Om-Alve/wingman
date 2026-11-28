@@ -2,15 +2,15 @@ import type { Dropped } from "../live/service";
 import type { CueDraft, Who } from "../ports/cue";
 import { isInTime, type Who as Person, STT_DELAY_MS } from "./conditions";
 
-// Why the coach did not send a cue the model wrote: it repeated an earlier cue, it repeated
-// the wearer's own words, the other person spoke again while it was written, or the turn it
-// followed was not decided as theirs.
+// Why the coach did not send a cue the model wrote: it repeated an earlier cue, the other person
+// spoke again while it was written, or the turn it followed was not decided as theirs. Runs from
+// before Nov 28 also carry repeat_said, from a coach that dropped a cue sharing half its words
+// with a line the wearer had said.
 export const DROP_REASONS = ["repeat_cue", "repeat_said", "stale", "not_them"] as const;
 export type DropReason = (typeof DROP_REASONS)[number];
 
 export function dropReasonOf(dropped: Dropped): DropReason {
-  if (dropped.reason === "repeat") return dropped.of.from === "cue" ? "repeat_cue" : "repeat_said";
-  return dropped.reason;
+  return dropped.reason === "repeat" ? "repeat_cue" : dropped.reason;
 }
 
 // One cue request the coach made. The request is about the newest turn the coach had seen end

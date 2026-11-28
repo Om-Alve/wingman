@@ -7,7 +7,6 @@ import {
   type CueEvent,
   type CueState,
   type CueStep,
-  type EarlierLine,
   IDLE,
   repeatOf,
   stepCue,
@@ -22,9 +21,6 @@ const CONTEXT: CueContext = {
 };
 
 const ASK: CueDraft = { kind: "ask", text: "Ask what his team looks for in interns." };
-
-const cue = (text: string): EarlierLine => ({ from: "cue", text });
-const said = (text: string): EarlierLine => ({ from: "said", text });
 
 const GENERATING_THEM: CueState = {
   kind: "generating",
@@ -59,8 +55,8 @@ const finished = (draft: CueDraft | null): CueEvent => ({ type: "finished", draf
 const NOTHING: CueEffect = { type: "nothing", stale: false };
 const NOTHING_STALE: CueEffect = { type: "nothing", stale: true };
 
-const RECENT_CUE: Partial<CueContext> = { lastCueAtMs: 7_000, earlier: [cue("Earlier cue.")] };
-const OLD_CUE: Partial<CueContext> = { lastCueAtMs: 6_000, earlier: [cue("Earlier cue.")] };
+const RECENT_CUE: Partial<CueContext> = { lastCueAtMs: 7_000, earlier: ["Earlier cue."] };
+const OLD_CUE: Partial<CueContext> = { lastCueAtMs: 6_000, earlier: ["Earlier cue."] };
 const THEM_SAID_MORE: Partial<CueContext> = { themVersion: 4 };
 
 describe("stepCue", () => {
@@ -225,7 +221,7 @@ describe("stepCue", () => {
             dropped: {
               reason: "repeat",
               draft: { kind: "say", text: "EARLIER CUE." },
-              of: cue("Earlier cue."),
+              of: "Earlier cue.",
               share: 1,
             },
           },
@@ -246,7 +242,7 @@ describe("stepCue", () => {
             dropped: {
               reason: "repeat",
               draft: { kind: "say", text: "earlier cue." },
-              of: cue("Earlier cue."),
+              of: "Earlier cue.",
               share: 1,
             },
           },
@@ -267,7 +263,7 @@ describe("stepCue", () => {
             dropped: {
               reason: "repeat",
               draft: { kind: "say", text: "Earlier cue, again." },
-              of: cue("Earlier cue."),
+              of: "Earlier cue.",
               share: 1,
             },
           },
@@ -290,36 +286,10 @@ describe("stepCue", () => {
       { state: IDLE, effects: [NOTHING] },
     ],
     [
-      "generating, a cue repeating what the wearer said: dropped",
-      GENERATING_THEM,
-      finished({ kind: "say", text: "I build search agents at TurboML." }),
-      {
-        earlier: [
-          cue("Earlier cue."),
-          said("Yeah, I build computer-use and search agents at TurboML."),
-        ],
-      },
-      {
-        state: IDLE,
-        effects: [
-          {
-            type: "drop",
-            dropped: {
-              reason: "repeat",
-              draft: { kind: "say", text: "I build search agents at TurboML." },
-              of: said("Yeah, I build computer-use and search agents at TurboML."),
-              share: 1,
-            },
-          },
-          NOTHING,
-        ],
-      },
-    ],
-    [
       "generating, the same ask as a recent cue in new words: dropped",
       GENERATING_THEM,
       finished({ kind: "ask", text: "Ask what qualities his team looks for in interns?" }),
-      { earlier: [cue("Ask what his team looks for in interns.")] },
+      { earlier: ["Ask what his team looks for in interns."] },
       {
         state: IDLE,
         effects: [
@@ -328,7 +298,7 @@ describe("stepCue", () => {
             dropped: {
               reason: "repeat",
               draft: { kind: "ask", text: "Ask what qualities his team looks for in interns?" },
-              of: cue("Ask what his team looks for in interns."),
+              of: "Ask what his team looks for in interns.",
               share: 0.75,
             },
           },
@@ -340,7 +310,7 @@ describe("stepCue", () => {
       "generating, the same ask in new words for a request: retried",
       GENERATING_REQUEST,
       finished({ kind: "ask", text: "Ask what qualities his team looks for in interns?" }),
-      { earlier: [cue("Ask what his team looks for in interns.")] },
+      { earlier: ["Ask what his team looks for in interns."] },
       {
         state: RETRYING,
         effects: [
@@ -349,7 +319,7 @@ describe("stepCue", () => {
             dropped: {
               reason: "repeat",
               draft: { kind: "ask", text: "Ask what qualities his team looks for in interns?" },
-              of: cue("Ask what his team looks for in interns."),
+              of: "Ask what his team looks for in interns.",
               share: 0.75,
             },
           },
@@ -470,14 +440,14 @@ describe("stepCue", () => {
 });
 
 describe("stepCue with a planned line that may be retried", () => {
-  const REPEATING = { ...CONTEXT, earlier: [said("I ship StudyLoop every week.")] };
+  const REPEATING = { ...CONTEXT, earlier: ["Say StudyLoop ships every week."] };
   const repeat: CueDraft = { kind: "say", text: "StudyLoop ships every week." };
   const dropped: CueEffect = {
     type: "drop",
     dropped: {
       reason: "repeat",
       draft: repeat,
-      of: said("I ship StudyLoop every week."),
+      of: "Say StudyLoop ships every week.",
       share: 1,
     },
   };
@@ -491,7 +461,7 @@ describe("stepCue with a planned line that may be retried", () => {
         {
           type: "generate",
           trigger: "them_spoke",
-          avoid: ["I ship StudyLoop every week.", "StudyLoop ships every week."],
+          avoid: ["Say StudyLoop ships every week.", "StudyLoop ships every week."],
         },
       ],
     });
@@ -568,7 +538,7 @@ function collapse(lines: readonly string[]): string[] {
   const kept: string[] = [];
   const seen: string[] = [];
   for (const line of lines) {
-    if (repeatOf(line, seen.map(cue)) === null) kept.push(line);
+    if (repeatOf(line, seen) === null) kept.push(line);
     seen.push(line);
   }
   return kept;
@@ -626,67 +596,53 @@ describe("repeatOf", () => {
     ["Ask him.", ["Ask her."], null],
     ["Ask what his team looks for.", [], null],
   ])("%j against %j is %j", (text, earlier, repeated) => {
-    expect(repeatOf(text, earlier.map(cue))?.of.text ?? null).toBe(repeated);
+    expect(repeatOf(text, earlier)?.of ?? null).toBe(repeated);
   });
 
-  test.each<[string, string, EarlierLine[], string | null]>([
-    [
-      "the same memory cue",
-      "Cite 40ms p95 proof",
-      [cue("Cite 40ms p95 proof")],
-      "Cite 40ms p95 proof",
-    ],
+  test.each<[string, string, string[], string | null]>([
+    ["the same memory cue", "Cite 40ms p95 proof", ["Cite 40ms p95 proof"], "Cite 40ms p95 proof"],
     [
       "a memory cue in new words",
       "Cite p95 40ms latency",
-      [cue("Cite 40ms p95 proof")],
+      ["Cite 40ms p95 proof"],
       "Cite 40ms p95 proof",
-    ],
-    [
-      "a memory cue the wearer already said",
-      "Mention Stripe migration win",
-      [said("At Stripe I led the payments migration and it was a big win.")],
-      "At Stripe I led the payments migration and it was a big win.",
     ],
     [
       "a one-word point the earlier cue already made",
       "Make the internship ask",
-      [cue("Internship next summer?")],
+      ["Internship next summer?"],
       "Internship next summer?",
     ],
     [
       "two asks that share only the quarter",
       "Ask their Q3 bottleneck",
-      [cue("Ask about Q3 budget")],
+      ["Ask about Q3 budget"],
       null,
     ],
     [
       "two points that share only the company and the verb",
       "Mention Stripe hiring freeze",
-      [cue("Mention Stripe migration win")],
+      ["Mention Stripe migration win"],
       null,
     ],
     [
       "an ask that shares only the company with a point",
       "Ask about Stripe roadmap",
-      [cue("Mention Stripe migration win")],
+      ["Mention Stripe migration win"],
       null,
     ],
   ])("memory cues: %s", (_label, text, earlier, repeated) => {
-    expect(repeatOf(text, earlier)?.of.text ?? null).toBe(repeated);
+    expect(repeatOf(text, earlier)?.of ?? null).toBe(repeated);
   });
 
-  test("names the first line repeated, where it came from, and the share of words it shares", () => {
+  test("names the first line repeated and the share of words it shares", () => {
     const earlier = [
-      cue("Mention the replay demo."),
-      said("Three teams at TurboML run it in CI, and it caught a regression last week."),
-      cue("Three TurboML teams run it in CI."),
+      "Mention the replay demo.",
+      "Three TurboML teams run it in CI.",
+      "Say TurboML runs it in CI.",
     ];
     expect(repeatOf("Say three TurboML teams run it in CI, and ask for a pilot.", earlier)).toEqual(
-      {
-        of: said("Three teams at TurboML run it in CI, and it caught a regression last week."),
-        share: 5 / 7,
-      },
+      { of: "Three TurboML teams run it in CI.", share: 5 / 7 },
     );
     expect(repeatOf("Ask what Copilot is missing.", earlier)).toBe(null);
   });

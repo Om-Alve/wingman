@@ -297,7 +297,7 @@ describe("avoid", () => {
   const B = "I came over for the internship talk.";
   const C = "It was a good keynote.";
   const X = "Ask what his team ships next.";
-  const REPEAT_OF_A: CueDraft = { kind: "say", text: "Swift is what I build StudyLoop in." };
+  const REPEAT_OF_X: CueDraft = { kind: "ask", text: "Ask what his team will ship next." };
   const FRESH: CueDraft = { kind: "say", text: "Mention the 1,200 weekly users." };
 
   async function wearer(text: string): Promise<void> {
@@ -323,7 +323,7 @@ describe("avoid", () => {
     await upToTheQuestion([]);
     expect(cueCalls[1]?.input.avoid).toEqual([]);
     expect(cueCalls[1]?.input.avoidAll).toBeUndefined();
-    await cueCalls[1]?.answer(REPEAT_OF_A);
+    await cueCalls[1]?.answer(REPEAT_OF_X);
     await vi.advanceTimersByTimeAsync(10_000);
     expect(told().slice(-2)).toEqual(["them", "no_cue"]);
     expect(cueCalls).toHaveLength(2);
@@ -350,11 +350,11 @@ describe("avoid", () => {
 
   test("on: a planned line dropped as a repeat is retried once about the same turn, with the draft added", async () => {
     await upToTheQuestion(["avoid"]);
-    await cueCalls[1]?.answer(REPEAT_OF_A);
+    await cueCalls[1]?.answer(REPEAT_OF_X);
     expect(cueCalls.map(({ input }) => input.avoid)).toEqual([
       [A],
       [B, C, X],
-      [B, C, X, A, REPEAT_OF_A.text],
+      [B, C, X, REPEAT_OF_X.text],
     ]);
     expect(cueCalls[2]?.input).toMatchObject({
       trigger: "them_spoke",
@@ -372,8 +372,8 @@ describe("avoid", () => {
 
   test("on: a retry that repeats too ends in no_cue, with no third call", async () => {
     await upToTheQuestion(["avoid"]);
-    await cueCalls[1]?.answer(REPEAT_OF_A);
-    await cueCalls[2]?.answer({ kind: "say", text: B });
+    await cueCalls[1]?.answer(REPEAT_OF_X);
+    await cueCalls[2]?.answer({ kind: "ask", text: X });
     await vi.advanceTimersByTimeAsync(10_000);
     expect(told().slice(-2)).toEqual(["them", "no_cue"]);
     expect(cueCalls).toHaveLength(3);
