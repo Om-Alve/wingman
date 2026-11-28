@@ -129,7 +129,7 @@ function selectLlm(config: AdapterConfig, script: DebriefScript): LlmAdapter {
 }
 
 // One model on an OpenAI-compatible host, with everything a request to it needs.
-type CompatModel = {
+export type CompatModel = {
   dialect: OpenAiCompatDialect;
   baseUrl: string;
   apiKey: string;
@@ -169,7 +169,8 @@ function selectBriefWriter(config: AdapterConfig, llm: LlmAdapter): LlmAdapter {
   };
 }
 
-function cueCompatModel(config: AdapterConfig): CompatModel | null {
+// The OpenAI-compatible model that writes cues, or null when Claude or the rules do.
+export function cueCompatModel(config: AdapterConfig): CompatModel | null {
   const provider = config.cueProvider ?? (config.openAiCompat === null ? "claude" : "openai");
   if (provider === "groq") return groqModel(config);
   if (provider === "claude" || config.openAiCompat === null) return null;

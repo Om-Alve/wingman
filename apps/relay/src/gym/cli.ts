@@ -12,6 +12,7 @@ import { performance } from "node:perf_hooks";
 import type { Brief } from "@backchannel/shared";
 import { z } from "zod";
 import { REPO_ROOT } from "../config";
+import { type CompatModel, cueCompatModel } from "../ports/adapters";
 import { createMicrosoftDecider } from "../ports/decider-microsoft";
 import { createKeptAliveFetch } from "../ports/fetch";
 import { createOpenAiCompatCuePort } from "../ports/llm-openai";
@@ -291,6 +292,9 @@ export async function runMain(argv: readonly string[]): Promise<void> {
   const env = loadGymEnv();
   const { openAiCompat, decision } = env.config;
   if (openAiCompat === null) throw new Error("no OpenAI-compatible endpoint");
+  // The cue writer the relay would use with the same configuration.
+  const cue = cueCompatModel(env.config);
+  if (cue === null) throw new Error("the gym needs an OpenAI-compatible cue model");
   const args = parseRunArgs(argv, decision !== null);
   const decider = args.decider === "on" ? decision : null;
   const scenarios = selectScenarios(loadScenarios(), args);
@@ -336,7 +340,10 @@ export async function runMain(argv: readonly string[]): Promise<void> {
     scenarios: scenarios.length,
     concurrency: args.concurrency,
     peopleModel: mode === "closed" ? env.peopleModel : "none",
-    cueModel: openAiCompat.cueModel,
+    cueModel:
+      cue.reasoningEffort === "none"
+        ? cue.model
+        : `${cue.model} (reasoning ${cue.reasoningEffort || "unset"})`,
     judgeModel: env.judgeModel,
     wallMs: 0,
     failed: [],
@@ -354,7 +361,7 @@ export async function runMain(argv: readonly string[]): Promise<void> {
       scenario,
       brief: briefChoice(scenario, args.briefs, cached),
       degrade: args.degrade,
-      compat: openAiCompat,
+      cue,
       decision: decider,
     };
     const played =
@@ -392,22 +399,14 @@ type Setup = {
   scenario: Scenario;
   brief: Brief;
   degrade: Degrade;
-  compat: { baseUrl: string; apiKey: string; cueModel: string; reasoningEffort: string };
+  cue: CompatModel;
   decision: { baseUrl: string; apiKey: string; model: string } | null;
 };
 
 function coachDeps(setup: Setup, calls: CallCounter): Omit<RunDeps, "people"> {
-  const { compat, decision, env } = setup;
+  const { cue, decision, env } = setup;
   return {
-    makeCue: (fetchImpl) =>
-      createOpenAiCompatCuePort({
-        dialect: "azure",
-        baseUrl: compat.baseUrl,
-        apiKey: compat.apiKey,
-        model: compat.cueModel,
-        reasoningEffort: compat.reasoningEffort,
-        fetchImpl,
-      }),
+    makeCue: (fetchImpl) => createOpenAiCompatCuePort({ ...cue, fetchImpl }),
     // As the relay builds it: one kept-alive connection, which the live service warms when the
     // conversation starts. Each conversation gets its own, as each relay serves one wearer.
     makeDecider:
