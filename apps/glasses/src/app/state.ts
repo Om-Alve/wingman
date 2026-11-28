@@ -23,6 +23,8 @@ export const HOLD_TO_SEND_MS = 2000;
 // Ticks run every 250 ms, so a bigger gap means the WebView was suspended.
 export const STALE_TICK_MS = 1500;
 export const CUE_STALE_MS = 25_000;
+// An unread cue stays put this long before a passive cue may replace it, so it can be read.
+export const CUE_MIN_DWELL_MS = 1_500;
 export const CUE_REQUEST_TIMEOUT_MS = 8000;
 export const END_CONFIRM_MS = 3000;
 export const WRAPPING_TIMEOUT_MS = 45_000;
@@ -87,6 +89,9 @@ export type ShownCue = {
   re: string | null;
   usedAtMs: number | null;
 };
+// A passive cue that arrived while an unread one was still within CUE_MIN_DWELL_MS. Only the
+// newest waits. re: their newest line when it arrived.
+export type PendingCue = { cue: Cue; re: string | null };
 // The newest turn that ended. It awaits a cue until one arrives, the relay decides the wearer
 // said it, or ANALYZING_TIMEOUT_MS passes.
 export type EndedTurn = { text: string; endedAtMs: number; awaiting: boolean };
@@ -99,6 +104,7 @@ export type LiveScreen = {
   phase: "starting" | "listening" | "ending";
   view: LiveView;
   cue: ShownCue | null;
+  pendingCue: PendingCue | null;
   cueRequestedAtMs: number | null;
   heard: HeardTail | null;
   turn: EndedTurn | null;

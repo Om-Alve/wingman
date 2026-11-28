@@ -948,6 +948,7 @@ const liveOn = (overrides: Partial<LiveScreen> = {}): LiveScreen => ({
   phase: "listening",
   view: { kind: "cue" },
   cue: null,
+  pendingCue: null,
   cueRequestedAtMs: null,
   heard: null,
   turn: null,
@@ -1143,7 +1144,7 @@ describe("heard", () => {
 const NO_CUE: ServerMessage = { type: "no_cue" };
 
 describe("no_cue", () => {
-  test("ends ANALYZING for the turn at once and keeps the suggestion on the lens", () => {
+  test("ends thinking for the turn at once and keeps the suggestion on the lens", () => {
     const awaiting = stateOn(
       liveOn({
         cue: shown(SAY_CUE, NOW_MS - 2000, { re: QUESTION }),
@@ -1152,8 +1153,10 @@ describe("no_cue", () => {
       }),
     );
     expect(coachState(liveScreen(awaiting), NOW_MS)).toEqual({
-      kind: "analyzing",
-      about: "Take your time.",
+      kind: "suggestion",
+      cue: SAY_CUE,
+      re: QUESTION,
+      thinking: true,
     });
     const step = receive(awaiting, NO_CUE);
     expect(step).toEqual(
@@ -1171,6 +1174,7 @@ describe("no_cue", () => {
       kind: "suggestion",
       cue: SAY_CUE,
       re: QUESTION,
+      thinking: false,
     });
   });
 
@@ -1386,8 +1390,11 @@ describe("cue", () => {
       ),
     );
     expect(
-      [NOW_MS + 6999, NOW_MS + 7000].map((nowMs) => coachState(liveScreen(theirs), nowMs).kind),
-    ).toEqual(["analyzing", "suggestion_earlier"]);
+      [NOW_MS + 6999, NOW_MS + 7000].map((nowMs) => coachState(liveScreen(theirs), nowMs)),
+    ).toEqual([
+      { kind: "suggestion_earlier", cue: ASK_CUE, re: QUESTION, thinking: true },
+      { kind: "suggestion_earlier", cue: ASK_CUE, re: QUESTION, thinking: false },
+    ]);
     expect(coachState(liveScreen(cued), NOW_MS).kind).toBe("suggestion");
   });
 
@@ -1411,6 +1418,182 @@ describe("cue", () => {
     expect(tick(state, NOW_MS + ageMs)).toEqual(
       unchanged(stateOn(screen, { nowMs: NOW_MS + ageMs })),
     );
+  });
+});
+
+describe("cue dwell", () => {
+  const LATER = "And who pays for it?";
+  const STEER_CUE = FIXTURE_CUES[2];
+  const RISK_CUE = { ...ASK_CUE, id: "cue-risk", risk: true } as const;
+  const SAY_ON_LENS = shown(SAY_CUE, NOW_MS, { re: QUESTION });
+  // The say cue went up at NOW_MS, their next turn ended, and it awaits its cue.
+  const reading = (nowMs: number, overrides: Partial<LiveScreen> = {}) =>
+    stateOn(
+      liveOn({
+        cue: SAY_ON_LENS,
+        turn: awaitingTurn(LATER, NOW_MS + 500),
+        lastThem: LATER,
+        ...overrides,
+      }),
+      { nowMs },
+    );
+  const waiting = (nowMs: number, overrides: Partial<LiveScreen> = {}) =>
+    stateOn(
+      liveOn({
+        cue: SAY_ON_LENS,
+        pendingCue: { cue: ASK_CUE, re: LATER },
+        turn: settledTurn(LATER, NOW_MS + 500),
+        lastThem: LATER,
+        ...overrides,
+      }),
+      { nowMs },
+    );
+
+  test("a different cue 1499 ms after the one on the lens waits, and settles its turn", () => {
+    const step = receive(reading(NOW_MS + 1499), { type: "cue", cue: ASK_CUE });
+    expect(step).toEqual(unchanged(waiting(NOW_MS + 1499)));
+    expect(coachState(liveScreen(step.state), NOW_MS + 1499)).toEqual({
+      kind: "suggestion",
+      cue: SAY_CUE,
+      re: QUESTION,
+      thinking: true,
+    });
+  });
+
+  test("a different cue 1500 ms after the one on the lens replaces it at once", () => {
+    expect(receive(reading(NOW_MS + 1500), { type: "cue", cue: ASK_CUE })).toEqual(
+      unchanged(
+        stateOn(
+          liveOn({
+            cue: shown(ASK_CUE, NOW_MS + 1500, { re: LATER }),
+            turn: settledTurn(LATER, NOW_MS + 500),
+            lastThem: LATER,
+          }),
+          { nowMs: NOW_MS + 1500 },
+        ),
+      ),
+    );
+  });
+
+  test("a newer cue replaces the one already waiting, so only the freshest waits", () => {
+    expect(receive(waiting(NOW_MS + 1200), { type: "cue", cue: STEER_CUE })).toEqual(
+      unchanged(waiting(NOW_MS + 1200, { pendingCue: { cue: STEER_CUE, re: LATER } })),
+    );
+  });
+
+  test.each([
+    ["1499 ms keeps it waiting", 1499, waiting(NOW_MS + 1499)],
+    [
+      "1500 ms shows it, from then",
+      1500,
+      stateOn(
+        liveOn({
+          cue: shown(ASK_CUE, NOW_MS + 1500, { re: LATER }),
+          turn: settledTurn(LATER, NOW_MS + 500),
+          lastThem: LATER,
+        }),
+        { nowMs: NOW_MS + 1500 },
+      ),
+    ],
+  ])("a tick %s after the cue on the lens went up", (_, ageMs, after) => {
+    expect(tick(waiting(NOW_MS + ageMs - 250), NOW_MS + ageMs)).toEqual(unchanged(after));
+  });
+
+  test("a waiting cue they have spoken past is shown as earlier", () => {
+    const passed = waiting(NOW_MS + 1300, { lastThem: "Is it live yet?" });
+    expect(liveScreen(tick(passed, NOW_MS + 1500).state).cue).toEqual(
+      shown(ASK_CUE, NOW_MS + 1500, { re: LATER, earlier: true }),
+    );
+  });
+
+  test("a waiting cue shown while the brief is up says so", () => {
+    const onBrief = waiting(NOW_MS + 1300, { view: { kind: "brief", page: 1 } });
+    const step = tick(onBrief, NOW_MS + 1500);
+    expect(step.state.notice).toBe("New cue - scroll up");
+    expect(liveScreen(step.state).cue?.cue).toEqual(ASK_CUE);
+  });
+
+  test("a risk cue replaces the cue on the lens at once and drops the waiting one", () => {
+    expect(receive(waiting(NOW_MS + 200), { type: "cue", cue: RISK_CUE })).toEqual(
+      unchanged(
+        stateOn(
+          liveOn({
+            cue: shown(RISK_CUE, NOW_MS + 200, { re: LATER }),
+            turn: settledTurn(LATER, NOW_MS + 500),
+            lastThem: LATER,
+          }),
+          { nowMs: NOW_MS + 200 },
+        ),
+      ),
+    );
+  });
+
+  test("the cue the wearer tapped for replaces the cue on the lens at once", () => {
+    const tapped = press(reading(NOW_MS + 200), "tap", NOW_MS + 300).state;
+    expect(coachState(liveScreen(tapped), NOW_MS + 300).kind).toBe("analyzing");
+    const step = receive({ ...tapped, nowMs: NOW_MS + 600 }, { type: "cue", cue: ASK_CUE });
+    expect(step).toEqual(
+      unchanged(
+        stateOn(
+          liveOn({
+            cue: shown(ASK_CUE, NOW_MS + 600, { re: LATER }),
+            turn: settledTurn(LATER, NOW_MS + 500),
+            lastThem: LATER,
+          }),
+          { nowMs: NOW_MS + 600 },
+        ),
+      ),
+    );
+  });
+
+  test("a cue the wearer already said is replaced at once", () => {
+    const said = reading(NOW_MS + 600, { cue: shown(SAY_CUE, NOW_MS, { usedAtMs: NOW_MS + 400 }) });
+    expect(liveScreen(receive(said, { type: "cue", cue: ASK_CUE }).state)).toMatchObject({
+      cue: shown(ASK_CUE, NOW_MS + 600, { re: LATER }),
+      pendingCue: null,
+    });
+  });
+
+  test("the same cue again refreshes the one on the lens instead of waiting", () => {
+    const again = receive(reading(NOW_MS + 600), { type: "cue", cue: SAY_CUE }).state;
+    expect(liveScreen(again)).toMatchObject({
+      cue: shown(SAY_CUE, NOW_MS + 600, { re: LATER }),
+      pendingCue: null,
+    });
+  });
+
+  test("the wearer starting to speak drops the waiting cue", () => {
+    const spoke = receive(waiting(NOW_MS + 900), heardOf("It runs on my phone.", "me"));
+    expect(spoke).toEqual(unchanged(waiting(NOW_MS + 900, { pendingCue: null })));
+    expect(tick(spoke.state, NOW_MS + 1500).state.screen).toEqual(
+      liveOn({ cue: SAY_ON_LENS, turn: settledTurn(LATER, NOW_MS + 500), lastThem: LATER }),
+    );
+  });
+
+  test("words still being spoken keep the waiting cue", () => {
+    const partial = heardOf("It runs", "me", false);
+    expect(liveScreen(receive(waiting(NOW_MS + 900), partial).state).pendingCue).toEqual({
+      cue: ASK_CUE,
+      re: LATER,
+    });
+  });
+
+  test("their next line keeps the waiting cue", () => {
+    const step = receive(waiting(NOW_MS + 900), heardOf("Is it live yet?"));
+    expect(liveScreen(step.state).pendingCue).toEqual({ cue: ASK_CUE, re: LATER });
+  });
+
+  test("no_cue drops the waiting cue", () => {
+    expect(receive(waiting(NOW_MS + 900), NO_CUE)).toEqual(
+      unchanged(waiting(NOW_MS + 900, { pendingCue: null })),
+    );
+  });
+
+  test("ending the conversation drops the waiting cue", () => {
+    const armed = waiting(NOW_MS + 900, { endArmedAtMs: NOW_MS + 800 });
+    const ended = press(armed, "double_tap", NOW_MS + 1000).state;
+    expect(liveScreen(ended)).toMatchObject({ phase: "ending", pendingCue: null });
+    expect(liveScreen(tick(ended, NOW_MS + 1500).state).cue).toEqual(SAY_ON_LENS);
   });
 });
 
