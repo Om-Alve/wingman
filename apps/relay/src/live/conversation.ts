@@ -1,5 +1,6 @@
 import type { Brief, ContactDossier, Cue, Speaker, SpeakerRole } from "@backchannel/shared";
 import type { WearerProfile } from "../ports/research";
+import { majorityRole } from "./roles";
 
 export type Turn = { speaker: Speaker; text: string; atMs: number };
 
@@ -33,6 +34,29 @@ export type FinalSegment = {
 
 const HINT_LIMIT = 50;
 
+const INTERJECTION_MAX_WORDS = 2;
+
+// A few words from someone else in the middle of a sentence, such as "mm-hm" or "makes sense",
+// interject in that turn rather than take one of their own. A question is never one.
+function interjects(
+  turn: Turn | undefined,
+  facts: TurnFacts | undefined,
+  segment: Pick<FinalSegment, "voice" | "role">,
+  text: string,
+): boolean {
+  if (turn === undefined || facts === undefined) return false;
+  const turnRole = majorityRole(facts.roles);
+  const otherSpeaker =
+    (facts.voice !== null && segment.voice !== null && facts.voice !== segment.voice) ||
+    (turnRole !== "unknown" && segment.role !== "unknown" && turnRole !== segment.role);
+  return (
+    otherSpeaker &&
+    !SENTENCE_END.test(turn.text) &&
+    !text.includes("?") &&
+    text.split(/\s+/).length <= INTERJECTION_MAX_WORDS
+  );
+}
+
 // The voice's current turn with one more segment, as addFinal would join it.
 export function turnSoFar(
   turns: readonly Turn[],
@@ -42,9 +66,10 @@ export function turnSoFar(
   text: string,
 ): string {
   const last = turns.at(-1);
-  return turnOpen && last !== undefined && facts.at(-1)?.voice === voice
-    ? `${last.text} ${text}`
-    : text;
+  const lastFacts = facts.at(-1);
+  if (!turnOpen || last === undefined) return text;
+  if (interjects(last, lastFacts, { voice, role: "unknown" }, text.trim())) return last.text;
+  return lastFacts?.voice === voice ? `${last.text} ${text}` : text;
 }
 
 export type Added = {
@@ -52,7 +77,8 @@ export type Added = {
   facts: TurnFacts[];
   turnOpen: boolean;
   // The turns this segment ended, oldest first: an open turn a new voice interrupted, and the
-  // segment's own turn when it ends one.
+  // segment's own turn when it ends one. An interjection, like an empty final, adds no turn and
+  // only ends the open one when it ends the utterance.
   ended: number[];
 };
 
@@ -68,7 +94,7 @@ export function addFinal(
   const lastFacts = facts.at(-1);
   const lastIndex = turns.length - 1;
   const turnOpenAfter = !segment.turnEnd;
-  if (text === "") {
+  if (text === "" || (turnOpen && interjects(last, lastFacts, segment, text))) {
     return {
       turns: [...turns],
       facts: [...facts],

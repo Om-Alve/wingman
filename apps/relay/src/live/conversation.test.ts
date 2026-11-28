@@ -7,6 +7,7 @@ import {
   type FinalSegment,
   liveHints,
   profileTerms,
+  turnSoFar,
 } from "./conversation";
 
 describe("addFinal", () => {
@@ -79,6 +80,56 @@ describe("addFinal", () => {
       { speaker: "unknown", text: "anyway.", atMs: 3_000 },
     ]);
     expect(added.ended).toEqual([0, 1]);
+  });
+
+  test("a few words from another voice mid-sentence do not split the open turn", () => {
+    expect(
+      run([
+        seg(1, "I joined Apple in 2010 and", false),
+        seg(0, "Mm-hm.", false),
+        seg(1, "then moved to the Watch team, where", false),
+        seg(0, "makes sense", true),
+      ]),
+    ).toEqual({
+      turns: [
+        {
+          speaker: "unknown",
+          text: "I joined Apple in 2010 and then moved to the Watch team, where",
+          atMs: 1_000,
+        },
+      ],
+      facts: [{ voice: 1, roles: ["unknown", "unknown"] }],
+      turnOpen: false,
+      ended: [0],
+    });
+  });
+
+  test("the glasses' roles tell an interjection apart when the recogniser has no voices", () => {
+    const added = run([
+      { voice: null, role: "other", text: "We are hiring for", turnEnd: false },
+      { voice: null, role: "self", text: "Oh nice", turnEnd: false },
+      { voice: null, role: "other", text: "the platform team.", turnEnd: true },
+    ]);
+    expect(added.turns.map((turn) => turn.text)).toEqual(["We are hiring for the platform team."]);
+    expect(added.facts).toEqual([{ voice: null, roles: ["other", "other"] }]);
+  });
+
+  test.each<[string, string, string]>([
+    ["after a finished sentence", "We are hiring.", "Yeah."],
+    ["after a question", "Do you like Swift?", "Yeah."],
+    ["when it asks something", "We are hiring for", "Which team?"],
+    ["when it says more than two words", "We are hiring for", "I applied already"],
+  ])("another voice takes its own turn %s", (_label, open, reply) => {
+    const added = run([seg(1, open, false), seg(0, reply, true)]);
+    expect(added.turns.map((turn) => turn.text)).toEqual([open, reply]);
+    expect(added.ended).toEqual([0, 1]);
+  });
+
+  test("turnSoFar shows the open turn as it stands while someone else interjects", () => {
+    const { turns, facts, turnOpen } = run([seg(1, "I joined Apple and", false)]);
+    expect(turnSoFar(turns, facts, turnOpen, 0, "yeah")).toBe("I joined Apple and");
+    expect(turnSoFar(turns, facts, turnOpen, 1, "left")).toBe("I joined Apple and left");
+    expect(turnSoFar(turns, facts, turnOpen, 0, "I did too")).toBe("I did too");
   });
 
   test("endedTurns leaves out an open last turn", () => {
