@@ -123,9 +123,9 @@ describe("Microsoft decider", () => {
           type: "noul",
           instructions: DECISION_WORDING.needsLine.instructions,
           criteria: {
-            true: "A hard question about the wearer's experience, evidence, or fit; an objection or doubt; or a clear opening to make the ask",
+            true: "A hard question about the wearer's experience, evidence, or fit; an objection or doubt; a clear opening to make the ask; or a referral, contact name, or concrete next step the wearer should confirm or act on",
             false:
-              "Small talk, an easy question, logistics, agreement, or the end of the conversation",
+              "Small talk, an easy question, routine scheduling, plain agreement, or the end of the conversation",
           },
         },
         turned_against: {

@@ -100,8 +100,9 @@ export const DECISION_WORDING: DecisionWording = {
     instructions:
       "Assume the other person said latest_turn. Does the wearer need a line to say now? Greetings, easy questions about why they came over, requests to send something, and goodbyes need none.",
     criteria: {
-      true: "A hard question about the wearer's experience, evidence, or fit; an objection or doubt; or a clear opening to make the ask",
-      false: "Small talk, an easy question, logistics, agreement, or the end of the conversation",
+      true: "A hard question about the wearer's experience, evidence, or fit; an objection or doubt; a clear opening to make the ask; or a referral, contact name, or concrete next step the wearer should confirm or act on",
+      false:
+        "Small talk, an easy question, routine scheduling, plain agreement, or the end of the conversation",
     },
   },
   turnedAgainst: {

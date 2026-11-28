@@ -19,6 +19,10 @@ export type FinishedTurn = { text: string; role: SpeakerRole; voice: number | nu
 export const ECHO_SHARE = 0.6;
 // Fewer content words than this is a short turn, such as "Sure." or "Good one, let me think."
 export const SHORT_TURN_WORDS = 4;
+// Only single-word backchannels ("Sure.", "Yeah, right.") skip the decider via a trusted voice,
+// so two speakers merged onto one mic cannot swallow a short question like "Tell me about your projects?"
+export const VOICE_SHORTCUT_WORDS = 2;
+const QUESTION_END = /\?\s*$/;
 const CUE_ECHO_KEY_WORDS = 3;
 const VOTE_WINDOW = 4;
 const VOTES_TO_TRUST = 2;
@@ -73,7 +77,11 @@ export function decideBeforeModel(
   if (turn.role === "other") return { speaker: "them", by: "role" };
   if (echoes(turn.text, shown)) return { speaker: "me", by: "echo" };
   const trusted = trustedSide(voices, turn.voice);
-  if (trusted !== null && contentWords(turn.text).size < SHORT_TURN_WORDS) {
+  if (
+    trusted !== null &&
+    !QUESTION_END.test(turn.text) &&
+    contentWords(turn.text).size < VOICE_SHORTCUT_WORDS
+  ) {
     return { speaker: trusted, by: "voice" };
   }
   return null;

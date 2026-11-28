@@ -236,7 +236,7 @@ export const IF_ASKED_INSTRUCTIONS = [
   "ifAsked: a bank of the moments in this conversation where the wearer will need a line, each as what the person says and the cue the wearer needs. Cover all four kinds, likeliest first within each:",
   "1. hard questions about the wearer's experience, evidence, or results;",
   "2. objections, pushback, and scepticism, including the one the wearer would least like to hear and the doubt a sceptical person in their role would raise about the wearer's weakest point for this goal;",
-  "3. probes into the wearer's projects, numbers, and fit for what they want;",
+  "3. probes into the wearer's projects, numbers, and fit for what they want, including the broad open questions they are likeliest to ask first (such as telling them about projects or why to pick the wearer);",
   "4. openings for the ask and next-step moments, such as the person asking what the wearer wants from them or what should happen next. Not a greeting, small talk, or why the wearer came over, which need no line.",
   "question: what the person would say, in their own words, one question or objection each.",
   `answer: a memory cue of ${CUE_LENGTH}, never more than ${MEMORY_CUE_MAX_WORDS}, in plain ASCII. A telegraphic trigger, not a sentence to read aloud: drop articles, pronouns, and filler, and keep the key name, number, or noun. Lead with a verb that says what to do with the point, such as Cite 40ms p95 proof, Mention Stripe migration win, Admit gap, pivot to Python, or Propose two-week pilot.`,

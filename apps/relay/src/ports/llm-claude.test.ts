@@ -659,7 +659,7 @@ describe("Claude prepareAnswers", () => {
     for (const kind of [
       "1. hard questions about the wearer's experience, evidence, or results;",
       "2. objections, pushback, and scepticism, including the one the wearer would least like to hear",
-      "3. probes into the wearer's projects, numbers, and fit for what they want;",
+      "3. probes into the wearer's projects, numbers, and fit for what they want, including the broad open questions they are likeliest to ask first (such as telling them about projects or why to pick the wearer);",
       "4. openings for the ask and next-step moments",
     ]) {
       expect(system).toContain(kind);

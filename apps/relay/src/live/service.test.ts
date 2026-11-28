@@ -886,7 +886,7 @@ describe("live cues", () => {
     ]);
     const ended = logged.mock.calls.flat().find((line) => String(line).includes("ended"));
     expect(ended).toBe(
-      "[relay] live conversation ended (stopped) after 6 s: 4 turns (me 1, them 3, unknown 0; decided by role 0, echo 1, model 2, voice 1), cues sent 1, none from the model 0, no_cue sent 2, dropped as repeats of a cue 1, of the wearer's words 1, as stale 0, as not theirs 0, retried 0; audio roles self 0, other 0, unknown 0",
+      "[relay] live conversation ended (stopped) after 6 s: 4 turns (me 1, them 3, unknown 0; decided by role 0, echo 1, model 3, voice 0), cues sent 1, none from the model 0, no_cue sent 2, dropped as repeats of a cue 1, of the wearer's words 1, as stale 0, as not theirs 0, retried 0; audio roles self 0, other 0, unknown 0",
     );
     expect(JSON.stringify(logged.mock.calls)).not.toContain("Swift");
   });

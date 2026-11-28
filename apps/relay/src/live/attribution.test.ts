@@ -164,6 +164,21 @@ describe("decideBeforeModel", () => {
       turn("Yeah, right.", "unknown", 0),
       { speaker: "me", by: "voice" },
     ],
+    [
+      "a short question on a trusted voice waits for the model",
+      turn("Really?", "unknown", 0),
+      null,
+    ],
+    [
+      "a question about projects on the wearer's trusted voice waits for the model",
+      turn("Can you tell me more about your projects?", "unknown", 0),
+      null,
+    ],
+    [
+      "a two-content-word statement on a trusted voice waits for the model",
+      turn("Tell me about StudyLoop.", "unknown", 0),
+      null,
+    ],
     ["a short turn on an untrusted voice", turn("Sure.", "unknown", 2), null],
     ["a short turn with no voice id", turn("Sure.", "unknown", null), null],
     [

@@ -30,7 +30,8 @@ describe("parseConfig", () => {
           maxMinutes: 30,
           cueDebounceMs: 250,
           cueMinGapMs: 4_000,
-          preEndpoint: true,
+          preEndpoint: false,
+          experiments: new Set(["speculate", "avoid"]),
         },
         demoMeeting: false,
         briefWriter: { provider: "claude" },
@@ -64,7 +65,8 @@ describe("parseConfig", () => {
           maxMinutes: 30,
           cueDebounceMs: 250,
           cueMinGapMs: 4_000,
-          preEndpoint: true,
+          preEndpoint: false,
+          experiments: new Set(["speculate", "avoid"]),
         },
         demoMeeting: false,
         briefWriter: { provider: "claude" },
@@ -97,7 +99,8 @@ describe("parseConfig", () => {
           maxMinutes: 30,
           cueDebounceMs: 250,
           cueMinGapMs: 4_000,
-          preEndpoint: true,
+          preEndpoint: false,
+          experiments: new Set(["speculate", "avoid"]),
         },
         demoMeeting: false,
         briefWriter: { provider: "claude" },
@@ -130,7 +133,8 @@ describe("parseConfig", () => {
           maxMinutes: 30,
           cueDebounceMs: 250,
           cueMinGapMs: 4_000,
-          preEndpoint: true,
+          preEndpoint: false,
+          experiments: new Set(["speculate", "avoid"]),
         },
         demoMeeting: false,
         briefWriter: { provider: "claude" },
@@ -168,7 +172,8 @@ describe("parseConfig", () => {
           maxMinutes: 30,
           cueDebounceMs: 250,
           cueMinGapMs: 4_000,
-          preEndpoint: true,
+          preEndpoint: false,
+          experiments: new Set(["speculate", "avoid"]),
         },
         demoMeeting: false,
         briefWriter: { provider: "claude" },
@@ -527,13 +532,14 @@ describe("parseConfig live conversation limits", () => {
       maxMinutes: 2,
       cueDebounceMs: 250,
       cueMinGapMs: 4000,
-      preEndpoint: true,
+      preEndpoint: false,
+      experiments: new Set(["speculate", "avoid"]),
     });
   });
 
   test.each([
-    [{}, true],
-    [{ LIVE_PRE_ENDPOINT: "" }, true],
+    [{}, false],
+    [{ LIVE_PRE_ENDPOINT: "" }, false],
     [{ LIVE_PRE_ENDPOINT: "0" }, false],
     [{ LIVE_PRE_ENDPOINT: "false" }, false],
     [{ LIVE_PRE_ENDPOINT: "1" }, true],
@@ -573,7 +579,12 @@ describe("parseConfig live conversation limits", () => {
 });
 
 describe("parseConfig COACH_EXPERIMENTS", () => {
-  test.each([[{}], [{ COACH_EXPERIMENTS: "" }], [{ COACH_EXPERIMENTS: " , " }]])(
+  test("unset turns speculate and avoid on by default", () => {
+    const parsed = parseConfig({});
+    expect(parsed.ok && parsed.config.live.experiments).toEqual(new Set(["speculate", "avoid"]));
+  });
+
+  test.each([[{ COACH_EXPERIMENTS: "" }], [{ COACH_EXPERIMENTS: " , " }]])(
     "%j turns no experiment on",
     (env) => {
       const parsed = parseConfig(env);
@@ -582,7 +593,7 @@ describe("parseConfig COACH_EXPERIMENTS", () => {
         maxMinutes: 30,
         cueDebounceMs: 250,
         cueMinGapMs: 4_000,
-        preEndpoint: true,
+        preEndpoint: false,
       });
     },
   );

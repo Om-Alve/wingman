@@ -802,7 +802,10 @@ export function createLiveService(deps: LiveDeps): LiveService {
         return;
       case "fallback":
         waitOn(entry, index, { on: "cue", line: false, run: false });
-        askForCue(entry, entry.facts[index]?.voice ?? null);
+        if (trustedSide(entry.voices, entry.facts[index]?.voice ?? null) !== "me") {
+          entry.themVersion++;
+        }
+        dispatch(entry, { type: "trigger", trigger: "them_spoke" });
         return;
     }
   }
@@ -1059,6 +1062,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
   // decider decides it. Not knowing the turn's kind, it is the write-only request without one.
   function speculate(entry: Entry, index: number): void {
     if (!experiment("speculate")) return;
+    if (trustedSide(entry.voices, entry.facts[index]?.voice ?? null) === "me") return;
     const startedMs = deps.nowMs();
     entry.tally.speculative.started += 1;
     const written = callCue(cueInput(entry, index, "them_spoke", [], undefined, true));

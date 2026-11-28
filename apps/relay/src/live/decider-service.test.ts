@@ -184,13 +184,10 @@ describe("live coach with a decider", () => {
   test.each<[string, TurnDecision | null]>([
     ["a decider below the speaker minimum", decided({ speakerProbability: 0.7 })],
     ["a decider that gave no decision", null],
-  ])("%s falls back to the combined cue call", async (_label, decision) => {
+  ])("%s falls back to the combined cue call immediately", async (_label, decision) => {
     say(1, QUESTION);
     await decisions[0]?.answer(decision);
     expect(heard()).toEqual([]);
-    await vi.advanceTimersByTimeAsync(249);
-    expect(cueCalls).toEqual([]);
-    await vi.advanceTimersByTimeAsync(1);
     expect(cueCalls.map(({ input }) => [input.trigger, input.kind, input.turns.at(-1)])).toEqual([
       ["them_spoke", undefined, { speaker: "unknown", text: QUESTION, voice: 1 }],
     ]);

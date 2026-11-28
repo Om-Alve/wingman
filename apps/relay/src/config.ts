@@ -307,6 +307,7 @@ const EnvSchema = z
       .default(4_000),
     COACH_EXPERIMENTS: z
       .string()
+      .default("speculate,avoid")
       .transform((list, ctx) => {
         const names = list
           .split(",")
@@ -319,11 +320,10 @@ const EnvSchema = z
           message: `must name only ${EXPERIMENTS.join(", ")}, separated by commas; unknown: ${unknown.join(", ")}`,
         });
         return z.NEVER;
-      })
-      .optional(),
+      }),
     LIVE_PRE_ENDPOINT: z
       .enum(["1", "0", "true", "false"], { error: "must be 1, 0, true, or false" })
-      .default("true")
+      .default("false")
       .transform((flag) => flag === "1" || flag === "true"),
     DEMO_MEETING: z
       .enum(["1", "0", "true", "false"], { error: "must be 1, 0, true, or false" })
@@ -462,7 +462,8 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     LIVE_MAX_MINUTES: unlessBlank(env.LIVE_MAX_MINUTES),
     CUE_DEBOUNCE_MS: unlessBlank(env.CUE_DEBOUNCE_MS),
     CUE_MIN_GAP_MS: unlessBlank(env.CUE_MIN_GAP_MS),
-    COACH_EXPERIMENTS: unlessBlank(env.COACH_EXPERIMENTS),
+    // An empty list is meaningful: it turns off the default experiments.
+    COACH_EXPERIMENTS: env.COACH_EXPERIMENTS,
     LIVE_PRE_ENDPOINT: unlessBlank(env.LIVE_PRE_ENDPOINT),
     DEMO_MEETING: unlessBlank(env.DEMO_MEETING),
     LLM_BRIEF_PROVIDER: unlessBlank(env.LLM_BRIEF_PROVIDER),

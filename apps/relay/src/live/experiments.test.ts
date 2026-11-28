@@ -159,6 +159,18 @@ describe("speculate", () => {
     expect(cueCalls).toEqual([]);
   });
 
+  test("on: a turn on a voice trusted as the wearer starts no speculative write", async () => {
+    await start(["speculate"]);
+    say(0, "Hi Tim, I came over about internships.");
+    await decisions[0]?.answer(decided({ speaker: "me" }));
+    say(0, "I built StudyLoop, an iOS planner.");
+    await decisions[1]?.answer(decided({ speaker: "me" }));
+    const before = cueCalls.length;
+    say(0, "It tracks deadlines and syncs across devices.");
+    expect(decisions).toHaveLength(3);
+    expect(cueCalls).toHaveLength(before);
+  });
+
   test("plan line keeps a draft that is already written: it is sent when the decision arrives", async () => {
     await start(["speculate"]);
     say(1, QUESTION);
