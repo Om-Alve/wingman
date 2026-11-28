@@ -1,5 +1,6 @@
 import type { Brief } from "@backchannel/shared";
 import { z } from "zod";
+import { sentences as splitSentences } from "../text";
 import { startCoach } from "./coach";
 import { NOISE_LEVELS, SPEAKER_CONDITIONS } from "./conditions";
 import { type JudgedCue, TURN_KINDS } from "./judge";
@@ -17,7 +18,6 @@ import {
   wearerOf,
 } from "./run";
 import type { Scenario } from "./scenario";
-import { splitSentences } from "./words";
 
 const Who = z.enum(["wearer", "counterpart"]);
 

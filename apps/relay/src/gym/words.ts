@@ -46,14 +46,6 @@ export function jaccard(a: string, b: string): number {
   return [...left].filter((word) => right.has(word)).length / union.size;
 }
 
-export function splitSentences(text: string): string[] {
-  return text
-    .trim()
-    .split(/(?<=[.!?])\s+/)
-    .map((sentence) => sentence.trim())
-    .filter((sentence) => sentence !== "");
-}
-
 const ASCII_REPLACEMENTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/\s*[\u2014\u2015]\s*/g, " - "],
   [/[\u2018\u2019\u201a\u201b\u2032]/g, "'"],
