@@ -42,6 +42,22 @@ Replay scores the whole coach, so a change to the cue writer's prompt moves it o
 - One play of the dev set takes about 2 minutes and 250 cue and 200 judge calls; the judge's rate limit sets the pace, and above `--concurrency 8` some conversations lose their judgment to it.
 - Three identical plays scored 42.0, 45.4, and 39.1, and two sets of three differed by 2 points with a paired interval of about 7 either side, wider than replay's because every needed turn gets a cue and every cue's label counts. Treat 7 points as the smallest lab result, and read the cues by their leading verb (`Admit`, `Cite`, `Offer`) and the judge's reasons before the headline.
 
+## Tried on Nov 28 and not kept
+
+Each is three plays. Lab controls were 45.4 on the briefs before the rebuild and 47.9 after it; the replay baseline is 45.8. The lab's smallest result is about 7 points, replay's about 3.
+
+- Cues of facts alone, with no leading verb, at 3 to 5 words and at 3 to 8: 30.3 and 31.7 against 45.4. The verb names the move (`Offer`, `Commit`, `Cite`), which the judge rewards; without it most cues restated what the wearer had said, and unsupported claims rose.
+- A rule to admit a gap only when the profile states it: 42.2 against 47.9. `Admit` cues went, and `Offer` cues copied from the rule's example came in their place, worth 0.31 of a helpful cue each.
+- A rule that a cue carries the number, name, or date and never only its topic: 42.2. There were more `Cite` cues, each worth a little less.
+- A rule to acknowledge the other person's complaint before any point: 45.6. Its `Acknowledge` cues were worth 0.71 each and were 5% of all cues.
+- The brief's prepared answers listed in the writer's request: 45.7 in the lab. In replay, 40.9 against 45.8 with prepared answers still sent to the lens, and 43.7 against 40.7 with none sent.
+- No prepared answer sent to the lens, every line written: 40.7 against 45.8 in replay, a paired difference of -5.1 [-9.7, -0.5].
+- A transcript of 6,000 characters in the writer's request, where the coach gives 1,800: 45.4.
+- `openai/gpt-oss-120b` on Groq as the cue writer, with low and with medium reasoning: 19.2 and 25.2, at 0.3 s and 0.8 s a cue.
+- A line at a decider need of 0.5, where the coach asks 0.6: 34.8 against 32.6 in replay on the old briefs, a paired difference of 2.2 [-2.4, 6.8]. The turns it adds are nearly all an opening "what brings you here", where the lens already shows the opener.
+
+What the same runs showed about the writer: `Admit` cues are about one in seven and worth 0.1 to 0.2 each, where `Cite`, `Offer`, and `Commit` cues are worth 0.6 to 0.85, and no wording moved the turns behind them, which ask for something the profile does not hold. Cues from the other person's sixth turn on are worth about 0.3, against 0.5 before it, with the short transcript and the long one.
+
 ## What it cannot measure
 
 - Simulated people are not people. The counterpart is a language model playing a card. It is told never to make the wearer's winning move for them, but it can still be easier or harder to win than a person, and the wearer and the counterpart sometimes repeat themselves for several turns.
