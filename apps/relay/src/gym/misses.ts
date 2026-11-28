@@ -77,7 +77,8 @@ function takenFor(decided: Decided): string {
 }
 
 // The reason closest to the lens wins: a cue that came late, then a turn the coach gave to the
-// wearer, then the last cue request about the turn, then the decider's quiet plans.
+// wearer, then the decider's quiet plans, then the last cue request about the turn. A quiet plan
+// comes before the request, since it discards the line written while the decider decided.
 function coachReason(
   row: MissInput,
   turn: TurnRecord,
@@ -94,8 +95,6 @@ function coachReason(
   }
   if (turn.decidedSpeaker === "me")
     return { reason: "taken_for_wearer", detail: takenFor(decided) };
-  const ask = lastOf(row.asks, (candidate) => candidate.followsTurn === turn.index);
-  if (ask !== undefined) return askReason(ask);
   const decision = decided?.decision ?? null;
   if (decision !== null && decided?.plan === "quiet") {
     return { reason: "planned_quiet", detail: `need ${decision.needsLine.toFixed(2)}` };
@@ -106,6 +105,8 @@ function coachReason(
       detail: `need ${decision.needsLine.toFixed(2)}, ${decision.speaker} ${decision.speakerProbability.toFixed(2)}`,
     };
   }
+  const ask = lastOf(row.asks, (candidate) => candidate.followsTurn === turn.index);
+  if (ask !== undefined) return askReason(ask);
   return {
     reason: "no_request",
     detail: decided === undefined ? "" : `decider plan ${decided.plan ?? "none"}`,

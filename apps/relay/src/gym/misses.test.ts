@@ -243,6 +243,29 @@ test("a turn the decider planned quiet is a miss with its need, and its no_cue i
   ]);
 });
 
+test("a quiet plan is the reason even when a line was written for the turn while the decider decided", async () => {
+  const record = await quietConversation();
+  const draft = { kind: "say", text: "Cite release tooling win" } as const;
+  const written = {
+    coachTurn: 0,
+    followsTurn: 0,
+    askedAtMs: 0,
+    answeredAtMs: 900,
+    who: "them",
+    draft,
+    sent: false,
+    dropped: null,
+  } as const;
+  const row = stored(
+    { ...record, asks: [written] },
+    [judgedTurn(1, "question_to_wearer", true), judgedTurn(3, "closing", false)],
+    [],
+  );
+  expect(missesOf(row)).toEqual([
+    { turn: 0, reason: "planned_quiet", detail: "need 0.30", loss: 1 },
+  ]);
+});
+
 test("a turn planned quiet unsure who spoke, and an ask prompt that came late, are misses of their own", async () => {
   const record = await unsureAndAskConversation();
   expect(record.decisions.map(({ turn, plan }) => [turn, plan])).toEqual([
