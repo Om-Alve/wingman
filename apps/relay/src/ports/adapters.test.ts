@@ -248,3 +248,81 @@ describe("createAdapters grounding", () => {
     ).not.toBeNull();
   });
 });
+
+describe("createAdapters speech recognition", () => {
+  const DEEPGRAM = { apiKey: "dg-test-key", model: "nova-3" };
+  const SONIOX = { apiKey: "soniox-test-key", model: "stt-rt-v6" };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  async function spyOnRecognisers() {
+    const deepgram = await import("./stt-deepgram");
+    const flux = await import("./stt-deepgram-flux");
+    const soniox = await import("./stt-soniox");
+    const port = (name: string) => ({
+      open: vi.fn().mockName(`${name}.open`),
+      openLive: vi.fn().mockName(`${name}.openLive`),
+    });
+    return {
+      deepgram: vi
+        .spyOn(deepgram, "createDeepgramStt")
+        .mockImplementation(({ model }) => port(model)),
+      flux: vi
+        .spyOn(flux, "createDeepgramFluxStt")
+        .mockImplementation(({ model }, command) => ({ ...port(model), open: command.open })),
+      soniox: vi.spyOn(soniox, "createSonioxStt").mockImplementation(({ model }) => port(model)),
+    };
+  }
+
+  const names = (stt: { open: unknown; openLive: unknown }) =>
+    [stt.open, stt.openLive].map((fn) => (fn as { getMockName(): string }).getMockName());
+
+  test("without a key the recogniser is scripted, and a Deepgram key alone streams nova-3", async () => {
+    await spyOnRecognisers();
+    const offline = adaptersFor(OFFLINE);
+    expect([offline.modes.stt, offline.fakes.stt]).toEqual(["fake", offline.ports.stt]);
+    const live = adaptersFor({ ...OFFLINE, deepgram: DEEPGRAM, soniox: SONIOX });
+    expect([live.modes.stt, live.fakes.stt]).toEqual(["live", null]);
+    expect(names(live.ports.stt)).toEqual(["nova-3.open", "nova-3.openLive"]);
+  });
+
+  test("a Flux live model streams conversations on Flux and keeps nova-3 for commands", async () => {
+    const spies = await spyOnRecognisers();
+    const { ports } = adaptersFor({
+      ...OFFLINE,
+      deepgram: { ...DEEPGRAM, liveModel: "flux-general-en" },
+    });
+    expect(names(ports.stt)).toEqual(["nova-3.open", "flux-general-en.openLive"]);
+    expect(spies.flux.mock.calls[0]?.[0]).toEqual({
+      apiKey: "dg-test-key",
+      model: "flux-general-en",
+    });
+  });
+
+  test("any other live model streams conversations on that Deepgram model", async () => {
+    await spyOnRecognisers();
+    const { ports } = adaptersFor({
+      ...OFFLINE,
+      deepgram: { ...DEEPGRAM, liveModel: "nova-3-medical" },
+    });
+    expect(names(ports.stt)).toEqual(["nova-3.open", "nova-3-medical.openLive"]);
+  });
+
+  test("STT_PROVIDER=soniox moves commands and conversations to Soniox", async () => {
+    const spies = await spyOnRecognisers();
+    const { ports, modes } = adaptersFor({
+      ...OFFLINE,
+      deepgram: DEEPGRAM,
+      soniox: SONIOX,
+      sttProvider: "soniox",
+    });
+    expect([modes.stt, ...names(ports.stt)]).toEqual([
+      "live",
+      "stt-rt-v6.open",
+      "stt-rt-v6.openLive",
+    ]);
+    expect(spies.soniox.mock.calls).toEqual([[SONIOX]]);
+  });
+});

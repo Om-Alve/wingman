@@ -30,6 +30,8 @@ import { createExaHandleFinder, createExaResearch } from "./research-exa";
 import { createXSocial } from "./social-x";
 import { createScriptedStt, type ScriptedStt, type SttPort } from "./stt";
 import { createDeepgramStt } from "./stt-deepgram";
+import { createDeepgramFluxStt, isFluxModel } from "./stt-deepgram-flux";
+import { createSonioxStt } from "./stt-soniox";
 
 export type AdapterMode = "fake" | "live";
 
@@ -73,7 +75,7 @@ export type AdapterConfig = Pick<
   "deepgram" | "anthropic" | "openAiCompat" | "exa" | "notion" | "x" | "demoMeeting" | "briefWriter"
 > &
   // Absent, as in a test that builds services by hand, is the same as null.
-  Partial<Pick<Config, "decision" | "groq" | "cueProvider">>;
+  Partial<Pick<Config, "decision" | "groq" | "cueProvider" | "soniox" | "sttProvider">>;
 
 type SttAdapter = { mode: "fake"; port: ScriptedStt } | { mode: "live"; port: SttPort };
 
@@ -81,10 +83,20 @@ type LlmAdapter = { mode: AdapterMode; port: LlmPort; briefModel: string };
 
 type PortAdapter<Port> = { mode: AdapterMode; port: Port };
 
+function deepgramStt({ apiKey, model, liveModel }: NonNullable<Config["deepgram"]>): SttPort {
+  const command = createDeepgramStt({ apiKey, model });
+  if (liveModel === undefined) return command;
+  if (isFluxModel(liveModel)) return createDeepgramFluxStt({ apiKey, model: liveModel }, command);
+  return { open: command.open, openLive: createDeepgramStt({ apiKey, model: liveModel }).openLive };
+}
+
 function selectStt(config: AdapterConfig): SttAdapter {
+  if (config.sttProvider === "soniox" && config.soniox) {
+    return { mode: "live", port: createSonioxStt(config.soniox) };
+  }
   return config.deepgram === null
     ? { mode: "fake", port: createScriptedStt() }
-    : { mode: "live", port: createDeepgramStt(config.deepgram) };
+    : { mode: "live", port: deepgramStt(config.deepgram) };
 }
 
 function selectLlm(config: AdapterConfig, script: DebriefScript): LlmAdapter {
