@@ -45,6 +45,9 @@ export type CueInput = {
   // Set when the line is written while the decider still decides the newest turn, under the
   // speculate experiment. The model only writes the line, as with a kind, without knowing it.
   speculative?: true;
+  // Compact summary of earlier covered points, referred people, and commitments outside the
+  // recent transcript window.
+  ledger?: string;
 };
 
 // The model's reading of who spoke the newest turn.
@@ -242,6 +245,9 @@ export function cueUserMessage(input: CueInput): string {
     ...labelled("Things the wearer has already said, oldest first", wearerLines(input.turns)),
     "",
     ...(input.avoid.length === 0 ? [] : [...labelled(avoidTitle(input), input.avoid), ""]),
+    ...(input.ledger === undefined || input.ledger === ""
+      ? []
+      : ["Conversation memory:", input.ledger, ""]),
     `Now: ${nowLine(input)}`,
     "",
     "Transcript, newest last:",

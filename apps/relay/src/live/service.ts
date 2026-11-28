@@ -62,6 +62,13 @@ import {
   type Waits,
 } from "./lens";
 import {
+  type ConversationLedger,
+  EMPTY_LEDGER,
+  extractLedgerUpdate,
+  formatLedgerContext,
+  mergedPreparedAnswers,
+} from "./memory-ledger";
+import {
   askedKey,
   endsSentence,
   PRE_ENDPOINT_HOLD_MS,
@@ -81,6 +88,13 @@ import {
   type RoleLog,
   segmentRole,
 } from "./roles";
+import { createTurnDetector, type TurnDetector } from "./turn-detector";
+import {
+  type AcousticClassifier,
+  createAcousticClassifier,
+  enrollWearerVoiceprint,
+  type WearerVoiceprint,
+} from "./voiceprint";
 
 export type LiveSink = { send(message: ServerMessage): void };
 
@@ -116,6 +130,8 @@ export type LiveService = {
   ): { conversationId: string; resumed: boolean };
   // role is the Even app's guess at who is speaking in this frame.
   write(uid: string, pcm: Uint8Array, role: SpeakerRole): void;
+  // Enrolls the wearer's voiceprint from briefing PCM so live mono audio can tag self vs other.
+  enrollVoice?(uid: string, pcm: Uint8Array): boolean;
   stop(uid: string): string | null;
   detach(uid: string, sink: LiveSink): void;
   // False when the wearer has no conversation to ask about.
@@ -128,6 +144,9 @@ export const ENDED_KEEP_MS = 10 * 60_000;
 export const HINT_WAIT_MS = 1_500;
 // 1.5 seconds of 16 kHz, 16-bit, mono PCM with room to spare.
 const OPENING_BUFFER_BYTES = 128 * 1024;
+// Silence after the other person finishes before a borderline-quiet turn promotes to a rescue cue.
+export const STALL_RESCUE_MS = 1_300;
+const STALL_RESCUE_NEED_MIN = 0.35;
 
 type Timer = ReturnType<typeof setTimeout>;
 
@@ -187,6 +206,15 @@ type Entry = {
   headStartTimer: Timer | null;
   // A line written before its turn ended, for the request about that turn to use.
   drafted: Draft | null;
+  // Latest interim segment so the local turn detector can trigger an eager head start.
+  lastInterim: FinalSegment | null;
+  // Acoustic voiceprint classifier and local prosodic turn detector.
+  classifier: AcousticClassifier;
+  turnDetector: TurnDetector;
+  // Promotes a borderline-quiet turn if the wearer stays silent past STALL_RESCUE_MS.
+  stallTimer: Timer | null;
+  // Rolling summary of earlier covered points, referred people, and commitments.
+  ledger: ConversationLedger;
   tally: Tally;
 };
 
@@ -380,6 +408,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
   const experiment = (name: Experiment) => experiments.has(name);
   const active = new Map<string, Entry>();
   const ended = new Map<string, { conversation: Conversation; timer: Timer }>();
+  const voiceprints = new Map<string, WearerVoiceprint>();
 
   const isActive = (entry: Entry) => active.get(entry.conversation.uid) === entry;
 
@@ -435,11 +464,16 @@ export function createLiveService(deps: LiveDeps): LiveService {
     const voice = segment.speaker;
     // The lens shows a final line as a finished turn waiting for its cue, so a final segment
     // that does not end its turn goes as words still being heard.
+    const shownText =
+      text === ""
+        ? ""
+        : turnSoFar(conversation.turns, entry.facts, conversation.turnOpen, voice, text);
     if (text !== "") {
+      entry.turnDetector.updateText(shownText, atMs);
       entry.sink?.send({
         type: "heard",
         speaker: "unknown",
-        text: turnSoFar(conversation.turns, entry.facts, conversation.turnOpen, voice, text),
+        text: shownText,
         final: segment.final && segment.turnEnd,
       });
     }
@@ -450,10 +484,27 @@ export function createLiveService(deps: LiveDeps): LiveService {
       entry.sink?.send({ type: "heard", speaker: "unknown", text: closed.text, final: true });
     }
     if (!segment.final) {
-      if (text !== "") hearing(entry, { voice, role, text, turnEnd: true });
+      if (segment.turnResumed === true) {
+        clearHeadStartTimer(entry);
+        dropHeadStart(entry, "changed");
+        return;
+      }
+      if (text !== "") {
+        const interim: FinalSegment = { voice, role, text, turnEnd: true };
+        entry.lastInterim = interim;
+        if (segment.eagerTurnEnd === true) {
+          startEagerHeadStart(entry, interim);
+          return;
+        }
+        hearing(entry, interim);
+      }
       return;
     }
-    if (segment.turnEnd) clearHeadStartTimer(entry);
+    if (segment.turnEnd) {
+      clearHeadStartTimer(entry);
+      entry.lastInterim = null;
+      entry.turnDetector.reset();
+    }
     const next = addFinal(
       conversation.turns,
       entry.facts,
@@ -468,8 +519,20 @@ export function createLiveService(deps: LiveDeps): LiveService {
       entry.endedAtMs.set(index, atMs);
       turnEnded(entry, index);
     }
-    if (!segment.turnEnd && text !== "") hearing(entry, { voice, role, text: "", turnEnd: true });
+    if (!segment.turnEnd && text !== "") {
+      const open: FinalSegment = { voice, role, text: "", turnEnd: true };
+      entry.lastInterim = open;
+      hearing(entry, open);
+    }
     reply(entry);
+  }
+
+  // Starts an eager head start directly from a semantic end-of-turn signal (Deepgram Flux
+  // EagerEndOfTurn or the local prosodic turn detector), without waiting on silence timers.
+  function startEagerHeadStart(entry: Entry, segment: FinalSegment): void {
+    clearHeadStartTimer(entry);
+    const heard = heardTurn(entry, segment);
+    if (heard !== null && worthStarting(entry, heard)) startHeadStart(entry, heard);
   }
 
   // Each result of a turn still being heard may start work on it: at once when its words end a
@@ -496,6 +559,11 @@ export function createLiveService(deps: LiveDeps): LiveService {
   function clearHeadStartTimer(entry: Entry): void {
     if (entry.headStartTimer !== null) clearTimeout(entry.headStartTimer);
     entry.headStartTimer = null;
+  }
+
+  function clearStallTimer(entry: Entry): void {
+    if (entry.stallTimer !== null) clearTimeout(entry.stallTimer);
+    entry.stallTimer = null;
   }
 
   // Null when the turn is too short, ends more than one turn, or is known to be the wearer's.
@@ -536,17 +604,24 @@ export function createLiveService(deps: LiveDeps): LiveService {
   // What the decider and the matcher would be asked about the turn at index among turns.
   function askingKey(entry: Entry, turns: Turn[], index: number): string {
     const view = { ...entry.conversation, turns };
-    return askedKey(deciderInput(view, index, shownLines(entry)), matchInput(view, index));
+    const prepared = mergedPreparedAnswers(entry.conversation.brief, entry.ledger);
+    return askedKey(
+      deciderInput(view, index, shownLines(entry)),
+      matchInput(view, index, prepared),
+    );
   }
 
   // While a prepared answer is unused, a second request beside the decision asks which prepared
   // question the turn asks. It is separate so the decision's answers stay as tuned.
   function ask(entry: Entry, port: DeciderPort, turns: Turn[], index: number): Asked {
     const view = { ...entry.conversation, turns };
-    const unused = (entry.conversation.brief?.ifAsked?.length ?? 0) > entry.used.size;
+    const prepared = mergedPreparedAnswers(entry.conversation.brief, entry.ledger);
+    const unused = prepared.length > entry.used.size;
     return {
       decision: port.decide(deciderInput(view, index, shownLines(entry))).catch(failed("decider")),
-      match: unused ? port.match(matchInput(view, index)).catch(failed("matcher")) : undefined,
+      match: unused
+        ? port.match(matchInput(view, index, prepared)).catch(failed("matcher"))
+        : undefined,
     };
   }
 
@@ -683,6 +758,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
   // nothing. Any other turn goes to the decider when there is one, else asks for a cue, and an
   // undecided one is decided by that request.
   function turnEnded(entry: Entry, index: number): void {
+    clearStallTimer(entry);
     const turn = entry.conversation.turns[index];
     const facts = entry.facts[index];
     if (turn === undefined || facts === undefined) return;
@@ -779,6 +855,25 @@ export function createLiveService(deps: LiveDeps): LiveService {
         settle(entry, index, { speaker: "them", by: "decider" }, true);
         entry.quiet.add(index);
         waitOn(entry, index, { on: "nothing", why: "quiet" });
+        // When a voiceprint is enrolled we can detect wearer onset; if the wearer stays silent
+        // after a borderline-quiet turn, rescue the stall with a cue instead of leaving them blank.
+        if (
+          entry.classifier.profile !== null &&
+          decision !== null &&
+          decision.kind !== "closing" &&
+          decision.needsLine >= STALL_RESCUE_NEED_MIN
+        ) {
+          clearStallTimer(entry);
+          entry.stallTimer = setTimeout(() => {
+            entry.stallTimer = null;
+            if (!isActive(entry) || !entry.quiet.has(index)) return;
+            entry.quiet.delete(index);
+            entry.themVersion++;
+            waitOn(entry, index, { on: "cue", line: true, run: false });
+            dispatch(entry, { type: "trigger", trigger: "them_spoke" });
+            reply(entry);
+          }, STALL_RESCUE_MS);
+        }
         return;
       // No cue call. A voice the coach trusts says who spoke; with none, the turn waits for the
       // end of the conversation, which decides every turn left.
@@ -818,6 +913,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
     conversation.turns = conversation.turns.map((other, at) =>
       at === index ? { ...turn, speaker: decision.speaker } : other,
     );
+    entry.ledger = extractLedgerUpdate(entry.ledger, conversation.turns, conversation.brief);
     entry.tally.decidedBy[decision.by] += 1;
     entry.voices = learn(entry.voices, facts.voice, decision);
     if (announce) {
@@ -1014,6 +1110,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
     const cues = conversation.cues.map(({ cue }) => ({ kind: cue.kind, text: cue.text }));
     const avoidAll = experiment("avoid") && (kind !== undefined || speculative);
     const said = turns.filter((turn) => turn.speaker === "me").slice(-2);
+    const ledger = formatLedgerContext(entry.ledger);
     return {
       goal: conversation.brief?.goal ?? "",
       wearer: conversation.wearer,
@@ -1025,6 +1122,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
         : [...avoid],
       voiceSays: target === null ? null : turnVoice(entry, target),
       trigger,
+      ...(ledger === "" ? {} : { ledger }),
       ...(kind === undefined ? {} : { kind }),
       ...(target !== null && target === entry.nudge ? { askNow: true } : {}),
       ...(avoidAll ? { avoidAll: true } : {}),
@@ -1120,7 +1218,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
     index: number,
     pick: PreparedMatch & { risk: boolean },
   ): boolean {
-    const item = entry.conversation.brief?.ifAsked?.[pick.index];
+    const item = mergedPreparedAnswers(entry.conversation.brief, entry.ledger)[pick.index];
     if (item === undefined) return false;
     const draft: CueDraft = { kind: "say", text: item.answer };
     const repeat = repeatOf(draft.text, earlierLines(entry));
@@ -1182,6 +1280,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
     entry.tally.speculative.discarded += entry.speculating.size;
     entry.speculating.clear();
     clearHeadStartTimer(entry);
+    clearStallTimer(entry);
     dropHeadStart(entry, "dropped");
     entry.drafted = null;
     settleAtEnd(entry);
@@ -1294,6 +1393,11 @@ export function createLiveService(deps: LiveDeps): LiveService {
       headStart: null,
       headStartTimer: null,
       drafted: null,
+      lastInterim: null,
+      classifier: createAcousticClassifier(voiceprints.get(uid) ?? null),
+      turnDetector: createTurnDetector(),
+      stallTimer: null,
+      ledger: EMPTY_LEDGER,
       tally: structuredClone(EMPTY_TALLY),
     };
     active.set(uid, entry);
@@ -1334,15 +1438,52 @@ export function createLiveService(deps: LiveDeps): LiveService {
     write(uid, pcm, role) {
       const entry = active.get(uid);
       if (entry === undefined || entry.stt.kind === "stopped") return;
-      entry.conversation.lastActivityMs = deps.nowMs();
-      entry.roleCounts = countRoles(entry.roleCounts, [role]);
+      const nowMs = deps.nowMs();
+      entry.conversation.lastActivityMs = nowMs;
+      let effectiveRole: SpeakerRole = role;
+      let wearerSpeaking = false;
+      if (entry.classifier.profile !== null) {
+        const acoustic = entry.classifier.push(pcm, nowMs);
+        wearerSpeaking = acoustic.wearerSpeaking;
+        if (effectiveRole === "unknown") effectiveRole = acoustic.role;
+        if (acoustic.events.some((event) => event.type === "wearer_onset")) {
+          clearStallTimer(entry);
+        }
+      }
+      const turnSignal = entry.turnDetector.pushAudio(pcm, nowMs);
+      if (
+        config.preEndpoint === true &&
+        turnSignal?.type === "eager_turn_end" &&
+        !wearerSpeaking &&
+        entry.lastInterim !== null
+      ) {
+        startEagerHeadStart(entry, entry.lastInterim);
+      } else if (turnSignal?.type === "turn_resumed") {
+        clearHeadStartTimer(entry);
+        dropHeadStart(entry, "changed");
+      }
+      entry.roleCounts = countRoles(entry.roleCounts, [effectiveRole]);
       if (entry.stt.kind === "open") {
-        send(entry, { pcm, role });
+        send(entry, { pcm, role: effectiveRole });
         return;
       }
       if (entry.stt.bytes + pcm.byteLength > OPENING_BUFFER_BYTES) return;
-      entry.stt.buffered.push({ pcm, role });
+      entry.stt.buffered.push({ pcm, role: effectiveRole });
       entry.stt.bytes += pcm.byteLength;
+    },
+
+    enrollVoice(uid, pcm) {
+      const profile = enrollWearerVoiceprint([pcm]);
+      if (profile === null) return false;
+      voiceprints.set(uid, profile);
+      const existing = active.get(uid);
+      if (existing !== undefined) {
+        existing.classifier = createAcousticClassifier(profile);
+      }
+      console.log(
+        `[relay] live wearer voiceprint enrolled (${Math.round(profile.voicedMs)} ms voiced, ${profile.rmsDb.toFixed(1)} dB)`,
+      );
+      return true;
     },
 
     stop(uid) {
