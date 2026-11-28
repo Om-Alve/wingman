@@ -8,6 +8,7 @@ import {
   readBriefAnswer,
 } from "../briefs/prompt";
 import { type CueAnswer, type CueInput, cueSystem, cueUserMessage, parseCueAnswer } from "./cue";
+import type { Fetch } from "./fetch";
 import type { LlmPort } from "./llm";
 
 // How each OpenAI-compatible host takes its key, and what it needs in every request.
@@ -35,7 +36,7 @@ export type OpenAiCompatCueOptions = {
   model: string;
   // Sent only when not empty. "none" turns reasoning off on models that accept it.
   reasoningEffort: string;
-  fetchImpl: typeof fetch;
+  fetchImpl: Fetch;
   timeoutMs?: number;
 };
 

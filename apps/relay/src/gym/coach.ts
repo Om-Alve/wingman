@@ -200,7 +200,7 @@ export async function startCoach(setup: CoachSetup): Promise<Coach> {
   const tracked = newTracked();
   const { turns, cues, asks, noCues, cueErrors, coachToGym, coachTexts } = tracked;
   const timers = new Set<ReturnType<typeof setTimeout>>();
-  const decisions: DecisionRecord[] = [];
+  const decisions: Array<{ coachTurn: number; record: DecisionRecord }> = [];
   // The decision asked about each coach turn, which the plan for that turn fills in.
   const decisionOf = new Map<number, DecisionRecord>();
   const later = (run: () => void, ms: number) => {
@@ -251,15 +251,16 @@ export async function startCoach(setup: CoachSetup): Promise<Coach> {
           warm: () => realDecider.warm(),
           match: (input) => realDecider.match(input),
           async decide(input) {
+            const coachTurn = input.turns.length;
             const record: DecisionRecord = {
-              turn: coachToGym[input.turns.length] ?? null,
+              turn: coachToGym[coachTurn] ?? null,
               askedAtMs: Math.round(now()),
               answeredAtMs: null,
               decision: null,
               plan: null,
             };
-            decisions.push(record);
-            decisionOf.set(input.turns.length, record);
+            decisions.push({ coachTurn, record });
+            decisionOf.set(coachTurn, record);
             deps.calls.decider++;
             const decision = await realDecider.decide(input);
             if (stopped) return decision;
@@ -366,7 +367,10 @@ export async function startCoach(setup: CoachSetup): Promise<Coach> {
           ...ask,
           followsTurn: ask.coachTurn === null ? null : (coachToGym[ask.coachTurn] ?? null),
         })),
-        decisions: decisions.map((record) => ({ ...record })),
+        decisions: decisions.map(({ coachTurn, record }) => ({
+          ...record,
+          turn: record.turn ?? coachToGym[coachTurn] ?? null,
+        })),
         noCues,
         cueErrors,
       };

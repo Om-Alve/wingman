@@ -173,7 +173,10 @@ function selectCue(config: AdapterConfig, llm: LlmPort): PortAdapter<LlmPort> & 
     return {
       mode: "live",
       model: compat.model,
-      port: { ...llm, cue: createOpenAiCompatCue({ ...compat, fetchImpl: fetch }) },
+      port: {
+        ...llm,
+        cue: createOpenAiCompatCue({ ...compat, fetchImpl: createKeptAliveFetch() }),
+      },
     };
   }
   if (config.anthropic !== null) return { mode: "live", model: config.anthropic.model, port: llm };

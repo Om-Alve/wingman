@@ -235,28 +235,29 @@ describe("Microsoft decider", () => {
     expect(warned.mock.calls).toEqual([[`[relay] decider Decision-1.1 failed: ${reason}`]]);
   });
 
-  test("warm opens the connection with a GET of the base URL and ignores how it ends", async () => {
+  test("warm opens two parallel connections with GET of the base URL and ignores how they end", async () => {
     const { decider, calls } = deciderWith(async () => {
       throw new TypeError("fetch failed");
     });
     decider.warm();
-    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
     expect(calls.map(({ url, init }) => [url, init])).toEqual([
+      ["https://res.example.services.ai.azure.com/providers/microsoft/v1/", { method: "GET" }],
       ["https://res.example.services.ai.azure.com/providers/microsoft/v1/", { method: "GET" }],
     ]);
   });
 
-  test("a request that outlasts 1,200 ms is aborted and is no decision", async () => {
+  test("a request that outlasts 1,200 ms is aborted, is no decision, and warms a replacement socket", async () => {
     vi.useFakeTimers();
     const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const { decider } = deciderWith(
-      (init) =>
-        new Promise((_resolve, reject) => {
-          init.signal?.addEventListener("abort", () =>
-            reject(new DOMException("aborted", "AbortError")),
-          );
-        }),
-    );
+    const { decider, calls } = deciderWith((init) => {
+      if (init.method === "GET") return Promise.resolve(new Response("ok"));
+      return new Promise((_resolve, reject) => {
+        init.signal?.addEventListener("abort", () =>
+          reject(new DOMException("aborted", "AbortError")),
+        );
+      });
+    });
     const decided = decider.decide(INPUT);
     await vi.advanceTimersByTimeAsync(1_199);
     expect(warned).not.toHaveBeenCalled();
@@ -266,6 +267,28 @@ describe("Microsoft decider", () => {
     expect(warned.mock.calls).toEqual([
       ["[relay] decider Decision-1.1 failed: timed out after 1200 ms"],
     ]);
+    expect(calls.map(({ url, init }) => [url, init.method])).toEqual([
+      ["https://res.example.services.ai.azure.com/providers/microsoft/v1/systemone", "POST"],
+      ["https://res.example.services.ai.azure.com/providers/microsoft/v1/", "GET"],
+    ]);
+  });
+
+  test("a transport failure warms a replacement socket, while HTTP and JSON errors do not", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const transport = deciderWith(async (init) => {
+      if (init.method === "GET") return new Response("ok");
+      throw new TypeError("fetch failed");
+    });
+    expect(await transport.decider.decide(INPUT)).toBeNull();
+    expect(transport.calls.map(({ init }) => init.method)).toEqual(["POST", "GET"]);
+
+    const httpError = deciderWith(async () => json({ error: "rate limit" }, 429));
+    expect(await httpError.decider.decide(INPUT)).toBeNull();
+    expect(httpError.calls.map(({ init }) => init.method)).toEqual(["POST"]);
+
+    const badJson = deciderWith(async () => new Response("<html>"));
+    expect(await badJson.decider.decide(INPUT)).toBeNull();
+    expect(badJson.calls.map(({ init }) => init.method)).toEqual(["POST"]);
   });
 });
 

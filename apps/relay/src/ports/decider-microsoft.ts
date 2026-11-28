@@ -166,6 +166,9 @@ export type MicrosoftDeciderOptions = {
 // Measured on Nov 27: median 345 ms, 99th percentile 1,100 ms over a kept-alive connection.
 export const DECIDER_TIMEOUT_MS = 1_200;
 
+// decide() and match() run in parallel on each turn, so warm two sockets up front.
+export const DECIDER_WARM_SOCKETS = 2;
+
 export function systemOneUrl(baseUrl: string): string {
   return `${baseUrl.replace(/\/+$/, "")}/systemone`;
 }
@@ -346,6 +349,12 @@ export function createMicrosoftDecider(options: MicrosoftDeciderOptions): Decide
   const matchWording = options.matchWording ?? MATCH_WORDING;
   const url = systemOneUrl(options.baseUrl);
 
+  function warmOne() {
+    void fetchImpl(options.baseUrl, { method: "GET" })
+      .then((response) => response.arrayBuffer())
+      .catch(() => undefined);
+  }
+
   // Null on a timeout, an error, or an answer that could not be read, with one warning.
   async function ask<T>(
     what: string,
@@ -354,6 +363,7 @@ export function createMicrosoftDecider(options: MicrosoftDeciderOptions): Decide
   ): Promise<T | null> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let transportFailed = false;
     const reading = await fetchImpl(url, {
       method: "POST",
       headers: { "Content-Type": "application/json", "api-key": apiKey },
@@ -366,27 +376,31 @@ export function createMicrosoftDecider(options: MicrosoftDeciderOptions): Decide
             ? read(await response.json())
             : { ok: false, reason: `HTTP ${response.status}` },
       )
-      .catch(
-        (error: unknown): Reading<T> => ({
+      .catch((error: unknown): Reading<T> => {
+        // An abort or network failure destroys the socket; a SyntaxError came from reading a
+        // response over a working connection.
+        transportFailed = controller.signal.aborted || !(error instanceof SyntaxError);
+        return {
           ok: false,
           reason: controller.signal.aborted
             ? `timed out after ${timeoutMs} ms`
             : `request failed: ${describeError(error)}`,
-        }),
-      );
+        };
+      });
     clearTimeout(timer);
     if (reading.ok) return reading.value;
+    if (transportFailed) warmOne();
     console.warn(`[relay] ${what} ${model} failed: ${reading.reason}`);
     return null;
   }
 
   return {
-    // Measured on Nov 27: a cold connection took 2.2 s, past the timeout, and a kept one was
-    // still fast after two idle minutes. Any answer opens it, so this asks for nothing.
+    // Measured on Nov 27: a cold connection took 1.6 to 2.2 s, past the 1,200 ms timeout, and a
+    // kept one was still fast after two idle minutes. decide() and match() run in parallel on each
+    // turn, so warming two sockets keeps match() from hitting a cold TLS handshake and aborting on
+    // every turn before its socket can enter the pool.
     warm() {
-      void fetchImpl(options.baseUrl, { method: "GET" })
-        .then((response) => response.arrayBuffer())
-        .catch(() => undefined);
+      for (let slot = 0; slot < DECIDER_WARM_SOCKETS; slot++) warmOne();
     },
     decide(input) {
       return ask("decider", decisionRequestBody(model, input, wording), (answer) =>

@@ -52,6 +52,14 @@ describe("parseCueLine", () => {
       "SAY: It\u2019s live \u2014 1,200 users\u2026",
       { type: "cue", cue: { kind: "say", text: "It's live - 1,200 users..." } },
     ],
+    [
+      "SAY Admit no, cite belt drive",
+      { type: "cue", cue: { kind: "say", text: "Admit no, cite belt drive" } },
+    ],
+    [
+      "STEER Push for next step",
+      { type: "cue", cue: { kind: "steer", text: "Push for next step" } },
+    ],
     ["Say this: hello", null],
     ["I think you should ask about interns.", null],
     ["SAY:", null],

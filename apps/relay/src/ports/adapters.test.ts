@@ -168,14 +168,17 @@ describe("createAdapters cue", () => {
     ]);
   });
 
-  test("LLM_CUE_PROVIDER=groq asks Groq with a bearer token", async () => {
+  test("LLM_CUE_PROVIDER=groq asks Groq with a bearer token over a kept-alive connection", async () => {
     const urls: string[] = [];
     const headers: unknown[] = [];
-    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-      urls.push(url);
-      headers.push(init.headers);
-      return Response.json({ choices: [{ message: { content: "WHO: THEM\nNONE" } }] });
-    });
+    const fetchModule = await import("./fetch");
+    vi.spyOn(fetchModule, "createKeptAliveFetch").mockReturnValue(
+      async (url: string, init: RequestInit) => {
+        urls.push(url);
+        headers.push(init.headers);
+        return Response.json({ choices: [{ message: { content: "WHO: THEM\nNONE" } }] });
+      },
+    );
     const adapters = adaptersFor({
       ...OFFLINE,
       openAiCompat: COMPAT,

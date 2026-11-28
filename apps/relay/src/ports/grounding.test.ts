@@ -142,4 +142,25 @@ describe("decision grounding", () => {
       ["[relay] grounding Decision-1.1 failed: timed out after 1000 ms"],
     ]);
   });
+
+  test("warm opens four parallel connections with GET of the base URL and ignores errors", async () => {
+    const calls: Array<{ url: string; method: string | undefined }> = [];
+    const grounding = createDecisionGrounding({
+      baseUrl: "https://res.example.services.ai.azure.com/providers/microsoft/v1/",
+      apiKey: "decision-test-key",
+      model: "Decision-1.1",
+      fetchImpl: async (url, init) => {
+        calls.push({ url, method: init.method });
+        throw new TypeError("fetch failed");
+      },
+    });
+    grounding.warm();
+    await vi.waitFor(() => expect(calls).toHaveLength(GROUNDING_CONCURRENCY));
+    expect(calls).toEqual(
+      Array.from({ length: GROUNDING_CONCURRENCY }, () => ({
+        url: "https://res.example.services.ai.azure.com/providers/microsoft/v1/",
+        method: "GET",
+      })),
+    );
+  });
 });

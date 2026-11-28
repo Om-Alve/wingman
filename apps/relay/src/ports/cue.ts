@@ -375,6 +375,9 @@ export function cleanCueText(text: string): string {
 
 const CUE_KINDS: ReadonlyArray<Cue["kind"]> = ["say", "ask", "fact", "steer"];
 const LABELLED = /^(say|ask|fact|steer)\s*:\s*(.*)$/i;
+// Fast cue models occasionally drop the colon after an uppercase kind label ("SAY Cite proof").
+// Requiring uppercase here keeps ordinary prose ("Say this: hello") from matching.
+const CAPS_LABELLED = /^(SAY|ASK|FACT|STEER)\s+(.*)$/;
 const NONE = /^none[.!]?$/i;
 const WRAPPING_QUOTE = /^(["'`])(.*)\1$/;
 const BULLET = /^[-*\s]+/;
@@ -388,7 +391,7 @@ export function parseCueLine(raw: string): ParsedCue | null {
   if (line === undefined) return null;
   const bare = unwrap(toPrintableAscii(line).replace(BULLET, ""));
   if (NONE.test(bare)) return { type: "none" };
-  const labelled = LABELLED.exec(bare);
+  const labelled = LABELLED.exec(bare) ?? CAPS_LABELLED.exec(bare);
   if (labelled === null) return null;
   const [, label = "", body = ""] = labelled;
   const kind = CUE_KINDS.find((candidate) => candidate === label.toLowerCase());

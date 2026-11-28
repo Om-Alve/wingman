@@ -168,9 +168,11 @@ export function createDecisionGrounding(options: DecisionGroundingOptions): Grou
 
   return {
     warm() {
-      void fetchImpl(options.baseUrl, { method: "GET" })
-        .then((response) => response.arrayBuffer())
-        .catch(() => undefined);
+      for (let slot = 0; slot < GROUNDING_CONCURRENCY; slot++) {
+        void fetchImpl(options.baseUrl, { method: "GET" })
+          .then((response) => response.arrayBuffer())
+          .catch(() => undefined);
+      }
     },
     support,
     async supported(profile, goal, items) {
