@@ -176,7 +176,8 @@ describe("createAdapters cue", () => {
       async (url: string, init: RequestInit) => {
         urls.push(url);
         headers.push(init.headers);
-        return Response.json({ choices: [{ message: { content: "WHO: THEM\nNONE" } }] });
+        const chunk = { choices: [{ delta: { content: "WHO: THEM\nNONE" } }] };
+        return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`);
       },
     );
     const adapters = adaptersFor({

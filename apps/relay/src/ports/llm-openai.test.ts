@@ -39,6 +39,26 @@ function reply(content: string | null, status = 200): Response {
   );
 }
 
+// A streamed completion as the hosts send it: a chunk with no choice, the role, the text in
+// pieces, the finish, and the end mark.
+function streamed(content: string, status = 200): Response {
+  const half = Math.ceil(content.length / 2);
+  const chunk = (delta: Record<string, unknown>, finish: string | null = null) =>
+    `data: ${JSON.stringify({ id: "chatcmpl-1", choices: [{ index: 0, delta, finish_reason: finish }] })}`;
+  const lines = [
+    `data: ${JSON.stringify({ id: "", choices: [], prompt_filter_results: [] })}`,
+    chunk({ role: "assistant", content: "" }),
+    chunk({ content: content.slice(0, half) }),
+    chunk({ content: content.slice(half) }),
+    chunk({}, "stop"),
+    "data: [DONE]",
+  ];
+  return new Response(`${lines.join("\n\n")}\n\n`, {
+    status,
+    headers: { "Content-Type": "text/event-stream" },
+  });
+}
+
 function cueWith(
   answer: () => Promise<Response>,
   reasoningEffort = "none",
@@ -83,7 +103,7 @@ afterEach(() => {
 
 describe("OpenAI-compatible cue", () => {
   test("posts one chat completion with the api-key header, model, and token cap", async () => {
-    const { cue, calls } = cueWith(async () => reply("WHO: THEM\nSAY: I built StudyLoop."));
+    const { cue, calls } = cueWith(async () => streamed("WHO: THEM\nSAY: I built StudyLoop."));
     expect(await cue(INPUT)).toEqual({
       who: "them",
       cue: { kind: "say", text: "I built StudyLoop." },
@@ -103,11 +123,13 @@ describe("OpenAI-compatible cue", () => {
       "model",
       "messages",
       "max_completion_tokens",
+      "stream",
       "reasoning_effort",
     ]);
     expect(sent).toMatchObject({
       model: "luna-hermes",
       max_completion_tokens: 64,
+      stream: true,
       reasoning_effort: "none",
     });
     expect(messages(calls[0]).map((message) => message.role)).toEqual(["system", "user"]);
@@ -118,14 +140,14 @@ describe("OpenAI-compatible cue", () => {
     ["low", 400],
     ["", 400],
   ])("reasoning effort %j caps the answer at %i tokens", async (effort, cap) => {
-    const { cue, calls } = cueWith(async () => reply("NONE"), effort);
+    const { cue, calls } = cueWith(async () => streamed("NONE"), effort);
     await cue(INPUT);
     expect(body(calls[0]).max_completion_tokens).toBe(cap);
   });
 
   test("Groq gets a bearer token and hidden reasoning, so no think text reaches the parser", async () => {
     const { cue, calls } = cueWith(
-      async () => reply("WHO: THEM\nASK: What did you ship?"),
+      async () => streamed("WHO: THEM\nASK: What did you ship?"),
       "none",
       "groq",
     );
@@ -142,6 +164,7 @@ describe("OpenAI-compatible cue", () => {
       "model",
       "messages",
       "max_completion_tokens",
+      "stream",
       "reasoning_effort",
       "reasoning_format",
     ]);
@@ -149,13 +172,13 @@ describe("OpenAI-compatible cue", () => {
   });
 
   test("an empty reasoning effort leaves the parameter out", async () => {
-    const { cue, calls } = cueWith(async () => reply("NONE"), "");
+    const { cue, calls } = cueWith(async () => streamed("NONE"), "");
     await cue(INPUT);
     expect(body(calls[0])).not.toHaveProperty("reasoning_effort");
   });
 
   test("the user message carries the profile and the last turn, and at most 12 turns", async () => {
-    const { cue, calls } = cueWith(async () => reply("NONE"));
+    const { cue, calls } = cueWith(async () => streamed("NONE"));
     await cue(INPUT);
     const message = userMessage(calls[0]);
 
@@ -169,13 +192,13 @@ describe("OpenAI-compatible cue", () => {
 
   test("NONE is no cue and logs nothing, and the WHO line is kept", async () => {
     const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const { cue } = cueWith(async () => reply("WHO: ME\nNONE"));
+    const { cue } = cueWith(async () => streamed("WHO: ME\nNONE"));
     expect(await cue(INPUT)).toEqual({ who: "me", cue: null });
     expect(warned).not.toHaveBeenCalled();
   });
 
   test("curly quotes and dashes come back as ASCII", async () => {
-    const { cue } = cueWith(async () => reply("SAY: \u201cIt\u2019s live \u2014 try it.\u201d"));
+    const { cue } = cueWith(async () => streamed("SAY: \u201cIt\u2019s live \u2014 try it.\u201d"));
     expect(await cue(INPUT)).toEqual({
       who: "unsure",
       cue: { kind: "say", text: "It's live - try it." },
@@ -188,8 +211,12 @@ describe("OpenAI-compatible cue", () => {
       async () => new Response('{"error":{"code":"429"}}', { status: 429 }),
       "HTTP 429",
     ],
-    ["a garbage answer", async () => reply("Maybe mention turn number 19?"), "unparseable answer"],
-    ["an empty answer", async () => reply(null), "unparseable answer"],
+    [
+      "a garbage answer",
+      async () => streamed("Maybe mention turn number 19?"),
+      "unparseable answer",
+    ],
+    ["an empty answer", async () => streamed(""), "unparseable answer"],
     ["a body that fails the schema", async () => new Response("{}"), "response failed the schema"],
     [
       "a network failure",
@@ -203,6 +230,15 @@ describe("OpenAI-compatible cue", () => {
     const { cue } = cueWith(answer);
     expect(await cue(INPUT)).toBeNull();
     expect(warned.mock.calls).toEqual([[`[relay] cue model luna-hermes failed: ${reason}`]]);
+  });
+
+  test("a stream whose chunk is not a completion chunk is no cue", async () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { cue } = cueWith(async () => new Response('data: {"error":"overloaded"}\n\n'));
+    expect(await cue(INPUT)).toBeNull();
+    expect(warned.mock.calls).toEqual([
+      ["[relay] cue model luna-hermes failed: response failed the schema"],
+    ]);
   });
 
   test("the cue port warms two connections with GET of the base URL and ignores how they end", async () => {

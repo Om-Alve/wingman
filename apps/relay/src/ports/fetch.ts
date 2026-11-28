@@ -45,12 +45,24 @@ export function describeError(error: unknown): string {
   return error instanceof Error ? error.constructor.name : typeof error;
 }
 
+type PostRequest = { headers: Record<string, string>; body: unknown; timeoutMs: number };
+
 // POSTs a JSON body and reads the JSON answer, giving up after timeoutMs.
-export async function postJson<T>(
+export function postJson<T>(
   fetchImpl: Fetch,
   url: string,
-  request: { headers: Record<string, string>; body: unknown; timeoutMs: number },
+  request: PostRequest,
   read: (answer: unknown) => Reading<T>,
+): Promise<Reading<T>> {
+  return postForText(fetchImpl, url, request, (body) => read(JSON.parse(body)));
+}
+
+// POSTs a JSON body and reads the answer's text, giving up after timeoutMs.
+export async function postForText<T>(
+  fetchImpl: Fetch,
+  url: string,
+  request: PostRequest,
+  read: (body: string) => Reading<T>,
 ): Promise<Reading<T>> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), request.timeoutMs);
@@ -62,7 +74,7 @@ export async function postJson<T>(
       signal: controller.signal,
     });
     if (!response.ok) return { ok: false, reason: `HTTP ${response.status}` };
-    return read(await response.json());
+    return read(await response.text());
   } catch (error) {
     if (controller.signal.aborted) {
       return { ok: false, reason: `timed out after ${request.timeoutMs} ms`, transport: true };

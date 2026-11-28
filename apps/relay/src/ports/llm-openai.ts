@@ -8,7 +8,7 @@ import {
   readBriefAnswer,
 } from "../briefs/prompt";
 import { type CueAnswer, type CueInput, cueSystem, cueUserMessage, parseCueAnswer } from "./cue";
-import { type Fetch, postJson, type Reading, warmSockets } from "./fetch";
+import { type Fetch, postForText, postJson, type Reading, warmSockets } from "./fetch";
 import type { LlmPort } from "./llm";
 
 // How each OpenAI-compatible host takes its key, and what it needs in every request.
@@ -56,6 +56,10 @@ export function chatCompletionsUrl(baseUrl: string): string {
   return `${baseUrl.replace(/\/+$/, "")}/chat/completions`;
 }
 
+// The answer is asked for as a stream and read whole. Measured on Nov 28 with luna-hermes, 24
+// pairs of the same request on kept connections: the streamed answer was complete 0.94 s after
+// the request on average (0.95 s median, 1.02 s 90th percentile), the unstreamed one 1.31 s
+// (1.26 s, 1.76 s).
 export function cueRequestBody(
   dialect: OpenAiCompatDialect,
   model: string,
@@ -70,9 +74,34 @@ export function cueRequestBody(
     ],
     max_completion_tokens:
       reasoningEffort === "none" ? NO_REASONING_MAX_COMPLETION_TOKENS : MAX_COMPLETION_TOKENS,
+    stream: true,
     ...(reasoningEffort === "" ? {} : { reasoning_effort: reasoningEffort }),
     ...DIALECTS[dialect].body,
   };
+}
+
+const ChunkSchema = z.object({
+  choices: z.array(z.object({ delta: z.object({ content: z.string().nullish() }).optional() })),
+});
+
+const STREAM_DATA = /^data:\s*(.*)$/;
+const STREAM_DONE = "[DONE]";
+
+// The text of a streamed chat completion: the content of every chunk, in order. Null when a
+// chunk cannot be read, or there is none. Hosts send chunks with no choice, which carry no text.
+export function streamedContent(body: string): string | null {
+  const chunks = body.split(/\r?\n/).flatMap((line) => {
+    const data = STREAM_DATA.exec(line)?.[1]?.trim();
+    return data === undefined || data === "" || data === STREAM_DONE ? [] : [data];
+  });
+  if (chunks.length === 0) return null;
+  let content = "";
+  for (const chunk of chunks) {
+    const parsed = ChunkSchema.safeParse(JSON.parse(chunk));
+    if (!parsed.success) return null;
+    content += parsed.data.choices[0]?.delta?.content ?? "";
+  }
+  return content;
 }
 
 // One chat completion, read from the first choice's text.
@@ -105,12 +134,17 @@ export function createOpenAiCompatCue(options: OpenAiCompatCueOptions): CueFunct
   const url = chatCompletionsUrl(options.baseUrl);
 
   return async (input) => {
-    const outcome = await complete(
-      options,
+    const outcome = await postForText(
+      options.fetchImpl,
       url,
-      cueRequestBody(dialect, model, reasoningEffort, input),
-      timeoutMs,
-      (content): Reading<CueAnswer> => {
+      {
+        headers: DIALECTS[dialect].headers(options.apiKey),
+        body: cueRequestBody(dialect, model, reasoningEffort, input),
+        timeoutMs,
+      },
+      (body): Reading<CueAnswer> => {
+        const content = streamedContent(body);
+        if (content === null) return { ok: false, reason: "response failed the schema" };
         const answer = parseCueAnswer(content);
         return answer === null
           ? { ok: false, reason: "unparseable answer" }
