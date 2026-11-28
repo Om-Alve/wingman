@@ -4,9 +4,8 @@ import {
   type ContactDossier,
   IF_ASKED_LIMITS,
   type IfAsked,
-  sharedWith,
 } from "@backchannel/shared";
-import { repeatOf } from "../live/cues";
+import { type EarlierLine, repeatOf } from "../live/cues";
 import { cleanCueText, toPrintableAscii } from "../ports/cue";
 import type { Finding, PersonFinding, WearerProfile } from "../ports/research";
 import { firstWord, sentences, tidy } from "../text";
@@ -49,9 +48,6 @@ export const NO_PROFILE_ANGLE = "Add your profile in Notion for a tailored angle
 
 const ANGLE_SENTENCES = 2;
 
-// An answer this close to the opener or the ask repeats a line the wearer already has.
-const IF_ASKED_MAX_SHARED = 0.6;
-
 // The lines the lens needs for a text, wrapping on spaces as it does.
 export function lensLineCount(text: string, width: number = IF_ASKED_LIMITS.lineChars): number {
   let lines = 0;
@@ -87,23 +83,26 @@ function fitsTheLens({ question, answer }: IfAsked): boolean {
 }
 
 // Each answer is cut to a memory cue as a live cue is. A question that does not fit is dropped,
-// never cut. A question asked twice, an answer that repeats the opener or the ask, and an answer
-// the live repeat rule would drop after an earlier one in the bank was sent, are dropped too.
+// never cut. A question asked twice is dropped, and so is an answer the live repeat rule would
+// drop after the opener, the ask, or an earlier answer in the bank.
 export function keepIfAsked(
   items: readonly IfAsked[],
   said: Pick<BriefDraft, "opener" | "ask">,
 ): IfAsked[] {
   const seen = new Set<string>();
   const kept: IfAsked[] = [];
+  const shown: EarlierLine[] = [said.opener, said.ask]
+    .filter((line) => line !== "")
+    .map((text) => ({ from: "said", text }));
   for (const item of items) {
     const prepared = { question: flatAscii(item.question), answer: cleanCueText(item.answer) };
     const key = questionKey(prepared.question);
     if (!fitsTheLens(prepared) || key === "" || seen.has(key)) continue;
-    const repeats = [said.opener, said.ask].some(
-      (line) => line !== "" && sharedWith(prepared.answer, line) >= IF_ASKED_MAX_SHARED,
-    );
-    const earlier = kept.map(({ answer }) => ({ from: "cue" as const, text: answer }));
-    if (repeats || repeatOf(prepared.answer, earlier) !== null) continue;
+    const earlier = [
+      ...shown,
+      ...kept.map(({ answer }) => ({ from: "cue" as const, text: answer })),
+    ];
+    if (repeatOf(prepared.answer, earlier) !== null) continue;
     seen.add(key);
     kept.push(prepared);
   }

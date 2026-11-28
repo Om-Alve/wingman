@@ -115,18 +115,18 @@ describe("keepIfAsked", () => {
     );
   });
 
-  test("an answer sharing 60% of its content words with the opener or the ask is dropped", () => {
+  test("an answer the live repeat rule would drop after the opener or the ask is dropped", () => {
     expect(
       keepIfAsked(
         [
           { question: "Opener again?", answer: "Mention TurboML agent replay tools" },
-          { question: "Sixty?", answer: "Cite agent replay tools, voice" },
+          { question: "Half?", answer: "Cite agent tools, voice" },
           { question: "Ask again?", answer: "Intern on inference team next summer" },
-          { question: "Fifty?", answer: "Cite agent tools, voice" },
+          { question: "One shared word?", answer: "Cite agent eval wins, latency" },
         ],
         SAID,
       ),
-    ).toEqual([{ question: "Fifty?", answer: "Cite agent tools, voice" }]);
+    ).toEqual([{ question: "One shared word?", answer: "Cite agent eval wins, latency" }]);
   });
 
   test("an answer that says again what an earlier answer in the bank said is dropped", () => {
