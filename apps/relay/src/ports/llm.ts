@@ -20,6 +20,9 @@ export interface LlmPort {
   prepareAnswers(input: BriefInput): Promise<IfAsked[]>;
   // Who spoke the newest turn, and the cue if one would help. Null when the model failed.
   cue(input: CueInput): Promise<CueAnswer | null>;
+  // Opens the cue model's connections before the first cue needs one. Never fails. Absent when
+  // there is no connection to open.
+  warmCue?(): void;
   debrief(input: DebriefInput): Promise<DebriefDraft>;
 }
 

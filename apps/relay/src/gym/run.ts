@@ -6,7 +6,8 @@ import type { TurnPlan } from "../live/decider";
 import type { NoLine } from "../live/lens";
 import type { CueDraft } from "../ports/cue";
 import type { DeciderPort, TurnDecision } from "../ports/decider";
-import type { CueFunction } from "../ports/llm-openai";
+import type { Fetch } from "../ports/fetch";
+import type { LlmPort } from "../ports/llm";
 import type { Finding, PersonFinding, WearerProfile } from "../ports/research";
 import { sentences as splitSentences } from "../text";
 import { startCoach } from "./coach";
@@ -129,7 +130,7 @@ export type People = {
 export type RunDeps = {
   people: People;
   // The real cue model, given a fetch that lets the gym count failed requests.
-  makeCue(fetchImpl: typeof fetch): CueFunction;
+  makeCue(fetchImpl: Fetch): Pick<LlmPort, "cue" | "warmCue">;
   // Null runs the coach without a decision model, as the relay runs when DECISION_* is unset.
   makeDecider: (() => DeciderPort) | null;
   live: LiveConfig;

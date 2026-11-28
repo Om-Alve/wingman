@@ -11,7 +11,7 @@ import { createRuleBasedLlm, type LlmPort } from "./llm";
 import { createClaudeLlm } from "./llm-claude";
 import {
   createOpenAiCompatBrief,
-  createOpenAiCompatCue,
+  createOpenAiCompatCuePort,
   type OpenAiCompatDialect,
 } from "./llm-openai";
 import { createNotionCleanup, type NotionCleanup } from "./notion-cleanup";
@@ -187,7 +187,7 @@ function selectCue(config: AdapterConfig, llm: LlmPort): PortAdapter<LlmPort> & 
       model: compat.model,
       port: {
         ...llm,
-        cue: createOpenAiCompatCue({ ...compat, fetchImpl: createKeptAliveFetch() }),
+        ...createOpenAiCompatCuePort({ ...compat, fetchImpl: createKeptAliveFetch() }),
       },
     };
   }

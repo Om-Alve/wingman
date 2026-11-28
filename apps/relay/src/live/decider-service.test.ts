@@ -19,6 +19,7 @@ let decisions: Array<Pending<DeciderInput, TurnDecision | null>>;
 let matches: Array<Pending<MatchInput, QuestionMatch | null>>;
 let nextId: number;
 let warmed: number;
+let warmedCue: number;
 
 function pending<Input, Answer, Result>(
   list: Array<Pending<Input, Answer>>,
@@ -45,6 +46,7 @@ beforeEach(async () => {
   matches = [];
   nextId = 0;
   warmed = 0;
+  warmedCue = 0;
   live = createLiveService({
     stt: {
       open: () => {
@@ -57,6 +59,9 @@ beforeEach(async () => {
     },
     llm: {
       cue: (input) => pending(cueCalls, input, ({ draft, who = "them" }) => ({ who, cue: draft })),
+      warmCue: () => {
+        warmedCue += 1;
+      },
     },
     decider: {
       decide: (input) => pending(decisions, input, (answer) => answer),
@@ -107,8 +112,9 @@ const cues = () => sent.flatMap((message) => (message.type === "cue" ? [message.
 const QUESTION = "Why should we take a student who has never shipped at scale?";
 
 describe("live coach with a decider", () => {
-  test("starting a conversation warms the decider's connection", () => {
+  test("starting a conversation warms the decider's connection and the cue model's", () => {
     expect(warmed).toBe(1);
+    expect(warmedCue).toBe(1);
   });
 
   test("the decider is asked once per finished turn with what is known, at once", () => {

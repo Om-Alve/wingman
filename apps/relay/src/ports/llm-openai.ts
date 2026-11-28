@@ -8,7 +8,7 @@ import {
   readBriefAnswer,
 } from "../briefs/prompt";
 import { type CueAnswer, type CueInput, cueSystem, cueUserMessage, parseCueAnswer } from "./cue";
-import { type Fetch, postJson, type Reading } from "./fetch";
+import { type Fetch, postJson, type Reading, warmSockets } from "./fetch";
 import type { LlmPort } from "./llm";
 
 // How each OpenAI-compatible host takes its key, and what it needs in every request.
@@ -120,6 +120,22 @@ export function createOpenAiCompatCue(options: OpenAiCompatCueOptions): CueFunct
     if (outcome.ok) return outcome.value;
     console.warn(`[relay] cue model ${model} failed: ${outcome.reason}`);
     return null;
+  };
+}
+
+// A request for a line can start while another still runs, so two connections are opened.
+const CUE_WARM_SOCKETS = 2;
+
+// The cue model as the live coach holds it. Measured on Nov 28 with luna-hermes: a request on a
+// new connection took 1.8 to 2.0 s against 0.9 to 1.5 s on a kept one, and a kept connection was
+// still fast after 90 idle seconds, so opening them when a conversation starts covers its first
+// cue. fetchImpl must keep its connections for the warm-up to help.
+export function createOpenAiCompatCuePort(
+  options: OpenAiCompatCueOptions,
+): Required<Pick<LlmPort, "cue" | "warmCue">> {
+  return {
+    cue: createOpenAiCompatCue(options),
+    warmCue: () => warmSockets(options.fetchImpl, options.baseUrl, CUE_WARM_SOCKETS),
   };
 }
 

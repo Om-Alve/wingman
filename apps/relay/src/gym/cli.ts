@@ -14,7 +14,7 @@ import { z } from "zod";
 import { REPO_ROOT } from "../config";
 import { createMicrosoftDecider } from "../ports/decider-microsoft";
 import { createKeptAliveFetch } from "../ports/fetch";
-import { createOpenAiCompatCue } from "../ports/llm-openai";
+import { createOpenAiCompatCuePort } from "../ports/llm-openai";
 import { briefChoice, CachedBriefsSchema } from "./briefs";
 import {
   BRIEFS_FILE,
@@ -393,7 +393,7 @@ function coachDeps(setup: Setup, calls: CallCounter): Omit<RunDeps, "people"> {
   const { compat, decision, env } = setup;
   return {
     makeCue: (fetchImpl) =>
-      createOpenAiCompatCue({
+      createOpenAiCompatCuePort({
         dialect: "azure",
         baseUrl: compat.baseUrl,
         apiKey: compat.apiKey,

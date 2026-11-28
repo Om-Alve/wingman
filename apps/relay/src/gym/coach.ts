@@ -2,6 +2,7 @@ import type { Brief, ServerMessage, Speaker } from "@backchannel/shared";
 import { createLiveService, type LiveSink } from "../live/service";
 import type { CueAnswer, CueDraft, CueInput } from "../ports/cue";
 import type { DeciderPort } from "../ports/decider";
+import { createKeptAliveFetch, type Fetch } from "../ports/fetch";
 import type { WearerProfile } from "../ports/research";
 import type { LiveSegment, SttPort } from "../ports/stt";
 import type {
@@ -214,8 +215,11 @@ export async function startCoach(setup: CoachSetup): Promise<Coach> {
   let stopped = false;
   let ids = 0;
 
-  const countingFetch: typeof fetch = async (input, init) => {
-    const response = await fetch(input, init).catch((error: unknown) => {
+  // As the relay builds it: connections the cue model's requests keep, one set per conversation,
+  // as each relay serves one wearer, which the live service opens when the conversation starts.
+  const keptAlive = createKeptAliveFetch();
+  const countingFetch: Fetch = async (input, init) => {
+    const response = await keptAlive(input, init).catch((error: unknown) => {
       cueErrors.push("no response");
       throw error;
     });
@@ -236,7 +240,7 @@ export async function startCoach(setup: CoachSetup): Promise<Coach> {
     };
     asks.push(ask);
     deps.calls.cue++;
-    const answer = await realCue(input);
+    const answer = await realCue.cue(input);
     ask.answeredAtMs = Math.round(now());
     ask.who = answer?.who ?? null;
     ask.draft = answer?.cue ?? null;
@@ -281,7 +285,7 @@ export async function startCoach(setup: CoachSetup): Promise<Coach> {
   const stt = gymStt();
   const service = createLiveService({
     stt: stt.port,
-    llm: { cue },
+    llm: { cue, warmCue: realCue.warmCue },
     ...(decider === undefined ? {} : { decider }),
     onDropped(dropped) {
       const index = askOfCue(asks, dropped.draft);

@@ -154,7 +154,7 @@ test("each decision records the plan the coach made once its decision and match 
   };
   const coach = await startCoach({
     deps: {
-      makeCue: () => async () => ({ who: "them", cue: null }),
+      makeCue: () => ({ cue: async () => ({ who: "them", cue: null }) }),
       makeDecider: createFakeDecider,
       live: { resumeGraceMs: 60_000, maxMinutes: 5, cueDebounceMs: 0, cueMinGapMs: 0 },
       calls: newCallCounter(),

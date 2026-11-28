@@ -96,7 +96,7 @@ export type Dropped = DroppedCue | { reason: "not_them"; draft: CueDraft };
 
 export type LiveDeps = {
   stt: SttPort;
-  llm: Pick<LlmPort, "cue">;
+  llm: Pick<LlmPort, "cue" | "warmCue">;
   profile: Pick<ProfilePort, "wearerProfile">;
   briefs: { get(uid: string, briefId: string): Brief | null };
   contacts: { listAll(uid: string): ContactDossier[] };
@@ -1358,6 +1358,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
     };
     active.set(uid, entry);
     decider?.warm();
+    deps.llm.warmCue?.();
     deps.profile.wearerProfile(uid).then(
       (wearer) => {
         conversation.wearer = wearer;

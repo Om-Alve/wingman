@@ -75,12 +75,14 @@ async function replay(
   const asked: CueInput[] = [];
   const done = runReplay(
     {
-      makeCue: () => (input: CueInput) => {
-        asked.push(input);
-        const answer: CueAnswer | null =
-          asked.length === 1 ? { who: "them", cue: { kind: "say", text: LINE } } : null;
-        return new Promise((resolve) => setTimeout(() => resolve(answer), cueMs));
-      },
+      makeCue: () => ({
+        cue: (input: CueInput) => {
+          asked.push(input);
+          const answer: CueAnswer | null =
+            asked.length === 1 ? { who: "them", cue: { kind: "say", text: LINE } } : null;
+          return new Promise((resolve) => setTimeout(() => resolve(answer), cueMs));
+        },
+      }),
       makeDecider: null,
       live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
       calls: newCallCounter(),

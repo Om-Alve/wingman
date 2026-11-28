@@ -8,6 +8,7 @@ import { createRuleBasedLlm } from "./llm";
 import {
   createOpenAiCompatBrief,
   createOpenAiCompatCue,
+  createOpenAiCompatCuePort,
   type OpenAiCompatDialect,
 } from "./llm-openai";
 
@@ -202,6 +203,27 @@ describe("OpenAI-compatible cue", () => {
     const { cue } = cueWith(answer);
     expect(await cue(INPUT)).toBeNull();
     expect(warned.mock.calls).toEqual([[`[relay] cue model luna-hermes failed: ${reason}`]]);
+  });
+
+  test("the cue port warms two connections with GET of the base URL and ignores how they end", async () => {
+    const calls: Captured[] = [];
+    const port = createOpenAiCompatCuePort({
+      dialect: "azure",
+      baseUrl: "https://res.example/openai/v1",
+      apiKey: "test-api-key",
+      model: "luna-hermes",
+      reasoningEffort: "none",
+      fetchImpl: async (url, init) => {
+        calls.push({ url: String(url), init: init ?? {} });
+        throw new TypeError("fetch failed");
+      },
+    });
+    port.warmCue();
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls.map(({ url, init }) => [url, init])).toEqual([
+      ["https://res.example/openai/v1", { method: "GET" }],
+      ["https://res.example/openai/v1", { method: "GET" }],
+    ]);
   });
 
   test("a request that outlasts the timeout is aborted and is no cue", async () => {

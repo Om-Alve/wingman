@@ -36,10 +36,12 @@ async function play(script: Script): Promise<ConversationRecord> {
         counterpart: async () => counterpart.shift() ?? { line: "Goodbye.", ended: true },
         wearer: async () => wearer.shift() ?? "Thank you.",
       },
-      makeCue: () => (_input: CueInput) => {
-        const next = cues.shift() ?? { answer: null, ms: 0 };
-        return new Promise((resolve) => setTimeout(() => resolve(next.answer), next.ms));
-      },
+      makeCue: () => ({
+        cue: (_input: CueInput) => {
+          const next = cues.shift() ?? { answer: null, ms: 0 };
+          return new Promise((resolve) => setTimeout(() => resolve(next.answer), next.ms));
+        },
+      }),
       makeDecider:
         decide === undefined
           ? null
