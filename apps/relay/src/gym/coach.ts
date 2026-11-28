@@ -217,13 +217,15 @@ export async function startCoach(setup: CoachSetup): Promise<Coach> {
 
   // As the relay builds it: connections the cue model's requests keep, one set per conversation,
   // as each relay serves one wearer, which the live service opens when the conversation starts.
+  // Only a cue request counts as failed: the GET that opens a connection gets a 404 by design.
   const keptAlive = createKeptAliveFetch();
   const countingFetch: Fetch = async (input, init) => {
+    const asksForCue = init?.method === "POST";
     const response = await keptAlive(input, init).catch((error: unknown) => {
-      cueErrors.push("no response");
+      if (asksForCue) cueErrors.push("no response");
       throw error;
     });
-    if (!response.ok) cueErrors.push(`HTTP ${response.status}`);
+    if (asksForCue && !response.ok) cueErrors.push(`HTTP ${response.status}`);
     return response;
   };
   const realCue = deps.makeCue(countingFetch);
