@@ -33,6 +33,15 @@ What replay cannot measure:
 - In time is judged against a reply delay drawn for that older run.
 - The cue model and the simulated wearer are the same model, so a cue sometimes says what the frozen wearer says next, which the overlap rule then calls a repeat when the cue arrives after the wearer starts.
 
+## Lab
+
+Replay scores the whole coach, so a change to the cue writer's prompt moves it only through everything else: who the decider thought spoke, whether it planned a line, and whether the line beat the wearer's reply. `--mode lab` asks the cue writer alone. At every frozen turn of theirs that the score counts as needing a line, it makes the request the live coach makes while the decider decides, with the cues it wrote earlier in that conversation as the lines the lens has shown. A line the live repeat rule would drop gets the one retry the coach gives, then nothing. Every cue counts as on the lens when the turn ended. The judge, the frozen needs, and the score are replay's.
+
+- The headline is what the writer's lines are worth with nothing else in the way: no decider, no prepared answer, no late cue. On Nov 28 it was 42 where replay of the same coach was 25.
+- The lab builds its request in `lab.ts`, following the live service, and can drift from it. Confirm a lab result in replay before keeping a change.
+- One play of the dev set takes about 2 minutes and 250 cue and 200 judge calls; the judge's rate limit sets the pace, and above `--concurrency 8` some conversations lose their judgment to it.
+- Three identical plays scored 42.0, 45.4, and 39.1, and two sets of three differed by 2 points with a paired interval of about 7 either side, wider than replay's because every needed turn gets a cue and every cue's label counts. Treat 7 points as the smallest lab result, and read the cues by their leading verb (`Admit`, `Cite`, `Offer`) and the judge's reasons before the headline.
+
 ## What it cannot measure
 
 - Simulated people are not people. The counterpart is a language model playing a card. It is told never to make the wearer's winning move for them, but it can still be easier or harder to win than a person, and the wearer and the counterpart sometimes repeat themselves for several turns.
@@ -51,6 +60,7 @@ From the repository root, with the OpenAI-compatible endpoint and the Claude end
 pnpm --filter @backchannel/relay gym:run -- --set quick --policies follows,ignores --decider off --label my-change
 pnpm --filter @backchannel/relay gym:run -- --set dev --policies follows --decider on --concurrency 12 --label main-on --record
 pnpm --filter @backchannel/relay gym:run -- --set dev --mode replay --decider on --repeats 3 --concurrency 25 --label my-change
+pnpm --filter @backchannel/relay gym:run -- --set dev --mode lab --repeats 3 --concurrency 8 --label my-prompt
 pnpm --filter @backchannel/relay gym:compare -- <run A> <run B>
 pnpm --filter @backchannel/relay gym:show -- <run> <scenario id> [policy]
 pnpm --filter @backchannel/relay gym:rescore -- <run>
@@ -61,11 +71,12 @@ pnpm --filter @backchannel/relay gym:rescore -- <run>
 - `--policies follows` skips goal attainment against `ignores`. Cue and miss figures need only `follows`.
 - `--scenarios id,id` narrows the set. `--concurrency n` defaults to 6.
 - `--degrade no_cues|late_3s|always_restate` wraps what the coach sends, to prove the score can tell a worse coach from a better one.
-- `--record` appends a line to `history.tsv`, with the decider mode in its `decider` column and `closed` or `replay` in its `mode` column.
-- `gym:compare` refuses two runs with no scenario scored in both, and a replay run against a closed-loop one. Its header says when the runs differ in decider mode, briefs, or split turns.
+- `--record` appends a line to `history.tsv`, with the decider mode in its `decider` column and `closed`, `replay`, or `lab` in its `mode` column.
+- `gym:compare` refuses two runs with no scenario scored in both, and two runs of different modes. Its header says when the runs differ in decider mode, briefs, or split turns.
 - `gym:show` prints, at each turn, the decider's answer and the plan the coach took, every request that sent nothing and why, each `no_cue` with the coach's reason, and the reason for each miss.
 - The plans are those of the live coach: wearer, line, ask prompt (the other person closes before the wearer has asked), quiet, quiet unsure who spoke, and fallback. A miss on a turn planned as the ask prompt is charged to the prompt, with what became of its line.
 - `gym:rescore` recomputes a run's scores and summary from its stored judgments with no model call, and keeps the first summary as `summary-as-run.md`.
+- `--mode lab` puts the frozen conversations to the cue writer alone, with `--briefs real` unless told `--briefs rules`. `--policies`, `--decider`, and `--split-turns` do not apply; `--repeats` does.
 - `--mode replay` plays the frozen conversations, with `--briefs real` unless told `--briefs rules`. `--policies` does not apply. `--split-turns` splits a third of them. `--repeats n` plays each one n times and scores each scenario at the mean of its plays. Replay has dev conversations only. One play of the dev set at `--concurrency 25` takes 6.5 minutes and about 870 model calls: 200 cue, 520 decider, and 145 judge calls.
 - `gym:freeze -- <run>` writes `frozen-dev.json` from a run folder, with one judge call per conversation. `gym:briefs` writes `briefs-dev.json`, with the product's brief and answer writers and its profile check. Both files are committed; rebuild them only on purpose, in a commit of their own.
 - `gym:rejudge -- <replay run> --label name` labels the cues of a replay run again and writes the result as a new run, to measure the judge's share of the noise.

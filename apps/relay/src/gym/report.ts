@@ -404,10 +404,10 @@ export type RunMeta = {
 
 export function headlineLines(metrics: Metrics, mode: Mode = "closed"): string[] {
   return [
-    `- Headline (mean coachScore ${mode === "replay" ? "over the frozen conversations" : "under follows"}, -100 to 100, 0 is a silent coach): ${fmt(metrics.headline)}${ci(metrics.headlineCi)}`,
+    `- Headline (mean coachScore ${mode === "closed" ? "under follows" : "over the frozen conversations"}, -100 to 100, 0 is a silent coach): ${fmt(metrics.headline)}${ci(metrics.headlineCi)}`,
     `- Answer rate on questions and objections: ${pct(metrics.answerRate)} of ${metrics.questionTurns}, median time to suggestion ${ms(metrics.answerMedianMs)}`,
-    mode === "replay"
-      ? "- Goal attainment is not computed in replay: the frozen wearer never used a cue."
+    mode !== "closed"
+      ? "- Goal attainment is not computed on frozen conversations: the frozen wearer never used a cue."
       : metrics.paired
         ? `- Goal attainment: follows ${fmt(metrics.goalFollows, 2)}, ignores ${fmt(metrics.goalIgnores, 2)}, paired difference ${fmt(metrics.goalDiff, 2)}${ci(metrics.goalDiffCi, 2)} over ${metrics.pairs} pairs`
         : `- Goal attainment under follows ${fmt(metrics.goalFollows, 2)}. No ignores run, so no goal difference.`,
@@ -421,8 +421,13 @@ export function modeLine(
     meta.briefs === "real"
       ? "real briefs with prepared answers"
       : "the rules' briefs with no prepared answers";
+  const repeats =
+    meta.repeats > 1 ? `, each played ${meta.repeats} times and scored at the mean` : "";
+  if (meta.mode === "lab") {
+    return `Lab: the cue writer alone on the frozen conversations${repeats}, every cue counted as in time, no decider and no prepared answer.`;
+  }
   return meta.mode === "replay"
-    ? `Replay of the frozen conversations${meta.repeats > 1 ? `, each played ${meta.repeats} times and scored at the mean` : ""}${meta.splitTurns ? ", with a third of them split into pieces" : ""}, ${briefs}.`
+    ? `Replay of the frozen conversations${repeats}${meta.splitTurns ? ", with a third of them split into pieces" : ""}, ${briefs}.`
     : `Closed loop with simulated people, ${briefs}.`;
 }
 
@@ -487,8 +492,8 @@ export function summaryMarkdown(meta: RunMeta, rows: readonly StoredConversation
     `- Model calls: people ${metrics.calls.people}, cue ${metrics.calls.cue}, decider ${metrics.calls.decider}, judge ${metrics.calls.judge}`,
     ...callLines(metrics),
     "",
-    meta.mode === "replay"
-      ? "Cue figures cover the replayed conversations. Turn needs are the frozen labels."
+    meta.mode !== "closed"
+      ? "Cue figures cover the frozen conversations. Turn needs are the frozen labels."
       : metrics.paired
         ? "Cue figures cover the follows conversations. Goal figures pair follows with ignores by scenario."
         : "Cue figures cover the follows conversations.",
@@ -740,7 +745,7 @@ export function compareMarkdown(first: ComparedRun, second: ComparedRun): string
   const { name: nameB, rows: b } = second;
   if (first.meta.mode !== second.meta.mode) {
     throw new Error(
-      `cannot compare ${nameA} (${first.meta.mode}) with ${nameB} (${second.meta.mode}): a replay run and a closed-loop run score different conversations`,
+      `cannot compare ${nameA} (${first.meta.mode}) with ${nameB} (${second.meta.mode}): runs of different modes score different things`,
     );
   }
   const comparison = compareRuns(a, b);

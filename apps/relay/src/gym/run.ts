@@ -93,15 +93,16 @@ export type CueRecord = {
 
 export type EndReason = "counterpart_ended" | "max_turns" | "wall_time";
 
-// closed: simulated people talk with the coach. replay: a frozen conversation plays to it.
-export type Mode = "closed" | "replay";
+// closed: simulated people talk with the coach. replay: a frozen conversation plays to it. lab:
+// the cue writer alone is asked about a frozen conversation, with no clock.
+export type Mode = "closed" | "replay" | "lab";
 
-export const MODES: readonly Mode[] = ["closed", "replay"];
+export const MODES: readonly Mode[] = ["closed", "replay", "lab"];
 
 export type ConversationRecord = {
   scenarioId: string;
   mode: Mode;
-  // Replay plays the frozen wearer, who never saw a cue.
+  // Replay and the lab play the frozen wearer, who never saw a cue.
   policy: Policy | "frozen";
   // Replay only: whether turns of two or more sentences reached the coach in two pieces.
   split: boolean;

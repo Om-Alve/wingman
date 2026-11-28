@@ -185,6 +185,27 @@ test("--mode defaults to closed with the rules' brief, and replay to the real br
   expect(() => parsed(["--decider", "on", "--briefs", "fancy"])).toThrow("briefs Invalid option");
 });
 
+test("the lab plays the frozen conversations from the real brief, with repeats and no decider", () => {
+  const { mode, briefs, policies, decider, repeats } = parseRunArgs(
+    ["--set", "dev", "--mode", "lab", "--repeats", "3"],
+    true,
+  );
+  expect({ mode, briefs, policies, decider, repeats }).toEqual({
+    mode: "lab",
+    briefs: "real",
+    policies: [],
+    decider: "off",
+    repeats: 3,
+  });
+  const lab = (argv: string[]) => () =>
+    parseRunArgs(["--set", "dev", "--mode", "lab", ...argv], true);
+  expect(lab(["--decider", "on"])).toThrow("--decider does not apply to the lab");
+  expect(lab(["--split-turns"])).toThrow("--split-turns needs --mode replay");
+  expect(() => parseRunArgs(["--set", "dev", "--decider", "on", "--repeats", "2"], true)).toThrow(
+    "--repeats needs --mode replay or lab",
+  );
+});
+
 test("compare refuses a replay run against a closed-loop run, and names a difference in briefs", () => {
   const closed = { decider: "on", deciderModel: "Decision-1.1", ...CLOSED } as const;
   const replay = { ...closed, mode: "replay", briefs: "real" } as const;
@@ -194,7 +215,7 @@ test("compare refuses a replay run against a closed-loop run, and names a differ
       { name: "b", meta: replay, rows: [row("job-interview-1", 20)] },
     ),
   ).toThrow(
-    "cannot compare a (closed) with b (replay): a replay run and a closed-loop run score different conversations",
+    "cannot compare a (closed) with b (replay): runs of different modes score different things",
   );
   const lines = compareMarkdown(
     { name: "a", meta: replay, rows: [row("job-interview-1", 10)] },
@@ -226,7 +247,7 @@ test("a scenario played several times counts once in the headline, at the mean o
   ).toBe(3);
   expect(parseRunArgs(["--set", "dev", "--decider", "on"], true).repeats).toBe(1);
   expect(() => parseRunArgs(["--set", "dev", "--decider", "on", "--repeats", "3"], true)).toThrow(
-    "--repeats needs --mode replay",
+    "--repeats needs --mode replay or lab",
   );
   const replay = { ...CLOSED, decider: "on", deciderModel: null, mode: "replay" } as const;
   const lines = compareMarkdown(
