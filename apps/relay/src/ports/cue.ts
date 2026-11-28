@@ -2,6 +2,7 @@ import {
   type Brief,
   CUE_MAX_CHARS,
   type Cue,
+  lensAscii,
   MEMORY_CUE_MAX_CHARS,
   MEMORY_CUE_MAX_WORDS,
   MEMORY_CUE_WORDS,
@@ -251,25 +252,9 @@ export function cueUserMessage(input: CueInput): string {
   ].join("\n");
 }
 
-const ASCII_REPLACEMENTS: ReadonlyArray<readonly [RegExp, string]> = [
-  [/\s*[\u2014\u2015]\s*/g, " - "],
-  [/[\u2018\u2019\u201a\u201b\u2032]/g, "'"],
-  [/[\u201c\u201d\u201e\u201f\u2033]/g, '"'],
-  [/[\u2010-\u2015\u2212]/g, "-"],
-  [/\u2026/g, "..."],
-  [/\s/g, " "],
-];
-
-// The lens font has no glyphs outside printable ASCII.
+// What the lens can draw, on one line.
 export function toPrintableAscii(text: string): string {
-  let ascii = text;
-  for (const [pattern, replacement] of ASCII_REPLACEMENTS) {
-    ascii = ascii.replace(pattern, replacement);
-  }
-  return ascii
-    .replace(/[^\x20-\x7e]/g, "")
-    .replace(/ {2,}/g, " ")
-    .trim();
+  return lensAscii(text).replace(/ {2,}/g, " ").trim();
 }
 
 export function cutCue(text: string, maxChars = CUE_MAX_CHARS): string {

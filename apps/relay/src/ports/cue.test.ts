@@ -195,7 +195,7 @@ describe("toPrintableAscii", () => {
     ["Swift \u2014 and TypeScript", "Swift - and TypeScript"],
     ["\u2014 opening dash", "- opening dash"],
     ["wait\u2026", "wait..."],
-    ["caf\u00e9 \u2764\ufe0f ok", "caf ok"],
+    ["caf\u00e9 \u2764\ufe0f ok", "cafe ok"],
     ["tab\there\nnew  line", "tab here new line"],
     ["  plain ASCII stays.  ", "plain ASCII stays."],
   ])("%j becomes %j", (raw, expected) => {
