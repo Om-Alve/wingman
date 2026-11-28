@@ -243,7 +243,13 @@ describe("home gestures", () => {
     (status) => {
       expect(press(stateOn(homeAt(2), { link: status }), "tap")).toEqual({
         state: stateOn(
-          liveOn({ briefId: null, brief: null, phase: "starting", returnTo: homeAt(2) }),
+          liveOn({
+            briefId: null,
+            brief: null,
+            phase: "starting",
+            wearerSpoke: false,
+            returnTo: homeAt(2),
+          }),
           { link: status },
         ),
         effects: [
@@ -953,6 +959,7 @@ const liveOn = (overrides: Partial<LiveScreen> = {}): LiveScreen => ({
   heard: null,
   turn: null,
   lastThem: null,
+  wearerSpoke: true,
   startedAtMs: NOW_MS,
   endArmedAtMs: null,
   returnTo: TIM_PAGE,
@@ -1018,7 +1025,7 @@ const debriefOn = (overrides: Partial<DebriefScreen> = {}): DebriefScreen => ({
 describe("starting a live conversation", () => {
   test("tap on a brief opens the mic, starts the conversation, and waits for the relay", () => {
     expect(press(stateOn(TIM_PAGE), "tap", NOW_MS + 40)).toEqual({
-      state: stateOn(liveOn({ phase: "starting", startedAtMs: NOW_MS + 40 }), {
+      state: stateOn(liveOn({ phase: "starting", wearerSpoke: false, startedAtMs: NOW_MS + 40 }), {
         nowMs: NOW_MS + 40,
       }),
       effects: [MIC_ON, LIVE_START],
@@ -1568,6 +1575,16 @@ describe("cue dwell", () => {
     expect(tick(spoke.state, NOW_MS + 1500).state.screen).toEqual(
       liveOn({ cue: SAY_ON_LENS, turn: settledTurn(LATER, NOW_MS + 500), lastThem: LATER }),
     );
+  });
+
+  test("only a finished turn of the wearer's own marks that the wearer has spoken", () => {
+    const fresh = stateOn(liveOn({ wearerSpoke: false }));
+    const spoke = (speaker: "me" | "them" | "unknown", final = true) =>
+      liveScreen(receive(fresh, heardOf("Hi, I'm Om.", speaker, final)).state).wearerSpoke;
+    expect(spoke("me")).toBe(true);
+    expect(spoke("me", false)).toBe(false);
+    expect(spoke("them")).toBe(false);
+    expect(spoke("unknown")).toBe(false);
   });
 
   test("words still being spoken keep the waiting cue", () => {

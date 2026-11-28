@@ -665,6 +665,7 @@ const liveOf = (overrides: Partial<LiveScreen> = {}): LiveScreen => ({
   heard: null,
   turn: null,
   lastThem: null,
+  wearerSpoke: true,
   startedAtMs: NOW_MS,
   endArmedAtMs: null,
   returnTo: briefOf(TIM_BRIEF, 0),
@@ -681,18 +682,34 @@ const RISK_CUE = {
 } as const;
 const FACT_CUE = { id: "cue-fact", kind: "fact", text: "Apple ran 40 pilots last year." } as const;
 const ASK_LINES = ["Your ask: Can we get a five-minute slot at TonX Demo Day", "in December?"];
+const OPENER_LINES = [
+  "Open with: Elena, you said wearables are the next app",
+  "surface. I built one on G2.",
+];
 const pending = (text: string, endedAtMs = NOW_MS) => ({ text, endedAtMs, awaiting: true });
 
 describe("live", () => {
   test.each<[string, LiveScreen, string, string[]]>([
     [
-      "starting",
-      liveOf({ phase: "starting" }),
+      "starting, which holds the opener",
+      liveOf({ phase: "starting", wearerSpoke: false }),
       "LISTENING - TIM COOK",
-      ["Starting...", "", ...ASK_LINES],
+      ["Starting...", "", ...OPENER_LINES],
     ],
     [
-      "listening with nothing heard",
+      "listening before the wearer has spoken, which holds the opener",
+      liveOf({ wearerSpoke: false, lastThem: "Hi, I'm Tim." }),
+      "LISTENING - TIM COOK",
+      ["Listening...", "", ...OPENER_LINES],
+    ],
+    [
+      "listening before the wearer has spoken, with no opener, which holds the ask",
+      liveOf({ wearerSpoke: false, brief: { ...TIM_BRIEF, opener: "" } }),
+      "LISTENING - TIM COOK",
+      ["Listening...", "", ...ASK_LINES],
+    ],
+    [
+      "listening with nothing heard after the wearer has spoken, which holds the ask",
       liveOf(),
       "LISTENING - TIM COOK",
       ["Listening...", "", ...ASK_LINES],
@@ -1076,6 +1093,7 @@ describe("live", () => {
       `Hearing: ...${"x".repeat(44)}`,
       "",
       "Your ask: word word word word word word word word word",
+      "word word word word word word word word word word word",
       "word word word word word word word word word word...",
     ]);
     expect(bodies[3]).toEqual([

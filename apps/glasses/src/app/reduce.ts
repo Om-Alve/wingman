@@ -282,6 +282,7 @@ function startLive(state: AppState, brief: Brief | null, from: BaseScreen): Step
       heard: null,
       turn: null,
       lastThem: null,
+      wearerSpoke: false,
       startedAtMs: state.nowMs,
       endArmedAtMs: null,
       returnTo: from,
@@ -810,6 +811,7 @@ function onHeard(screen: LiveScreen, message: HeardMessage, nowMs: number): Live
         turn: turn?.text === text ? { ...turn, awaiting: false } : turn,
         cue: said ? { ...cue, usedAtMs: nowMs } : cue,
         pendingCue: null,
+        wearerSpoke: true,
       };
     }
   }

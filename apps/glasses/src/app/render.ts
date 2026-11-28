@@ -334,7 +334,7 @@ const CUE_TITLES: Record<Cue["kind"], string> = {
 };
 const CARD_LINES = 4;
 const ABOUT_LINES = 2;
-const ASK_LINES = 2;
+const STEP_LINES = 3;
 const HEARING = "Hearing: ";
 const LISTENING_BAR = "Listening...";
 // One quiet character, so a card being read is not wiped to say the coach is working.
@@ -383,11 +383,19 @@ function hearingBar(screen: LiveScreen, coach: Coach, nowMs: number): string {
   return `${HEARING}${fitTail(words, LINE_CHARS - HEARING.length)}`;
 }
 
+// With no card to read, the lens holds the brief's next step: the opener until the wearer has
+// spoken, since an introduction comes before any ask, then the ask.
+function nextStep({ brief, wearerSpoke }: LiveScreen): string | null {
+  if (brief === null) return null;
+  if (!wearerSpoke && brief.opener !== "") return `Open with: ${brief.opener}`;
+  return brief.ask === "" ? null : `Your ask: ${brief.ask}`;
+}
+
 function coachCard(screen: LiveScreen, coach: Coach): string[] {
   switch (coach.kind) {
     case "listening": {
-      const ask = screen.brief?.ask ?? "";
-      return ask === "" ? [] : fitLines(wrap(`Your ask: ${ask}`), ASK_LINES);
+      const next = nextStep(screen);
+      return next === null ? [] : fitLines(wrap(next), STEP_LINES);
     }
     case "analyzing":
       return ["Thinking about:", ...fitLines(wrap(coach.about ?? "Your next line"), ABOUT_LINES)];

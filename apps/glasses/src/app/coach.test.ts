@@ -30,6 +30,7 @@ const liveOn = (overrides: Partial<LiveScreen> = {}): LiveScreen => ({
   heard: null,
   turn: null,
   lastThem: null,
+  wearerSpoke: true,
   startedAtMs: NOW_MS,
   endArmedAtMs: null,
   returnTo: { kind: "home", cursor: 0 },

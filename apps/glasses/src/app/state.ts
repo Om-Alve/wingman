@@ -109,6 +109,8 @@ export type LiveScreen = {
   heard: HeardTail | null;
   turn: EndedTurn | null;
   lastThem: string | null;
+  // The wearer has finished a turn of their own, so the opener has had its moment.
+  wearerSpoke: boolean;
   startedAtMs: number;
   endArmedAtMs: number | null;
   returnTo: BaseScreen;
