@@ -182,6 +182,11 @@ test("each decision records the plan the coach made once its decision and match 
     [1, "prepared"],
     [3, "quiet"],
   ]);
+  // The matcher is asked only while a prepared answer is unused.
+  expect(decisions.map(({ match }) => match)).toEqual([
+    { index: 0, probability: 0.95, none: null },
+    undefined,
+  ]);
   expect(cues.map(({ text, prepared, followsTurn }) => [text, prepared, followsTurn])).toEqual([
     ["Mention Swift since high school", true, 1],
   ]);

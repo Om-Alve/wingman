@@ -48,6 +48,10 @@ export type DecisionRecord = {
   // What the coach did with the answer, read from the heard message it sent while handling it.
   // Null when the answer came after the conversation ended.
   plan: TurnPlan["type"] | null;
+  // The matcher's answer about the same turn: the likeliest prepared question by its place in
+  // the bank, its probability, and the probability of none. Absent when the matcher was not
+  // asked, and null when it gave no answer.
+  match?: { index: number; probability: number; none: number | null } | null;
 };
 
 // A turn whose wait on the lens a no_cue ended, with the coach's reason. One message can end the

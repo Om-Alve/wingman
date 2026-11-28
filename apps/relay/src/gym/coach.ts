@@ -1,7 +1,7 @@
 import type { Brief, ServerMessage, Speaker } from "@backchannel/shared";
 import { createLiveService, type LiveSink } from "../live/service";
 import type { CueAnswer, CueDraft, CueInput } from "../ports/cue";
-import type { DeciderPort } from "../ports/decider";
+import type { DeciderPort, QuestionMatch } from "../ports/decider";
 import { createKeptAliveFetch, type Fetch } from "../ports/fetch";
 import type { WearerProfile } from "../ports/research";
 import type { LiveSegment, SttPort } from "../ports/stt";
@@ -147,6 +147,16 @@ export function trackingSink(tracked: Tracked, options: SinkOptions): LiveSink {
   };
 }
 
+function bestMatch(match: QuestionMatch | null): DecisionRecord["match"] {
+  if (match === null) return null;
+  const probability = Math.max(0, ...match.probabilities);
+  return {
+    index: match.probabilities.indexOf(probability),
+    probability,
+    none: match.noneProbability ?? null,
+  };
+}
+
 type Feed = (segment: LiveSegment) => void;
 
 function gymStt(): { port: SttPort; opened: Promise<Feed> } {
@@ -255,7 +265,12 @@ export async function startCoach(setup: CoachSetup): Promise<Coach> {
       ? undefined
       : {
           warm: () => realDecider.warm(),
-          match: (input) => realDecider.match(input),
+          async match(input) {
+            const record = decisionOf.get(input.turns.length);
+            const match = await realDecider.match(input);
+            if (record !== undefined && !stopped) record.match = bestMatch(match);
+            return match;
+          },
           async decide(input) {
             const coachTurn = input.turns.length;
             const record: DecisionRecord = {
