@@ -213,6 +213,27 @@ describe("speculate", () => {
     expect(cueCalls).toHaveLength(1);
   });
 
+  test("plan prepared whose answer repeats an earlier cue sends the draft, with no second request", async () => {
+    await start(["speculate"], ANSWERED);
+    say(1, QUESTION);
+    await decisions[0]?.answer(decided({}));
+    await matches[0]?.answer({ probabilities: [0.1] });
+    await cueCalls[0]?.answer(DRAFT);
+    await vi.advanceTimersByTimeAsync(10_000);
+    say(1, SCALE);
+    await decisions[1]?.answer(decided({}));
+    await matches[1]?.answer({ probabilities: [0.95] });
+    await cueCalls[1]?.answer({ kind: "say", text: "Retention is 61% at fourteen days." });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(told()).toEqual([
+      "them",
+      `cue say ${DRAFT.text}`,
+      "them",
+      "cue say Retention is 61% at fourteen days.",
+    ]);
+    expect(cueCalls).toHaveLength(2);
+  });
+
   test.each<[string, Partial<TurnDecision>, string[]]>([
     ["wearer", { speaker: "me" }, ["me"]],
     ["quiet", { kind: "statement", needsLine: 0.2 }, ["them", "no_cue"]],

@@ -687,8 +687,11 @@ export function createLiveService(deps: LiveDeps): LiveService {
     return draft.written;
   }
 
-  function discardDraft(entry: Entry, index: number): void {
+  // A line written for a turn that gets no written line is never sent, and so never becomes a line
+  // a later cue could repeat.
+  function discardWritten(entry: Entry, index: number): void {
     if (entry.drafted?.index === index) entry.drafted = null;
+    if (entry.speculating.delete(index)) entry.tally.speculative.discarded += 1;
   }
 
   function note(entry: Entry, event: LensEvent): void {
@@ -816,10 +819,8 @@ export function createLiveService(deps: LiveDeps): LiveService {
     entry.tally.planned[plan.type] += 1;
     console.log(describeDecision(decision, match, voice, plan, ms));
     deps.onPlan?.(index, plan);
-    if (plan.type !== "line") {
-      discardSpeculation(entry, index);
-      discardDraft(entry, index);
-    }
+    // A prepared answer the repeat rule drops leaves the turn to the line already being written.
+    if (plan.type !== "line" && plan.type !== "prepared") discardWritten(entry, index);
     switch (plan.type) {
       case "wearer":
         settle(entry, index, { speaker: "me", by: "decider" }, true);
@@ -847,7 +848,10 @@ export function createLiveService(deps: LiveDeps): LiveService {
         }
         settle(entry, index, { speaker: "them", by: "decider" }, true);
         entry.themVersion++;
-        if (plan.type === "prepared" && sendPrepared(entry, index, plan)) return;
+        if (plan.type === "prepared" && sendPrepared(entry, index, plan)) {
+          discardWritten(entry, index);
+          return;
+        }
         waitOn(entry, index, { on: "cue", line: true, run: false });
         dispatch(entry, { type: "trigger", trigger: "them_spoke" });
         return;
@@ -1116,12 +1120,6 @@ export function createLiveService(deps: LiveDeps): LiveService {
     entry.speculating.delete(index);
     entry.tally.speculative.kept += 1;
     return written;
-  }
-
-  // A line written for a turn that gets no written line is never sent, and so never becomes a line
-  // a later cue could repeat.
-  function discardSpeculation(entry: Entry, index: number): void {
-    if (entry.speculating.delete(index)) entry.tally.speculative.discarded += 1;
   }
 
   // The turn a request about to start will be about, so a run that ends about that same turn
