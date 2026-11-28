@@ -665,6 +665,11 @@ export function createLiveService(deps: LiveDeps): LiveService {
     for (const outcome of step.outcomes) deps.onOutcome?.(outcome);
   }
 
+  // The side the voice map trusts for the voice id of the turn at index.
+  function turnVoice(entry: Entry, index: number): Side | null {
+    return trustedSide(entry.voices, entry.facts[index]?.voice ?? null);
+  }
+
   // Lines the lens has shown the wearer, which the wearer may read aloud.
   function shownLines(entry: Entry): string[] {
     const { brief, cues } = entry.conversation;
@@ -751,7 +756,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
     } else {
       entry.tally.undecided += 1;
     }
-    const voice = trustedSide(entry.voices, entry.facts[index]?.voice ?? null);
+    const voice = turnVoice(entry, index);
     const plan = planTurn(
       turn.speaker === "unknown" ? null : turn.speaker,
       voice,
@@ -799,9 +804,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
         return;
       case "fallback":
         waitOn(entry, index, { on: "cue", line: false, run: false });
-        if (trustedSide(entry.voices, entry.facts[index]?.voice ?? null) !== "me") {
-          entry.themVersion++;
-        }
+        if (voice !== "me") entry.themVersion++;
         dispatch(entry, { type: "trigger", trigger: "them_spoke" });
         return;
     }
@@ -1020,8 +1023,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
       avoid: avoidAll
         ? [...new Set([...said.map((turn) => turn.text), ...cues.map((cue) => cue.text), ...avoid])]
         : [...avoid],
-      voiceSays:
-        target === null ? null : trustedSide(entry.voices, entry.facts[target]?.voice ?? null),
+      voiceSays: target === null ? null : turnVoice(entry, target),
       trigger,
       ...(kind === undefined ? {} : { kind }),
       ...(target !== null && target === entry.nudge ? { askNow: true } : {}),
@@ -1048,7 +1050,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
   // decider decides it. Not knowing the turn's kind, it is the write-only request without one.
   function speculate(entry: Entry, index: number): void {
     if (!experiment("speculate")) return;
-    if (trustedSide(entry.voices, entry.facts[index]?.voice ?? null) === "me") return;
+    if (turnVoice(entry, index) === "me") return;
     const startedMs = deps.nowMs();
     entry.tally.speculative.started += 1;
     const written = callCue(cueInput(entry, index, "them_spoke", [], undefined, true));
