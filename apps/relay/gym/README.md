@@ -56,6 +56,7 @@ Each is three plays. Lab controls were 45.4 on the briefs before the rebuild and
 - A transcript of 6,000 characters in the writer's request, where the coach gives 1,800: 45.4.
 - `openai/gpt-oss-120b` on Groq as the cue writer, with low and with medium reasoning: 19.2 and 25.2, at 0.3 s and 0.8 s a cue.
 - A line at a decider need of 0.5, where the coach asks 0.6: 34.8 against 32.6 in replay on the old briefs, a paired difference of 2.2 [-2.4, 6.8]. The turns it adds are nearly all an opening "what brings you here", where the lens already shows the opener.
+- Leave to answer NONE when the only line left would repeat a cue already shown (Nov 29): 46.3 against 47.9 in the lab. The writer answered nothing on 2 turns of 615, and repeats stayed at 3% of cues.
 
 What the same runs showed about the writer: `Admit` cues are about one in seven and worth 0.1 to 0.2 each, where `Cite`, `Offer`, and `Commit` cues are worth 0.6 to 0.85, and no wording moved the turns behind them, which ask for something the profile does not hold. Cues from the other person's sixth turn on are worth about 0.3, against 0.5 before it, with the short transcript and the long one.
 
