@@ -5,9 +5,10 @@
 Wingman is a conversation coach for Even Realities G2 glasses. You say who is in front of you and what you want from them. It researches the person, shows you a brief on the lens, suggests lines while you talk, and afterwards writes down what to do better next time.
 
 - Demo video: https://youtu.be/WuJDaIuqiF4
-- DoraHacks submission: TODO(om): add the BUIDL link.
+- DoraHacks submission: https://dorahacks.io/build/52557
+- Tested on real hardware: I ran it on G2 glasses on November 29, 2026, as well as in the Even Hub simulator.
 
-I built this for the [Even Realities Heads Up Hackathon](https://dorahacks.io/hackathon/even-realities/), in Track 04, AI Assistants & Work. It uses Claude and Notion from the track's listed services, with Deepgram for speech and Exa and the X API for public research. TODO(om): state when work on the project started, as in the OnCall HUD README.
+I built this for the [Even Realities Heads Up Hackathon](https://dorahacks.io/hackathon/even-realities/), in Track 04, AI Assistants & Work. It uses Claude and Notion from the track's listed services, with Deepgram for speech and Exa and the X API for public research. Work started on November 25, 2026, the date of the first commit.
 
 ## How it works
 
@@ -68,7 +69,7 @@ A real brief needs `ANTHROPIC_API_KEY`, `EXA_API_KEY`, `NOTION_TOKEN` and `NOTIO
 
 ## On your glasses
 
-[Phone setup](docs/phone-setup.md) covers running the plugin on real glasses through the Even Realities app. [Hosting](docs/hosting.md) covers running one relay for many wearers with Docker and Caddy (`deploy/`); wearers sign up from the plugin's phone page and can connect their own Notion.
+Wingman has been run on real G2 glasses, not only in the simulator. [Phone setup](docs/phone-setup.md) covers running the plugin on real glasses through the Even Realities app. [Hosting](docs/hosting.md) covers running one relay for many wearers with Docker and Caddy (`deploy/`); wearers sign up from the plugin's phone page and can connect their own Notion.
 
 ## Configuration
 
