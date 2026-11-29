@@ -207,11 +207,6 @@ describe("session when ready", () => {
       [{ type: "error", code: "bad_message", message: "No conversation" }],
     ],
     [
-      "cue_request with no conversation",
-      { type: "cue_request" },
-      [{ type: "error", code: "bad_message", message: "No conversation" }],
-    ],
-    [
       "open_brief of an unknown brief",
       { type: "open_brief", briefId: "brief-elena-volkova" },
       [{ type: "error", code: "not_found", message: 'No brief with id "brief-elena-volkova"' }],
@@ -1004,21 +999,6 @@ describe("session live conversation", () => {
       { type: "heard", speaker: "unknown", text: "Still here.", final: true },
       ENDED,
       TOO_SHORT,
-    ]);
-  });
-
-  test("cue_request during a conversation pushes a cue after its empty reply", async () => {
-    const client = await readySession();
-    await client.receive({ type: "live_start", briefId: null });
-    await client.receive({ type: "cue_request" });
-    await vi.advanceTimersByTimeAsync(0);
-
-    expect(client.sent).toEqual([
-      LISTENING,
-      {
-        type: "cue",
-        cue: { id: "id_2", kind: "say", text: "Intro yourself, why you came" },
-      },
     ]);
   });
 

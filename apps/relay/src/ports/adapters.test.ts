@@ -195,7 +195,6 @@ describe("createAdapters cue", () => {
       cues: [],
       avoid: [],
       voiceSays: null,
-      trigger: "them_spoke",
     });
     expect(answer).toEqual({ who: "them", cue: null });
     expect(urls).toEqual(["https://api.groq.example/openai/v1/chat/completions"]);

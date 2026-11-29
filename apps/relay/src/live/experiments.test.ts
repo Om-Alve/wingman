@@ -144,7 +144,6 @@ describe("speculate", () => {
         cues: [],
         avoid: [],
         voiceSays: null,
-        trigger: "them_spoke",
         theirs: true,
       },
     ]);
@@ -373,11 +372,7 @@ describe("avoid", () => {
       [B, C, X],
       [B, C, X, REPEAT_OF_X.text],
     ]);
-    expect(cueCalls[2]?.input).toMatchObject({
-      trigger: "them_spoke",
-      theirs: true,
-      avoidAll: true,
-    });
+    expect(cueCalls[2]?.input).toMatchObject({ theirs: true, avoidAll: true });
     expect(cueCalls[2]?.input.turns.at(-1)?.text).toBe(QUESTION);
     await cueCalls[2]?.answer(FRESH);
     expect(told().slice(-2)).toEqual(["them", `cue say ${FRESH.text}`]);

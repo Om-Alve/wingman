@@ -764,7 +764,6 @@ describe("Claude cue", () => {
     cues: [],
     avoid: [],
     voiceSays: null,
-    trigger: "them_spoke",
   };
 
   test("sends the cue prompt on the fast model and parses the two lines", async () => {
@@ -798,9 +797,13 @@ describe("Claude cue", () => {
       "stop reason max_tokens",
     ],
   ])("%s is no cue, never the rules, with one warning", async (_label, response, reason) => {
-    expect(
-      await claude(answering(response)).cue({ ...CUE_INPUT, trigger: "requested" }),
-    ).toBeNull();
+    const asked: CueInput = {
+      ...CUE_INPUT,
+      brief: TIM_BRIEF,
+      turns: [{ speaker: "them", text: "What do you build?", voice: null }],
+    };
+    expect((await createRuleBasedLlm().cue(asked))?.cue).not.toBeNull();
+    expect(await claude(answering(response)).cue(asked)).toBeNull();
     expect(warn.mock.calls).toEqual([[`[relay] llm cue failed: ${reason}`]]);
   });
 

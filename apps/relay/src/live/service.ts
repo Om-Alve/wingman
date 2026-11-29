@@ -1,6 +1,6 @@
 import type { Brief, ContactDossier, ServerMessage, Speaker, SpeakerRole } from "@wingman/shared";
 import type { Experiment, LiveConfig } from "../config";
-import type { CueAnswer, CueDraft, CueInput, CueTrigger } from "../ports/cue";
+import type { CueAnswer, CueDraft, CueInput } from "../ports/cue";
 import type { DeciderPort, QuestionMatch, Side, TurnDecision } from "../ports/decider";
 import type { LlmPort } from "../ports/llm";
 import type { ProfilePort, WearerProfile } from "../ports/research";
@@ -44,7 +44,6 @@ import {
   type TurnPlan,
 } from "./decider";
 import {
-  type Item,
   type LensEvent,
   NO_WAITS,
   type NoLine,
@@ -118,8 +117,6 @@ export type LiveService = {
   write(uid: string, pcm: Uint8Array, role: SpeakerRole): void;
   stop(uid: string): string | null;
   detach(uid: string, sink: LiveSink): void;
-  // False when the wearer has no conversation to ask about.
-  requestCue(uid: string): boolean;
   takeEnded(uid: string, conversationId: string): Conversation | null;
 };
 
@@ -157,8 +154,8 @@ type Entry = {
   // One per turn of the conversation, in the same order.
   facts: TurnFacts[];
   voices: VoiceVotes;
-  // The turn whose speaker the running cue request decides, and every turn a request after
-  // a turn ended was asked to decide.
+  // The turn whose speaker the running cue request decides, and every turn a request was asked
+  // to decide.
   judging: number | null;
   asked: Set<number>;
   // Turns the decider is deciding now, and who it said spoke each turn it decided.
@@ -167,8 +164,7 @@ type Entry = {
   // Turns of theirs whose line is a recovery, and those the decider found need none.
   recover: Set<number>;
   quiet: Set<number>;
-  // Turns a request answered: a tap's, or one after a turn ended that finished before they said
-  // more.
+  // Turns a request answered before they said more, or a prepared answer did.
   handled: Set<number>;
   // The turn the newest cue request is about, and the closing turn that prompts the ask, once.
   target: number | null;
@@ -354,7 +350,7 @@ function countAvoid(avoid: Tally["avoid"], run: { retried: boolean }, effects: C
     if (effect.type === "drop" && effect.dropped.reason === "repeat" && !run.retried) {
       avoid.repeats += 1;
     }
-    if (effect.type === "generate" && effect.trigger === "them_spoke") avoid.retries += 1;
+    if (effect.type === "generate") avoid.retries += 1;
     if ((effect.type === "send" || effect.type === "wait") && run.retried) avoid.cued += 1;
   }
 }
@@ -627,7 +623,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
   function writeAhead(entry: Entry, heard: Heard, theirs: boolean): Draft {
     const speaker: Speaker = theirs ? "them" : (heard.known ?? "unknown");
     const turns = heard.turns.map((turn, at) => (at === heard.index ? { ...turn, speaker } : turn));
-    const input = cueInput(entry, heard.index, "them_spoke", [], theirs, {
+    const input = cueInput(entry, heard.index, [], theirs, {
       turns,
       facts: heard.facts,
     });
@@ -686,7 +682,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
     for (const outcome of step.outcomes) deps.onOutcome?.(outcome);
   }
 
-  function waitOn(entry: Entry, item: Item, wait: Wait): void {
+  function waitOn(entry: Entry, item: number, wait: Wait): void {
     note(entry, { type: "now", item, wait });
   }
 
@@ -726,7 +722,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
     if (turn === undefined || facts === undefined) return;
     // A turn another voice cut off was never shown final, but its decided line can still leave
     // the lens waiting on it.
-    note(entry, { type: "shown", item: index, wait: { on: "decider" } });
+    note(entry, { type: "shown", item: index });
     const decision = decideBeforeModel(
       { text: turn.text, role: majorityRole(facts.roles), voice: facts.voice },
       shownLines(entry),
@@ -835,12 +831,12 @@ export function createLiveService(deps: LiveDeps): LiveService {
           return;
         }
         waitOn(entry, index, { on: "cue", line: true, run: false });
-        dispatch(entry, { type: "trigger", trigger: "them_spoke" });
+        dispatch(entry, { type: "them_spoke" });
         return;
       case "fallback":
         waitOn(entry, index, { on: "cue", line: false, run: false });
         if (voice !== "me") entry.themVersion++;
-        dispatch(entry, { type: "trigger", trigger: "them_spoke" });
+        dispatch(entry, { type: "them_spoke" });
         return;
     }
   }
@@ -885,7 +881,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
     if (entry.debounceTimer !== null) clearTimeout(entry.debounceTimer);
     entry.debounceTimer = setTimeout(() => {
       entry.debounceTimer = null;
-      dispatch(entry, { type: "trigger", trigger: "them_spoke" });
+      dispatch(entry, { type: "them_spoke" });
       reply(entry);
     }, config.cueDebounceMs);
   }
@@ -912,7 +908,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
         case "generate":
           if (effect.avoid.length > 0) entry.tally.retried += 1;
           note(entry, { type: "run_started" });
-          generateCue(entry, effect.trigger, effect.avoid);
+          generateCue(entry, effect.avoid);
           break;
         case "wait":
           waitForGap(entry, effect.untilMs);
@@ -969,29 +965,28 @@ export function createLiveService(deps: LiveDeps): LiveService {
   // The request is about the newest finished turn, and decides its speaker if nothing has.
   // With a decider it is about the newest turn that may be the other person's and is not
   // still being decided, and when the decider read that turn, the model only writes the line, or
-  // the line written while it was decided is used. A cue for the other person's turn is only sent
-  // when that turn is theirs.
-  function generateCue(entry: Entry, trigger: CueTrigger, avoid: readonly string[]): void {
+  // the line written while it was decided is used. A cue is only sent when that turn is theirs.
+  function generateCue(entry: Entry, avoid: readonly string[]): void {
     const { conversation } = entry;
     const startedMs = deps.nowMs();
     // A retry after a repeat is about the turn its first try was about.
-    const retry = trigger === "them_spoke" && avoid.length > 0;
-    const target = retry ? entry.target : targetOf(entry, trigger);
+    const retry = avoid.length > 0;
+    const target = retry ? entry.target : targetOf(entry);
     const version = entry.themVersion;
     entry.target = target;
     entry.judging =
       target !== null && conversation.turns[target]?.speaker === "unknown" ? target : null;
     const theirs = target !== null && entry.judging === null && entry.guesses.has(target);
-    if (entry.judging !== null && trigger === "them_spoke") entry.asked.add(entry.judging);
+    if (entry.judging !== null) entry.asked.add(entry.judging);
     settleByVoice(entry, false);
-    const input = cueInput(entry, target, trigger, avoid, theirs);
-    const first = trigger === "them_spoke" && avoid.length === 0 && target !== null;
+    const input = cueInput(entry, target, avoid, theirs);
+    const first = !retry && target !== null;
     const drafted = first ? keepDraft(entry, target, input) : undefined;
     const speculated = first && drafted === undefined ? keepSpeculation(entry, target) : undefined;
     const written = drafted ?? speculated ?? callCue(input);
     written.then((answer) => {
       console.log(
-        `[relay] live cue (${trigger}) ${answer?.cue?.kind ?? "none"} in ${deps.nowMs() - startedMs} ms`,
+        `[relay] live cue (them_spoke) ${answer?.cue?.kind ?? "none"} in ${deps.nowMs() - startedMs} ms`,
       );
       if (!isActive(entry)) return;
       const judged = entry.judging;
@@ -1004,12 +999,10 @@ export function createLiveService(deps: LiveDeps): LiveService {
         );
         if (decision !== null) settle(entry, judged, decision, true);
       }
-      if (target !== null && (trigger === "requested" || entry.themVersion === version)) {
-        entry.handled.add(target);
-      }
-      const draft = usableDraft(entry, trigger, target, answer);
+      if (target !== null && entry.themVersion === version) entry.handled.add(target);
+      const draft = usableDraft(entry, target, answer);
       const why: NoLine = answer === null ? "failed" : answer.cue === null ? "empty" : "not_them";
-      const retryRepeat = experiment("avoid") && theirs && trigger === "them_spoke";
+      const retryRepeat = experiment("avoid") && theirs;
       dispatch(
         entry,
         { type: "finished", draft, ...(retryRepeat ? { retryRepeat: true as const } : {}) },
@@ -1028,7 +1021,6 @@ export function createLiveService(deps: LiveDeps): LiveService {
   function cueInput(
     entry: Entry,
     target: number | null,
-    trigger: CueTrigger,
     avoid: readonly string[],
     theirs: boolean,
     heard: { turns: readonly Turn[]; facts: readonly TurnFacts[] } = {
@@ -1058,7 +1050,6 @@ export function createLiveService(deps: LiveDeps): LiveService {
         ? [...new Set([...said.map((turn) => turn.text), ...cues.map((cue) => cue.text), ...avoid])]
         : [...avoid],
       voiceSays: target === null ? null : turnVoice(entry, target),
-      trigger,
       ...(ledger === "" ? {} : { ledger }),
       ...(theirs ? { theirs: true } : {}),
       ...(target !== null && target === entry.nudge ? { askNow: true } : {}),
@@ -1087,7 +1078,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
     if (turnVoice(entry, index) === "me") return;
     const startedMs = deps.nowMs();
     entry.tally.speculative.started += 1;
-    const written = callCue(cueInput(entry, index, "them_spoke", [], true));
+    const written = callCue(cueInput(entry, index, [], true));
     entry.speculating.set(index, written);
     written.then((answer) => {
       console.log(
@@ -1108,30 +1099,28 @@ export function createLiveService(deps: LiveDeps): LiveService {
   // The turn a request about to start will be about, so a run that ends about that same turn
   // has not answered it yet.
   function debouncedTarget(entry: Entry): number | null {
-    return entry.debounceTimer === null ? null : targetOf(entry, "them_spoke");
+    return entry.debounceTimer === null ? null : targetOf(entry);
   }
 
-  function targetOf(entry: Entry, trigger: CueTrigger): number | null {
+  function targetOf(entry: Entry): number | null {
     const ended = endedTurns(entry.conversation);
-    if (decider !== undefined) return lineTarget(entry, ended, trigger);
+    if (decider !== undefined) return lineTarget(entry, ended);
     return ended > 0 ? ended - 1 : null;
   }
 
-  // Unless the wearer tapped, a turn the decider found needs no line is skipped, and so is one an
-  // earlier request already answered.
-  function lineTarget(entry: Entry, ended: number, trigger: CueTrigger): number | null {
+  // A turn the decider found needs no line is skipped, and so is one an earlier request already
+  // answered.
+  function lineTarget(entry: Entry, ended: number): number | null {
     for (let index = ended - 1; index >= 0; index--) {
       if (entry.deciding.has(index) || entry.conversation.turns[index]?.speaker === "me") continue;
-      if (trigger === "them_spoke" && (entry.quiet.has(index) || entry.handled.has(index))) {
-        continue;
-      }
+      if (entry.quiet.has(index) || entry.handled.has(index)) continue;
       return index;
     }
     return null;
   }
 
-  // A turn that ended while the wearer's request ran, and that request left undecided, still
-  // gets its own request once, so it can be shown as theirs and get its own cue.
+  // A turn that ended while a request about an earlier turn ran, and that the request left
+  // undecided, still gets its own request once, so it can be shown as theirs and get its own cue.
   function askAboutNewest(entry: Entry): void {
     if (!isActive(entry) || entry.cue.kind !== "idle") return;
     const newest = endedTurns(entry.conversation) - 1;
@@ -1169,7 +1158,6 @@ export function createLiveService(deps: LiveDeps): LiveService {
 
   function usableDraft(
     entry: Entry,
-    trigger: CueTrigger,
     target: number | null,
     answer: CueAnswer | null,
   ): CueDraft | null {
@@ -1181,7 +1169,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
     const theirs = target !== null && entry.conversation.turns[target]?.speaker === "them";
     const recover = target !== null && entry.recover.has(target);
     if (target !== null && target === entry.nudge) return { ...draft, kind: "say" };
-    if (trigger === "requested" || theirs) return recover ? { ...draft, risk: true } : draft;
+    if (theirs) return recover ? { ...draft, risk: true } : draft;
     drop(entry, { reason: "not_them", draft });
     return null;
   }
@@ -1403,17 +1391,6 @@ export function createLiveService(deps: LiveDeps): LiveService {
       entry.sink = null;
       const remainingMs = entry.conversation.lastActivityMs + config.resumeGraceMs - deps.nowMs();
       entry.graceTimer = setTimeout(() => end(entry, "detached"), Math.max(0, remainingMs));
-    },
-
-    requestCue(uid) {
-      const entry = active.get(uid);
-      if (entry === undefined) return false;
-      // A tap while a request runs is answered by that request.
-      const run = entry.cue.kind === "generating" || entry.cue.kind === "generating_dirty";
-      note(entry, { type: "shown", item: "tap", wait: { on: "cue", line: true, run } });
-      dispatch(entry, { type: "trigger", trigger: "requested" });
-      reply(entry);
-      return true;
     },
 
     takeEnded(uid, conversationId) {

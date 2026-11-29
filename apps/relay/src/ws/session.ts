@@ -188,8 +188,6 @@ const READY_HANDLERS: ReadyHandlers = {
   },
   live_start: (ctx, { briefId, roleTagged }) => startLive(ctx, briefId, roleTagged === true),
   live_stop: stopLive,
-  cue_request: ({ uid, live }) =>
-    live.requestCue(uid) ? null : error("bad_message", "No conversation"),
   open_brief: ({ uid, briefs }, { briefId }) => {
     const brief = briefs.get(uid, briefId);
     return brief === null

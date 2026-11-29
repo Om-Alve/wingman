@@ -60,7 +60,6 @@ export async function runLab(
       ],
       avoidAll: true,
       voiceSays: null,
-      trigger: "them_spoke",
       theirs: true,
       ...(memory === "" ? {} : { ledger: memory }),
     };

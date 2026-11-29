@@ -12,11 +12,7 @@ function after(events: readonly LensEvent[], waits: Waits = NO_WAITS) {
   return { waits: current, outcomes };
 }
 
-const shown = (item: number | "tap"): LensEvent => ({
-  type: "shown",
-  item,
-  wait: item === "tap" ? { on: "cue", line: true, run: false } : { on: "decider" },
-});
+const shown = (item: number): LensEvent => ({ type: "shown", item });
 
 describe("what the lens waits on", () => {
   test("a quiet turn is told no_cue at once when nothing else expects a line", () => {
@@ -60,28 +56,25 @@ describe("what the lens waits on", () => {
     });
   });
 
-  test("a run that ends answers its target and the tap; the turns it carried wait for their own", () => {
+  test("a run that ends answers its target; the turns it carried wait for their own", () => {
     const { waits } = after([
       shown(0),
       shown(1),
       { type: "now", item: 0, wait: { on: "cue", line: true, run: false } },
       { type: "now", item: 1, wait: { on: "cue", line: false, run: false } },
-      shown("tap"),
       { type: "run_started" },
       { type: "run_ended", why: "empty", stale: false, target: 1 },
     ]);
     expect(waits).toEqual(
-      new Map<number | "tap", unknown>([
+      new Map([
         [0, { on: "cue", line: true, run: false }],
         [1, { on: "nothing", why: "empty" }],
-        ["tap", { on: "nothing", why: "empty" }],
       ]),
     );
     expect(replyLens(waits, false).noCue).toBe(false);
     expect(replyLens(waits, true).outcomes).toEqual([
       { item: 0, by: "no_cue", why: "unasked" },
       { item: 1, by: "no_cue", why: "empty" },
-      { item: "tap", by: "no_cue", why: "empty" },
     ]);
   });
 
@@ -96,11 +89,11 @@ describe("what the lens waits on", () => {
   });
 
   test("a cue ends every wait, and the wearer's line ends only its own", () => {
-    const first = after([shown(0), shown(1), shown("tap"), { type: "wearer", index: 1 }]);
+    const first = after([shown(0), shown(1), shown(2), { type: "wearer", index: 1 }]);
     expect(first.outcomes).toEqual([{ item: 1, by: "wearer" }]);
     expect(after([{ type: "cue" }], first.waits).outcomes).toEqual([
       { item: 0, by: "cue" },
-      { item: "tap", by: "cue" },
+      { item: 2, by: "cue" },
     ]);
   });
 

@@ -15,13 +15,13 @@ import type { Outcome } from "./lens";
 import { createLiveService, type LiveService } from "./service";
 
 // Random interleavings of turns, decider answers, matches of prepared questions, cue-model answers,
-// taps, and time, under a random subset of the coach's experiments, with or without work started
+// and time, under a random subset of the coach's experiments, with or without work started
 // before turns end on the words heard so far, run through the real service
 // with stub ports and a fake clock. Once a sequence settles, every turn the lens
-// showed as waiting and every tap has exactly one outcome, and the message that ended it is the
+// showed as waiting has exactly one outcome, and the message that ended it is the
 // one on the wire.
 
-const SEQUENCES = 600;
+const SEQUENCES = 2400;
 const SEED = 20261127;
 
 function random(seed: number): () => number {
@@ -38,10 +38,7 @@ function random(seed: number): () => number {
 type Pending<Input, Answer> = { input: Input; resolve(answer: Answer): void; reject(): void };
 
 // Everything the lens and the test saw, in order.
-type Seen =
-  | { type: "message"; message: ServerMessage }
-  | { type: "tap" }
-  | { type: "outcome"; outcome: Outcome };
+type Seen = { type: "message"; message: ServerMessage } | { type: "outcome"; outcome: Outcome };
 
 const KINDS: readonly TurnKind[] = ["question", "objection", "opening", "statement", "closing"];
 const GAPS_MS = [0, 100, 250, 1_000, 3_000, 4_100, 6_000];
@@ -119,7 +116,7 @@ async function runSequence(seed: number): Promise<Run> {
       cue: (input) =>
         new Promise((resolve, reject) => {
           log.push(
-            `  ${input.theirs === true ? "write-only " : ""}${input.trigger} call starts about "${input.turns.at(-1)?.text ?? "nothing"}"`,
+            `  ${input.theirs === true ? "write-only " : ""}call starts about "${input.turns.at(-1)?.text ?? "nothing"}"`,
           );
           cueCalls.push({ input, resolve, reject: () => reject(new Error("cue model down")) });
         }),
@@ -270,7 +267,7 @@ async function runSequence(seed: number): Promise<Run> {
     const at = Math.floor(rng() * cueCalls.length);
     const [call] = cueCalls.splice(at, 1);
     if (call === undefined) return;
-    const about = `${call.input.trigger} call about "${call.input.turns.at(-1)?.text ?? "nothing"}"`;
+    const about = `call about "${call.input.turns.at(-1)?.text ?? "nothing"}"`;
     const roll = rng();
     const who = pick(["them", "them", "me", "unsure"] as const);
     if (roll < 0.1) {
@@ -281,7 +278,8 @@ async function runSequence(seed: number): Promise<Run> {
       call.resolve({ who, cue: null });
     } else {
       const { text, label } = cueText();
-      callOfCue.set(text, call.input);
+      // A line already on the lens is never sent again, so it stays the cue of its first call.
+      if (!sentCues().includes(text)) callOfCue.set(text, call.input);
       log.push(`${about} answers "${text}" (${label}), who ${who}`);
       call.resolve({ who, cue: { kind: pick(["say", "ask", "fact", "steer"] as const), text } });
     }
@@ -327,10 +325,6 @@ async function runSequence(seed: number): Promise<Run> {
         log.push(`voice ${voice} says "${text}"`);
         segment({ speaker: voice, text, final: true, turnEnd: true });
       }
-    } else if (roll < 0.38) {
-      log.push("tap");
-      seen.push({ type: "tap" });
-      expect(live.requestCue("u1")).toBe(true);
     } else if (roll < 0.5) {
       await answerDecider();
     } else if (roll < 0.58) {
@@ -372,17 +366,11 @@ async function runSequence(seed: number): Promise<Run> {
 function check(seen: readonly Seen[], said: readonly string[], callOfCue: Map<string, CueInput>) {
   const problems: string[] = [];
   const lensWaiting = new Set<string>();
-  let lensTap = false;
-  const open = new Map<number | "tap", boolean>();
+  const open = new Map<number, boolean>();
   const noCueFor = new Set<number>();
   let last: ServerMessage | null = null;
   let carried = true;
   for (const item of seen) {
-    if (item.type === "tap") {
-      lensTap = true;
-      if (open.get("tap") !== true) open.set("tap", true);
-      continue;
-    }
     if (item.type === "message") {
       const { message } = item;
       if (last?.type === "no_cue" && !carried) problems.push("a no_cue ended no wait");
@@ -395,14 +383,11 @@ function check(seen: readonly Seen[], said: readonly string[], callOfCue: Map<st
         open.set(index, true);
       }
       if (message.type === "heard" && message.speaker === "me") lensWaiting.delete(message.text);
-      if (message.type === "cue" || message.type === "no_cue") {
-        lensWaiting.clear();
-        lensTap = false;
-      }
+      if (message.type === "cue" || message.type === "no_cue") lensWaiting.clear();
       if (message.type === "cue") {
         const call = callOfCue.get(message.cue.text);
         const about = said.indexOf(call?.turns.at(-1)?.text ?? "");
-        if (call?.trigger === "them_spoke" && noCueFor.has(about)) {
+        if (noCueFor.has(about)) {
           problems.push(
             `turn ${about} was told no_cue, then got its cue "${message.cue.text}" ${JSON.stringify(call?.turns)}`,
           );
@@ -412,15 +397,13 @@ function check(seen: readonly Seen[], said: readonly string[], callOfCue: Map<st
     }
     const { outcome } = item;
     carried = true;
-    const name = outcome.item === "tap" ? "the tap" : `turn ${outcome.item}`;
+    const name = `turn ${outcome.item}`;
     if (open.get(outcome.item) !== true) problems.push(`${name} ended twice (${outcome.by})`);
     open.set(outcome.item, false);
-    if (outcome.by === "no_cue" && outcome.item !== "tap") noCueFor.add(outcome.item);
+    if (outcome.by === "no_cue") noCueFor.add(outcome.item);
     const carrier =
       outcome.by === "wearer"
-        ? last?.type === "heard" &&
-          last.speaker === "me" &&
-          last.text === said[outcome.item === "tap" ? -1 : outcome.item]
+        ? last?.type === "heard" && last.speaker === "me" && last.text === said[outcome.item]
         : last?.type === outcome.by;
     if (!carrier)
       problems.push(
@@ -429,11 +412,11 @@ function check(seen: readonly Seen[], said: readonly string[], callOfCue: Map<st
   }
   if (last?.type === "no_cue" && !carried) problems.push("a no_cue ended no wait");
   for (const [item, isOpen] of open) {
-    if (isOpen) problems.push(`${item === "tap" ? "the tap" : `turn ${item}`} never ended`);
+    if (isOpen) problems.push(`turn ${item} never ended`);
   }
-  if (lensWaiting.size > 0 || lensTap) {
+  if (lensWaiting.size > 0) {
     problems.push(
-      `the lens still waits on ${[...lensWaiting].map((text) => `"${text}"`).join(", ")}${lensTap ? " and a tap" : ""}`,
+      `the lens still waits on ${[...lensWaiting].map((text) => `"${text}"`).join(", ")}`,
     );
   }
   return problems;

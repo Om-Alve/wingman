@@ -109,8 +109,6 @@ async function fullRun(): Promise<ServerMessage[]> {
     await session.receiveAudio(FRAME);
     await vi.advanceTimersByTimeAsync(5_000);
   }
-  await receive({ type: "cue_request" });
-  await vi.advanceTimersByTimeAsync(0);
   await receive({ type: "live_stop" });
   await vi.advanceTimersByTimeAsync(0);
   const debrief = sent.find((message) => message.type === "debrief");

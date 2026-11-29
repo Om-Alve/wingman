@@ -213,26 +213,30 @@ describe("a turn the early decision says needs a line", () => {
 
   test("is decided and written afresh when a cue went to the lens before the turn ended", async () => {
     await start();
-    interim(1, BUILDING);
+    await ends(1, "Who do you report to?");
     await decisions[0]?.answer(decided({}));
     await matches[0]?.answer(asks(0, 0.1));
-    expect(cueCalls).toHaveLength(1);
-    expect(live.requestCue("u1")).toBe(true);
-    await cueCalls[1]?.answer({ kind: "fact", text: "Tim leads Swift tooling" });
-    await cueCalls[0]?.answer({ kind: "say", text: "Show the planner demo" });
+    interim(1, BUILDING);
+    await decisions[1]?.answer(decided({}));
+    await matches[1]?.answer(asks(0, 0.1));
+    expect(cueCalls).toHaveLength(2);
+    await cueCalls[0]?.answer({ kind: "fact", text: "Tim leads Swift tooling" });
+    await cueCalls[1]?.answer({ kind: "say", text: "Show the planner demo" });
     await vi.advanceTimersByTimeAsync(5_000);
 
     await ends(1, BUILDING);
     expect(decisions.map(({ input }) => input.shown.at(-1))).toEqual([
       TIM_BRIEF.ask,
+      TIM_BRIEF.ask,
       "Tim leads Swift tooling",
     ]);
-    await decisions[1]?.answer(decided({}));
-    await matches[1]?.answer(asks(0, 0.1));
+    await decisions[2]?.answer(decided({}));
+    await matches[2]?.answer(asks(0, 0.1));
     expect(cueCalls).toHaveLength(3);
     expect(cueCalls[2]?.input.cues).toEqual([{ kind: "fact", text: "Tim leads Swift tooling" }]);
     await cueCalls[2]?.answer({ kind: "say", text: "Offer the retention numbers" });
     expect(told()).toEqual([
+      "them",
       "cue fact Tim leads Swift tooling",
       "them",
       "cue say Offer the retention numbers",

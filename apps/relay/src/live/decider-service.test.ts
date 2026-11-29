@@ -169,8 +169,8 @@ describe("live coach with a decider", () => {
     say(1, QUESTION);
     await decisions[0]?.answer(decided({ kind: "objection", needsLine: 0.91 }));
     expect(heard()).toEqual([["them", QUESTION]]);
-    expect(cueCalls.map(({ input }) => [input.trigger, input.theirs, input.turns])).toEqual([
-      ["them_spoke", true, [{ speaker: "them", text: QUESTION, voice: 1 }]],
+    expect(cueCalls.map(({ input }) => [input.theirs, input.turns])).toEqual([
+      [true, [{ speaker: "them", text: QUESTION, voice: 1 }]],
     ]);
     await cueCalls[0]?.answer({
       draft: { kind: "say", text: "StudyLoop has 1,200 weekly users." },
@@ -194,8 +194,8 @@ describe("live coach with a decider", () => {
     say(1, QUESTION);
     await decisions[0]?.answer(decision);
     expect(heard()).toEqual([]);
-    expect(cueCalls.map(({ input }) => [input.trigger, input.theirs, input.turns.at(-1)])).toEqual([
-      ["them_spoke", undefined, { speaker: "unknown", text: QUESTION, voice: 1 }],
+    expect(cueCalls.map(({ input }) => [input.theirs, input.turns.at(-1)])).toEqual([
+      [undefined, { speaker: "unknown", text: QUESTION, voice: 1 }],
     ]);
     await cueCalls[0]?.answer({ draft: { kind: "say", text: "I ship every week." }, who: "them" });
     expect(heard()).toEqual([["them", QUESTION]]);
@@ -216,13 +216,8 @@ describe("live coach with a decider", () => {
     expect(heard().at(-1)).toEqual(["me", "I built StudyLoop, an iOS planner."]);
     await vi.advanceTimersByTimeAsync(250);
     expect(
-      cueCalls.map(({ input }) => [
-        input.trigger,
-        input.theirs,
-        input.voiceSays,
-        input.turns.at(-1),
-      ]),
-    ).toEqual([["them_spoke", undefined, "me", { speaker: "unknown", text: REPLY, voice: 0 }]]);
+      cueCalls.map(({ input }) => [input.theirs, input.voiceSays, input.turns.at(-1)]),
+    ).toEqual([[undefined, "me", { speaker: "unknown", text: REPLY, voice: 0 }]]);
     await cueCalls[0]?.answer({ draft: { kind: "say", text: "Mention CI." }, who: "me" });
 
     expect(heard().at(-1)).toEqual(["me", REPLY]);
@@ -265,19 +260,6 @@ describe("live coach with a decider", () => {
       "decider: wearer 0, line 1 (recover 1), ask now 0, quiet 0, quiet unsure who 0, fallback 0",
     );
     expect(lines.join(" ")).not.toContain("moat");
-  });
-
-  test("a tap asks for a line for their latest turn though it needed none", async () => {
-    say(1, "We build developer tools for students.");
-    await decisions[0]?.answer(decided({ kind: "statement", needsLine: 0.1 }));
-    say(0, "Nice.");
-    await decisions[1]?.answer(decided({ speaker: "me", speakerProbability: 0.95 }));
-    live.requestCue("u1");
-    expect(
-      cueCalls.map(({ input }) => [input.trigger, input.theirs, input.turns.at(-1)?.text]),
-    ).toEqual([["requested", true, "We build developer tools for students."]]);
-    await cueCalls[0]?.answer({ draft: { kind: "ask", text: "Which tools do interns work on?" } });
-    expect(cues()).toEqual(["Which tools do interns work on?"]);
   });
 
   test("a quiet turn of theirs leaves the cue for their question to land", async () => {
@@ -418,9 +400,9 @@ describe("prompting the ask when they close before the wearer has asked", () => 
   test("the first such close asks the cue model for the ask, and the line is sent as SAY", async () => {
     say(1, CLOSE);
     await decisions[0]?.answer(closing({}));
-    expect(
-      cueCalls.map(({ input }) => [input.trigger, input.theirs, input.askNow, input.turns.at(-1)]),
-    ).toEqual([["them_spoke", true, true, { speaker: "them", text: CLOSE, voice: 1 }]]);
+    expect(cueCalls.map(({ input }) => [input.theirs, input.askNow, input.turns.at(-1)])).toEqual([
+      [true, true, { speaker: "them", text: CLOSE, voice: 1 }],
+    ]);
     await cueCalls[0]?.answer({
       draft: { kind: "ask", text: "Could I apply for your internship next summer?" },
     });
@@ -593,13 +575,5 @@ describe("no_cue with a decider", () => {
       REPLY,
     ]);
     expect(told()).toEqual(["me", "them", `cue ${CI}`, "me", "them", "no_cue", "me"]);
-  });
-
-  test("a tap on a quiet turn is told no_cue when the cue model writes nothing", async () => {
-    say(1, "We build developer tools for students.");
-    await decisions[0]?.answer(decided({ kind: "statement", needsLine: 0.1 }));
-    live.requestCue("u1");
-    await cueCalls[0]?.answer({ draft: null });
-    expect(told()).toEqual(["them", "no_cue", "no_cue"]);
   });
 });

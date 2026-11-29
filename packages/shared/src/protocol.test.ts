@@ -39,7 +39,6 @@ const clientMessages: ByType<ClientMessage> = {
   discard: { type: "discard", planId: "plan_1" },
   live_start: { type: "live_start", briefId: "brief-elena-volkova" },
   live_stop: { type: "live_stop" },
-  cue_request: { type: "cue_request" },
   open_brief: { type: "open_brief", briefId: "brief-elena-volkova" },
   stage_brief: {
     type: "stage_brief",

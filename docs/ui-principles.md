@@ -151,7 +151,7 @@ this audit: no tap for a cue, sentence case, and double tap on the debrief means
   a line".
 - **Tap for a cue.** A tap asked the relay for another line and put "ANALYZING..." over the card
   until it came. The owner's rule is that the wearer never asks. **Decided**: a tap during a
-  conversation does nothing, the plugin no longer sends `cue_request`, and the hint is "Scroll
+  conversation does nothing, `cue_request` is gone from the protocol, and the hint is "Scroll
   brief  2xTap end", or "2xTap end" when there is no brief to scroll to.
 - **Hearing bar.** Long turns showed "Hearing: ...and who is it really for", a line that opens cut
   off. **Fixed** in a378d78: newest whole words, no marker.
@@ -228,7 +228,8 @@ Relay and shared:
 3. A 3 to 5 word form of the opener and the ask in the brief, for the idle card (after the brief
    restructure lands).
 4. Delete `cue_request` from the protocol and the relay's side of it (`requestCue` and its
-   tests): the plugin no longer sends it.
+   tests): the plugin no longer sends it. **Done** 2026-11-29: the relay asks for a cue only
+   when a turn that may be the other person's ends.
 5. Tell the lens which debriefs can still be saved. The relay drops a pending debrief after 30
    minutes and resends only one that never arrived, so an "Unsaved debrief" older than that fails
    when saved, and one left on the lens is lost when the plugin restarts.

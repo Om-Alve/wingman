@@ -650,7 +650,7 @@ try {
     );
 
     // 04
-    // Cues come on their own: a click asks for nothing. Step 05 checks that none was asked for.
+    // Cues come on their own: a click asks for nothing. Step 05 checks that it sent nothing.
     await live.input("click");
 
     // 05
@@ -682,11 +682,13 @@ try {
       cueView.hint === LIVE_HINT && COACH_TITLE.test(cueView.title),
       describeLens(cueView),
     );
-    const requests = await logged(live, started.id, "[wingman] send cue_request");
+    const sends = (await live.consolePage(firstCue.id)).entries.filter((entry) =>
+      entry.message.startsWith("[wingman] send "),
+    );
     check(
-      "05 the click in step 04 sent no cue_request",
-      requests.length === 0,
-      `${requests.length} cue_request`,
+      "05 the click in step 04 sent nothing, and neither did the scrolls",
+      sends.length === 0,
+      sends.map((entry) => entry.message).join(", ") || "nothing sent",
     );
 
     // 06

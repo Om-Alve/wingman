@@ -11,8 +11,6 @@ import {
 import { tidy } from "../text";
 import type { WearerProfile } from "./research";
 
-export type CueTrigger = "them_spoke" | "requested";
-
 // risk marks a line that recovers a conversation gone wrong. The decider sets it, never the
 // cue model.
 export type CueDraft = { kind: Cue["kind"]; text: string; risk?: true };
@@ -35,7 +33,6 @@ export type CueInput = {
   // Who the newest line's voice id has belonged to on recent lines, when it has been
   // consistent; null when it has not, or is new.
   voiceSays: "me" | "them" | null;
-  trigger: CueTrigger;
   // Set when the request takes the newest line as the other person's, so the model only writes
   // the line and does not say who spoke.
   theirs?: true;
@@ -60,8 +57,6 @@ export const CUE_PROMPT_LIMITS = {
   wearerLines: 10,
   wearerLineChars: 200,
 };
-
-const DEFAULT_OPENER = "Intro yourself, why you came";
 
 const CUE_LENGTH = `${MEMORY_CUE_WORDS.min} to ${MEMORY_CUE_WORDS.max} words`;
 
@@ -104,8 +99,7 @@ export const CUE_SYSTEM = [
   "A voice note, when given, says whose lines the recogniser's voice for the newest line has carried lately. It is usually right but can be wrong.",
   `Line 2 is the cue: ${CUE_LINE}`,
   ...CUE_RULES,
-  "Unless the wearer asked for a cue, answer NONE when the newest line is the wearer's, when the wearer is doing fine, or when nothing new was said.",
-  "When the wearer asked for a cue, answer NONE only if nothing at all would help.",
+  "Answer NONE when the newest line is the wearer's, when the wearer is doing fine, or when nothing new was said.",
 ].join(" ");
 
 // Who spoke is already decided, and the wearer needs a line, so the model only writes it.
@@ -126,10 +120,7 @@ const VOICE_NOTES: Record<"me" | "them", string> = {
 
 const LABELS: Record<Speaker, string> = { me: "Wearer", them: "Them", unknown: "Unknown" };
 
-const TRIGGER_LINES: Record<CueTrigger, string> = {
-  them_spoke: "Someone just finished speaking.",
-  requested: "The wearer tapped for a cue. The newest line may be either person's.",
-};
+const SPOKE_LINE = "Someone just finished speaking.";
 
 // Naming the kind of turn here measured worse on Nov 29 (lab 42.6 against 47.9).
 const WRITE_LINE = "The other person just finished speaking. Write the line the wearer needs now.";
@@ -139,7 +130,7 @@ const ASK_NOW_LINE =
 
 function nowLine(input: CueInput): string {
   if (input.askNow === true) return ASK_NOW_LINE;
-  return input.theirs === true ? WRITE_LINE : TRIGGER_LINES[input.trigger];
+  return input.theirs === true ? WRITE_LINE : SPOKE_LINE;
 }
 
 export function cueSystem(input: CueInput): string {
@@ -408,25 +399,17 @@ export function cueByRules(input: CueInput): CueAnswer {
 }
 
 function cueFromTurns(input: CueInput): CueDraft | null {
-  const { brief, turns, trigger, goal } = input;
+  const { brief, turns } = input;
   const used = [...input.cues.map((cue) => cue.text), ...input.avoid];
   const lastThem = [...turns].reverse().find((turn) => turn.speaker === "them");
-  if (trigger === "requested" && lastThem === undefined) {
-    return draft("say", brief?.opener ?? DEFAULT_OPENER);
-  }
-  // A question gets the first angle line not cued yet, then the ask, since repeats are dropped.
-  if (lastThem?.text.trim().endsWith("?")) {
-    const answer = [
-      ...(brief?.angle ?? []).map((line) => line.replace(ANGLE_PREFIX, "")),
-      brief?.ask ?? "",
-    ]
-      .filter((line) => line !== "")
-      .find((line) => !said(used, line));
-    if (answer !== undefined) return draft("say", answer);
-  }
-  if (trigger === "them_spoke") return null;
-  if (brief !== null && brief.ask !== "" && !said(used, brief.ask)) {
-    return draft("ask", brief.ask);
-  }
-  return goal === "" ? null : draft("steer", `Goal: ${goal}`);
+  // Only a question gets a cue: the first angle line not cued yet, then the ask, since repeats
+  // are dropped.
+  if (!lastThem?.text.trim().endsWith("?")) return null;
+  const answer = [
+    ...(brief?.angle ?? []).map((line) => line.replace(ANGLE_PREFIX, "")),
+    brief?.ask ?? "",
+  ]
+    .filter((line) => line !== "")
+    .find((line) => !said(used, line));
+  return answer === undefined ? null : draft("say", answer);
 }

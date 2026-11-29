@@ -38,7 +38,6 @@ Tasks are scheduled into waves so no two concurrent agents edit the same files. 
 - **Email / Thread Context**: Optionally pull recent Gmail / Outlook thread summaries with the attendee so the brief surfaces real relationship context (e.g., open questions, promised decks, previous dates) rather than relying solely on public web search.
 
 ### 2. Live Coaching & Ergonomics Enhancements
-- **On-Demand Full Line Expansion**: Keep default live cues at 3–5 word memory cues, with single tap (`cue_request`) optionally expanding to a short full sentence when the wearer is genuinely stuck.
 - **Persistent Goal Milestone Strip**: Show a 1-line progress tracker (`[x] Hook  [>] Proof  [ ] Ask`) on the live lens so the wearer never walks away having forgotten to make the ask.
 - **Voice Enrollment for Speaker Attribution**: Capture a 10-second enrollment sample of the wearer's voice to anchor speaker separation in noisy rooms / multi-speaker settings without relying solely on text heuristics or unverified Even OS role tags.
 

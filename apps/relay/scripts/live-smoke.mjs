@@ -221,37 +221,31 @@ async function cueChecks(relay, socket) {
     show(question, angle),
   );
 
-  const requested = await request(socket, { type: "cue_request" }, "cue_request");
-  check(
-    "cue_request inside the gap yields a cue at once",
-    requested.type === "cue" && requested.cue.id !== cue.cue.id,
-    show(requested),
-  );
-
   await scriptLive(relay, [segment(1, 1, "And what else?"), segment(2, 1, "Any numbers?")]);
   sendFrames(socket, 1);
   await sleep(DEBOUNCE_MS + 300);
   sendFrames(socket, 1);
   const insideGap = await drain(socket, DEBOUNCE_MS + 600);
   const afterGap = await drain(socket, MIN_GAP_MS);
-  const seen = insideGap.map((message) =>
-    message.type === "cue"
-      ? `cue ${message.cue.text}`
-      : message.type === "no_cue"
-        ? "no_cue"
-        : `${message.type} ${message.speaker} ${message.text}`,
-  );
+  const seen = (messages) =>
+    messages.map((message) =>
+      message.type === "cue"
+        ? `cue ${message.cue.text}`
+        : message.type === "no_cue"
+          ? "no_cue"
+          : `${message.type} ${message.speaker} ${message.text}`,
+    );
+  const held = insideGap.find((message) => message.type === "cue");
   check(
-    "two turn ends inside the gap are shown as theirs at once; the cue held for the first is sent when the second ends, the second is told no_cue, and nothing more",
-    show(seen) ===
+    "two turn ends inside the gap are asked about at once; the cue held for the first is sent when the second ends, and the second's cue, the ask, when the gap ends",
+    show(seen(insideGap)) ===
       show([
         "heard unknown And what else?",
         "heard them And what else?",
         "heard unknown Any numbers?",
+        `cue ${held?.cue.text}`,
         "heard them Any numbers?",
-        `cue ${brief.ask}`,
-        "no_cue",
-      ]) && afterGap.length === 0,
+      ]) && show(seen(afterGap)) === show([`cue ${brief.ask}`]),
     show(insideGap, afterGap),
   );
 
@@ -262,19 +256,16 @@ async function cueChecks(relay, socket) {
   const lastAttributed = await socket.next("the short turn attributed by its trusted voice");
   const stopped = await request(socket, { type: "live_stop" }, "live_stop");
   const afterStop = await drain(socket, DEBOUNCE_MS + 600);
-  const noConversation = await request(socket, { type: "cue_request" }, "cue_request after stop");
   check(
-    "no cue arrives after live_stop, only the debrief's answer, and cue_request then has no conversation",
+    "no cue arrives after live_stop, only the debrief's answer",
     heard.type === "heard" &&
       lastAttributed.type === "heard" &&
       lastAttributed.speaker === "them" &&
       stopped.type === "live_state" &&
       stopped.state === "ended" &&
       show(afterStop) ===
-        show([{ type: "error", code: "bad_message", message: "Too short to debrief" }]) &&
-      noConversation.type === "error" &&
-      noConversation.message === "No conversation",
-    show(heard, lastAttributed, stopped, afterStop, noConversation),
+        show([{ type: "error", code: "bad_message", message: "Too short to debrief" }]),
+    show(heard, lastAttributed, stopped, afterStop),
   );
 }
 

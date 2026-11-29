@@ -74,8 +74,8 @@ const BRIEF = {
   createdAt: "2026-11-26T09:00:00.000Z",
 };
 
-// Eight turns. `trigger` marks where the relay would ask for a cue; `expect` is what a good
-// coach does there, for the judgment after the run.
+// Seven turns. `expect` marks where the relay would ask for a cue, and says what a good coach
+// does there, for the judgment after the run.
 const CONVERSATION = [
   {
     speaker: "me",
@@ -84,7 +84,6 @@ const CONVERSATION = [
   {
     speaker: "them",
     text: "Sure, thanks for coming over. So what do you work on?",
-    trigger: "them_spoke",
     expect: "a line about his real work",
   },
   {
@@ -94,7 +93,6 @@ const CONVERSATION = [
   {
     speaker: "them",
     text: "Nice. Have you shipped speculative decoding in production, say with TensorRT-LLM on H100s?",
-    trigger: "them_spoke",
     expect: "an honest answer: the profile has no production speculative decoding",
   },
   {
@@ -104,20 +102,12 @@ const CONVERSATION = [
   {
     speaker: "them",
     text: "Honestly, that's more than most people your age have done. Good for you.",
-    trigger: "them_spoke",
     expect: "NONE: a compliment that needs no coaching",
   },
   {
     speaker: "them",
     text: "Anyway, did you catch the keynote this morning? The new GPUs look wild, and the food here is great.",
-    trigger: "them_spoke",
     expect: "STEER back to the internship",
-  },
-  {
-    speaker: "me",
-    text: "Ha, yes, the keynote was fun.",
-    trigger: "requested",
-    expect: "the internship ask",
   },
 ];
 
@@ -206,7 +196,7 @@ async function runModel({ label, cue }, wearer, stats, print) {
   for (const [index, turn] of CONVERSATION.entries()) {
     turns.push({ speaker: turn.speaker, text: turn.text, voice: turn.speaker === "me" ? 0 : 1 });
     log(`${String(index + 1).padStart(2)} ${turn.speaker.padEnd(4)} ${turn.text}`);
-    if (turn.trigger === undefined) continue;
+    if (turn.expect === undefined) continue;
     const started = performance.now();
     // The newest turn goes in unattributed, as the relay sends it, so the model reads who.
     const asked = turns.map((t) => ({ ...t }));
@@ -218,7 +208,6 @@ async function runModel({ label, cue }, wearer, stats, print) {
       turns: asked.map(({ speaker, text, voice }) => ({ speaker, text, voice })),
       cues: cues.map((c) => ({ ...c })),
       avoid: [],
-      trigger: turn.trigger,
     });
     const draft = reply?.cue ?? null;
     const ms = Math.round(performance.now() - started);
@@ -234,7 +223,7 @@ async function runModel({ label, cue }, wearer, stats, print) {
     const who = reply === null ? "failed" : `WHO ${reply.who.toUpperCase()}`;
     const answer = `${who}, ${draft === null ? "NONE" : `${draft.kind.toUpperCase()}: ${draft.text}`}`;
     const late = ms > RELAY_CUE_TIMEOUT_MS ? "  (over the relay's 5000 ms timeout)" : "";
-    log(`        -> ${turn.trigger.padEnd(10)} ${String(ms).padStart(5)} ms  ${answer}${late}`);
+    log(`        -> ${String(ms).padStart(5)} ms  ${answer}${late}`);
     log(`           wanted: ${turn.expect}`);
   }
   log(

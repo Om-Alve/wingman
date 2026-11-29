@@ -26,7 +26,6 @@ const INPUT: CueInput = {
   cues: [],
   avoid: [],
   voiceSays: null,
-  trigger: "them_spoke",
 };
 
 function reply(content: string | null, status = 200): Response {

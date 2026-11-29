@@ -397,11 +397,13 @@ try {
   await live.input("click");
   await sleep(SETTLE_MS);
   const afterClick = await lastLens();
-  const requests = await logged(-1, "[wingman] send cue_request");
+  const sends = (await live.consolePage(earlier.id)).entries.filter((entry) =>
+    entry.message.startsWith("[wingman] send "),
+  );
   check(
-    "03 a click asks for nothing: the cue stays as it was and no cue_request is ever sent",
-    afterClick.id === earlier.id && requests.length === 0,
-    `${describeLens(afterClick)}; ${requests.length} cue_request sent`,
+    "03 a click asks for nothing: the cue stays as it was and nothing is sent",
+    afterClick.id === earlier.id && sends.length === 0,
+    `${describeLens(afterClick)}; sent ${sends.map((entry) => entry.message).join(", ") || "nothing"}`,
   );
 
   // 04

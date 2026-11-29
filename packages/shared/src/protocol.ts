@@ -37,7 +37,6 @@ export const ClientMessageSchema = z.discriminatedUnion("type", [
     roleTagged: z.boolean().optional(),
   }),
   z.object({ type: z.literal("live_stop") }),
-  z.object({ type: z.literal("cue_request") }),
   z.object({ type: z.literal("open_brief"), briefId: Text }),
   // Research a brief in the background, without taking over the lens. The client picks the
   // stageId, and every message about the run carries it.
@@ -82,7 +81,7 @@ export const ServerMessageSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("heard"), speaker: SpeakerSchema, text: Text, final: z.boolean() }),
   z.object({ type: z.literal("cue"), cue: CueSchema }),
-  // The finished turn of the other person, or the wearer's tap, gets no cue.
+  // A finished turn of the other person gets no cue.
   z.object({ type: z.literal("no_cue") }),
   z.object({ type: z.literal("debrief"), debrief: DebriefSchema, plan: ActionPlanSchema }),
   z.object({

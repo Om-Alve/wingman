@@ -482,10 +482,8 @@ export function createFixtureLink(options: {
       case "live_stop":
         return liveStop();
       // A cancelled recording plays no script step, like the relay that never transcribes it.
-      // The lens never sends cue_request: the scripted cues come on their own.
       case "audio_start":
       case "audio_cancel":
-      case "cue_request":
         return [];
     }
   }

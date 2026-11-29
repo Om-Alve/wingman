@@ -317,11 +317,9 @@ describe("a turn of theirs that asks a prepared question", () => {
     expect(dropped).toEqual([
       { reason: "repeat", draft: { kind: "say", text: SCALE_ANSWER }, of: SCALE_CUE, share: 0.8 },
     ]);
-    expect(
-      cueCalls.map(({ input }) => [input.trigger, input.theirs, input.turns.at(-1)?.text]),
-    ).toEqual([
-      ["them_spoke", true, "What are you building?"],
-      ["them_spoke", true, SCALE],
+    expect(cueCalls.map(({ input }) => [input.theirs, input.turns.at(-1)?.text])).toEqual([
+      [true, "What are you building?"],
+      [true, SCALE],
     ]);
     await cueCalls[1]?.answer({ kind: "say", text: "Offer to show the retention numbers." });
     expect(told()).toEqual([

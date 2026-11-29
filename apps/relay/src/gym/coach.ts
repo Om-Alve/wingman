@@ -328,7 +328,7 @@ export async function startCoach(setup: CoachSetup): Promise<Coach> {
     },
     onOutcome(outcome) {
       if (outcome.by !== "no_cue") return;
-      const turn = outcome.item === "tap" ? null : (coachToGym[outcome.item] ?? null);
+      const turn = coachToGym[outcome.item] ?? null;
       noCues.push({ atMs: Math.round(now()), turn, why: outcome.why });
     },
     profile: { wearerProfile: async () => wearer },
