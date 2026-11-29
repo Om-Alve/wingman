@@ -22,6 +22,7 @@ import {
   FROZEN_FILE,
   HISTORY_FILE,
   loadGymEnv,
+  RECALL_FILE,
   RUNS_DIR,
   SCENARIOS_FILE,
 } from "./env";
@@ -29,7 +30,8 @@ import { applyOverrides, judgeConversation, judgeCues } from "./judge";
 import { runLab } from "./lab";
 import { MISS_TITLES, missesOf } from "./misses";
 import { type CallCounter, newCallCounter } from "./models";
-import { counterpartTurn, POLICIES, type Policy, wearerTurn } from "./people";
+import { POLICIES, type Policy, simulatedPeople } from "./people";
+import { CachedRecallsSchema, recallFor } from "./recall";
 import {
   type FrozenConversation,
   FrozenSetSchema,
@@ -171,6 +173,13 @@ export function loadBriefs(): Map<string, Brief> {
   return new Map(cached.briefs.map(({ scenarioId, brief }) => [scenarioId, brief]));
 }
 
+// Only the closed loop reads it. A scenario it lacks stops a closed-loop run in planJobs.
+export function loadRecall(file: string = RECALL_FILE): Map<string, string> {
+  if (!existsSync(file)) return new Map();
+  const cached = CachedRecallsSchema.parse(JSON.parse(readFileSync(file, "utf8")));
+  return new Map(cached.recalls.map(({ scenarioId, recall }) => [scenarioId, recall]));
+}
+
 export function loadScenarios(): Scenario[] {
   return ScenarioSetSchema.parse(JSON.parse(readFileSync(SCENARIOS_FILE, "utf8")));
 }
@@ -286,8 +295,32 @@ async function pool<T>(items: readonly T[], limit: number, work: (item: T) => Pr
 }
 
 type Job =
-  | { scenario: Scenario; mode: "closed"; policy: Policy }
+  | { scenario: Scenario; mode: "closed"; policy: Policy; recall: string }
   | { scenario: Scenario; mode: "replay" | "lab"; frozen: FrozenConversation; repeat: number };
+
+// Every conversation of the run with what its simulated or frozen wearer needs, so a scenario
+// with no recall or no frozen conversation stops the run before any conversation plays.
+export function planJobs(
+  args: { mode: RunArgs["mode"]; policies: readonly Policy[]; repeats: number },
+  scenarios: readonly Scenario[],
+  frozen: ReadonlyMap<string, FrozenConversation>,
+  recalls: ReadonlyMap<string, string>,
+): Job[] {
+  const { mode } = args;
+  if (mode === "closed") {
+    return scenarios.flatMap((scenario) => {
+      const recall = recallFor(scenario, recalls);
+      return args.policies.map((policy): Job => ({ scenario, mode, policy, recall }));
+    });
+  }
+  return Array.from({ length: args.repeats }, (_, repeat) =>
+    scenarios.map((scenario): Job => {
+      const conversation = frozen.get(scenario.id);
+      if (conversation === undefined) throw new Error(`no frozen conversation for ${scenario.id}`);
+      return { scenario, mode, frozen: conversation, repeat };
+    }),
+  ).flat();
+}
 
 export async function runMain(argv: readonly string[]): Promise<void> {
   const env = loadGymEnv();
@@ -305,20 +338,8 @@ export async function runMain(argv: readonly string[]): Promise<void> {
   for (const scenario of scenarios) briefChoice(scenario, args.briefs, cached);
   const split = args.splitTurns ? splitIds([...frozen.keys()]) : new Set<string>();
   const { mode } = args;
-  const jobs: Job[] =
-    mode === "closed"
-      ? scenarios.flatMap((scenario) =>
-          args.policies.map((policy): Job => ({ scenario, mode, policy })),
-        )
-      : Array.from({ length: args.repeats }, (_, repeat) =>
-          scenarios.map((scenario): Job => {
-            const conversation = frozen.get(scenario.id);
-            if (conversation === undefined) {
-              throw new Error(`no frozen conversation for ${scenario.id}`);
-            }
-            return { scenario, mode, frozen: conversation, repeat };
-          }),
-        ).flat();
+  const recalls = mode === "closed" ? loadRecall() : new Map<string, string>();
+  const jobs = planJobs(args, scenarios, frozen, recalls);
   const startedAt = new Date();
   const dir = resolve(RUNS_DIR, `${stamp(startedAt)}-${args.label}`);
   mkdirSync(dir, { recursive: true });
@@ -367,7 +388,7 @@ export async function runMain(argv: readonly string[]): Promise<void> {
     };
     const played =
       job.mode === "closed"
-        ? closedConversation(setup, job.policy)
+        ? closedConversation(setup, job.policy, job.recall)
         : frozenConversation(setup, job.mode, job.frozen, split.has(scenario.id), job.repeat);
     const row = await played.catch((error: unknown) => {
       meta.failed.push(`${scenario.id} ${policy}: ${describe(error)}`);
@@ -426,16 +447,16 @@ function coachDeps(setup: Setup, calls: CallCounter): Omit<RunDeps, "people"> {
   };
 }
 
-async function closedConversation(setup: Setup, policy: Policy): Promise<StoredConversation> {
+async function closedConversation(
+  setup: Setup,
+  policy: Policy,
+  recall: string,
+): Promise<StoredConversation> {
   const { env, scenario } = setup;
   const calls: CallCounter = newCallCounter();
-  const luna = env.luna(calls);
   const deps: RunDeps = {
     ...coachDeps(setup, calls),
-    people: {
-      counterpart: (played, spoken) => counterpartTurn(luna, played, spoken),
-      wearer: (played, spoken, cue) => wearerTurn(luna, played, spoken, cue),
-    },
+    people: simulatedPeople(env.luna(calls), recall),
   };
   const record = await runConversation(deps, scenario, policy, setup.degrade, setup.brief);
   const base = { ...record, repeat: 0, useCase: scenario.useCase, calls };

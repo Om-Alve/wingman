@@ -1,5 +1,6 @@
-// The two files replay reads, each built once from real model calls and committed: the frozen
-// conversations with their need labels, and the real briefs with prepared answers.
+// The files the gym reads, each built once from real model calls and committed: the frozen
+// conversations with their need labels and the real briefs with prepared answers, which replay
+// reads, and the wearer's recall of its own record, which the closed loop reads.
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
@@ -10,9 +11,10 @@ import { createRuleBasedLlm } from "../ports/llm";
 import { createClaudeLlm } from "../ports/llm-claude";
 import { createOpenAiCompatBrief } from "../ports/llm-openai";
 import { type BriefWriters, buildBrief, type CachedBrief, type CachedBriefs } from "./briefs";
-import { BRIEFS_FILE, FROZEN_FILE, loadGymEnv } from "./env";
+import { BRIEFS_FILE, FROZEN_FILE, loadGymEnv, RECALL_FILE } from "./env";
 import { type Judgment, judgeConversation } from "./judge";
-import { newCallCounter } from "./models";
+import { claudeTool, newCallCounter } from "./models";
+import { buildRecall, type CachedRecalls, type RecallWriter } from "./recall";
 import {
   type FrozenConversation,
   type FrozenSet,
@@ -172,4 +174,55 @@ export async function briefsMain(scenarios: Scenario[]): Promise<void> {
   };
   writeFileSync(BRIEFS_FILE, `${JSON.stringify(cached, null, 2)}\n`);
   process.stdout.write(`gym: wrote ${briefs.length} briefs into ${BRIEFS_FILE}\n`);
+}
+
+const RECALL_TOOL_NAME = "record_recall";
+
+const RECALL_TOOL: Anthropic.Tool = {
+  name: RECALL_TOOL_NAME,
+  description: "Record the rewritten profile.",
+  input_schema: {
+    type: "object",
+    properties: {
+      recall: { type: "string", description: "The whole rewrite, with its headings." },
+    },
+    required: ["recall"],
+  },
+};
+
+const RecallAnswerSchema = z.object({ recall: z.string() });
+
+// Every scenario, dev and test: the closed loop plays both.
+export async function recallMain(scenarios: Scenario[]): Promise<void> {
+  const env = loadGymEnv();
+  const calls = newCallCounter();
+  const judge = env.judge(calls);
+  // An answer that is not a recall comes back empty, which buildRecall writes again.
+  const write: RecallWriter = async (system, user) => {
+    const value = await claudeTool(judge, {
+      system: `${system}\nAlways answer by calling the ${RECALL_TOOL_NAME} tool exactly once. Never answer in plain text.`,
+      user,
+      tool: RECALL_TOOL,
+      maxTokens: 8_000,
+      timeoutMs: 120_000,
+    });
+    const parsed = RecallAnswerSchema.safeParse(value);
+    return parsed.success ? parsed.data.recall : "";
+  };
+  const recalls = await inBatches(scenarios, 6, async (scenario) => {
+    const built = await buildRecall(scenario, write);
+    process.stdout.write(
+      `${scenario.id}: attempts ${built.attempts}, ${built.recall.length} characters\n`,
+    );
+    return built;
+  });
+  const cached: CachedRecalls = {
+    builtAt: new Date().toISOString(),
+    model: env.judgeModel,
+    recalls,
+  };
+  writeFileSync(RECALL_FILE, `${JSON.stringify(cached, null, 2)}\n`);
+  process.stdout.write(
+    `gym: wrote ${recalls.length} recalls with ${calls.judge} judge calls into ${RECALL_FILE}\n`,
+  );
 }

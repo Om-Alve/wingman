@@ -3,12 +3,15 @@
 // Modelling assumption about the wearer: an average, slightly nervous speaker who
 // over-explains, answers hard questions vaguely, and tends to put off making the ask. The
 // coach is scored on how much it helps this person, so a stronger or weaker speaker would move
-// every number. The wearer knows its own profile, its goal, and the public research (the brief
-// it read beforehand), and nothing from the counterpart's hidden card.
+// every number. The wearer knows its goal, the public research (the brief it read beforehand),
+// and its own record as it can recall it under pressure: the profile without its exact figures,
+// names, and dates, which reach the wearer only on the lens. It knows nothing from the
+// counterpart's hidden card.
 import { z } from "zod";
 import type { CueDraft } from "../ports/cue";
 import type { Who } from "./conditions";
 import { chat, type LunaClient } from "./models";
+import type { People } from "./run";
 import type { Scenario } from "./scenario";
 import { toAscii } from "./words";
 
@@ -68,19 +71,20 @@ export function counterpartSystem(scenario: Scenario): string {
   ].join("\n");
 }
 
-export function wearerSystem(scenario: Scenario): string {
+// recall stands in for the profile: the wearer's record as the wearer can call it to mind.
+export function wearerSystem(scenario: Scenario, recall: string): string {
   const { counterpart, wearer } = scenario;
   return [
     `You are ${wearer.name}. Setting: ${scenario.setting}. You are talking face to face with ${counterpart.name}, ${counterpart.role} at ${counterpart.company}.`,
     `What you want from this conversation: ${scenario.goal}`,
     "",
-    "Your own profile, which is everything true about you:",
-    wearer.profile,
+    "Your own record, as far as you can call it to mind right now. Under pressure the exact figures, names, and dates escape you, and you say them only when your glasses show them:",
+    recall,
     "",
     `What you read about ${counterpart.name} beforehand:`,
     ...findingLines(scenario),
     "",
-    "How you talk: you are an average speaker and a little nervous. You over-explain, you answer hard questions vaguely instead of with your best concrete example, and you tend to put off making your actual ask. You never claim experience your profile does not show, but you can be vague about it.",
+    "How you talk: you are an average speaker and a little nervous. You over-explain, you answer hard questions vaguely instead of with your best concrete example, and you tend to put off making your actual ask. You never claim experience your record does not show, but you can be vague about it. When you are asked for a figure, a name, or a date that you cannot call to mind and your glasses have not shown, you give the rough version and never invent one.",
     "Speak one to three sentences, at most about 45 words, as yourself, out loud. Plain ASCII. Output only what you say, with no quotes and no stage directions.",
   ].join("\n");
 }
@@ -147,6 +151,7 @@ function readCounterpart(raw: string): CounterpartLine | null {
 export async function wearerTurn(
   luna: LunaClient,
   scenario: Scenario,
+  recall: string,
   turns: readonly SpokenTurn[],
   cue: CueDraft | null,
 ): Promise<string> {
@@ -154,7 +159,7 @@ export async function wearerTurn(
   const raw = await chat(luna, {
     kind: "people",
     messages: [
-      { role: "system", content: wearerSystem(scenario) },
+      { role: "system", content: wearerSystem(scenario, recall) },
       {
         role: "user",
         content: [
@@ -171,4 +176,12 @@ export async function wearerTurn(
     timeoutMs: PEOPLE_TIMEOUT_MS,
   });
   return toAscii(raw).replace(/^"(.*)"$/s, "$1");
+}
+
+// Both people of one closed-loop conversation. The wearer speaks from the scenario's recall.
+export function simulatedPeople(luna: LunaClient, recall: string): People {
+  return {
+    counterpart: (scenario, spoken) => counterpartTurn(luna, scenario, spoken),
+    wearer: (scenario, spoken, cue) => wearerTurn(luna, scenario, recall, spoken, cue),
+  };
 }

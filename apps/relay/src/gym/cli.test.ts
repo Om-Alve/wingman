@@ -1,5 +1,8 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test } from "vitest";
-import { parseRunArgs } from "./cli";
+import { loadFrozen, loadRecall, loadScenarios, parseRunArgs, planJobs } from "./cli";
 import { seeded } from "./random";
 import {
   compareMarkdown,
@@ -268,4 +271,60 @@ test("a scenario played several times counts once in the headline, at the mean o
     "- Headline A 10.0 [0.0, 20.0], B 25.0 [10.0, 40.0]",
     "- Paired difference B minus A: 15.0 [10.0, 20.0] over 2 scenarios",
   ]);
+});
+
+test("a closed-loop run with a scenario that has no recall stops before any conversation plays", () => {
+  const scenarios = loadScenarios().slice(0, 2);
+  const [first, second] = scenarios.map((scenario) => scenario.id);
+  if (first === undefined || second === undefined) throw new Error("the scenario set is short");
+  const closed = { mode: "closed", policies: ["follows", "ignores"], repeats: 1 } as const;
+  const recalls = new Map([
+    [first, "what the first wearer recalls"],
+    [second, "what the second wearer recalls"],
+  ]);
+  const jobs = planJobs(closed, scenarios, new Map(), recalls);
+  expect(
+    jobs.map((job) => (job.mode === "closed" ? [job.scenario.id, job.policy, job.recall] : null)),
+  ).toEqual([
+    [first, "follows", "what the first wearer recalls"],
+    [first, "ignores", "what the first wearer recalls"],
+    [second, "follows", "what the second wearer recalls"],
+    [second, "ignores", "what the second wearer recalls"],
+  ]);
+  expect(() => planJobs(closed, scenarios, new Map(), new Map([[first, "recalled"]]))).toThrow(
+    `no recall for ${second}; run gym:recall`,
+  );
+});
+
+test("replay and the lab plan their conversations with no recall at all", () => {
+  const frozen = loadFrozen();
+  const scenarios = loadScenarios()
+    .filter((scenario) => frozen.has(scenario.id))
+    .slice(0, 2);
+  expect(scenarios).toHaveLength(2);
+  for (const mode of ["replay", "lab"] as const) {
+    const jobs = planJobs({ mode, policies: [], repeats: 2 }, scenarios, frozen, new Map());
+    expect(jobs.map((job) => [job.mode, job.scenario.id])).toEqual(
+      [...scenarios, ...scenarios].map((scenario) => [mode, scenario.id]),
+    );
+  }
+});
+
+test("the recall file is read by scenario, and a file not yet built holds no recall", () => {
+  const dir = mkdtempSync(join(tmpdir(), "gym-recall-"));
+  try {
+    const file = join(dir, "recall.json");
+    expect(loadRecall(file)).toEqual(new Map());
+    writeFileSync(
+      file,
+      JSON.stringify({
+        builtAt: "2026-11-29T10:00:00.000Z",
+        model: "claude-opus-5-5",
+        recalls: [{ scenarioId: "raise-request-1", recall: "about a fifth", attempts: 1 }],
+      }),
+    );
+    expect(loadRecall(file)).toEqual(new Map([["raise-request-1", "about a fifth"]]));
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
 });
