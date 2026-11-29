@@ -17,13 +17,16 @@ import {
 } from "./loop-notion.mjs";
 import { autoPairPath, getJson, resetRelayLog, sparePort, startRelay } from "./relay-process.mjs";
 import {
+  AUDIO_LINE,
   beforeStopOnSignal,
+  bridgeOps,
   createChecks,
   describeLens,
   GLASSES_DIR,
   gesture,
   groupAlive,
   lensLines,
+  NOT_DONE,
   SIM_DIR,
   shoot,
   simArgs,
@@ -90,10 +93,8 @@ const OUTCOME_LABELS = {
   unclear: "Unclear",
 };
 const DEBRIEF_TITLE = /^Debrief - (achieved|progress|missed|unclear)(?: (\d)\/(\d))?$/;
-const AUDIO_LINE = /^\[wingman\] audio sent (\d+) frames (\d+) bytes$/;
 const MODEL_CUE = /^\[relay\] live cue \(them_spoke\) (say|ask|fact|steer) in (\d+) ms$/;
 const CUE_FAILED = /^\[relay\] (cue model .* failed|live cue failed|llm cue failed)/;
-const NOT_DONE = new Set(["...", "Timed out", "Unavailable"]);
 /** @type {Record<string, string>} */
 const NEEDS = {
   llm: "ANTHROPIC_API_KEY",
@@ -178,10 +179,6 @@ const timed = (label, ms) => {
   timings.push([label, ms]);
   return ms;
 };
-
-/** @param {ConsoleEntry[]} entries */
-const bridgeOps = (entries) =>
-  entries.flatMap((entry) => entry.message.match(/^\[wingman\] bridge (\w+)/)?.[1] ?? []);
 
 /** @param {Lens} lens */
 const showsCue = (lens) =>

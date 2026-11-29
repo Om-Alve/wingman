@@ -124,6 +124,13 @@ export function lensLines(entries) {
 export const describeLens = (lens) =>
   `${lens.kind}: ${lens.title} | ${lens.body.join(" / ")} | ${lens.hint}`;
 
+export const AUDIO_LINE = /^\[wingman\] audio sent (\d+) frames (\d+) bytes$/;
+export const NOT_DONE = new Set(["...", "Timed out", "Unavailable"]);
+
+/** @param {ConsoleEntry[]} entries */
+export const bridgeOps = (entries) =>
+  entries.flatMap((entry) => entry.message.match(/^\[wingman\] bridge (\w+)/)?.[1] ?? []);
+
 /** @param {number} ms */
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 

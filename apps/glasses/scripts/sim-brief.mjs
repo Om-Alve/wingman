@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
+  bridgeOps,
   createChecks,
   describeLens,
   gesture,
@@ -37,10 +38,6 @@ const STEP_LABELS = [
 ];
 
 const { check, failures } = createChecks();
-
-/** @param {ConsoleEntry[]} entries */
-const bridgeOps = (entries) =>
-  entries.flatMap((entry) => entry.message.match(/^\[wingman\] bridge (\w+)/)?.[1] ?? []);
 
 /** @param {Lens[]} lines */
 const trail = (lines) => lines.map((line) => `${line.title}: ${line.body[0] ?? ""}`).join(" -> ");

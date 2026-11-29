@@ -1,6 +1,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
+  AUDIO_LINE,
+  bridgeOps,
   createChecks,
   describeLens,
   gesture,
@@ -61,7 +63,6 @@ const LATE = "How would you get it in front of real users?";
 const LATE_TEXT = "Ask if they would pilot it with one team for a month.";
 const ASK_LINE = "Your ask:";
 const SHOT_STABLE_MS = 600;
-const AUDIO_LINE = /^\[wingman\] audio sent (\d+) frames (\d+) bytes$/;
 const NO_CUE_LINE = "[wingman] receive no_cue";
 const EVENT_LINE = /^\[wingman\] event (\{.*\})$/;
 /** @type {Record<number, string>} */
@@ -83,10 +84,6 @@ function inputName(event) {
   const type = (event.textEvent ?? event.listEvent ?? event.sysEvent)?.eventType;
   return type === undefined ? "click" : (EVENT_INPUTS[type] ?? `event ${type}`);
 }
-
-/** @param {ConsoleEntry[]} entries */
-const bridgeOps = (entries) =>
-  entries.flatMap((entry) => entry.message.match(/^\[wingman\] bridge (\w+)/)?.[1] ?? []);
 
 /**
  * The card under the hearing bar, its lines joined.

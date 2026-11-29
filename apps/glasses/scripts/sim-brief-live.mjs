@@ -13,10 +13,12 @@ import {
   startRelay,
 } from "./relay-process.mjs";
 import {
+  bridgeOps,
   createChecks,
   gesture,
   groupAlive,
   lensLines,
+  NOT_DONE,
   SIM_DIR,
   shoot,
   simArgs,
@@ -39,7 +41,6 @@ const BRIEF_MS = 45_000;
 const ANSWERS_MS = 25_000;
 const MIN_DONE_STEPS = 4;
 // A step that ran shows its detail; these two are what a failed or slow one shows instead.
-const NOT_DONE = new Set(["...", "Timed out", "Unavailable"]);
 const FOUND = /^(Recent posts|Web|X): [1-9]\d* /;
 /** @type {Record<string, string>} */
 const NEEDS = {
@@ -49,10 +50,6 @@ const NEEDS = {
 };
 
 const { check, failures } = createChecks();
-
-/** @param {ConsoleEntry[]} entries */
-const bridgeOps = (entries) =>
-  entries.flatMap((entry) => entry.message.match(/^\[wingman\] bridge (\w+)/)?.[1] ?? []);
 
 /** @param {Lens} lens */
 const pageOf = (lens) => lens.title.match(/ (\d)\/\d$/)?.[1] ?? "none";

@@ -65,9 +65,6 @@
         font-size: 14px;
         letter-spacing: 0.1em;
       }
-      #typed input {
-        font: inherit;
-      }
       #account form:not([hidden]),
       #sign-out-confirm:not([hidden]) {
         display: flex;
@@ -83,7 +80,8 @@
         color: #7a8f7f;
       }
       #account input,
-      #account textarea {
+      #account textarea,
+      #stage-text {
         flex: 1 1 100%;
         box-sizing: border-box;
         min-height: 44px;
@@ -102,7 +100,8 @@
       #about-typed:not([hidden]) {
         display: contents;
       }
-      #account button {
+      #account button,
+      #stage-form button {
         min-height: 44px;
         padding: 0 16px;
         font: inherit;
@@ -111,7 +110,8 @@
         border: 1px solid #2a3a2e;
         border-radius: 6px;
       }
-      #account button[type="submit"] {
+      #account button[type="submit"],
+      #stage-form button {
         font-weight: bold;
         color: #0b0d0c;
         background: #5cff8a;
@@ -141,6 +141,7 @@
         margin-top: 12px;
       }
       #typed input {
+        font: inherit;
         flex: 1;
         min-width: 12em;
       }
@@ -164,28 +165,6 @@
         display: flex;
         flex-wrap: wrap;
         gap: 8px;
-      }
-      #stage-text {
-        flex: 1 1 100%;
-        box-sizing: border-box;
-        min-height: 44px;
-        padding: 8px 10px;
-        font: inherit;
-        font-size: 16px;
-        color: #cfe8d4;
-        background: #121614;
-        border: 1px solid #2a3a2e;
-        border-radius: 6px;
-      }
-      #stage-form button {
-        min-height: 44px;
-        padding: 0 16px;
-        font: inherit;
-        font-weight: bold;
-        color: #0b0d0c;
-        background: #5cff8a;
-        border: 0;
-        border-radius: 6px;
       }
       #stage-list,
       #ready-list {

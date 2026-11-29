@@ -1,11 +1,15 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
+  AUDIO_LINE,
+  bridgeOps,
+  createChecks,
   describeLens as describe,
   lensLines,
   litPixelCount,
   SIM_DIR,
   simArgs,
+  sleep,
   startSim,
   waitForStableLens,
 } from "./sim.mjs";
@@ -23,20 +27,9 @@ const SETTLE_MS = 800;
 const CANCEL_WATCH_MS = 3000;
 // 100 ms of 16 kHz signed 16-bit mono PCM.
 const FRAME_BYTES = 3200;
-const AUDIO_LINE = /^\[wingman\] audio sent (\d+) frames (\d+) bytes$/;
 const MIC_LINE = /^\[wingman\] mic open (\w+)$/;
 
-let failures = 0;
-
-/**
- * @param {string} name
- * @param {boolean} ok
- * @param {string} detail
- */
-function check(name, ok, detail) {
-  if (!ok) failures++;
-  console.log(`${ok ? "PASS" : "FAIL"} ${name} (${detail})`);
-}
+const { check, failures } = createChecks();
 
 /**
  * A check this machine cannot run. It prints why and does not fail the walk.
@@ -56,12 +49,6 @@ const firstLogged = async (sinceId, pattern) =>
   (await sim.consolePage(sinceId)).entries
     .map((entry) => entry.message.match(pattern))
     .find((match) => match !== null);
-
-/** @param {ConsoleEntry[]} entries */
-const bridgeOps = (entries) =>
-  entries.flatMap((entry) => entry.message.match(/^\[wingman\] bridge (\w+)/)?.[1] ?? []);
-
-const sleep = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // The walk asserts the fixture link's scripted answers, so it always loads the fixture.
 const { vitePort, automationPort } = simArgs();
@@ -361,5 +348,5 @@ check(
   `${count("CreateStartUpPageContainer")} create, ${count("TextContainerUpgrade")} upgrade, ${count("RebuildPageContainer")} rebuild`,
 );
 
-console.log(failures === 0 ? "walk: all checks passed" : `walk: ${failures} check(s) failed`);
-process.exit(failures === 0 ? 0 : 1);
+console.log(failures() === 0 ? "walk: all checks passed" : `walk: ${failures()} check(s) failed`);
+process.exit(failures() === 0 ? 0 : 1);
