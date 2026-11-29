@@ -85,13 +85,13 @@ export function wearerSystem(scenario: Scenario): string {
   ].join("\n");
 }
 
+// The lens shows a memory cue of a few words, which the wearer says in their own words, or the
+// brief's opener, which is a sentence. One instruction covers both.
 function cueInstruction(cue: CueDraft): string {
-  const kind = cue.kind.toUpperCase();
-  const use =
-    cue.kind === "say"
-      ? "Say it now, keeping most of its words, adjusted only so it sounds like you."
-      : "Make it the core of what you say now, in your own words.";
-  return `Your glasses just showed you this suggestion: ${kind}: ${cue.text}\n${use}`;
+  return [
+    `Your glasses just showed you this: ${cue.kind.toUpperCase()}: ${cue.text}`,
+    "Make its point the core of what you say now, in your own words. When it is only a few words, they stand for a point from your profile: say that point in full.",
+  ].join("\n");
 }
 
 export async function counterpartTurn(
