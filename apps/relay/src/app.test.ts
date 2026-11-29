@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { createApp } from "./app";
 import { openDatabase } from "./db/database";
+import { webhookSecret } from "./ports/telegram-bot";
 import { createServices, type Services } from "./services";
 import { type FakeDeps, fakeDeps, OFFLINE_CONFIG } from "./testing";
 
@@ -24,6 +25,54 @@ function postJson(body: unknown): RequestInit {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   };
+}
+
+const BOT_TOKEN = "123:test";
+
+type TelegramSent = { chatId: unknown; text: unknown };
+
+// Services with a bot whose Telegram API is a fake that records each message sent.
+function telegramServices(ownerChatId: string | null): { sent: TelegramSent[] } {
+  const sent: TelegramSent[] = [];
+  const telegramFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const method = String(input).split("/").at(-1);
+    const body = JSON.parse(String(init?.body ?? "{}")) as { chat_id?: unknown; text?: unknown };
+    if (method === "sendMessage") sent.push({ chatId: body.chat_id, text: body.text });
+    const result = method === "getMe" ? { username: "wingman_bot" } : true;
+    return new Response(JSON.stringify({ ok: true, result }));
+  }) as typeof fetch;
+  services = createServices(
+    openDatabase(":memory:"),
+    { ...deps, telegramFetch },
+    { ...OFFLINE_CONFIG, telegram: { botToken: BOT_TOKEN, ownerChatId } },
+  );
+  return { sent };
+}
+
+const startUpdate = (code: string, chatId: number) => ({
+  update_id: 1,
+  message: { message_id: 1, text: `/start ${code}`, chat: { id: chatId, type: "private" } },
+});
+
+function webhook(update: unknown, secret = webhookSecret(BOT_TOKEN)): RequestInit {
+  const init = postJson(update);
+  return {
+    ...init,
+    headers: {
+      ...(init.headers as Record<string, string>),
+      "X-Telegram-Bot-Api-Secret-Token": secret,
+    },
+  };
+}
+
+async function connectTelegram(app: ReturnType<typeof appWith>, token: string, chatId: number) {
+  const res = await app.request("/me/telegram/connect", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const { url } = (await res.json()) as { url: string };
+  const code = new URL(url).searchParams.get("start") ?? "";
+  await app.request("/telegram/webhook", webhook(startUpdate(code, chatId)));
 }
 
 beforeEach(() => {
@@ -52,6 +101,94 @@ describe("relay app", () => {
         cue: "fake",
       },
     });
+  });
+
+  test("a wearer's debriefs reach only the Telegram chat they connected, the owner's .env's", async () => {
+    expect(services.telegram(OWNER.uid)).toBeNull();
+    expect(services.telegramAccounts).toBeNull();
+    const telegram = telegramServices("42");
+    const ada = services.pairing.signUp("Ada").deviceToken;
+    const bo = services.pairing.signUp("Bo").deviceToken;
+    const adaUid = services.pairing.authenticate(ada)?.uid ?? "";
+    const boUid = services.pairing.authenticate(bo)?.uid ?? "";
+    expect(services.telegram(adaUid)).toBeNull();
+
+    const app = appWith(false);
+    await connectTelegram(app, ada, 1001);
+    expect(services.telegram(boUid)).toBeNull();
+    await connectTelegram(app, bo, 2002);
+    telegram.sent.length = 0;
+    await services.telegram(adaUid)?.send("a");
+    await services.telegram(boUid)?.send("b");
+    await services.telegram(OWNER.uid)?.send("o");
+    expect(telegram.sent).toEqual([
+      { chatId: "1001", text: "a" },
+      { chatId: "2002", text: "b" },
+      { chatId: "42", text: "o" },
+    ]);
+  });
+
+  test("a wearer connects Telegram by pressing Start, proven by the webhook secret", async () => {
+    const telegram = telegramServices(null);
+    const token = services.pairing.signUp("Ada").deviceToken;
+    const app = appWith(false);
+    const auth = { Authorization: `Bearer ${token}` };
+    const telegramState = async () =>
+      (
+        (await (await app.request("/me", { headers: auth })).json()) as {
+          account: { telegram: unknown };
+        }
+      ).account.telegram;
+    expect(await telegramState()).toEqual({ state: "disconnected" });
+
+    const res = await app.request("/me/telegram/connect", { method: "POST", headers: auth });
+    const { url } = (await res.json()) as { url: string };
+    expect(url).toMatch(/^https:\/\/t\.me\/wingman_bot\?start=[A-Za-z0-9_-]+$/);
+    const code = new URL(url).searchParams.get("start") ?? "";
+
+    const forged = await app.request(
+      "/telegram/webhook",
+      webhook(startUpdate(code, 1001), "wrong"),
+    );
+    expect(forged.status).toBe(401);
+    const missing = await app.request("/telegram/webhook", {
+      ...postJson(startUpdate(code, 1001)),
+    });
+    expect(missing.status).toBe(401);
+    expect(await telegramState()).toEqual({ state: "disconnected" });
+    expect(telegram.sent).toEqual([]);
+
+    const ok = await app.request("/telegram/webhook", webhook(startUpdate(code, 1001)));
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ ok: true });
+    expect(await telegramState()).toEqual({ state: "connected" });
+    expect(telegram.sent).toEqual([
+      { chatId: "1001", text: "Connected. Wingman will send your debriefs here." },
+    ]);
+
+    await app.request("/telegram/webhook", webhook(startUpdate(code, 2002)));
+    expect(telegram.sent.at(-1)?.chatId).toBe("2002");
+    expect(services.telegram(services.pairing.authenticate(token)?.uid ?? "")).not.toBeNull();
+    const ignored = await app.request("/telegram/webhook", webhook({ junk: true }));
+    expect(ignored.status).toBe(200);
+
+    const gone = await app.request("/me/telegram", { method: "DELETE", headers: auth });
+    expect(((await gone.json()) as { account: { telegram: unknown } }).account.telegram).toEqual({
+      state: "disconnected",
+    });
+  });
+
+  test("without a bot, the Telegram routes are unavailable and the webhook refuses", async () => {
+    const token = services.pairing.signUp("Ada").deviceToken;
+    const app = appWith(false);
+    const res = await app.request("/me/telegram/connect", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ ok: false, error: "telegram_unavailable" });
+    const hook = await app.request("/telegram/webhook", webhook(startUpdate("x", 1), ""));
+    expect(hook.status).toBe(401);
   });
 
   test("with a Deepgram key, /health reports live stt and the fake stt routes are gone", async () => {

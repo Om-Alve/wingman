@@ -442,6 +442,8 @@ Unit P1 removed what did not serve the live coach, at the owner's request.
 | Spoken follow-ups (`FOLLOW_UP`), messages to people, the calendar hold, the Gmail draft stub, `DECK_URL`, and Telegram handles on contacts | Nothing. Only the bot sent anything, and the calendar and the CRM note were never live. |
 | The `telegram_chats` table, the Telegram columns, and the debrief copy in the relay database | Migration 10 drops them. The relay keeps the summary the home screen lists. |
 
+On Nov 30 a smaller Telegram write came back: one optional debrief message, sent over the Bot API with `TELEGRAM_BOT_TOKEN`. Each wearer connects their own chat from the phone page, and a `telegram_chats` table is back to hold the chat id per wearer and the short-lived connect codes. `TELEGRAM_CHAT_ID` is an optional shortcut for the dev wearer. The Mini App, `grammy`, and pairing the glasses through Telegram stay removed.
+
 The debrief's person write now links the conversation page from the person's page on a dated line. `notion:bootstrap` adds Role and Email columns to People, for the wearer to fill in by hand, and adds them to an existing database when run again.
 
 ## What the coach loop proof does and does not cover

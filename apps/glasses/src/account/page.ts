@@ -3,13 +3,16 @@ import type { FetchLike, Pairing } from "../pairing/pairing";
 import {
   type AccountFailure,
   type AccountResult,
+  type ConnectResult,
   disconnectNotion,
+  disconnectTelegram,
   loadAccount,
   saveProfile,
   signUp,
   startNotionConnect,
+  startTelegramConnect,
 } from "./client";
-import { accountView, awaitingNotion, CONNECT_POLL_MS } from "./view";
+import { accountView, awaitingConnect, CONNECT_POLL_MS, type ConnectService } from "./view";
 
 export type AccountSection = {
   showSignedIn(pairing: Pairing): void;
@@ -32,6 +35,36 @@ function find<T extends HTMLElement>(selector: string): T {
   const element = document.querySelector<T>(selector);
   if (element === null) throw new Error(`index.html has no ${selector}`);
   return element;
+}
+
+// A service the wearer connects by opening a link elsewhere: its panel, and how to start and end
+// the connection.
+type Service = {
+  panel: HTMLElement;
+  status: HTMLElement;
+  connectButton: HTMLElement;
+  disconnectButton: HTMLElement;
+  pending: HTMLElement;
+  asking: string;
+  pendingText: string;
+  start(pairing: Pairing, fetchImpl: FetchLike): Promise<ConnectResult>;
+  disconnect(pairing: Pairing, fetchImpl: FetchLike): Promise<AccountResult>;
+};
+
+const SERVICES: readonly ConnectService[] = ["notion", "telegram"];
+
+function findService(
+  id: ConnectService,
+  rest: Pick<Service, "asking" | "pendingText" | "start" | "disconnect">,
+): Service {
+  return {
+    panel: find(`#${id}`),
+    status: find(`#${id}-status`),
+    connectButton: find(`#${id}-connect`),
+    disconnectButton: find(`#${id}-disconnect`),
+    pending: find(`#${id}-pending`),
+    ...rest,
+  };
 }
 
 function linkTo(url: string): HTMLAnchorElement {
@@ -59,11 +92,22 @@ export function mountAccount(options: AccountOptions): AccountSection {
   const aboutField = find<HTMLTextAreaElement>("#profile-about");
   const aboutNotion = find("#about-notion");
   const aboutNotionLink = find<HTMLAnchorElement>("#about-notion-link");
-  const notionPanel = find("#notion");
-  const notionStatus = find("#notion-status");
-  const connectButton = find("#notion-connect");
-  const disconnectButton = find("#notion-disconnect");
-  const notionPending = find("#notion-pending");
+  const services: Record<ConnectService, Service> = {
+    notion: findService("notion", {
+      asking: "Asking Notion...",
+      pendingText:
+        "Finish connecting in Notion, then come back here. If Notion did not open, tap or copy this link: ",
+      start: startNotionConnect,
+      disconnect: disconnectNotion,
+    }),
+    telegram: findService("telegram", {
+      asking: "Asking Telegram...",
+      pendingText:
+        "Press Start in Telegram, then come back here. If Telegram did not open, tap or copy this link: ",
+      start: startTelegramConnect,
+      disconnect: disconnectTelegram,
+    }),
+  };
   const usage = find("#usage");
   const signOutButton = find("#sign-out");
   const signOutConfirm = find("#sign-out-confirm");
@@ -74,7 +118,12 @@ export function mountAccount(options: AccountOptions): AccountSection {
 
   let pairing: Pairing | null = null;
   let account: Account | null = null;
-  let connect: { startedAtMs: number; poll: ReturnType<typeof setInterval> } | null = null;
+  // One connect is awaited at a time; starting another stops waiting for the first.
+  let connect: {
+    service: ConnectService;
+    startedAtMs: number;
+    poll: ReturnType<typeof setInterval>;
+  } | null = null;
   let suggestedName = "";
 
   const offerName = () => {
@@ -104,12 +153,15 @@ export function mountAccount(options: AccountOptions): AccountSection {
     aboutTyped.hidden = profileUrl !== null;
     aboutNotion.hidden = profileUrl === null;
     if (profileUrl !== null) aboutNotionLink.href = profileUrl;
-    const notion = view?.notion ?? null;
-    notionPanel.hidden = notion === null;
-    notionStatus.textContent = notion?.text ?? "";
-    connectButton.hidden = notion?.action !== "connect";
-    disconnectButton.hidden = notion?.action !== "disconnect";
-    notionPending.hidden = connect === null;
+    for (const id of SERVICES) {
+      const service = services[id];
+      const shown = view?.[id] ?? null;
+      service.panel.hidden = shown === null;
+      service.status.textContent = shown?.text ?? "";
+      service.connectButton.hidden = shown?.action !== "connect";
+      service.disconnectButton.hidden = shown?.action !== "disconnect";
+      service.pending.hidden = connect?.service !== id;
+    }
     usage.textContent = view?.usage ?? "";
   };
 
@@ -152,7 +204,10 @@ export function mountAccount(options: AccountOptions): AccountSection {
     if (session === null) return;
     const result = await loadAccount(session, fetchImpl);
     await settle(session, result, account === null, "");
-    if (connect !== null && !awaitingNotion(connect.startedAtMs, Date.now(), account)) {
+    if (
+      connect !== null &&
+      !awaitingConnect(connect.service, connect.startedAtMs, Date.now(), account)
+    ) {
       stopWaiting();
       draw();
     }
@@ -183,32 +238,31 @@ export function mountAccount(options: AccountOptions): AccountSection {
   };
 
   // A plugin WebView may refuse window.open, so the page also shows the address as a link.
-  const connectNotion = async () => {
+  const connectTo = async (id: ConnectService) => {
     const session = pairing;
     if (session === null) return;
-    say("Asking Notion...");
-    const result = await startNotionConnect(session, fetchImpl);
+    const service = services[id];
+    say(service.asking);
+    const result = await service.start(session, fetchImpl);
     if (pairing !== session) return;
     if (!result.ok) return fail(result);
     stopWaiting();
     connect = {
+      service: id,
       startedAtMs: Date.now(),
       poll: setInterval(() => run(refresh()), CONNECT_POLL_MS),
     };
-    notionPending.replaceChildren(
-      "Finish connecting in Notion, then come back here. If Notion did not open, tap or copy this link: ",
-      linkTo(result.url),
-    );
+    service.pending.replaceChildren(service.pendingText, linkTo(result.url));
     say("");
     draw();
     window.open(result.url, "_blank");
   };
 
-  const disconnect = async () => {
+  const disconnectFrom = async (id: ConnectService) => {
     const session = pairing;
     if (session === null) return;
     say("Disconnecting...");
-    await settle(session, await disconnectNotion(session, fetchImpl), false, "");
+    await settle(session, await services[id].disconnect(session, fetchImpl), false, "");
   };
 
   signupForm.addEventListener("submit", (submit) => {
@@ -219,8 +273,10 @@ export function mountAccount(options: AccountOptions): AccountSection {
     submit.preventDefault();
     run(save());
   });
-  connectButton.addEventListener("click", () => run(connectNotion()));
-  disconnectButton.addEventListener("click", () => run(disconnect()));
+  for (const id of SERVICES) {
+    services[id].connectButton.addEventListener("click", () => run(connectTo(id)));
+    services[id].disconnectButton.addEventListener("click", () => run(disconnectFrom(id)));
+  }
   signOutButton.addEventListener("click", () => askSignOut(true));
   find("#sign-out-no").addEventListener("click", () => askSignOut(false));
   find("#sign-out-yes").addEventListener("click", () => run(options.signOut("Signed out.")));

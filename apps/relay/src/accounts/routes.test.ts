@@ -58,6 +58,7 @@ describe("accounts", () => {
       name: "Ada Lovelace",
       profile: "",
       notion: { state: "unavailable" },
+      telegram: { state: "unavailable" },
       usage: [
         { kind: "briefs", used: 0, limit: 20 },
         { kind: "live_minutes", used: 0, limit: 120 },

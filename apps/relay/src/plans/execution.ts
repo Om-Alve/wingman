@@ -1,7 +1,9 @@
 import type { PlannedAction, ServerMessage } from "@wingman/shared";
 import { LINKEDIN_PROFILE } from "../briefs/service";
 import type { DebriefService, PendingDebrief } from "../debrief/service";
+import { debriefMessage } from "../debrief/telegram-message";
 import type { SavedPage } from "../ports/crm";
+import type { TelegramPort } from "../ports/telegram";
 import type { RecordsFor } from "../records/records";
 import type { ConversationStore } from "../stores/conversations";
 import type { PlanStore } from "../stores/plans";
@@ -14,6 +16,7 @@ export type Outcome = { ok: true } | { ok: false; detail: string };
 export type PlanExecutionDeps = {
   plans: PlanStore;
   records: RecordsFor;
+  telegram(uid: string): TelegramPort | null;
   debriefs: Pick<DebriefService, "pending" | "drop">;
   conversations: Pick<ConversationStore, "save">;
   now: () => Date;
@@ -39,6 +42,7 @@ type ExecutedResults = Extract<ServerMessage, { type: "executed" }>["results"];
 const OK: Outcome = { ok: true };
 const EXPIRED: Outcome = { ok: false, detail: "Debrief expired" };
 const NO_NOTION: Outcome = { ok: false, detail: "Notion is not connected" };
+const NO_TELEGRAM: Outcome = { ok: false, detail: "Telegram is not connected" };
 const UNKNOWN_PERSON = "Unknown";
 
 export function linkedinUrlOf(brief: PendingDebrief["brief"]): string | null {
@@ -46,7 +50,7 @@ export function linkedinUrlOf(brief: PendingDebrief["brief"]): string | null {
 }
 
 export function createPlanExecution(deps: PlanExecutionDeps): PlanExecution {
-  const { plans, records, now, timeZone, refreshRadar } = deps;
+  const { plans, records, telegram, now, timeZone, refreshRadar } = deps;
   const { debriefs, conversations } = deps;
   // The Notion page each debrief plan saved, so the person's page can link it.
   const savedPages = new Map<string, SavedPage>();
@@ -107,6 +111,14 @@ export function createPlanExecution(deps: PlanExecutionDeps): PlanExecution {
           about: brief?.person.name ?? (goal === "" ? "conversation" : goal),
         });
         profile.invalidatePlaybook(context.uid);
+        return OK;
+      }),
+
+    TELEGRAM_SEND_DEBRIEF: (context) =>
+      withDebrief(context, async (pending) => {
+        const port = telegram(context.uid);
+        if (port === null) return NO_TELEGRAM;
+        await port.send(debriefMessage(pending));
         return OK;
       }),
   };

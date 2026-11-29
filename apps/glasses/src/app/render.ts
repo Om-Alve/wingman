@@ -561,6 +561,7 @@ const ACTION_LABELS: { [K in ActionKind]: (action: ActionOf<K>) => string } = {
   NOTION_UPDATE_PERSON: (action) => `Notion: update ${action.name}`,
   NOTION_ADD_LESSONS: ({ lessons }) =>
     `Playbook: ${lessons.length} ${lessons.length === 1 ? "lesson" : "lessons"}`,
+  TELEGRAM_SEND_DEBRIEF: () => "Telegram: send debrief",
 };
 
 function actionLabel<K extends ActionKind>(action: ActionOf<K>): string {

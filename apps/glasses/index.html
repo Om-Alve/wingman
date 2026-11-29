@@ -121,7 +121,8 @@
         color: #5cff8a;
         overflow-wrap: anywhere;
       }
-      #notion-pending {
+      #notion-pending,
+      #telegram-pending {
         margin-top: 8px;
       }
       #usage,
@@ -264,6 +265,13 @@
           <button type="button" id="notion-connect">Connect Notion</button>
           <button type="button" id="notion-disconnect">Disconnect</button>
           <p id="notion-pending" class="help" hidden></p>
+        </div>
+        <div id="telegram" hidden>
+          <h3>Telegram</h3>
+          <p id="telegram-status" class="help"></p>
+          <button type="button" id="telegram-connect">Connect Telegram</button>
+          <button type="button" id="telegram-disconnect">Disconnect</button>
+          <p id="telegram-pending" class="help" hidden></p>
         </div>
         <p id="usage"></p>
         <button type="button" id="sign-out">Sign out of this phone</button>

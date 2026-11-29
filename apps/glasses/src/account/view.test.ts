@@ -1,6 +1,13 @@
 import type { Account, NotionStatus } from "@wingman/shared";
 import { describe, expect, test } from "vitest";
-import { accountView, awaitingNotion, CONNECT_WAIT_MS, notionView, usageLine } from "./view";
+import {
+  accountView,
+  awaitingConnect,
+  CONNECT_WAIT_MS,
+  notionView,
+  telegramView,
+  usageLine,
+} from "./view";
 
 const PROFILE_URL = "https://www.notion.so/Profile-abc123";
 const CONNECTED: NotionStatus = {
@@ -14,6 +21,7 @@ const ACCOUNT: Account = {
   name: "Om",
   profile: "I build glasses apps.",
   notion: { state: "disconnected" },
+  telegram: { state: "disconnected" },
   usage: [
     { kind: "briefs", used: 3, limit: 20 },
     { kind: "live_minutes", used: 12, limit: 120 },
@@ -74,6 +82,26 @@ describe("notionView", () => {
   });
 });
 
+describe("telegramView", () => {
+  test("a relay without a Telegram bot shows nothing", () => {
+    expect(telegramView({ state: "unavailable" })).toBeNull();
+  });
+
+  test("disconnected offers to connect and says what Telegram is for", () => {
+    expect(telegramView({ state: "disconnected" })).toEqual({
+      text: "Get your debrief and follow-ups in Telegram after each conversation.",
+      action: "connect",
+    });
+  });
+
+  test("connected offers to disconnect", () => {
+    expect(telegramView({ state: "connected" })).toEqual({
+      text: "Connected to Telegram.",
+      action: "disconnect",
+    });
+  });
+});
+
 describe("accountView", () => {
   test.each<NotionStatus>([
     { state: "unavailable" },
@@ -87,33 +115,52 @@ describe("accountView", () => {
     expect(accountView({ ...ACCOUNT, notion: CONNECTED })).toEqual({
       profileUrl: PROFILE_URL,
       notion: { text: "Connected to Om's Notion.", action: "disconnect" },
+      telegram: {
+        text: "Get your debrief and follow-ups in Telegram after each conversation.",
+        action: "connect",
+      },
       usage: "Today: 3 of 20 briefs, 12 of 120 live minutes. Resets at 05:30.",
     });
   });
 });
 
-describe("awaitingNotion", () => {
+describe("awaitingConnect", () => {
   const STARTED_MS = 1_000_000;
 
   test.each<NotionStatus>([{ state: "disconnected" }, { state: "expired" }])(
     "keeps asking while Notion is $state",
     (notion) => {
-      expect(awaitingNotion(STARTED_MS, STARTED_MS + 4000, { ...ACCOUNT, notion })).toBe(true);
+      expect(awaitingConnect("notion", STARTED_MS, STARTED_MS + 4000, { ...ACCOUNT, notion })).toBe(
+        true,
+      );
     },
   );
 
   test("keeps asking while the account has not loaded", () => {
-    expect(awaitingNotion(STARTED_MS, STARTED_MS + 4000, null)).toBe(true);
+    expect(awaitingConnect("notion", STARTED_MS, STARTED_MS + 4000, null)).toBe(true);
   });
 
   test("stops once Notion is connected", () => {
     const connected = { ...ACCOUNT, notion: CONNECTED };
-    expect(awaitingNotion(STARTED_MS, STARTED_MS + 4000, connected)).toBe(false);
+    expect(awaitingConnect("notion", STARTED_MS, STARTED_MS + 4000, connected)).toBe(false);
   });
 
   test("stops after five minutes", () => {
-    expect(awaitingNotion(STARTED_MS, STARTED_MS + CONNECT_WAIT_MS - 1, ACCOUNT)).toBe(true);
-    expect(awaitingNotion(STARTED_MS, STARTED_MS + CONNECT_WAIT_MS, ACCOUNT)).toBe(false);
+    expect(awaitingConnect("notion", STARTED_MS, STARTED_MS + CONNECT_WAIT_MS - 1, ACCOUNT)).toBe(
+      true,
+    );
+    expect(awaitingConnect("notion", STARTED_MS, STARTED_MS + CONNECT_WAIT_MS, ACCOUNT)).toBe(
+      false,
+    );
     expect(CONNECT_WAIT_MS).toBe(300_000);
+  });
+
+  test("waits for the service that was asked for", () => {
+    const telegramConnected: Account = { ...ACCOUNT, telegram: { state: "connected" } };
+    expect(awaitingConnect("telegram", STARTED_MS, STARTED_MS + 4000, ACCOUNT)).toBe(true);
+    expect(awaitingConnect("telegram", STARTED_MS, STARTED_MS + 4000, telegramConnected)).toBe(
+      false,
+    );
+    expect(awaitingConnect("notion", STARTED_MS, STARTED_MS + 4000, telegramConnected)).toBe(true);
   });
 });

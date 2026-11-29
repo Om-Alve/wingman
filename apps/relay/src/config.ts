@@ -32,6 +32,8 @@ type ExaConfig = { apiKey: string };
 
 type XConfig = { bearerToken: string };
 
+export type TelegramConfig = { botToken: string; ownerChatId: string | null };
+
 type NotionConfig = {
   token: string;
   profilePageId: string;
@@ -121,6 +123,9 @@ export type Config = {
   exa: ExaConfig | null;
   notion: NotionConfig | null;
   x: XConfig | null;
+  // The relay's bot, which sends confirmed debriefs. ownerChatId is the dev wearer's chat; every
+  // other wearer connects their own.
+  telegram: TelegramConfig | null;
   timeZone: string;
   researchTimeoutMs: number;
   live: LiveConfig;
@@ -130,6 +135,8 @@ export type Config = {
   usage: UsageLimits;
   // Lets each wearer sign in to their own Notion. secretsKey encrypts what their sign-in gives.
   notionOAuth: (NotionOAuthConfig & { secretsKey: Buffer }) | null;
+  // The origin wearers' browsers and Telegram reach the relay at. Null when unknown.
+  publicUrl: string | null;
 };
 
 type ConfigResult = { ok: true; config: Config } | { ok: false; problems: string[] };
@@ -285,6 +292,8 @@ const EnvSchema = z
     NOTION_PEOPLE_DB_ID: NotionIdSchema.optional(),
     NOTION_PEOPLE_DATA_SOURCE_ID: NotionIdSchema.optional(),
     X_BEARER_TOKEN: secret.optional(),
+    TELEGRAM_BOT_TOKEN: secret.optional(),
+    TELEGRAM_CHAT_ID: z.string().trim().min(1, { error: "must not be blank" }).optional(),
     NOTION_TEST_PREFIX: z
       .string()
       .regex(/^\S/, { error: "must start with a visible character, such as [test] " })
@@ -421,6 +430,13 @@ const EnvSchema = z
         message: "is required when NOTION_PROFILE_PAGE_ID is set",
       });
     }
+    if (env.TELEGRAM_CHAT_ID !== undefined && env.TELEGRAM_BOT_TOKEN === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["TELEGRAM_BOT_TOKEN"],
+        message: "is required when TELEGRAM_CHAT_ID is set",
+      });
+    }
     if (env.LLM_BRIEF_PROVIDER === "openai" && !compatUrl) {
       ctx.addIssue({
         code: "custom",
@@ -526,6 +542,8 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     NOTION_TOKEN: notionToken,
     NOTION_PROFILE_PAGE_ID: profilePageId,
     X_BEARER_TOKEN: xToken,
+    TELEGRAM_BOT_TOKEN: telegramToken,
+    TELEGRAM_CHAT_ID: telegramChatId,
     COACH_EXPERIMENTS: experiments,
     DAILY_TOTAL_BRIEFS: totalBriefs,
     DAILY_TOTAL_LIVE_MINUTES: totalLiveMinutes,
@@ -606,6 +624,10 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
               testPrefix: parsed.data.NOTION_TEST_PREFIX ?? null,
             },
       x: xToken === undefined ? null : { bearerToken: xToken },
+      telegram:
+        telegramToken === undefined
+          ? null
+          : { botToken: telegramToken, ownerChatId: telegramChatId ?? null },
       timeZone: parsed.data.DEFAULT_TIME_ZONE,
       researchTimeoutMs: parsed.data.RESEARCH_TIMEOUT_MS,
       live: {
@@ -643,6 +665,7 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
         secretsKey === undefined
           ? null
           : { clientId: notionClientId, clientSecret: notionClientSecret, publicUrl, secretsKey },
+      publicUrl: publicUrl ?? null,
     },
   };
 }

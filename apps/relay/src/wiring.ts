@@ -8,6 +8,7 @@ export function wireRelay(services: Services): WiredRelay {
   const execution = createPlanExecution({
     plans: services.plans,
     records: services.records,
+    telegram: services.telegram,
     debriefs: services.debriefs,
     conversations: services.conversations,
     now: services.now,

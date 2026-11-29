@@ -6,6 +6,7 @@ export const PlannedActionSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("NOTION_SAVE_CONVERSATION"), title: Text }),
   z.object({ kind: z.literal("NOTION_UPDATE_PERSON"), name: Text }),
   z.object({ kind: z.literal("NOTION_ADD_LESSONS"), lessons: z.array(Text).min(1) }),
+  z.object({ kind: z.literal("TELEGRAM_SEND_DEBRIEF") }),
 ]);
 export type PlannedAction = z.infer<typeof PlannedActionSchema>;
 

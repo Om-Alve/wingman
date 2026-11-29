@@ -45,11 +45,13 @@ Put a value that contains `$` in single quotes, or Compose reads the `$` as a va
 | `SECRETS_KEY` | 32 random bytes in base64. Print one with `openssl rand -base64 32`. It encrypts each user's Notion tokens in the database. Required with the Notion client id. If you lose it, every user has to connect Notion again. |
 | `DAILY_BRIEFS`, `DAILY_LIVE_MINUTES`, `DAILY_UTTERANCES` | Each user's allowance for one day. Defaults are 20, 120, and 300. A day runs from midnight UTC. |
 | `DAILY_TOTAL_BRIEFS`, `DAILY_TOTAL_LIVE_MINUTES` | Ceilings for all users together. Unset means no ceiling. Set them, because anyone can sign up and these cap what a day can cost you. The values above are ten users' worth. |
+| `TELEGRAM_BOT_TOKEN` | Optional. The bot's token from @BotFather. Needs `PUBLIC_URL`, because Telegram reaches the relay at `${PUBLIC_URL}/telegram/webhook`, which the relay registers when it starts. Users then tap Connect Telegram on the phone page to get their debrief in their own chat. The database then also holds each connected user's chat id. |
 | `DEFAULT_TIME_ZONE` | Optional. The container's clock is UTC, so the dates the relay writes to Notion are UTC dates unless you set an IANA zone here. |
 
 Leave these out. They belong to the single-user development setup:
 
 - `WEARER_NAME`.
+- `TELEGRAM_CHAT_ID`. It sends the `WEARER_NAME` wearer's debriefs to one chat. Users connect their own chat instead.
 - `NOTION_TOKEN` and every `NOTION_*_ID` variable.
 - `PORT`, `DATABASE_PATH`, and `DEV_ROUTES`. `deploy/compose.yaml` sets them and overrides the file, so the database stays on its volume and the dev routes stay off.
 
@@ -157,6 +159,7 @@ Tried on Nov 29 on a Mac with Docker: the same `Dockerfile` with `node:22-slim` 
 ## What is stored where
 
 - The `relay-data` volume holds the SQLite database: accounts and their paired devices, the profile a user typed, lessons for users without Notion, briefs, a list of recent conversations (who, their company, the goal, the outcome, and when), and each user's usage for the day.
+- With `TELEGRAM_BOT_TOKEN` set, the database also holds each connected user's Telegram chat id, and nothing else about their Telegram account.
 - The same database holds each user's Notion connection, encrypted with `SECRETS_KEY`: the tokens and the ids of the pages the relay reads and writes.
 - A user's debriefs, people, and playbook live in their own Notion workspace, not on the server.
 - Audio and conversation transcripts are never written to disk or to the logs. They pass through the relay to the speech and model providers whose keys you set.

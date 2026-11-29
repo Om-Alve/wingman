@@ -15,6 +15,7 @@ import {
 
 const UID = "u_wearer";
 const NO_NOTION_UID = "u_no_notion";
+const TELEGRAM_UID = "u_telegram";
 const START = "2026-11-26T10:00:00.000Z";
 const WEARER: WearerProfile = { name: "Om Alve", summary: "Builds StudyLoop." };
 
@@ -78,6 +79,7 @@ beforeEach(() => {
   ids = 0;
   service = createDebriefService({
     keepsPeople: (uid) => uid !== NO_NOTION_UID,
+    sendsTelegram: (uid) => uid === TELEGRAM_UID,
     live: {
       takeEnded: (uid, id) => {
         const found = ended.get(id);
@@ -147,20 +149,44 @@ const FULL_PLAN: ActionPlan = {
 
 const DEBRIEF: Debrief = { conversationId: "conv-1", ...DRAFT };
 
+async function planFor(uid: string): Promise<ActionPlan | undefined> {
+  ended.set("conv-2", conversation("conv-2", { uid }));
+  const sent: ServerMessage[] = [];
+  const done = service.run(
+    uid,
+    "conv-2",
+    (message) => sent.push(message),
+    new AbortController().signal,
+  );
+  await answer();
+  await done;
+  return sent.flatMap((message) => (message.type === "debrief" ? [message.plan] : []))[0];
+}
+
 describe("debrief service", () => {
   test("a wearer whose records keep no people is offered no person to update", async () => {
-    ended.set("conv-2", conversation("conv-2", { uid: NO_NOTION_UID }));
-    const sent: ServerMessage[] = [];
-    const done = service.run(
-      NO_NOTION_UID,
-      "conv-2",
-      (message) => sent.push(message),
-      new AbortController().signal,
-    );
-    await answer();
-    await done;
-    const plan = sent.flatMap((message) => (message.type === "debrief" ? [message.plan] : []))[0];
+    const plan = await planFor(NO_NOTION_UID);
     expect(plan?.items.map((item) => item.id)).toEqual(["save_conversation", "add_lessons"]);
+  });
+
+  test("a wearer with a Telegram chat is offered sending the debrief there, last and enabled", async () => {
+    const plan = await planFor(TELEGRAM_UID);
+    expect(plan?.items.map((item) => item.id)).toEqual([
+      "save_conversation",
+      "update_person",
+      "add_lessons",
+      "send_telegram",
+    ]);
+    expect(plan?.items.at(-1)).toEqual({
+      id: "send_telegram",
+      enabled: true,
+      action: { kind: "TELEGRAM_SEND_DEBRIEF" },
+    });
+  });
+
+  test("a wearer without a Telegram chat is offered no Telegram item", async () => {
+    const plan = await planFor(UID);
+    expect(plan?.items.some((item) => item.action.kind === "TELEGRAM_SEND_DEBRIEF")).toBe(false);
   });
 
   test("an ended conversation yields a debrief and its plan, saved without the transcript", async () => {

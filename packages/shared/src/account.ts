@@ -10,6 +10,9 @@ export const ACCOUNT_ROUTES = {
   notion: "/me/notion",
   notionConnect: "/me/notion/connect",
   notionCallback: "/notion/callback",
+  telegram: "/me/telegram",
+  telegramConnect: "/me/telegram/connect",
+  telegramWebhook: "/telegram/webhook",
 } as const;
 
 export const ACCOUNT_LIMITS = { nameChars: 60, profileChars: 6000 } as const;
@@ -41,6 +44,12 @@ const NotionStatusSchema = z.discriminatedUnion("state", [
 ]);
 export type NotionStatus = z.infer<typeof NotionStatusSchema>;
 
+// unavailable: this relay has no Telegram bot that wearers can connect a chat to.
+const TelegramStatusSchema = z.object({
+  state: z.enum(["unavailable", "disconnected", "connected"]),
+});
+export type TelegramStatus = z.infer<typeof TelegramStatusSchema>;
+
 const UsageKindSchema = z.enum(["briefs", "live_minutes"]);
 export type UsageKind = z.infer<typeof UsageKindSchema>;
 
@@ -56,12 +65,18 @@ const AccountSchema = z.object({
   name: z.string(),
   profile: z.string(),
   notion: NotionStatusSchema,
+  telegram: TelegramStatusSchema,
   usage: z.array(UsageSchema),
   usageResetsAtIso: z.iso.datetime({ offset: true }),
 });
 export type Account = z.infer<typeof AccountSchema>;
 
-const AccountErrorSchema = z.enum(["bad_request", "unauthorized", "notion_unavailable"]);
+const AccountErrorSchema = z.enum([
+  "bad_request",
+  "unauthorized",
+  "notion_unavailable",
+  "telegram_unavailable",
+]);
 export type AccountError = z.infer<typeof AccountErrorSchema>;
 
 const Failed = z.object({ ok: z.literal(false), error: AccountErrorSchema });
@@ -71,7 +86,7 @@ export const SignupReplySchema = z.discriminatedUnion("ok", [
   Failed,
 ]);
 
-// GET /me, PUT /me/profile, and DELETE /me/notion all answer with the account as it now is.
+// GET /me, PUT /me/profile, DELETE /me/notion, and DELETE /me/telegram all answer with the account as it now is.
 export const AccountReplySchema = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(true), account: AccountSchema }),
   Failed,
@@ -84,3 +99,8 @@ export const NotionConnectReplySchema = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(true), url: z.httpUrl() }),
   Failed,
 ]);
+
+// POST /me/telegram/connect answers with a link that opens the relay's bot in Telegram. The wearer
+// presses Start there, Telegram tells the relay, and the phone page reads GET /me again to see the
+// connection.
+export const TelegramConnectReplySchema = NotionConnectReplySchema;

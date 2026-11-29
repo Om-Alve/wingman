@@ -2,8 +2,10 @@ import type { ActionPlan, Debrief } from "@wingman/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { openDatabase } from "../db/database";
 import type { PendingDebrief } from "../debrief/service";
+import { debriefMessage } from "../debrief/telegram-message";
 import { type CrmPort, createFakeCrm, type FakeCrm } from "../ports/crm";
 import type { ProfilePort } from "../ports/research";
+import type { TelegramPort } from "../ports/telegram";
 import { type ConversationStore, createConversationStore } from "../stores/conversations";
 import { createPlanStore, type PlanStore } from "../stores/plans";
 import { fakeDeps, TIM_BRIEF } from "../testing";
@@ -62,6 +64,7 @@ describe("debrief plans", () => {
         enabled: true,
         action: { kind: "NOTION_ADD_LESSONS", lessons: ["Name the decider early."] },
       },
+      { id: "send_telegram", enabled: true, action: { kind: "TELEGRAM_SEND_DEBRIEF" } },
     ],
   };
   const ALL_ITEMS = ["save_conversation", "update_person", "add_lessons"];
@@ -86,8 +89,10 @@ describe("debrief plans", () => {
   let dropped: string[];
   let invalidated: number;
   let conversations: ConversationStore;
+  let telegramSent: string[];
 
   beforeEach(() => {
+    telegramSent = [];
     pending = new Map([[PLAN.id, PENDING]]);
     dropped = [];
     invalidated = 0;
@@ -96,9 +101,21 @@ describe("debrief plans", () => {
   });
 
   function debriefExecution(
-    overrides: { crm?: CrmPort | null; refreshRadar?: () => Promise<void> } = {},
+    overrides: {
+      crm?: CrmPort | null;
+      telegram?: TelegramPort | null;
+      refreshRadar?: () => Promise<void>;
+    } = {},
   ) {
     const pages = overrides.crm === undefined ? crm : overrides.crm;
+    const chat: TelegramPort | null =
+      overrides.telegram === undefined
+        ? {
+            send: async (text) => {
+              telegramSent.push(text);
+            },
+          }
+        : overrides.telegram;
     const profile: ProfilePort = {
       wearerProfile: async () => null,
       playbook: async () => [],
@@ -109,6 +126,7 @@ describe("debrief plans", () => {
     return createPlanExecution({
       plans,
       records: () => ({ profile, lessons: pages ?? crm, pages }),
+      telegram: () => chat,
       debriefs: {
         pending: (uid, planId) => (uid === UID ? (pending.get(planId) ?? null) : null),
         drop: (_uid, planId) => {
@@ -234,6 +252,53 @@ describe("debrief plans", () => {
     expect([crm.conversations.length, crm.people.length]).toEqual([0, 0]);
     expect(crm.lessons).toEqual(["Nov 26 (Tim Cook): Name the decider early."]);
     expect(conversations.recent(UID).map((talk) => talk.conversationId)).toEqual(["conv-1"]);
+  });
+
+  test("a selected Telegram item sends the debrief message to the wearer's chat", async () => {
+    const executed = await debriefExecution().execute(UID, PLAN.id, ["send_telegram"]);
+    expect(executed).toEqual({
+      type: "executed",
+      planId: PLAN.id,
+      results: [{ itemId: "send_telegram", ok: true }],
+    });
+    expect(telegramSent).toEqual([debriefMessage(PENDING)]);
+  });
+
+  test("without a Telegram chat the item reports not connected", async () => {
+    const executed = await debriefExecution({ telegram: null }).execute(UID, PLAN.id, [
+      "send_telegram",
+    ]);
+    expect(executed).toEqual({
+      type: "executed",
+      planId: PLAN.id,
+      results: [{ itemId: "send_telegram", ok: false, detail: "Telegram is not connected" }],
+    });
+  });
+
+  test("a failing Telegram send fails only its item and the Notion writes still land", async () => {
+    const failing: TelegramPort = {
+      send: () => Promise.reject(new Error("Telegram: 403 Forbidden")),
+    };
+    const executed = await debriefExecution({ telegram: failing }).execute(UID, PLAN.id, [
+      ...ALL_ITEMS,
+      "send_telegram",
+    ]);
+    expect(executed).toEqual({
+      type: "executed",
+      planId: PLAN.id,
+      results: [
+        { itemId: "save_conversation", ok: true },
+        { itemId: "update_person", ok: true },
+        { itemId: "add_lessons", ok: true },
+        { itemId: "send_telegram", ok: false, detail: "Failed: Telegram: 403 Forbidden" },
+      ],
+    });
+    expect([crm.conversations.length, crm.people.length, crm.lessons.length]).toEqual([1, 1, 1]);
+  });
+
+  test("an unselected Telegram item sends nothing", async () => {
+    await debriefExecution().execute(UID, PLAN.id, ALL_ITEMS);
+    expect(telegramSent).toEqual([]);
   });
 
   test("a plan run with nothing selected keeps no row but still forgets the debrief", async () => {

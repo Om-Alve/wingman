@@ -1743,6 +1743,17 @@ describe("preview", () => {
       "  [x] Playbook: 1 lesson",
     ]);
   });
+
+  test("a Telegram item names its destination", () => {
+    const plan: ActionPlan = {
+      ...DEBRIEF,
+      items: [{ id: "telegram", enabled: true, action: { kind: "TELEGRAM_SEND_DEBRIEF" } }],
+    };
+    expect(lens(stateOn(previewOf(plan))).body).toEqual([
+      "> Send (5s undo)",
+      "  [x] Telegram: send debrief",
+    ]);
+  });
 });
 
 describe("countdown", () => {

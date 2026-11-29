@@ -22,6 +22,8 @@ export type DebriefServiceDeps = {
   profile: Pick<ProfilePort, "wearerProfile" | "playbook">;
   // Whether the wearer's records keep people as pages, which only Notion does.
   keepsPeople(uid: string): boolean;
+  // Whether the wearer has a Telegram chat the debrief can be sent to.
+  sendsTelegram(uid: string): boolean;
   plans: Pick<PlanStore, "save">;
   newId(): string;
   now(): Date;
@@ -90,6 +92,7 @@ export type DebriefPlanInput = {
   endedAt: Date;
   timeZone: string;
   keepsPeople: boolean;
+  sendsTelegram: boolean;
 };
 
 export function conversationTitle({ brief, goal, endedAt, timeZone }: DebriefPlanInput): string {
@@ -125,6 +128,15 @@ export function debriefPlan(input: DebriefPlanInput): ActionPlan {
             action: { kind: "NOTION_ADD_LESSONS", lessons: debrief.lessons },
           } satisfies PlanItem,
         ]),
+    ...(input.sendsTelegram
+      ? [
+          {
+            id: "send_telegram",
+            enabled: true,
+            action: { kind: "TELEGRAM_SEND_DEBRIEF" },
+          } satisfies PlanItem,
+        ]
+      : []),
   ];
   return {
     id: planId,
@@ -155,7 +167,7 @@ function describe(cause: unknown): string {
 }
 
 export function createDebriefService(deps: DebriefServiceDeps): DebriefService {
-  const { live, llm, profile, keepsPeople, plans, newId, now, timeZone } = deps;
+  const { live, llm, profile, keepsPeople, sendsTelegram, plans, newId, now, timeZone } = deps;
   const entries = new Map<string, Entry>();
 
   async function draftFor(uid: string, conversation: Conversation, minutes: number) {
@@ -208,6 +220,7 @@ export function createDebriefService(deps: DebriefServiceDeps): DebriefService {
       endedAt: now(),
       timeZone,
       keepsPeople: keepsPeople(uid),
+      sendsTelegram: sendsTelegram(uid),
     });
     plans.save({ uid, plan });
     const entry: Entry = {

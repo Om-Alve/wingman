@@ -3,11 +3,13 @@ import { describe, expect, test } from "vitest";
 import type { FetchLike } from "../pairing/pairing";
 import {
   disconnectNotion,
+  disconnectTelegram,
   loadAccount,
   SIGNED_OUT_MESSAGE,
   saveProfile,
   signUp,
   startNotionConnect,
+  startTelegramConnect,
 } from "./client";
 
 const RELAY = "https://relay.example.com";
@@ -16,6 +18,7 @@ const ACCOUNT: Account = {
   name: "Om",
   profile: "I build glasses apps.",
   notion: { state: "disconnected" },
+  telegram: { state: "disconnected" },
   usage: [{ kind: "briefs", used: 3, limit: 20 }],
   usageResetsAtIso: "2026-11-30T00:00:00.000Z",
 };
@@ -178,10 +181,44 @@ describe("the account routes", () => {
     ]);
   });
 
+  test("startTelegramConnect posts and returns the bot link to open", async () => {
+    const url = "https://t.me/wingman_bot?start=abc123";
+    const { calls, fetchImpl } = relay(200, JSON.stringify({ ok: true, url }));
+    expect(await startTelegramConnect(PAIRING, fetchImpl)).toEqual({ ok: true, url });
+    expect(calls).toEqual([
+      {
+        url: `${RELAY}/me/telegram/connect`,
+        init: { method: "POST", headers: { authorization: "Bearer tok_1" } },
+      },
+    ]);
+  });
+
+  test("startTelegramConnect on a relay without a Telegram bot says so", async () => {
+    const { fetchImpl } = relay(409, '{"ok":false,"error":"telegram_unavailable"}');
+    expect(await startTelegramConnect(PAIRING, fetchImpl)).toEqual({
+      ok: false,
+      signedOut: false,
+      message: "Telegram cannot be connected right now.",
+    });
+  });
+
+  test("disconnectTelegram deletes /me/telegram and returns the account as it now is", async () => {
+    const { calls, fetchImpl } = relay(200, ACCOUNT_REPLY);
+    expect(await disconnectTelegram(PAIRING, fetchImpl)).toEqual({ ok: true, account: ACCOUNT });
+    expect(calls).toEqual([
+      {
+        url: `${RELAY}/me/telegram`,
+        init: { method: "DELETE", headers: { authorization: "Bearer tok_1" } },
+      },
+    ]);
+  });
+
   test.each([
     ["loadAccount", () => loadAccount],
     ["startNotionConnect", () => startNotionConnect],
     ["disconnectNotion", () => disconnectNotion],
+    ["startTelegramConnect", () => startTelegramConnect],
+    ["disconnectTelegram", () => disconnectTelegram],
   ] as const)("%s on a relay that no longer knows this phone is signed out", async (_, call) => {
     const { fetchImpl } = relay(401, '{"ok":false,"error":"unauthorized"}');
     expect(await call()(PAIRING, fetchImpl)).toEqual({

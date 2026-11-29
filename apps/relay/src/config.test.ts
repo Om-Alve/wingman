@@ -27,6 +27,7 @@ describe("parseConfig", () => {
         exa: null,
         notion: null,
         x: null,
+        telegram: null,
         timeZone: PROCESS_ZONE,
         researchTimeoutMs: 8000,
         live: {
@@ -41,6 +42,7 @@ describe("parseConfig", () => {
         briefWriter: { provider: "claude" },
         usage: DEFAULT_USAGE_LIMITS,
         notionOAuth: null,
+        publicUrl: null,
       },
     });
   });
@@ -67,6 +69,7 @@ describe("parseConfig", () => {
         exa: null,
         notion: null,
         x: null,
+        telegram: null,
         timeZone: PROCESS_ZONE,
         researchTimeoutMs: 8000,
         live: {
@@ -81,6 +84,7 @@ describe("parseConfig", () => {
         briefWriter: { provider: "claude" },
         usage: DEFAULT_USAGE_LIMITS,
         notionOAuth: null,
+        publicUrl: null,
       },
     });
   });
@@ -106,6 +110,7 @@ describe("parseConfig", () => {
         exa: null,
         notion: null,
         x: null,
+        telegram: null,
         timeZone: PROCESS_ZONE,
         researchTimeoutMs: 8000,
         live: {
@@ -120,6 +125,7 @@ describe("parseConfig", () => {
         briefWriter: { provider: "claude" },
         usage: DEFAULT_USAGE_LIMITS,
         notionOAuth: null,
+        publicUrl: null,
       },
     });
   });
@@ -145,6 +151,7 @@ describe("parseConfig", () => {
         exa: null,
         notion: null,
         x: null,
+        telegram: null,
         timeZone: PROCESS_ZONE,
         researchTimeoutMs: 8000,
         live: {
@@ -159,6 +166,7 @@ describe("parseConfig", () => {
         briefWriter: { provider: "claude" },
         usage: DEFAULT_USAGE_LIMITS,
         notionOAuth: null,
+        publicUrl: null,
       },
     });
   });
@@ -189,6 +197,7 @@ describe("parseConfig", () => {
         exa: null,
         notion: null,
         x: null,
+        telegram: null,
         timeZone: PROCESS_ZONE,
         researchTimeoutMs: 8000,
         live: {
@@ -203,6 +212,7 @@ describe("parseConfig", () => {
         briefWriter: { provider: "claude" },
         usage: DEFAULT_USAGE_LIMITS,
         notionOAuth: null,
+        publicUrl: null,
       },
     });
   });
@@ -370,6 +380,42 @@ describe("parseConfig Exa", () => {
     expect(parseConfig({ EXA_API_KEY: "exa key" })).toEqual({
       ok: false,
       problems: ["EXA_API_KEY must not contain whitespace"],
+    });
+  });
+});
+
+describe("parseConfig Telegram", () => {
+  const TOKEN = "123456:ABC-test_token";
+
+  test("a bot token alone selects Telegram with no dev wearer's chat", () => {
+    const parsed = parseConfig({ TELEGRAM_BOT_TOKEN: TOKEN });
+    expect(parsed.ok && parsed.config.telegram).toEqual({ botToken: TOKEN, ownerChatId: null });
+  });
+
+  test("a chat id is the dev wearer's chat; it is trimmed", () => {
+    const parsed = parseConfig({ TELEGRAM_BOT_TOKEN: TOKEN, TELEGRAM_CHAT_ID: " -1001234 " });
+    expect(parsed.ok && parsed.config.telegram).toEqual({
+      botToken: TOKEN,
+      ownerChatId: "-1001234",
+    });
+    const channel = parseConfig({ TELEGRAM_BOT_TOKEN: TOKEN, TELEGRAM_CHAT_ID: "@wingman" });
+    expect(channel.ok && channel.config.telegram).toEqual({
+      botToken: TOKEN,
+      ownerChatId: "@wingman",
+    });
+  });
+
+  test("neither, or blank values, leave Telegram off", () => {
+    const none = parseConfig({});
+    const blank = parseConfig({ TELEGRAM_BOT_TOKEN: "", TELEGRAM_CHAT_ID: "" });
+    expect(none.ok && none.config.telegram).toBe(null);
+    expect(blank.ok && blank.config.telegram).toBe(null);
+  });
+
+  test("a chat id needs a bot token", () => {
+    expect(parseConfig({ TELEGRAM_CHAT_ID: "42" })).toEqual({
+      ok: false,
+      problems: ["TELEGRAM_BOT_TOKEN is required when TELEGRAM_CHAT_ID is set"],
     });
   });
 });
@@ -651,9 +697,10 @@ describe("parseConfig Notion sign-in", () => {
     });
   });
 
-  test("PUBLIC_URL alone turns nothing on", () => {
-    const parsed = parseConfig({ PUBLIC_URL: "https://wingman.example.com" });
+  test("PUBLIC_URL alone turns nothing on and is kept as its origin", () => {
+    const parsed = parseConfig({ PUBLIC_URL: "https://wingman.example.com/app/" });
     expect(parsed.ok && parsed.config.notionOAuth).toBeNull();
+    expect(parsed.ok && parsed.config.publicUrl).toBe("https://wingman.example.com");
   });
 
   test("a client id without the rest names each one missing", () => {

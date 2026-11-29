@@ -229,4 +229,21 @@ export const MIGRATIONS: readonly Migration[] = [
       );
     `,
   },
+  {
+    id: 14,
+    // The Telegram chat each wearer connected to the relay's bot, so their debriefs go there. A
+    // code is the one-time value the connect link carries into the chat, kept as its hash.
+    sql: `
+      CREATE TABLE telegram_chats (
+        uid TEXT PRIMARY KEY REFERENCES users (uid),
+        chat_id TEXT NOT NULL,
+        connected_at TEXT NOT NULL
+      );
+      CREATE TABLE telegram_codes (
+        code_hash TEXT PRIMARY KEY,
+        uid TEXT NOT NULL REFERENCES users (uid),
+        expires_at TEXT NOT NULL
+      );
+    `,
+  },
 ];

@@ -8,6 +8,7 @@ import { parseConfig, RELAY_DIR } from "./config";
 import { openDatabase } from "./db/database";
 import { cryptoRandom } from "./pairing/pairing";
 import { createServices } from "./services";
+import { registerTelegramWebhook } from "./telegram-webhook";
 import { wireRelay } from "./wiring";
 import { attachWebSocket, WS_PATH } from "./ws/server";
 
@@ -73,6 +74,13 @@ server.listen(config.port, () => {
   console.log(
     `[relay] research adapters: profile ${profile}, research ${research}, social ${social}`,
   );
+  if (config.telegram === null) {
+    console.log("[relay] telegram: off, set TELEGRAM_BOT_TOKEN to send debriefs");
+  } else if (config.publicUrl === null) {
+    console.log("[relay] telegram webhook: off, set PUBLIC_URL for wearers to connect their chats");
+  } else {
+    void registerTelegramWebhook(config.telegram, config.publicUrl).then(console.log);
+  }
 });
 
 function shutdown(): void {

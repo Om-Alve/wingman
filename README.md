@@ -16,7 +16,7 @@ I built this for the [Even Realities Heads Up Hackathon](https://dorahacks.io/ha
 2. The relay reads your profile and your playbook of past lessons from Notion, and researches the person on the public web through Exa and the X API. Each source is optional; a missing one makes the brief thinner.
 3. Claude writes a brief for you and this goal. The lens shows it as a few short pages: who they are, what they said recently, your angle, what to say first, and what to avoid.
 4. Tap to start the conversation. The glasses stream the microphone, speech-to-text splits the turns, and after the other person speaks the relay decides whether a line would help. If it would, the lens shows one short line. Silence is a valid answer.
-5. Double tap to end. Claude writes a debrief: the outcome, what went well, what to do differently, and the next step. The lens lists the Notion writes it will make (the conversation page, the person's page, and new playbook lessons), and you can switch any of them off before a 5-second undo runs out.
+5. Double tap to end. Claude writes a debrief: the outcome, what went well, what to do differently, and the next step. The lens lists the Notion writes it will make (the conversation page, the person's page, and new playbook lessons) and, once you connect Telegram, a debrief message to your own Telegram chat. You can switch any of them off before a 5-second undo runs out.
 
 The next brief reads those lessons, so the advice follows how you actually do. [`spec.md`](spec.md) describes the product in full.
 
@@ -30,6 +30,7 @@ Relay (apps/relay): pairing, SQLite, every third-party call
    +-- Exa, X API  public research on the person
    +-- Claude      intents, briefs, cues, debriefs
    +-- Deepgram    streaming speech-to-text
+   +-- Telegram    optional debrief message to your own chat
 ```
 
 Every outside service sits behind a port with a fake and a live adapter. A key left out of `.env` runs the fake, so the whole loop works offline.
@@ -75,6 +76,8 @@ Wingman has been run on real G2 glasses, not only in the simulator. [Phone setup
 
 Every variable the relay reads is in [`.env.example`](.env.example), with what it does and what happens when it is unset. Keys live in `.env`, which git ignores.
 
+To send debriefs to Telegram, create a bot with @BotFather and put its token in `.env` as `TELEGRAM_BOT_TOKEN`. A hosted relay also needs `PUBLIC_URL`: the relay registers `PUBLIC_URL/telegram/webhook` with Telegram when it starts. Each wearer then taps Connect Telegram on the phone page and presses Start in the bot's chat. The link carries a one-time code that expires after 10 minutes, so the relay knows the chat belongs to that wearer. The same page disconnects it. For local development, `TELEGRAM_CHAT_ID` sends the `WEARER_NAME` wearer's debriefs to that chat without connecting. The relay calls the Bot API directly.
+
 `pnpm --filter @wingman/relay voice:model` fetches an optional speaker verification model that lets the relay tell your voice from the other person's, and prints the `.env` line that turns it on.
 
 ## Privacy
@@ -83,6 +86,7 @@ The app listens to a person who has not agreed to it, so it keeps as little as i
 
 - It stores no audio. With the voice model on, the relay holds the last minute of sound in memory during a conversation and keeps only your voice, as numbers.
 - The transcript stays in memory and reaches Notion only if you leave that write on in the debrief.
+- With Telegram connected, the recap, what went well, what to do differently, and the follow-ups reach Telegram's servers if you leave that write on. They go only to the chat you connected. The transcript and the playbook lessons never go to Telegram. The relay stores your Telegram chat id and nothing else about your Telegram account.
 - Research uses only public pages and public posts.
 - Nothing is written without the preview and the 5-second undo.
 

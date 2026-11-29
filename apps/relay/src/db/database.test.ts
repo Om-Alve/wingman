@@ -39,6 +39,8 @@ const TABLES = [
   "pairing_codes",
   "plans",
   "schema_migrations",
+  "telegram_chats",
+  "telegram_codes",
   "usage",
   "users",
 ];

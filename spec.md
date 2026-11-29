@@ -49,6 +49,7 @@ Claude reads the transcript against the goal and produces a debrief: the outcome
 | Save the conversation | Notion, Conversations database | One page per conversation. Properties for person, company, goal, date, duration, and outcome. The debrief and the full transcript in the page body. |
 | Update the person | Notion, People database | Their company, headline, LinkedIn, the date last met, a dated note, and a dated link to this conversation in the page body. Role and Email are columns the wearer fills in by hand. |
 | Add lessons to the playbook | Notion, Playbook page | One or two dated lines, such as "Led with the project, not the resume. He asked a follow-up." The next brief reads them. |
+| Telegram: send debrief | Telegram, the wearer's own chat | One plain-text message: the outcome, the recap, what went well, what to do differently, the next step, what the wearer promised, and what the other person promised. No transcript and no playbook lessons. Offered once the wearer connects Telegram from the phone page. It goes only to the chat that wearer connected. |
 
 The playbook is the part that makes this more than a transcript logger. Every conversation writes lessons, and every later brief reads them, so the coaching reflects how this wearer actually performs.
 
@@ -74,7 +75,7 @@ Track 04, AI Assistants and Work. Listed services used: Claude, Notion. Supporti
 
 ## Safety
 
-- The app listens to a person who has not agreed to it. It stores no audio. A relay with a voiceprint model holds the last minute of sound in memory while a conversation runs, to tell the wearer's voice from the other person's, and keeps the wearer's voice in memory as numbers; it keeps nothing of the other person's voice. The transcript exists in memory during the conversation and is written to Notion only if the wearer leaves that write switched on in the debrief.
+- The app listens to a person who has not agreed to it. It stores no audio. A relay with a voiceprint model holds the last minute of sound in memory while a conversation runs, to tell the wearer's voice from the other person's, and keeps the wearer's voice in memory as numbers; it keeps nothing of the other person's voice. The transcript exists in memory during the conversation and is written to Notion only if the wearer leaves that write switched on in the debrief. The transcript never goes to Telegram. The Telegram message, when its write is left on, puts the recap and follow-ups on Telegram's servers, in the chat that wearer connected. The relay stores each wearer's Telegram chat id and nothing else about their Telegram account.
 - Research uses only public pages and public posts.
 - Nothing is written or sent without the preview and the 5-second undo.
 - A cue never invents a fact about the wearer. Claims about the wearer come from the Notion profile.
@@ -90,7 +91,7 @@ Track 04, AI Assistants and Work. Listed services used: Claude, Notion. Supporti
 ```text
 G2 glasses and R1 ring
    | BLE
-Even Hub plugin (apps/glasses): the lens, and a phone page to sign up, type a profile, connect Notion
+Even Hub plugin (apps/glasses): the lens, and a phone page to sign up, type a profile, connect Notion and Telegram
    | HTTPS and WebSocket
 Relay (apps/relay), one hosted relay for every wearer, each with a daily allowance
    | ports, each with a fake and a live adapter
@@ -100,6 +101,7 @@ Relay (apps/relay), one hosted relay for every wearer, each with a daily allowan
    +-- SttPort        Deepgram: streaming speech with speaker labels
    +-- CrmPort        the wearer's own Notion: conversations, people, playbook writes
    +-- CalendarPort   fake: the next meeting the home screen offers to brief
+   +-- TelegramPort   Bot API: the optional debrief message to the chat each wearer connected
 ```
 
 ## Data shapes

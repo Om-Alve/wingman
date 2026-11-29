@@ -69,6 +69,7 @@ const coachActions: ByKind<PlannedAction> = {
   },
   NOTION_UPDATE_PERSON: { kind: "NOTION_UPDATE_PERSON", name: "Elena Volkova" },
   NOTION_ADD_LESSONS: { kind: "NOTION_ADD_LESSONS", lessons: ["Bring retention numbers."] },
+  TELEGRAM_SEND_DEBRIEF: { kind: "TELEGRAM_SEND_DEBRIEF" },
 };
 
 describe("coach plan actions", () => {

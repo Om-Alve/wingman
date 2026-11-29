@@ -22,6 +22,8 @@ import type { LlmPort } from "./ports/llm";
 import type { NotionCleanup } from "./ports/notion-cleanup";
 import type { ProfilePort } from "./ports/research";
 import type { SttPort } from "./ports/stt";
+import type { TelegramPort } from "./ports/telegram";
+import { createTelegramBot, webhookSecret } from "./ports/telegram-bot";
 import { localRecords } from "./records/local";
 import { profileOver, type Records, type RecordsFor } from "./records/records";
 import { createBriefStore } from "./stores/briefs";
@@ -31,6 +33,8 @@ import type { StoreDeps } from "./stores/deps";
 import { createLessonStore } from "./stores/lessons";
 import { createPlanStore, type PlanStore } from "./stores/plans";
 import { createProfileStore, type ProfileStore } from "./stores/profiles";
+import { createTelegramAccounts, type TelegramAccounts } from "./telegram/accounts";
+import { createChatStore } from "./telegram/chats";
 import { createMeter, DEFAULT_USAGE_LIMITS, type Meter } from "./usage/meter";
 
 export type Services = {
@@ -55,6 +59,10 @@ export type Services = {
   profiles: ProfileStore;
   // Null on a relay with no Notion sign-in set up.
   notion: NotionAccounts | null;
+  // Null on a relay with no Telegram bot.
+  telegramAccounts: TelegramAccounts | null;
+  // The chat a wearer's debriefs go to, null when they have none.
+  telegram: (uid: string) => TelegramPort | null;
   meter: Meter;
   stt: SttPort;
   adapterModes: AdapterModes;
@@ -65,14 +73,17 @@ export type Services = {
   notionCleanup: NotionCleanup | null;
 };
 
-// notionFetch reaches a wearer's Notion. Absent, it is the global fetch.
-export type ServiceDeps = StoreDeps & PairingDeps & { notionFetch?: Fetch };
+// notionFetch reaches a wearer's Notion, telegramFetch the Telegram bot API. Absent, each is the
+// global fetch.
+export type ServiceDeps = StoreDeps &
+  PairingDeps & { notionFetch?: Fetch; telegramFetch?: typeof fetch };
 
 // Without usage, as in a test that builds services by hand, the limits are the defaults.
 // Without notionOAuth no wearer can sign in to Notion. Without traceFile nothing is traced.
+// Without telegram no debrief goes to Telegram.
 export type ServiceConfig = AdapterConfig &
   Pick<Config, "timeZone" | "researchTimeoutMs" | "live"> &
-  Partial<Pick<Config, "usage" | "notionOAuth" | "traceFile">>;
+  Partial<Pick<Config, "usage" | "notionOAuth" | "traceFile" | "telegram">>;
 
 export function createServices(db: Database, deps: ServiceDeps, config: ServiceConfig): Services {
   const adapters = createAdapters(config, deps.now);
@@ -87,7 +98,7 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
     lessons: adapters.ports.crm,
     pages: adapters.ports.crm,
   };
-  const { notionOAuth = null, traceFile = null } = config;
+  const { notionOAuth = null, traceFile = null, telegram: telegramConfig = null } = config;
   const notion =
     notionOAuth === null
       ? null
@@ -105,6 +116,16 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
   const records: RecordsFor = (uid) =>
     uid === OWNER_UID ? dev : (notion?.records(uid) ?? local(uid));
   const profile = profileOver(records);
+  const telegramAccounts =
+    telegramConfig === null
+      ? null
+      : createTelegramAccounts({
+          bot: createTelegramBot(telegramConfig.botToken, deps.telegramFetch ?? fetch),
+          store: createChatStore(db, deps),
+          ownerChatId: telegramConfig.ownerChatId,
+          webhookSecret: webhookSecret(telegramConfig.botToken),
+        });
+  const telegram = (uid: string): TelegramPort | null => telegramAccounts?.port(uid) ?? null;
   const briefs = createBriefService({
     profile,
     research,
@@ -158,6 +179,7 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
       llm,
       profile,
       keepsPeople: (uid) => records(uid).pages !== null,
+      sendsTelegram: (uid) => telegram(uid) !== null,
       plans,
       newId: deps.newId,
       now: deps.now,
@@ -170,6 +192,8 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
     profile,
     profiles,
     notion,
+    telegramAccounts,
+    telegram,
     meter,
     stt,
     adapterModes: adapters.modes,
