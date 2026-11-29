@@ -41,6 +41,9 @@ const sockets = attachWebSocket(server, hub);
 server.listen(config.port, () => {
   console.log(`[relay] listening on http://localhost:${config.port} (WebSocket ${WS_PATH})`);
   if (config.devRoutes) console.log("[relay] dev routes enabled");
+  if (config.traceFile !== null) {
+    console.log(`[relay] trace on: what is said and shown is written to ${config.traceFile}`);
+  }
   console.log(`[relay] stt adapter: ${services.adapterModes.stt}`);
   console.log(
     `[relay] llm adapter: ${config.anthropic === null ? "fake" : `live (${config.anthropic.model})`}`,

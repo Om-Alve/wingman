@@ -22,8 +22,9 @@ const SIMULATOR_BIN = path.join(
 
 /**
  * `--path` is the page path and query the simulator loads. `--relay-port` is 0 unless given;
- * only the walks that start a relay read it. `--say` is null unless given.
- * @returns {SimPorts & { path: string; relayPort: number; say: string | null }}
+ * only the walks that start a relay read it. `--say` is null unless given. `--trace` is for
+ * the demo, which then has its relay write everything said and shown to a file.
+ * @returns {SimPorts & { path: string; relayPort: number; say: string | null; trace: boolean }}
  */
 export function simArgs() {
   const argv = process.argv.slice(2);
@@ -36,6 +37,7 @@ export function simArgs() {
       "relay-port": { type: "string", default: "0" },
       path: { type: "string", default: "/" },
       say: { type: "string" },
+      trace: { type: "boolean", default: false },
     },
   });
   return {
@@ -44,6 +46,7 @@ export function simArgs() {
     relayPort: Number(values["relay-port"]),
     path: values.path,
     say: values.say ?? null,
+    trace: values.trace,
   };
 }
 

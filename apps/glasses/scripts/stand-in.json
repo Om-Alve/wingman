@@ -1,0 +1,14 @@
+{
+  "name": "Tim Cook",
+  "role": "CEO, Apple",
+  "voice": "aura-2-zeus-en",
+  "lines": [
+    "Of course. Nice to meet you. What do you do?",
+    "Interesting. So what have you built?",
+    "You're still a student, though. Why you, over someone with five years of experience?",
+    "And what would you want to work on here?",
+    "Okay. I can't promise anything, but email my office this week.",
+    "Sure. It's tim@apple.com.",
+    { "text": "Good. Nice meeting you.", "voice": "aura-zeus-en" }
+  ]
+}

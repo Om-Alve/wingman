@@ -100,6 +100,9 @@ export type Config = {
   port: number;
   databasePath: string;
   devRoutes: boolean;
+  // A file that gets everything heard, decided, and shown, words included, while a bug is being
+  // found. Null on every relay that is not being debugged.
+  traceFile: string | null;
   // The dev wearer, whom the dev routes pair glasses to and whose records .env names.
   // WEARER_NAME names them. Every other wearer signs up.
   owner: { uid: string; name: string };
@@ -301,6 +304,10 @@ const EnvSchema = z
       .string()
       .regex(/^\S/, { error: "must start with a visible character, such as [test] " })
       .max(40, { error: "must be at most 40 characters" })
+      .optional(),
+    TRACE_FILE: z
+      .string()
+      .transform((path) => resolve(RELAY_DIR, path))
       .optional(),
     WEARER_NAME: z
       .string()
@@ -504,6 +511,13 @@ const EnvSchema = z
         message: "is only allowed when DEV_ROUTES is on",
       });
     }
+    if (env.TRACE_FILE !== undefined && !env.DEV_ROUTES) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["TRACE_FILE"],
+        message: "is only allowed when DEV_ROUTES is on",
+      });
+    }
   });
 
 function unlessBlank(value: string | undefined): string | undefined {
@@ -544,6 +558,7 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     ...Object.fromEntries(NOTION_IDS.map((name) => [name, unlessBlank(env[name])])),
     WEARER_NAME: unlessBlank(env.WEARER_NAME),
     NOTION_TEST_PREFIX: unlessBlank(env.NOTION_TEST_PREFIX),
+    TRACE_FILE: unlessBlank(env.TRACE_FILE),
     X_BEARER_TOKEN: unlessBlank(env.X_BEARER_TOKEN),
     DEFAULT_TIME_ZONE: unlessBlank(env.DEFAULT_TIME_ZONE),
     RESEARCH_TIMEOUT_MS: unlessBlank(env.RESEARCH_TIMEOUT_MS),
@@ -611,6 +626,7 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
       port: parsed.data.PORT,
       databasePath: parsed.data.DATABASE_PATH,
       devRoutes: parsed.data.DEV_ROUTES,
+      traceFile: parsed.data.TRACE_FILE ?? null,
       owner: { uid: OWNER_UID, name: parsed.data.WEARER_NAME ?? DEFAULT_OWNER_NAME },
       deepgram:
         deepgramKey === undefined

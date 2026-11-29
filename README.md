@@ -9,6 +9,7 @@ Wingman is a goal-driven conversation coach for the Even Realities G2 glasses. S
 3. Run `pnpm demo`. It starts the relay, the plugin, and the glasses simulator already paired, and lists which adapters are live.
 4. In the simulator, press Long Press, say a person, a company, and a goal, such as "Tim Cook from Apple, I want an internship", and press Long Press Release.
 5. Scroll through the brief, then click to start a conversation. Press Ctrl-C to stop everything.
+6. To have someone to talk to while alone, open the stand-in page the demo prints. Space or a click says the other person's next line through your speakers, and the microphone hears it like a voice in the room. The person and the lines are in `apps/glasses/scripts/stand-in.json`.
 
 On the first screen a click starts a conversation with no brief. Lines that wait there, such as a brief that is ready, are opened by scrolling down to one and clicking.
 
@@ -27,6 +28,6 @@ To run it on real glasses with your phone, follow `docs/phone-setup.md`. To host
 
 - `pnpm install` installs the workspace. Needs Node 22 and pnpm 11.
 - `pnpm check` runs lint, typecheck, and tests across every package.
-- `pnpm demo` starts the relay, the plugin, and the simulator, paired, for trying the product by voice.
+- `pnpm demo` starts the relay, the plugin, and the simulator, paired, for trying the product by voice. `pnpm demo --trace` also writes everything the relay heard, decided, wrote, and showed, with the words, to a file under `apps/glasses/.sim/traces/`, for finding a bug in the coach. The file holds the other person's words, so delete it afterwards.
 - `pnpm --filter @wingman/relay smoke` starts throwaway relays with no keys and walks them as the glasses and a new wearer do.
 - The build plan lives in `docs/build-plan.md`; the product spec is `spec.md`.

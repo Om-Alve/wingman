@@ -13,6 +13,7 @@ describe("parseConfig", () => {
         port: 8787,
         databasePath: resolve(RELAY_DIR, "data/wingman.db"),
         devRoutes: false,
+        traceFile: null,
         owner: { uid: "demo", name: "Demo Wearer" },
         deepgram: null,
         soniox: null,
@@ -51,6 +52,7 @@ describe("parseConfig", () => {
         port: 8787,
         databasePath: join(RELAY_DIR, "tmp", "x.db"),
         devRoutes: false,
+        traceFile: null,
         owner: { uid: "demo", name: "Demo Wearer" },
         deepgram: null,
         soniox: null,
@@ -88,6 +90,7 @@ describe("parseConfig", () => {
         port: 9000,
         databasePath: "/var/lib/wingman/relay.db",
         devRoutes: false,
+        traceFile: null,
         owner: { uid: "demo", name: "Demo Wearer" },
         deepgram: null,
         soniox: null,
@@ -125,6 +128,7 @@ describe("parseConfig", () => {
         port: 8787,
         databasePath: ":memory:",
         devRoutes: false,
+        traceFile: null,
         owner: { uid: "demo", name: "Demo Wearer" },
         deepgram: null,
         soniox: null,
@@ -167,6 +171,7 @@ describe("parseConfig", () => {
         port: 8787,
         databasePath: resolve(RELAY_DIR, "data/wingman.db"),
         devRoutes,
+        traceFile: null,
         owner: { uid: "demo", name: "Demo Wearer" },
         deepgram: null,
         soniox: null,
@@ -431,6 +436,15 @@ describe("parseConfig Notion", () => {
       NOTION_TEST_PREFIX: "",
     });
     expect(blank.ok && blank.config.notion?.testPrefix).toBe(null);
+  });
+
+  test("a trace file is taken relative to the relay with dev routes on, and refused without", () => {
+    const parsed = parseConfig({ DEV_ROUTES: "1", TRACE_FILE: "data/trace.jsonl" });
+    expect(parsed.ok && parsed.config.traceFile).toBe(resolve(RELAY_DIR, "data/trace.jsonl"));
+    expect(parseConfig({ TRACE_FILE: "data/trace.jsonl" })).toEqual({
+      ok: false,
+      problems: ["TRACE_FILE is only allowed when DEV_ROUTES is on"],
+    });
   });
 
   test("a test prefix without dev routes, or one that starts with a space, is a problem", () => {

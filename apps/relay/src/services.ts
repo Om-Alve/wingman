@@ -2,8 +2,9 @@ import { type BriefService, createBriefService } from "./briefs/service";
 import { type Config, OWNER_UID } from "./config";
 import type { Database } from "./db/database";
 import { createDebriefService, type DebriefService } from "./debrief/service";
+import { createTracedLiveService, fileTrace, tracedStt } from "./dev/trace";
 import { createIntentService, type IntentService } from "./intents/service";
-import { createLiveService, type LiveService } from "./live/service";
+import { createLiveService, type LiveDeps, type LiveService } from "./live/service";
 import { createNotionAccounts, type NotionAccounts } from "./notion/accounts";
 import { createConnectionStore } from "./notion/connections";
 import { createSealer } from "./notion/seal";
@@ -65,10 +66,10 @@ export type Services = {
 export type ServiceDeps = StoreDeps & PairingDeps & { notionFetch?: Fetch };
 
 // Without usage, as in a test that builds services by hand, the limits are the defaults.
-// Without notionOAuth no wearer can sign in to Notion.
+// Without notionOAuth no wearer can sign in to Notion. Without traceFile nothing is traced.
 export type ServiceConfig = AdapterConfig &
   Pick<Config, "timeZone" | "researchTimeoutMs" | "live"> &
-  Partial<Pick<Config, "usage" | "notionOAuth">>;
+  Partial<Pick<Config, "usage" | "notionOAuth" | "traceFile">>;
 
 export function createServices(db: Database, deps: ServiceDeps, config: ServiceConfig): Services {
   const adapters = createAdapters(config, deps.now);
@@ -83,7 +84,7 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
     lessons: adapters.ports.crm,
     pages: adapters.ports.crm,
   };
-  const { notionOAuth = null } = config;
+  const { notionOAuth = null, traceFile = null } = config;
   const notion =
     notionOAuth === null
       ? null
@@ -115,8 +116,10 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
   });
   const pairing = createPairing(db, deps);
   const meter = createMeter(db, config.usage ?? DEFAULT_USAGE_LIMITS, deps.now);
-  const live = createLiveService({
-    stt: adapters.ports.stt,
+  const trace = traceFile === null ? null : fileTrace(traceFile, deps.now);
+  const stt = trace === null ? adapters.ports.stt : tracedStt(adapters.ports.stt, trace);
+  const liveDeps: LiveDeps = {
+    stt,
     llm,
     profile,
     briefs,
@@ -130,7 +133,9 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
       ended: (uid, ms) => meter.add(uid, "live_seconds", Math.round(ms / 1000)),
     },
     ...(adapters.decider === null ? {} : { decider: adapters.decider }),
-  });
+  };
+  const live =
+    trace === null ? createLiveService(liveDeps) : createTracedLiveService(liveDeps, trace);
   return {
     db,
     now: deps.now,
@@ -159,7 +164,7 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
     profiles,
     notion,
     meter,
-    stt: adapters.ports.stt,
+    stt,
     adapterModes: adapters.modes,
     fakes: adapters.fakes,
     cueModel: adapters.cueModel,
