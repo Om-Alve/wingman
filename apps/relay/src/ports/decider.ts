@@ -68,12 +68,6 @@ export const DECIDER_ASK_MADE_MAX = 0.3;
 // at 0.9. The answer arrives in about 350 ms, where a written line takes 2 to 3 s and often lands
 // after the wearer has started to reply.
 export const DECIDER_MATCH_MIN = 0.8;
-// Two prepared questions that ask much the same thing split the matcher's probability between
-// them, so neither reaches DECIDER_MATCH_MIN though none is unlikely. When none is at most
-// 1 - DECIDER_MATCH_MIN, the likeliest question still gets its answer if it reaches
-// DECIDER_MATCH_SPLIT_MIN and leads every other question by DECIDER_MATCH_SPLIT_LEAD.
-export const DECIDER_MATCH_SPLIT_MIN = 0.35;
-export const DECIDER_MATCH_SPLIT_LEAD = 0.05;
 
 // Null is no decision or no match: a timeout, an error, or an answer that could not be read.
 // warm opens the connection before the first turn needs it, and never fails.

@@ -2,8 +2,6 @@ import type { Speaker } from "@backchannel/shared";
 import {
   DECIDER_ASK_MADE_MAX,
   DECIDER_MATCH_MIN,
-  DECIDER_MATCH_SPLIT_LEAD,
-  DECIDER_MATCH_SPLIT_MIN,
   DECIDER_NEED_MIN,
   DECIDER_RISK_MIN,
   DECIDER_SPEAKER_MIN,
@@ -34,18 +32,11 @@ export type TurnPlan =
 // A prepared question the matcher is sure a turn asks, by its place in the brief.
 export type PreparedMatch = { index: number; probability: number };
 
-// When the matcher is sure the turn asks some prepared question, the likeliest one is taken
-// below DECIDER_MATCH_MIN if it clearly leads the others.
-function clearLeader(match: QuestionMatch, best: number, index: number): boolean {
-  if (match.noneProbability === undefined) return false;
-  if (1 - match.noneProbability < DECIDER_MATCH_MIN || best < DECIDER_MATCH_SPLIT_MIN) return false;
-  const runnerUp = Math.max(0, ...match.probabilities.filter((_, at) => at !== index));
-  return best >= runnerUp + DECIDER_MATCH_SPLIT_LEAD;
-}
-
-// The question with the highest probability, when it reaches DECIDER_MATCH_MIN or clearly leads
-// a split, and its answer has not been used. A question asked again gets no second answer, and a
-// less likely one is not taken in its place.
+// The question with the highest probability, when it reaches DECIDER_MATCH_MIN and its answer has
+// not been used. A question asked again gets no second answer, and a less likely one is not taken
+// in its place. Two prepared questions that ask much the same thing split the probability, and
+// then neither is taken: on Nov 29 an answer taken below the minimum for leading such a split was
+// worth 0.39 of a helpful cue over 36 sent, where a written cue was worth 0.43.
 export function preparedMatch(
   match: QuestionMatch | null,
   used: ReadonlySet<number>,
@@ -54,7 +45,7 @@ export function preparedMatch(
   const probability = Math.max(0, ...match.probabilities);
   const index = match.probabilities.indexOf(probability);
   if (index < 0 || used.has(index)) return null;
-  if (probability < DECIDER_MATCH_MIN && !clearLeader(match, probability, index)) return null;
+  if (probability < DECIDER_MATCH_MIN) return null;
   return { index, probability };
 }
 
