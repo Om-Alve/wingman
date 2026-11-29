@@ -1,10 +1,4 @@
-import { lensAscii } from "@backchannel/shared";
-
-// Simulator 0.9.5, full-width box: mixed-case text wraps after 66 characters and upper case
-// after 56, so a line is budgeted for upper case.
-export const LINE_CHARS = 56;
-// Simulator 0.9.5: lines are 27 px apart, so the 192 px body box holds 7 lines without scrolling.
-export const BODY_LINES = 7;
+import { LENS_BODY_LINES, LENS_LINE_CHARS, lensAscii } from "@backchannel/shared";
 
 const ELLIPSIS = "...";
 
@@ -18,13 +12,13 @@ function withEllipsis(text: string, max: number): string {
   return `${kept === "" ? flat.slice(0, room) : kept}${ELLIPSIS}`;
 }
 
-export function fitLine(text: string, max = LINE_CHARS): string {
+export function fitLine(text: string, max = LENS_LINE_CHARS): string {
   return text.length <= max ? text : withEllipsis(text, max);
 }
 
 // Keeps the end of the text from its first whole word that fits after the ellipsis, so the
 // newest words stay in view. Only a last word longer than the line is cut inside it.
-export function fitTail(text: string, max = LINE_CHARS): string {
+export function fitTail(text: string, max = LENS_LINE_CHARS): string {
   const flat = lensAscii(text).trim().replace(/ +/g, " ");
   if (flat.length <= max) return flat;
   const start = flat.length - (max - ELLIPSIS.length);
@@ -32,36 +26,11 @@ export function fitTail(text: string, max = LINE_CHARS): string {
   return `${ELLIPSIS}${flat.slice(boundary > 0 ? boundary : start)}`;
 }
 
-function chunks(word: string, width: number): string[] {
-  const parts: string[] = [];
-  for (let start = 0; start < word.length; start += width) {
-    parts.push(word.slice(start, start + width));
-  }
-  return parts;
-}
-
-// Wrapping measures the text the lens will draw, so it reduces it to ASCII first.
-export function wrap(text: string, width = LINE_CHARS): string[] {
-  const lines: string[] = [];
-  let line = "";
-  for (const word of lensAscii(text)
-    .split(/\s+/)
-    .filter((part) => part.length > 0)) {
-    const joined = line.length === 0 ? word : `${line} ${word}`;
-    if (joined.length <= width) {
-      line = joined;
-      continue;
-    }
-    if (line.length > 0) lines.push(line);
-    const parts = chunks(word, width);
-    lines.push(...parts.slice(0, -1));
-    line = parts.at(-1) ?? "";
-  }
-  if (line.length > 0) lines.push(line);
-  return lines;
-}
-
-export function fitLines(lines: readonly string[], maxLines: number, width = LINE_CHARS): string[] {
+export function fitLines(
+  lines: readonly string[],
+  maxLines: number,
+  width = LENS_LINE_CHARS,
+): string[] {
   if (lines.length <= maxLines) return [...lines];
   const kept = lines.slice(0, Math.max(0, maxLines));
   const last = kept.length - 1;
@@ -72,6 +41,6 @@ export function fitLines(lines: readonly string[], maxLines: number, width = LIN
 export function fitBody(lines: readonly string[]): string {
   return fitLines(
     lines.map((line) => fitLine(line)),
-    BODY_LINES,
+    LENS_BODY_LINES,
   ).join("\n");
 }

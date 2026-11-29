@@ -1,12 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { TIM_BRIEF_INPUT, TIM_POST } from "../testing";
-import {
-  type BriefDraft,
-  keepIfAsked,
-  lensLineCount,
-  prepareAnswersByRules,
-  writeBriefByRules,
-} from "./draft";
+import { type BriefDraft, keepIfAsked, prepareAnswersByRules, writeBriefByRules } from "./draft";
 
 const SAID = {
   opener: "Hi Satya, I'm Om. I build agent replay tools at TurboML.",
@@ -15,21 +9,6 @@ const SAID = {
 const QUESTION = "Who uses it today?";
 const ANSWER = "Three teams run it in CI. Which team would you pilot it with?";
 const CUE = "Cite three CI teams";
-
-describe("lensLineCount", () => {
-  test.each([
-    ["", 0],
-    ["Fair question. What would you need to see from me first?", 1],
-    ["I have weekly users, not retention yet. Which number would you want to see?", 2],
-    [
-      "I would rather show you than tell you. My interpretability notes cover speculative decoding methods.",
-      3,
-    ],
-    ["x".repeat(57), 2],
-  ])("%j needs %i lines of 56", (text, lines) => {
-    expect(lensLineCount(text)).toBe(lines);
-  });
-});
 
 describe("prepareAnswersByRules", () => {
   test("with a goal and a profile it prepares a concession and the profile's first sentence", () => {

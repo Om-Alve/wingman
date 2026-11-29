@@ -1,9 +1,6 @@
+import { lensWrap } from "@backchannel/shared";
 import { describe, expect, test } from "vitest";
-import { fitBody, fitLine, fitLines, fitTail, LINE_CHARS, wrap } from "./text";
-
-test("wrap measures the ASCII text the lens draws", () => {
-  expect(wrap("ab\u2026 cd", 5)).toEqual(["ab...", "cd"]);
-});
+import { fitBody, fitLine, fitLines, fitTail } from "./text";
 
 describe("fitLine", () => {
   test("keeps a line that fits", () => {
@@ -34,43 +31,6 @@ describe("fitTail", () => {
   });
 });
 
-describe("wrap", () => {
-  test("breaks at spaces", () => {
-    expect(wrap("Greet Elena to Alex about distributions", 12)).toEqual([
-      "Greet Elena",
-      "to Alex",
-      "about",
-      "distribution",
-      "s",
-    ]);
-  });
-
-  test("hard-breaks a word longer than the width and keeps filling after it", () => {
-    expect(wrap("see abcdefghijklmnop now", 6)).toEqual(["see", "abcdef", "ghijkl", "mnop", "now"]);
-  });
-
-  test("keeps a line of exactly the width on one line", () => {
-    expect(wrap("abcde fghij", 11)).toEqual(["abcde fghij"]);
-    expect(wrap("abcde fghij", 10)).toEqual(["abcde", "fghij"]);
-    expect(wrap("abcdefghij", 10)).toEqual(["abcdefghij"]);
-  });
-
-  test("collapses runs of spaces, tabs, and newlines", () => {
-    expect(wrap("  one   two\t\tthree\n four  ", 9)).toEqual(["one two", "three", "four"]);
-  });
-
-  test("returns no lines for empty or blank text", () => {
-    expect(wrap("")).toEqual([]);
-    expect(wrap("   ")).toEqual([]);
-  });
-
-  test("defaults to the lens line budget", () => {
-    const line = "word ".repeat(20).trim();
-    expect(wrap(line).map((part) => part.length)).toEqual([54, 44]);
-    expect(Math.max(...wrap("x".repeat(130)).map((part) => part.length))).toBe(LINE_CHARS);
-  });
-});
-
 describe("fitLines", () => {
   test("returns lines that fit unchanged", () => {
     expect(fitLines(["one", "two"], 2)).toEqual(["one", "two"]);
@@ -86,7 +46,7 @@ describe("fitLines", () => {
   });
 
   test("cuts a full last line on a word boundary, never inside a word like failur...", () => {
-    const recap = wrap(
+    const recap = lensWrap(
       "Satya doubted a sample, and urged leading with failure data from outside teams.",
     );
     expect(recap).toEqual([

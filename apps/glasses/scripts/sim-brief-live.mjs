@@ -1,7 +1,10 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { BODY_LINES, LINE_CHARS } from "../src/app/text.ts";
+import {
+  LENS_BODY_LINES as BODY_LINES,
+  LENS_LINE_CHARS as LINE_CHARS,
+} from "../../../packages/shared/src/lens.ts";
 import {
   adapterModes,
   autoPairPath,

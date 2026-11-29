@@ -5,7 +5,10 @@ import {
   DISPLAY,
   IF_ASKED_LIMITS,
   type IfAsked,
+  LENS_BODY_LINES,
+  LENS_LINE_CHARS,
   lensAscii,
+  lensWrap,
   type PlannedAction,
   type RadarSnapshot,
   type ResearchStep,
@@ -37,11 +40,11 @@ import {
   relativeDay,
   talkLabel,
 } from "./state";
-import { BODY_LINES, fitBody, fitLine, fitLines, fitTail, LINE_CHARS, wrap } from "./text";
+import { fitBody, fitLine, fitLines, fitTail } from "./text";
 
 type Layout = Omit<TextBox, "content">;
 
-// Lines are 27 px apart: one line each for title and hint, BODY_LINES for the body.
+// Lines are 27 px apart: one line each for title and hint, LENS_BODY_LINES for the body.
 const TITLE_BOX: Layout = {
   id: 1,
   name: "title",
@@ -92,7 +95,7 @@ function nextUpLine(nowMs: number, next: RadarSnapshot["nextUp"]): string {
 // The menu always fits, so the Last line is the first to go when the body runs out of lines.
 export function homeBody(head: string, last: string | null, menu: readonly string[]): string[] {
   const full = [head, ...(last === null ? [] : [last]), ...menu];
-  return full.length <= BODY_LINES ? full : [head, ...menu];
+  return full.length <= LENS_BODY_LINES ? full : [head, ...menu];
 }
 
 function homeContent(state: AppState, screen: HomeScreen): Content {
@@ -120,10 +123,10 @@ function recentContent(state: AppState, screen: RecentScreen): Content {
       index === screen.cursor,
     ),
   );
-  const start = Math.max(0, screen.cursor - BODY_LINES + 1);
+  const start = Math.max(0, screen.cursor - LENS_BODY_LINES + 1);
   return {
     title: `RECENT TALKS (${recent.length})`,
-    body: lines.length === 0 ? ["No talks yet"] : lines.slice(start, start + BODY_LINES),
+    body: lines.length === 0 ? ["No talks yet"] : lines.slice(start, start + LENS_BODY_LINES),
     hint: "Scroll talks  2xTap back",
   };
 }
@@ -133,7 +136,7 @@ function listeningContent(screen: ListeningScreen): Content {
   const empty = recording ? "Speak now" : "One moment";
   return {
     title: recording ? "LISTENING" : "THINKING",
-    body: screen.transcript.trim() === "" ? [empty] : wrap(screen.transcript),
+    body: screen.transcript.trim() === "" ? [empty] : lensWrap(screen.transcript),
     hint: recording ? "Tap stop  2xTap cancel" : "2xTap cancel",
   };
 }
@@ -158,7 +161,7 @@ function researchingContent(screen: ResearchingScreen): Content {
   const sources = screen.steps.filter((entry) => entry.step !== "writing");
   return {
     title: "RESEARCHING",
-    body: [...sources.slice(0, BODY_LINES - writing.length), ...writing].map(researchLine),
+    body: [...sources.slice(0, LENS_BODY_LINES - writing.length), ...writing].map(researchLine),
     hint: "2xTap cancel",
   };
 }
@@ -171,8 +174,8 @@ const OPENER_MIN_LINES = 3;
 const BULLET = "- ";
 
 function bullet(text: string, mark = BULLET, maxLines = ITEM_LINES): string[] {
-  const width = LINE_CHARS - mark.length;
-  return fitLines(wrap(text, width), maxLines, width).map(
+  const width = LENS_LINE_CHARS - mark.length;
+  return fitLines(lensWrap(text, width), maxLines, width).map(
     (line, index) => `${index === 0 ? mark : " ".repeat(mark.length)}${line}`,
   );
 }
@@ -190,7 +193,7 @@ function stackBullets(texts: readonly string[], budget: number, mark = BULLET): 
 }
 
 const bulletLines = (texts: readonly string[], mark = BULLET): number =>
-  texts.reduce((total, text) => total + wrap(text, LINE_CHARS - mark.length).length, 0);
+  texts.reduce((total, text) => total + lensWrap(text, LENS_LINE_CHARS - mark.length).length, 0);
 
 // Hands out lines one at a time to each block that still wants one, so blocks share fairly.
 function allot(sizes: readonly number[], budget: number): number[] {
@@ -216,7 +219,7 @@ function allot(sizes: readonly number[], budget: number): number[] {
 function sourcedHook({ text, source }: Brief["hooks"][number]): string {
   const label = ` (${source})`;
   const fits = (candidate: string) =>
-    wrap(`${candidate}${label}`, LINE_CHARS - BULLET.length).length <= ITEM_LINES;
+    lensWrap(`${candidate}${label}`, LENS_LINE_CHARS - BULLET.length).length <= ITEM_LINES;
   if (fits(text)) return `${text}${label}`;
   const words = lensAscii(text).trim().split(/\s+/);
   for (let kept = words.length - 1; kept > 0; kept--) {
@@ -231,26 +234,31 @@ function sourcedHook({ text, source }: Brief["hooks"][number]): string {
 
 function whoPage(brief: Brief): string[] {
   const head = [
-    ...fitLines(wrap(brief.person.headline), HEADLINE_LINES),
-    ...(brief.goal === "" ? [] : fitLines(wrap(`Goal: ${brief.goal}`), GOAL_LINES)),
+    ...fitLines(lensWrap(brief.person.headline), HEADLINE_LINES),
+    ...(brief.goal === "" ? [] : fitLines(lensWrap(`Goal: ${brief.goal}`), GOAL_LINES)),
   ];
   const hooks = brief.hooks.flatMap((hook) => bullet(sourcedHook(hook)));
-  const history = brief.history.flatMap((line) => fitLines(wrap(`Before: ${line}`), ITEM_LINES));
-  return [...head, ...fitLines([...hooks, ...history], BODY_LINES - head.length)];
+  const history = brief.history.flatMap((line) =>
+    fitLines(lensWrap(`Before: ${line}`), ITEM_LINES),
+  );
+  return [...head, ...fitLines([...hooks, ...history], LENS_BODY_LINES - head.length)];
 }
 
 // The angle is the page's only block, so each line gets the lines it needs, in order.
 function anglePage(brief: Brief): string[] {
-  return ["YOUR ANGLE", ...stackBullets(brief.angle, BODY_LINES - 1)];
+  return ["YOUR ANGLE", ...stackBullets(brief.angle, LENS_BODY_LINES - 1)];
 }
 
 function sayPage(brief: Brief): string[] {
-  const opener = wrap(brief.opener);
-  if (brief.ask === "") return ["OPEN WITH", ...fitLines(opener, BODY_LINES - 1)];
-  const ask = wrap(brief.ask);
-  const askLines = Math.min(ask.length, BODY_LINES - 2 - Math.min(opener.length, OPENER_MIN_LINES));
-  const openerLines = Math.min(opener.length, BODY_LINES - 2 - askLines);
-  const blank = openerLines + askLines + 3 <= BODY_LINES ? [""] : [];
+  const opener = lensWrap(brief.opener);
+  if (brief.ask === "") return ["OPEN WITH", ...fitLines(opener, LENS_BODY_LINES - 1)];
+  const ask = lensWrap(brief.ask);
+  const askLines = Math.min(
+    ask.length,
+    LENS_BODY_LINES - 2 - Math.min(opener.length, OPENER_MIN_LINES),
+  );
+  const openerLines = Math.min(opener.length, LENS_BODY_LINES - 2 - askLines);
+  const blank = openerLines + askLines + 3 <= LENS_BODY_LINES ? [""] : [];
   return [
     "OPEN WITH",
     ...fitLines(opener, openerLines),
@@ -269,7 +277,7 @@ function watchPage(brief: Brief): string[] {
   ];
   const shares = allot(
     blocks.map((block) => block.length),
-    BODY_LINES - 1,
+    LENS_BODY_LINES - 1,
   );
   return [
     ...blocks.flatMap((block, index) => fitLines(block, shares[index] ?? 0)),
@@ -283,7 +291,7 @@ function ifAskedPage(items: readonly IfAsked[]): string[] {
   return items.flatMap(({ question, answer }, index) => [
     ...(index === 0 ? [] : [""]),
     `Q: ${question}`,
-    ...fitLines(wrap(answer), IF_ASKED_LIMITS.answerLines),
+    ...fitLines(lensWrap(answer), IF_ASKED_LIMITS.answerLines),
   ]);
 }
 
@@ -309,12 +317,12 @@ function briefTitle(brief: Brief, page: number): string {
   const { name, company } = brief.person;
   const who = company === "" ? name : `${name} - ${company}`;
   const head = (pages[page]?.kind === "if_asked" ? `If asked - ${who}` : who).toUpperCase();
-  return `${fitLine(head, LINE_CHARS - marker.length)}${marker}`;
+  return `${fitLine(head, LENS_LINE_CHARS - marker.length)}${marker}`;
 }
 
 function briefPage(brief: Brief, page: number): string[] {
   const shown = briefPages(brief)[page];
-  return shown === undefined ? [] : fitLines(briefPageBody(brief, shown), BODY_LINES);
+  return shown === undefined ? [] : fitLines(briefPageBody(brief, shown), LENS_BODY_LINES);
 }
 
 function briefContent(screen: BriefScreen): Content {
@@ -380,7 +388,7 @@ function hearingBar(screen: LiveScreen, coach: Coach, nowMs: number): string {
   if (words === null || (about !== null && normalised(about) === normalised(words))) {
     return LISTENING_BAR;
   }
-  return `${HEARING}${fitTail(words, LINE_CHARS - HEARING.length)}`;
+  return `${HEARING}${fitTail(words, LENS_LINE_CHARS - HEARING.length)}`;
 }
 
 // With no card to read, the lens holds the brief's next step: the opener until the wearer has
@@ -395,14 +403,17 @@ function coachCard(screen: LiveScreen, coach: Coach): string[] {
   switch (coach.kind) {
     case "listening": {
       const next = nextStep(screen);
-      return next === null ? [] : fitLines(wrap(next), STEP_LINES);
+      return next === null ? [] : fitLines(lensWrap(next), STEP_LINES);
     }
     case "analyzing":
-      return ["Thinking about:", ...fitLines(wrap(coach.about ?? "Your next line"), ABOUT_LINES)];
+      return [
+        "Thinking about:",
+        ...fitLines(lensWrap(coach.about ?? "Your next line"), ABOUT_LINES),
+      ];
     case "suggestion":
     case "suggestion_earlier":
     case "recover":
-      return fitLines(wrap(coach.cue.text), CARD_LINES);
+      return fitLines(lensWrap(coach.cue.text), CARD_LINES);
     case "used":
       return ["Said. Listen for their answer."];
   }
@@ -440,7 +451,7 @@ function briefViewTitle(nowMs: number, startedAtMs: number, brief: Brief): strin
   const minutes = Math.floor((nowMs - startedAtMs) / MINUTE_MS);
   const marker = minutes >= 1 ? ` ${minutes}m` : "";
   const head = `LIVE - ${brief.person.name.toUpperCase()}`;
-  return `${fitLine(head, LINE_CHARS - marker.length)}${marker}`;
+  return `${fitLine(head, LENS_LINE_CHARS - marker.length)}${marker}`;
 }
 
 function liveHint(screen: LiveScreen): string {
@@ -479,10 +490,10 @@ const NEXT_LINES = 3;
 const WENT_WELL = "+ ";
 
 function summaryPage(debrief: Debrief): string[] {
-  const recap = fitLines(wrap(debrief.recap), RECAP_LINES);
+  const recap = fitLines(lensWrap(debrief.recap), RECAP_LINES);
   const next =
-    debrief.nextStep === "" ? [] : fitLines(wrap(`Next: ${debrief.nextStep}`), NEXT_LINES);
-  const blank = next.length > 0 && recap.length + next.length < BODY_LINES ? [""] : [];
+    debrief.nextStep === "" ? [] : fitLines(lensWrap(`Next: ${debrief.nextStep}`), NEXT_LINES);
+  const blank = next.length > 0 && recap.length + next.length < LENS_BODY_LINES ? [""] : [];
   return [...recap, ...blank, ...next];
 }
 
@@ -493,7 +504,7 @@ function notesPage(debrief: Debrief): string[] {
   ].filter((section) => section.texts.length > 0);
   const shares = allot(
     sections.map(({ texts, mark }) => 1 + bulletLines(texts, mark)),
-    BODY_LINES,
+    LENS_BODY_LINES,
   );
   return sections.flatMap(({ title, texts, mark }, index) => [
     title,
@@ -506,13 +517,13 @@ function promisedPage(debrief: Debrief): string[] {
   return [
     "PROMISED",
     ...debrief.commitments.flatMap(({ owner, text }) =>
-      fitLines(wrap(`${owners[owner]}: ${text}`), ITEM_LINES),
+      fitLines(lensWrap(`${owners[owner]}: ${text}`), ITEM_LINES),
     ),
   ];
 }
 
 function playbookPage(debrief: Debrief): string[] {
-  return ["FOR YOUR PLAYBOOK", ...stackBullets(debrief.lessons, BODY_LINES - 1)];
+  return ["FOR YOUR PLAYBOOK", ...stackBullets(debrief.lessons, LENS_BODY_LINES - 1)];
 }
 
 const DEBRIEF_PAGE_BODIES: Record<DebriefPage, (debrief: Debrief) => string[]> = {
@@ -529,7 +540,7 @@ function debriefContent(screen: DebriefScreen): Content {
   const marker = pages.length > 1 ? ` ${page + 1}/${pages.length}` : "";
   return {
     title: `DEBRIEF - ${debrief.outcome.toUpperCase()}${marker}`,
-    body: shown === undefined ? [] : fitLines(DEBRIEF_PAGE_BODIES[shown](debrief), BODY_LINES),
+    body: shown === undefined ? [] : fitLines(DEBRIEF_PAGE_BODIES[shown](debrief), LENS_BODY_LINES),
     hint: "Tap save  Scroll more  2xTap discard",
   };
 }
@@ -562,10 +573,10 @@ function previewContent(screen: PreviewScreen): Content {
   const rows = previewRows(screen.plan).map((row, index) =>
     selectable(previewRowLabel(row), index === screen.cursor),
   );
-  const start = Math.max(0, screen.cursor - BODY_LINES + 1);
+  const start = Math.max(0, screen.cursor - LENS_BODY_LINES + 1);
   return {
     title: "DEBRIEF - SAVE?",
-    body: rows.slice(start, start + BODY_LINES),
+    body: rows.slice(start, start + LENS_BODY_LINES),
     hint: "Tap select  Hold 2s send  2xTap cancel",
   };
 }
@@ -625,7 +636,7 @@ function contentFor(state: AppState): Content {
 }
 
 // Every string reaches the lens here, relay text included, so this is where it becomes ASCII.
-// wrap() does the same first, so lines are measured as they will be drawn.
+// lensWrap() does the same first, so lines are measured as they will be drawn.
 export function render(state: AppState): PageSpec {
   const content = contentFor(state);
   return {

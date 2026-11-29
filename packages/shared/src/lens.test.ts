@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { lensAscii } from "./lens";
+import { LENS_LINE_CHARS, lensAscii, lensWrap } from "./lens";
 
 describe("lensAscii", () => {
   test.each([
@@ -20,5 +20,65 @@ describe("lensAscii", () => {
     ["plain ASCII", 'Ask: "What do you need?" (2-3 min)', 'Ask: "What do you need?" (2-3 min)'],
   ])("%s", (_, text, ascii) => {
     expect(lensAscii(text)).toBe(ascii);
+  });
+});
+
+test("lensWrap measures the ASCII text the lens draws", () => {
+  expect(lensWrap("ab\u2026 cd", 5)).toEqual(["ab...", "cd"]);
+});
+
+describe("lensWrap", () => {
+  test("breaks at spaces", () => {
+    expect(lensWrap("Greet Elena to Alex about distributions", 12)).toEqual([
+      "Greet Elena",
+      "to Alex",
+      "about",
+      "distribution",
+      "s",
+    ]);
+  });
+
+  test("hard-breaks a word longer than the width and keeps filling after it", () => {
+    expect(lensWrap("see abcdefghijklmnop now", 6)).toEqual([
+      "see",
+      "abcdef",
+      "ghijkl",
+      "mnop",
+      "now",
+    ]);
+  });
+
+  test("keeps a line of exactly the width on one line", () => {
+    expect(lensWrap("abcde fghij", 11)).toEqual(["abcde fghij"]);
+    expect(lensWrap("abcde fghij", 10)).toEqual(["abcde", "fghij"]);
+    expect(lensWrap("abcdefghij", 10)).toEqual(["abcdefghij"]);
+  });
+
+  test("collapses runs of spaces, tabs, and newlines", () => {
+    expect(lensWrap("  one   two\t\tthree\n four  ", 9)).toEqual(["one two", "three", "four"]);
+  });
+
+  test("returns no lines for empty or blank text", () => {
+    expect(lensWrap("")).toEqual([]);
+    expect(lensWrap("   ")).toEqual([]);
+  });
+
+  test("defaults to the lens line budget", () => {
+    const line = "word ".repeat(20).trim();
+    expect(lensWrap(line).map((part) => part.length)).toEqual([54, 44]);
+    expect(Math.max(...lensWrap("x".repeat(130)).map((part) => part.length))).toBe(LENS_LINE_CHARS);
+  });
+
+  test.each([
+    ["", 0],
+    ["Fair question. What would you need to see from me first?", 1],
+    ["I have weekly users, not retention yet. Which number would you want to see?", 2],
+    [
+      "I would rather show you than tell you. My interpretability notes cover speculative decoding methods.",
+      3,
+    ],
+    ["x".repeat(57), 2],
+  ])("%j needs %i lines of 56", (text, lines) => {
+    expect(lensWrap(text)).toHaveLength(lines);
   });
 });

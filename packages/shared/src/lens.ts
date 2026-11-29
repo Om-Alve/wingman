@@ -17,3 +17,38 @@ export function lensAscii(text: string): string {
     text.normalize("NFD"),
   );
 }
+
+// Simulator 0.9.5, full-width box: mixed-case text wraps after 66 characters and upper case
+// after 56, so a line is budgeted for upper case.
+export const LENS_LINE_CHARS = 56;
+// Simulator 0.9.5: lines are 27 px apart, so the 192 px body box holds 7 lines without scrolling.
+export const LENS_BODY_LINES = 7;
+
+function chunks(word: string, width: number): string[] {
+  const parts: string[] = [];
+  for (let start = 0; start < word.length; start += width) {
+    parts.push(word.slice(start, start + width));
+  }
+  return parts;
+}
+
+// Wrapping measures the text the lens will draw, so it reduces it to ASCII first.
+export function lensWrap(text: string, width = LENS_LINE_CHARS): string[] {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of lensAscii(text)
+    .split(/\s+/)
+    .filter((part) => part.length > 0)) {
+    const joined = line.length === 0 ? word : `${line} ${word}`;
+    if (joined.length <= width) {
+      line = joined;
+      continue;
+    }
+    if (line.length > 0) lines.push(line);
+    const parts = chunks(word, width);
+    lines.push(...parts.slice(0, -1));
+    line = parts.at(-1) ?? "";
+  }
+  if (line.length > 0) lines.push(line);
+  return lines;
+}

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { LENS_LINE_CHARS } from "./lens";
 import { IsoDateTimeSchema } from "./time";
 
 const Text = z.string().trim().min(1);
@@ -18,12 +19,11 @@ export const BRIEF_LIMITS = {
   ifAsked: 12,
 } as const;
 
-// The lens shows "Q: " and the question on one line, and the answer on two lines of 56
-// characters, so neither is ever cut.
+// The lens shows "Q: " and the question on one line, and the answer on two lines, so neither is
+// ever cut.
 export const IF_ASKED_LIMITS = {
-  question: 53,
+  question: LENS_LINE_CHARS - "Q: ".length,
   answer: 110,
-  lineChars: 56,
   answerLines: 2,
 } as const;
 

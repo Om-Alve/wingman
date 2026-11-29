@@ -4,6 +4,7 @@ import {
   type ContactDossier,
   IF_ASKED_LIMITS,
   type IfAsked,
+  lensWrap,
 } from "@backchannel/shared";
 import { repeatOf } from "../live/cues";
 import { cleanCueText, toPrintableAscii } from "../ports/cue";
@@ -48,22 +49,6 @@ export const NO_PROFILE_ANGLE = "Add your profile in Notion for a tailored angle
 
 const ANGLE_SENTENCES = 2;
 
-// The lines the lens needs for a text, wrapping on spaces as it does.
-export function lensLineCount(text: string, width: number = IF_ASKED_LIMITS.lineChars): number {
-  let lines = 0;
-  let line = 0;
-  for (const word of text.split(" ").filter((part) => part !== "")) {
-    if (line > 0 && line + 1 + word.length <= width) {
-      line += 1 + word.length;
-      continue;
-    }
-    if (line > 0) lines += 1;
-    lines += Math.floor((word.length - 1) / width);
-    line = word.length - Math.floor((word.length - 1) / width) * width;
-  }
-  return line > 0 ? lines + 1 : lines;
-}
-
 const flatAscii = (text: string) => toPrintableAscii(tidy(text, Number.MAX_SAFE_INTEGER));
 
 const questionKey = (question: string) =>
@@ -78,7 +63,7 @@ function fitsTheLens({ question, answer }: IfAsked): boolean {
     answer !== "" &&
     question.length <= IF_ASKED_LIMITS.question &&
     answer.length <= IF_ASKED_LIMITS.answer &&
-    lensLineCount(answer) <= IF_ASKED_LIMITS.answerLines
+    lensWrap(answer).length <= IF_ASKED_LIMITS.answerLines
   );
 }
 

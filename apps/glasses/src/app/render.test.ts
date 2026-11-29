@@ -9,6 +9,8 @@ import {
   FIXTURE_CUES,
   FIXTURE_DEBRIEF,
   IF_ASKED_LIMITS,
+  LENS_BODY_LINES,
+  LENS_LINE_CHARS,
   type ResearchStep,
   togglePlanItem,
 } from "@backchannel/shared";
@@ -39,7 +41,6 @@ import {
   stateOn,
   WITH_RECENT,
 } from "./test-fixtures";
-import { BODY_LINES, LINE_CHARS } from "./text";
 
 function lens(state: AppState) {
   const [title, body, hint] = render(state).texts.map((box) => box.content);
@@ -149,8 +150,8 @@ describe("home", () => {
       "  Coach me now",
       "  Recent talks (3)",
     ]);
-    expect(body?.length).toBe(BODY_LINES);
-    expect(body?.every((line) => line.length <= LINE_CHARS)).toBe(true);
+    expect(body?.length).toBe(LENS_BODY_LINES);
+    expect(body?.every((line) => line.length <= LENS_LINE_CHARS)).toBe(true);
   });
 
   test("a staged name too long for the line is cut with an ellipsis", () => {
@@ -168,7 +169,7 @@ describe("home", () => {
       stateOn({ kind: "home", cursor: 0 }, { radar: { ...NO_MEETING, staged } }),
     );
     expect(body?.[1]).toBe("> Ready: Bartholomew Alexander Fitzgerald-Montgomery...");
-    expect(body?.every((line) => line.length <= LINE_CHARS)).toBe(true);
+    expect(body?.every((line) => line.length <= LENS_LINE_CHARS)).toBe(true);
   });
 
   test("a notice replaces the hint", () => {
@@ -522,9 +523,9 @@ describe("brief", () => {
       const [title, body, hint] = spec.texts.map((box) => box.content.split("\n"));
       expect(title).toEqual([expect.stringMatching(new RegExp(` ${page + 1}/4$`))]);
       expect(hint?.length).toBe(1);
-      expect(body?.length).toBeLessThanOrEqual(BODY_LINES);
+      expect(body?.length).toBeLessThanOrEqual(LENS_BODY_LINES);
       for (const line of [...(title ?? []), ...(body ?? []), ...(hint ?? [])]) {
-        expect(line.length).toBeLessThanOrEqual(LINE_CHARS);
+        expect(line.length).toBeLessThanOrEqual(LENS_LINE_CHARS);
       }
     }
     const who = lens(stateOn(briefOf(huge, 0))).body ?? [];
@@ -631,9 +632,8 @@ describe("brief", () => {
       "word word word word word word word word word word words",
     ]);
     for (const line of [...(title ?? []), ...(body ?? [])]) {
-      expect(line.length).toBeLessThanOrEqual(LINE_CHARS);
+      expect(line.length).toBeLessThanOrEqual(LENS_LINE_CHARS);
     }
-    expect(IF_ASKED_LIMITS.lineChars).toBe(LINE_CHARS);
   });
 
   test("the researching and brief screens use the home page's boxes", () => {
@@ -1074,9 +1074,9 @@ describe("live", () => {
       const [title, body, hint] = page.texts.map((box) => box.content.split("\n"));
       expect(title?.length).toBe(1);
       expect(hint?.length).toBe(1);
-      expect(body?.length).toBeLessThanOrEqual(BODY_LINES);
+      expect(body?.length).toBeLessThanOrEqual(LENS_BODY_LINES);
       for (const line of [...(title ?? []), ...(body ?? []), ...(hint ?? [])]) {
-        expect(line.length).toBeLessThanOrEqual(LINE_CHARS);
+        expect(line.length).toBeLessThanOrEqual(LENS_LINE_CHARS);
       }
       return body;
     });
@@ -1292,9 +1292,9 @@ describe("debrief", () => {
       const [title, body, hint] = spec.texts.map((box) => box.content.split("\n"));
       expect(title).toEqual([`DEBRIEF - PROGRESS ${page + 1}/4`]);
       expect(hint?.length).toBe(1);
-      expect(body?.length).toBe(BODY_LINES);
+      expect(body?.length).toBe(LENS_BODY_LINES);
       for (const line of [...(title ?? []), ...(body ?? []), ...(hint ?? [])]) {
-        expect(line.length).toBeLessThanOrEqual(LINE_CHARS);
+        expect(line.length).toBeLessThanOrEqual(LENS_LINE_CHARS);
       }
     }
     expect(lens(stateOn(debriefOf(huge, 0))).body).toEqual([
@@ -1530,9 +1530,9 @@ test("very long names, plans, and transcripts never exceed the line budget", () 
     const [title, body, hint] = page.texts.map((box) => box.content.split("\n"));
     expect(title?.length).toBe(1);
     expect(hint?.length).toBe(1);
-    expect(body?.length).toBeLessThanOrEqual(BODY_LINES);
+    expect(body?.length).toBeLessThanOrEqual(LENS_BODY_LINES);
     for (const line of [...(title ?? []), ...(body ?? []), ...(hint ?? [])]) {
-      expect(line.length).toBeLessThanOrEqual(LINE_CHARS);
+      expect(line.length).toBeLessThanOrEqual(LENS_LINE_CHARS);
     }
   }
 });

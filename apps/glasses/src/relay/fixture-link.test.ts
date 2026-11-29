@@ -10,6 +10,7 @@ import {
   FIXTURE_CUES,
   FIXTURE_DEBRIEF,
   fixtureRadar,
+  lensWrap,
   PROTOCOL_VERSION,
   RadarSnapshotSchema,
   type ServerMessage,
@@ -17,7 +18,6 @@ import {
   type Speaker,
 } from "@backchannel/shared";
 import { describe, expect, test, vi } from "vitest";
-import { wrap } from "../app/text";
 import { createFixtureLink, FIXTURE_IF_ASKED, type SourceStep } from "./fixture-link";
 
 const NOW = new Date("2026-11-25T10:00:00.000Z");
@@ -126,8 +126,8 @@ describe("demo dataset", () => {
     expect(BriefSchema.parse(TIM_BRIEF).ifAsked).toEqual(FIXTURE_IF_ASKED);
     expect(
       FIXTURE_IF_ASKED.map(({ question, answer }) => [
-        wrap(`Q: ${question}`).length,
-        wrap(answer).length,
+        lensWrap(`Q: ${question}`).length,
+        lensWrap(answer).length,
       ]),
     ).toEqual([
       [1, 2],
