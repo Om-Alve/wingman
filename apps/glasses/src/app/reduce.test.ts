@@ -1303,7 +1303,7 @@ describe("cue", () => {
     expect(receive(state, { type: "cue", cue: SAY_CUE })).toEqual(
       unchanged(
         stateOn(liveOn({ view: { kind: "brief", page: 2 }, cue: shown(SAY_CUE, NOW_MS) }), {
-          notice: "New cue - scroll up",
+          notice: "New line - scroll up",
         }),
       ),
     );
@@ -1495,7 +1495,7 @@ describe("cue dwell", () => {
   test("a waiting cue shown while the brief is up says so", () => {
     const onBrief = waiting(NOW_MS + 1300, { view: { kind: "brief", page: 1 } });
     const step = tick(onBrief, NOW_MS + 1500);
-    expect(step.state.notice).toBe("New cue - scroll up");
+    expect(step.state.notice).toBe("New line - scroll up");
     expect(liveScreen(step.state).cue?.cue).toEqual(ASK_CUE);
   });
 
@@ -1653,7 +1653,7 @@ describe("asking for a cue", () => {
 
   test.each([
     ["8000 ms", 8000, liveOn({ cueRequestedAtMs: NOW_MS }), null],
-    ["8001 ms", 8001, liveOn(), "No cue"],
+    ["8001 ms", 8001, liveOn(), "No line for that"],
   ])("a request unanswered for %s after a tick", (_, ageMs, screen, notice) => {
     const state = stateOn(liveOn({ cueRequestedAtMs: NOW_MS }), { nowMs: NOW_MS + ageMs - 250 });
     expect(tick(state, NOW_MS + ageMs)).toEqual(
@@ -1694,7 +1694,7 @@ describe("scrolling while live", () => {
   });
 
   test("scroll_up back to the cue clears the new-cue notice", () => {
-    expect(press(stateOn(onPage(0), { notice: "New cue - scroll up" }), "scroll_up")).toEqual(
+    expect(press(stateOn(onPage(0), { notice: "New line - scroll up" }), "scroll_up")).toEqual(
       unchanged(stateOn(cueView)),
     );
   });
@@ -1751,13 +1751,13 @@ describe("ending a live conversation", () => {
   test("an expiring arm keeps a notice that replaced its own", () => {
     const armed = stateOn(liveOn({ endArmedAtMs: NOW_MS, view: { kind: "brief", page: 0 } }), {
       nowMs: NOW_MS + 3000,
-      notice: "New cue - scroll up",
+      notice: "New line - scroll up",
     });
     expect(tick(armed, NOW_MS + 3001)).toEqual(
       unchanged(
         stateOn(liveOn({ view: { kind: "brief", page: 0 } }), {
           nowMs: NOW_MS + 3001,
-          notice: "New cue - scroll up",
+          notice: "New line - scroll up",
         }),
       ),
     );

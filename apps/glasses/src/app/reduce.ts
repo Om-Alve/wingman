@@ -560,7 +560,9 @@ function tickCountdown(state: AppState, ticked: AppState, screen: CountdownScree
 const olderThan = (atMs: number | null, nowMs: number, limitMs: number): boolean =>
   atMs !== null && nowMs - atMs > limitMs;
 
-const NEW_CUE_NOTICE = "New cue - scroll up";
+const NEW_CUE_NOTICE = "New line - scroll up";
+// A tap that gets nothing, whether the relay says so or never answers.
+const NO_LINE_NOTICE = "No line for that";
 
 // A cue goes on the lens when it is shown, not when it arrived. One that waited answers an older
 // line if they have spoken since.
@@ -585,7 +587,7 @@ function tickLive(state: AppState, screen: LiveScreen): Step {
   const quiet = heard !== null && hearing(heard, nowMs) === null;
   if (!cleared && !promoted && !unanswered && !expired && !settled && !quiet) return stay(state);
   const notice = unanswered
-    ? "No cue"
+    ? NO_LINE_NOTICE
     : promoted && screen.view.kind === "brief"
       ? NEW_CUE_NOTICE
       : expired && state.notice === END_ARMED_NOTICE
@@ -816,8 +818,6 @@ function onHeard(screen: LiveScreen, message: HeardMessage, nowMs: number): Live
     }
   }
 }
-
-const NO_LINE_NOTICE = "No line for that";
 
 // A session the relay refuses or has lost cannot continue, so it ends without a live_stop.
 const ENDS_LIVE: ReadonlySet<ErrorCode> = new Set(["unauthorized", "not_found"]);

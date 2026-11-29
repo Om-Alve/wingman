@@ -673,7 +673,7 @@ const liveOf = (overrides: Partial<LiveScreen> = {}): LiveScreen => ({
 });
 const THEM_LINE = "So what are you building on the glasses?";
 const THEM = { text: THEM_LINE, atMs: NOW_MS } as const;
-const LIVE_HINT = "Tap words now  Scroll brief  2xTap end";
+const LIVE_HINT = "Tap for a line  Scroll brief  2xTap end";
 const RISK_CUE = {
   id: "cue-risk",
   kind: "say",
@@ -971,7 +971,7 @@ describe("live", () => {
         "- Your G2 plugin is a wearable app, the surface she",
         "  called next",
       ],
-      hint: "Scroll up for cue  2xTap end",
+      hint: "Scroll up to return  2xTap end",
     });
     for (const page of [0, 1, 2, 3]) {
       expect(lens(stateOn(liveOf({ view: { kind: "brief", page } }))).body).toEqual(
@@ -1369,7 +1369,7 @@ describe("countdown", () => {
     expect(lens(stateOn(countdownOf(SAVE_PLAN, remainingMs)))).toEqual({
       title,
       body: [bar, ...ACTIONS],
-      hint: "ANY INPUT = CANCEL",
+      hint: "Touch to cancel",
     });
   });
 

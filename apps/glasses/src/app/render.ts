@@ -429,8 +429,8 @@ function briefViewTitle(nowMs: number, startedAtMs: number, brief: Brief): strin
 function liveHint(screen: LiveScreen): string {
   if (screen.phase === "ending") return "2xTap leave";
   return screen.view.kind === "cue"
-    ? "Tap words now  Scroll brief  2xTap end"
-    : "Scroll up for cue  2xTap end";
+    ? "Tap for a line  Scroll brief  2xTap end"
+    : "Scroll up to return  2xTap end";
 }
 
 function liveContent(nowMs: number, screen: LiveScreen): Content {
@@ -563,7 +563,7 @@ function countdownContent(nowMs: number, screen: CountdownScreen): Content {
   const actions = screen.plan.items
     .filter((item) => item.enabled)
     .map((item) => `-> ${actionLabel(item.action)}`);
-  return { title: `SENDING IN ${seconds}s`, body: [bar, ...actions], hint: "ANY INPUT = CANCEL" };
+  return { title: `SENDING IN ${seconds}s`, body: [bar, ...actions], hint: "Touch to cancel" };
 }
 
 const UNPAIRED: Content = {

@@ -47,7 +47,7 @@ const HOME_HINT = "Tap choose  Hold speak  2xTap exit";
 const NO_MEETING_LINE = "Say who you are about to meet and what you want.";
 const OBJECTION =
   "That is a small sample. Why wouldn't a company like ours just build this into Copilot?";
-const LIVE_HINT = "Tap words now  Scroll brief  2xTap end";
+const LIVE_HINT = "Tap for a line  Scroll brief  2xTap end";
 const ARMED = "2xTap again to end";
 const HOLD_MS = 1000;
 const BRIEF_MS = 45_000;
