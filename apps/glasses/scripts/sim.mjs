@@ -109,9 +109,9 @@ export function lensLines(entries) {
         id: entry.id,
         ts: entry.ts,
         kind: match[1] ?? "",
-        title: boxes.title ?? "",
+        title: String(boxes.title ?? "").trim(),
         body: String(boxes.body ?? "").split("\n"),
-        hint: boxes.hint ?? "",
+        hint: String(boxes.hint ?? "").trim(),
       },
     ];
   });

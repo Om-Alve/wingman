@@ -10,6 +10,7 @@ import {
   LENS_LINE_CHARS,
   type LensSlot,
   lensAscii,
+  lensCentred,
   lensWrap,
   type PlannedAction,
   type RadarSnapshot,
@@ -78,7 +79,9 @@ const HINT_BOX: Layout = {
   brightness: 2,
 };
 
-type Content = { title: string; body: string[]; hint: string };
+// The screens under the product's name centre their title and hint. Every other screen keeps them
+// at the left edge, where the lines being read start.
+type Content = { title: string; body: string[]; hint: string; centred?: true };
 
 const MINUTE_MS = 60_000;
 
@@ -120,6 +123,7 @@ function homeContent(state: AppState, screen: HomeScreen): Content {
     title: "Wingman",
     body: [...(nextUp === null ? [] : [nextUpLine(state.nowMs, nextUp)]), ...lines],
     hint: chosen ? HOME_HINTS.chosen : items.length > 0 ? HOME_HINTS.waiting : HOME_HINTS.rest,
+    centred: true,
   };
 }
 
@@ -608,6 +612,7 @@ const UNPAIRED: Content = {
     "Or tap to try a sample conversation first.",
   ],
   hint: "Tap sample  2xTap exit",
+  centred: true,
 };
 
 const OFFLINE_HINT = "Offline. Reconnecting...";
@@ -649,12 +654,13 @@ function contentFor(state: AppState): Content {
 // lensWrap() does the same first, so lines are measured as they will be drawn.
 export function render(state: AppState): PageSpec {
   const content = contentFor(state);
+  const placed = (line: string) => (content.centred ? lensCentred(line, DISPLAY.width) : line);
   return {
     captureId: BODY_BOX.id,
     texts: [
-      { ...TITLE_BOX, content: fitLine(lensAscii(content.title)) },
+      { ...TITLE_BOX, content: placed(fitLine(lensAscii(content.title))) },
       { ...BODY_BOX, content: fitBody(content.body.map(lensAscii)) },
-      { ...HINT_BOX, content: fitLine(lensAscii(content.hint)) },
+      { ...HINT_BOX, content: placed(fitLine(lensAscii(content.hint))) },
     ],
   };
 }

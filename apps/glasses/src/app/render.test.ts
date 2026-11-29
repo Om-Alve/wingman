@@ -6,6 +6,7 @@ import {
   CUE_MAX_CHARS,
   DEBRIEF_LIMITS,
   type Debrief,
+  DISPLAY,
   FIXTURE_BRIEF,
   FIXTURE_CUES,
   FIXTURE_DEBRIEF,
@@ -14,6 +15,7 @@ import {
   LENS_BODY_LINES,
   LENS_LINE_CHARS,
   type LensSlot,
+  lensWidth,
   lensWrap,
   type ResearchStep,
   type StagedBrief,
@@ -48,9 +50,10 @@ import {
   WITH_RECENT,
 } from "./test-fixtures";
 
+// The words in each box, without the spaces that centre a title or a hint.
 function lens(state: AppState) {
   const [title, body, hint] = render(state).texts.map((box) => box.content);
-  return { title, body: body?.split("\n"), hint };
+  return { title: title?.trimStart(), body: body?.split("\n"), hint: hint?.trimStart() };
 }
 
 const REST = { kind: "home", cursor: null } as const;
@@ -1907,8 +1910,39 @@ test("very long names, plans, and transcripts never exceed the line budget", () 
     expect(title?.length).toBe(1);
     expect(hint?.length).toBe(1);
     expect(body?.length).toBeLessThanOrEqual(LENS_BODY_LINES);
-    for (const line of [...(title ?? []), ...(body ?? []), ...(hint ?? [])]) {
+    const framing = [...(title ?? []), ...(hint ?? [])].map((line) => line.trimStart());
+    for (const line of [...framing, ...(body ?? [])]) {
       expect(line.length).toBeLessThanOrEqual(LENS_LINE_CHARS);
+    }
+  }
+});
+
+test("the screens under the product's name centre their title and hint, and no other does", () => {
+  const offCentre = (line: string) =>
+    lensWidth(line) -
+    lensWidth(line.trimStart()) -
+    (DISPLAY.width - lensWidth(line.trimStart())) / 2;
+  const framing = (state: AppState) =>
+    render(state)
+      .texts.filter((box) => box.name !== "body")
+      .map((box) => box.content);
+  const named = [
+    stateOn(REST),
+    stateOn(REST, { radar: WITH_RECENT }),
+    stateOn(REST, { notice: "Could not save. Try again." }),
+    stateOn(REST, { link: "offline" }),
+    stateOn(REST, { link: "unpaired" }),
+  ];
+  for (const state of named) {
+    for (const line of framing(state)) {
+      expect(Math.abs(offCentre(line))).toBeLessThanOrEqual(lensWidth(" ") / 2);
+    }
+  }
+  const others = EVERY_SCREEN.filter((screen) => screen.kind !== "home");
+  expect(others.length).toBeGreaterThan(5);
+  for (const screen of others) {
+    for (const line of framing(stateOn(screen, { radar: WITH_RECENT }))) {
+      expect(line).toBe(line.trimStart());
     }
   }
 });

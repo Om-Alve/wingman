@@ -53,6 +53,27 @@ export function lensWrap(text: string, width = LENS_LINE_CHARS): string[] {
   return lines;
 }
 
+// Simulator 0.9.5: how many px each printable ASCII character moves the pen, from the space on.
+// The font is proportional. apps/glasses/scripts/measure-font.mjs measures and prints this table.
+const LENS_ADVANCES = [
+  5, 4, 6, 14, 12, 14, 15, 4, 6, 6, 8, 10, 5, 10, 5, 5, 12, 7, 11, 12, 12, 12, 12, 12, 12, 12, 4, 5,
+  10, 10, 10, 12, 17, 13, 12, 11, 12, 10, 10, 12, 12, 5, 8, 12, 9, 16, 12, 12, 12, 12, 12, 11, 10,
+  12, 13, 16, 13, 13, 12, 7, 5, 7, 10, 9, 0, 11, 11, 10, 11, 10, 7, 11, 11, 5, 5, 9, 4, 16, 11, 10,
+  11, 11, 7, 10, 6, 11, 11, 15, 11, 11, 9, 8, 4, 8, 16,
+];
+const advance = (char: string): number => LENS_ADVANCES[char.charCodeAt(0) - 0x20] ?? 0;
+
+export function lensWidth(text: string): number {
+  return [...text].reduce((total, char) => total + advance(char), 0);
+}
+
+// The lens cannot align text, so a line is centred by the spaces put in front of it, to within
+// half a space.
+export function lensCentred(line: string, width: number): string {
+  const spaces = Math.round((width - lensWidth(line)) / 2 / advance(" "));
+  return `${" ".repeat(Math.max(0, spaces))}${line}`;
+}
+
 // Where a line sits on the lens: the mark the lens draws in front of it, which its later lines
 // are indented past, and the lines it may take.
 export type LensSlot = { mark: string; lines: number };

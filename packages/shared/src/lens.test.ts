@@ -1,5 +1,13 @@
 import { describe, expect, test } from "vitest";
-import { fitsSlot, LENS_LINE_CHARS, lensAscii, lensWrap, wholeLine } from "./lens";
+import {
+  fitsSlot,
+  LENS_LINE_CHARS,
+  lensAscii,
+  lensCentred,
+  lensWidth,
+  lensWrap,
+  wholeLine,
+} from "./lens";
 
 describe("lensAscii", () => {
   test.each([
@@ -80,6 +88,38 @@ describe("lensWrap", () => {
     ["x".repeat(57), 2],
   ])("%j needs %i lines of 56", (text, lines) => {
     expect(lensWrap(text)).toHaveLength(lines);
+  });
+});
+
+describe("lensCentred", () => {
+  test("a line's width is the sum of what its characters take, which differs by character", () => {
+    expect(lensWidth("")).toBe(0);
+    expect(lensWidth("Wingman")).toBe(81);
+    expect(lensWidth("WWWW")).toBeGreaterThan(2 * lensWidth("iiii"));
+  });
+
+  test("spaces in front put the line's middle within half a space of the box's middle", () => {
+    for (const line of [
+      "Wingman",
+      "Hold speak  Tap live  2xTap exit",
+      "i",
+      "Offline. Reconnecting...",
+    ]) {
+      const centred = lensCentred(line, 576);
+      expect(centred.trimStart()).toBe(line);
+      const middle = lensWidth(centred) - lensWidth(line) / 2;
+      expect(Math.abs(middle - 288)).toBeLessThanOrEqual(lensWidth(" ") / 2);
+    }
+  });
+
+  test("a line as wide as the box or wider is left as it is, so centring never wraps it", () => {
+    const full = "W".repeat(36);
+    expect(lensWidth(full)).toBe(576);
+    expect(lensCentred(full, 576)).toBe(full);
+    expect(lensCentred(`${full}W`, 576)).toBe(`${full}W`);
+    const nearly = `${"W".repeat(35)}a`;
+    expect(lensWidth(nearly)).toBe(571);
+    expect(lensWidth(lensCentred(nearly, 576))).toBe(576);
   });
 });
 
