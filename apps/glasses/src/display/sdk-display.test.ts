@@ -72,6 +72,19 @@ describe("sdk display", () => {
     );
   });
 
+  test("a box's brightness is its textColor, and a box without one keeps the default", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const { bridge, calls } = fakeBridge();
+    const spec = page("Ready");
+    const dimmed: PageSpec = {
+      ...spec,
+      texts: spec.texts.map((box) => (box.id === 1 ? { ...box, brightness: 2 } : box)),
+    };
+    await createSdkDisplay(bridge, { logText: false }).show(dimmed);
+    const created = calls[0]?.[1]?.textObject as Array<Record<string, unknown>>;
+    expect(created.map((box) => box.textColor)).toEqual([2, undefined]);
+  });
+
   test("throws when the startup page is rejected", async () => {
     const { bridge } = fakeBridge(StartUpPageCreateResult.invalid);
     await expect(createSdkDisplay(bridge, { logText: true }).show(page("Ready"))).rejects.toThrow(

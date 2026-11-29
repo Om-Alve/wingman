@@ -41,7 +41,9 @@ import { BODY_LINES, fitBody, fitLine, fitLines, fitTail, LINE_CHARS, wrap } fro
 
 type Layout = Omit<TextBox, "content">;
 
-// Lines are 27 px apart: one line each for title and hint, BODY_LINES for the body.
+// Lines are 27 px apart: one line each for title and hint, BODY_LINES for the body. The title and
+// the hint are drawn dimmer than the body, so what to say or read is the brightest thing on the
+// lens and the labels around it recede. Level 4 is the brightest of 0 to 4.
 const TITLE_BOX: Layout = {
   id: 1,
   name: "title",
@@ -49,6 +51,7 @@ const TITLE_BOX: Layout = {
   y: 0,
   width: DISPLAY.width,
   height: 36,
+  brightness: 3,
 };
 const BODY_BOX: Layout = {
   id: 2,
@@ -65,6 +68,7 @@ const HINT_BOX: Layout = {
   y: 252,
   width: DISPLAY.width,
   height: 36,
+  brightness: 2,
 };
 
 type Content = { title: string; body: string[]; hint: string };

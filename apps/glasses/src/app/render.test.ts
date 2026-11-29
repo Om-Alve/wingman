@@ -1413,6 +1413,16 @@ const EVERY_SCREEN: Screen[] = [
   debriefOf(FIXTURE_DEBRIEF, 2),
 ];
 
+test("the title and hint are dimmer than the body on every screen", () => {
+  for (const screen of EVERY_SCREEN) {
+    expect(render(stateOn(screen)).texts.map((box) => [box.name, box.brightness])).toEqual([
+      ["title", 3],
+      ["body", undefined],
+      ["hint", 2],
+    ]);
+  }
+});
+
 test("every screen uses the same boxes, so any change between screens is a text upgrade", () => {
   const pages = EVERY_SCREEN.map((screen) => render(stateOn(screen)));
   const layouts = pages.map((page) =>
