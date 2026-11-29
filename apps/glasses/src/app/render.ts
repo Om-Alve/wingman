@@ -47,7 +47,9 @@ import { fitBody, fitLine, fitLines, fitTail } from "./text";
 
 type Layout = Omit<TextBox, "content">;
 
-// Lines are 27 px apart: one line each for title and hint, LENS_BODY_LINES for the body.
+// Lines are 27 px apart: one line each for title and hint, LENS_BODY_LINES for the body. The title and
+// the hint are drawn dimmer than the body, so what to say or read is the brightest thing on the
+// lens and the labels around it recede. Level 4 is the brightest of 0 to 4.
 const TITLE_BOX: Layout = {
   id: 1,
   name: "title",
@@ -55,6 +57,7 @@ const TITLE_BOX: Layout = {
   y: 0,
   width: DISPLAY.width,
   height: 36,
+  brightness: 3,
 };
 const BODY_BOX: Layout = {
   id: 2,
@@ -71,6 +74,7 @@ const HINT_BOX: Layout = {
   y: 252,
   width: DISPLAY.width,
   height: 36,
+  brightness: 2,
 };
 
 type Content = { title: string; body: string[]; hint: string };
@@ -361,10 +365,8 @@ const CUE_TITLES: Record<Cue["kind"], string> = {
   steer: "STEER",
 };
 const CARD_LINES = 4;
-const ABOUT_LINES = 2;
 const STEP_LINES = 3;
 const HEARING = "Hearing: ";
-const LISTENING_BAR = "Listening...";
 // One quiet character, so a card being read is not wiped to say the coach is working.
 const THINKING_MARK = " ~";
 
@@ -383,32 +385,20 @@ function coachTitle(screen: LiveScreen, coach: Coach): string {
       return marked(CUE_TITLES[coach.cue.kind], coach.thinking);
     case "suggestion_earlier":
       return marked(`${CUE_TITLES[coach.cue.kind]} (earlier)`, coach.thinking);
-    case "used":
-      return "GOOD - KEEP GOING";
     case "recover":
       return marked("RECOVER - SAY THIS", coach.thinking);
   }
 }
 
-const normalised = (text: string): string =>
-  lensAscii(text)
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-
 // Words streaming past a card pull the eye off the other person, so the words being heard show
 // only while there is no card to read. The newest stay in view, so a long turn loses its start.
-// A turn the card is already thinking about is not shown twice.
+// The title already says the coach is listening, so the bar is otherwise empty.
 function hearingBar(screen: LiveScreen, coach: Coach, nowMs: number): string {
   if (screen.phase === "starting") return "Starting...";
   if (screen.phase === "ending") return "Ending...";
-  if (coach.kind !== "listening" && coach.kind !== "analyzing") return LISTENING_BAR;
+  if (coach.kind !== "listening" && coach.kind !== "analyzing") return "";
   const words = hearing(screen.heard, nowMs);
-  const about = coach.kind === "analyzing" ? coach.about : null;
-  if (words === null || (about !== null && normalised(about) === normalised(words))) {
-    return LISTENING_BAR;
-  }
-  return `${HEARING}${fitTail(words, LENS_LINE_CHARS - HEARING.length)}`;
+  return words === null ? "" : `${HEARING}${fitTail(words, LENS_LINE_CHARS - HEARING.length)}`;
 }
 
 // With no card to read, the lens holds the brief's next step: the opener until the wearer has
@@ -421,21 +411,16 @@ function nextStep({ brief, wearerSpoke }: LiveScreen): string | null {
 
 function coachCard(screen: LiveScreen, coach: Coach): string[] {
   switch (coach.kind) {
-    case "listening": {
+    // The title says the coach is thinking, so the card keeps the next step until a cue lands.
+    case "listening":
+    case "analyzing": {
       const next = nextStep(screen);
       return next === null ? [] : fitLines(lensWrap(next), STEP_LINES);
     }
-    case "analyzing":
-      return [
-        "Thinking about:",
-        ...fitLines(lensWrap(coach.about ?? "Your next line"), ABOUT_LINES),
-      ];
     case "suggestion":
     case "suggestion_earlier":
     case "recover":
       return fitLines(lensWrap(coach.cue.text), CARD_LINES);
-    case "used":
-      return ["Said. Listen for their answer."];
   }
 }
 
@@ -447,7 +432,6 @@ function reLine(coach: Coach): string {
       return coach.re === null ? "" : `Re: ${coach.re}`;
     case "listening":
     case "analyzing":
-    case "used":
       return "";
   }
 }
@@ -477,8 +461,8 @@ function briefViewTitle(nowMs: number, startedAtMs: number, brief: Brief): strin
 function liveHint(screen: LiveScreen): string {
   if (screen.phase === "ending") return "2xTap leave";
   return screen.view.kind === "cue"
-    ? "Tap words now  Scroll brief  2xTap end"
-    : "Scroll up for cue  2xTap end";
+    ? "Tap for a line  Scroll brief  2xTap end"
+    : "Scroll up to return  2xTap end";
 }
 
 function liveContent(nowMs: number, screen: LiveScreen): Content {
@@ -611,13 +595,19 @@ function countdownContent(nowMs: number, screen: CountdownScreen): Content {
   const actions = screen.plan.items
     .filter((item) => item.enabled)
     .map((item) => `-> ${actionLabel(item.action)}`);
-  return { title: `SENDING IN ${seconds}s`, body: [bar, ...actions], hint: "ANY INPUT = CANCEL" };
+  return { title: `SENDING IN ${seconds}s`, body: [bar, ...actions], hint: "Touch to cancel" };
 }
 
 const UNPAIRED: Content = {
   title: "WINGMAN",
-  body: ["Not paired.", "Open Wingman on your phone", "and enter your pairing code."],
-  hint: "",
+  body: [
+    "Not paired yet.",
+    "On your phone, open this plugin in the Even app and",
+    "enter your relay address and pairing code.",
+    "",
+    "Or tap to try a sample conversation first.",
+  ],
+  hint: "Tap sample  2xTap exit",
 };
 
 const OFFLINE_HINT = "Offline. Reconnecting...";

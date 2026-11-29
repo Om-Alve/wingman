@@ -1,12 +1,12 @@
 import { waitForEvenAppBridge } from "@evenrealities/even_hub_sdk";
 import { type ClientMessage, PROTOCOL_VERSION, speakerRoleOf } from "@wingman/shared";
 import { devSay, sayOnLink } from "./app/dev-say";
+import { linkStatusText } from "./app/phone";
 import { type AppEvent, type Effect, reduce } from "./app/reduce";
 import { render } from "./app/render";
 import { readyRows, stagingRow } from "./app/staging";
 import {
   type AppState,
-  canSend,
   initialState,
   type LinkStatus,
   outgoingFrame,
@@ -33,6 +33,7 @@ import { createWsLink } from "./relay/ws-link";
 const TICK_MS = 250;
 const FIXTURE_DELAY_MS = 400;
 const DEFAULT_RELAY_URL = import.meta.env.VITE_RELAY_URL || "http://localhost:8787";
+const SAMPLE_STATUS = "Playing a sample conversation. Pair to use your own relay.";
 
 type Connection = {
   send(message: ClientMessage): void;
@@ -58,11 +59,17 @@ function logScreen(state: AppState, spec: PageSpec): void {
   console.log(screenLogLine(state.screen.kind, lensText(spec), import.meta.env.DEV));
 }
 
-function mirror(spec: PageSpec, status: string): void {
-  const lens = document.querySelector("#lens");
+// The phone shows the lens as the glasses draw it, so the wearer can check it at a glance.
+function mirror(spec: PageSpec): void {
+  for (const [name, content] of Object.entries(lensText(spec))) {
+    const box = document.querySelector(`#lens-${name}`);
+    if (box) box.textContent = content;
+  }
+}
+
+function showStatus(text: string): void {
   const statusLine = document.querySelector("#status");
-  if (lens) lens.textContent = spec.texts.map((box) => `[${box.name}] ${box.content}`).join("\n");
-  if (statusLine) statusLine.textContent = status;
+  if (statusLine) statusLine.textContent = text;
 }
 
 function listItem(lines: ReadonlyArray<readonly [string, string]>): HTMLLIElement {
@@ -82,14 +89,9 @@ function showStaging(state: AppState): void {
   const stageList = document.querySelector("#stage-list");
   const readyList = document.querySelector("#ready-list");
   const readyEmpty = document.querySelector<HTMLElement>("#ready-empty");
-  const linkLine = document.querySelector("#stage-link");
-  if (!panel || !stageList || !readyList || !readyEmpty || !linkLine) return;
+  if (!panel || !stageList || !readyList || !readyEmpty) return;
+  showStatus(linkStatusText(state.link));
   panel.hidden = state.link === "unpaired";
-  linkLine.textContent = canSend(state.link)
-    ? ""
-    : state.link === "connecting"
-      ? "Connecting to the relay..."
-      : "Relay offline. Reconnecting...";
   stageList.replaceChildren(
     ...state.staging.map(stagingRow).map((row) =>
       listItem([
@@ -110,11 +112,20 @@ function showStaging(state: AppState): void {
   readyEmpty.hidden = ready.length > 0;
 }
 
+// Paired, the section is one line and Unpair. Unpaired, it is the form, and it moves first.
 function showPairing(text: string, paired: boolean): void {
   const status = document.querySelector("#pair-status");
-  const unpair = document.querySelector<HTMLButtonElement>("#unpair");
+  const section = document.querySelector("#pairing");
+  for (const [selector, hidden] of [
+    ["#pair-fields", paired],
+    ["#pair-help", paired],
+    ["#unpair", !paired],
+  ] as const) {
+    const element = document.querySelector<HTMLElement>(selector);
+    if (element) element.hidden = hidden;
+  }
   if (status) status.textContent = text;
-  if (unpair) unpair.disabled = !paired;
+  section?.classList.toggle("unpaired", !paired);
 }
 
 // Dev builds accept ?relayUrl=<url>&code=<code> so a script can pair without typing.
@@ -141,7 +152,8 @@ function fixtureScriptStart(params: URLSearchParams): number {
 async function main(): Promise<void> {
   const params = new URLSearchParams(window.location.search);
   const fixture = params.get("relay") === "fixture";
-  mirror(render(initialState(Date.now(), "connecting")), "Waiting for the Even App bridge.");
+  mirror(render(initialState(Date.now(), "connecting")));
+  showStatus("Waiting for the Even app.");
 
   const bridge = await waitForEvenAppBridge();
   const display = createSdkDisplay(bridge, { logText: import.meta.env.DEV });
@@ -189,6 +201,9 @@ async function main(): Promise<void> {
       case "exit":
         void bridge.shutDownPageContainer(1);
         return;
+      case "sample":
+        startSample();
+        return;
     }
   };
 
@@ -214,8 +229,10 @@ async function main(): Promise<void> {
     if (diffPage(shown, spec).kind !== "none") {
       shown = spec;
       const showing = state;
-      mirror(spec, "On the lens.");
-      void display.show(spec).then(() => logScreen(showing, spec));
+      mirror(spec);
+      void display.show(spec).then((drawn) => {
+        if (drawn) logScreen(showing, spec);
+      });
     }
     for (const effect of step.effects) perform(effect);
   };
@@ -285,13 +302,24 @@ async function main(): Promise<void> {
     return link;
   };
 
+  // The sample plays until the plugin closes or the phone pairs, which replaces the connection.
+  const startSample = () => {
+    connection.close();
+    connection = connectFixture();
+    showPairing(SAMPLE_STATUS, false);
+    dispatch({ type: "link", status: "fixture" });
+    connection.send({ type: "hello", protocol: PROTOCOL_VERSION, deviceToken: "fixture" });
+  };
+
   const pairForm = document.querySelector<HTMLFormElement>("#pair-form");
   const urlField = document.querySelector<HTMLInputElement>("#relay-url");
   const codeField = document.querySelector<HTMLInputElement>("#pair-code");
   const unpairButton = document.querySelector<HTMLButtonElement>("#unpair");
+  const sampleButton = document.querySelector<HTMLButtonElement>("#try-sample");
+  sampleButton?.addEventListener("click", startSample);
   if (pairForm && urlField && codeField && unpairButton) {
     urlField.value = pairing?.relayUrl ?? DEFAULT_RELAY_URL;
-    if (fixture) showPairing("Using fixture data. Pair to use a relay.", false);
+    if (fixture) showPairing(SAMPLE_STATUS, false);
     else if (pairing === null) showPairing("Not paired", false);
     else showPairing(`Paired with ${pairing.relayUrl}`, true);
 
@@ -372,12 +400,11 @@ async function main(): Promise<void> {
 
   await display.show(shown);
   logScreen(state, shown);
-  mirror(shown, "On the lens.");
+  mirror(shown);
   showStaging(state);
   console.log("[wingman] ready");
   if (fixture) {
-    connection = connectFixture();
-    connection.send({ type: "hello", protocol: PROTOCOL_VERSION, deviceToken: "fixture" });
+    startSample();
     sayWhenReady(state.link);
   } else if (pairing !== null) {
     connection = connectRelay(pairing);

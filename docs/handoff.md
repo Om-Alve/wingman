@@ -15,7 +15,7 @@ Everything described here is on `main` and pushed. `pnpm check` passes with 2,02
 | Piece | State | How it was checked |
 | --- | --- | --- |
 | Brief with research, playbook, and prepared answers (`IF ASKED` pages) | Works | `sim:brief` on the simulator; `eval:brief` with real Exa and Opus |
-| Live lens states: `LISTENING`, `ANALYZING...`, `SAY THIS`, `GOOD - KEEP GOING`, `RECOVER - SAY THIS` | Works | `sim:live` |
+| Live lens states: `LISTENING`, `ANALYZING...`, `SAY THIS`, `RECOVER - SAY THIS` | Works | `sim:live` |
 | Decision model (`Decision-1.1`) decides each turn: who spoke, kind, whether a line is needed, whether the talk turned against you, whether the ask was made | Works, on | `eval:decider`, `eval:attribution`, gym runs |
 | Prepared answer shown when a predicted question is asked | Works, sent at once | `sim:loop` on `main`: the objection got its prepared answer 958 ms after the turn ended |
 | Two changes to the coach (`speculate`, `avoid`) | On by default; `COACH_EXPERIMENTS=` turns them off for a gym comparison. `need` and `opener` were removed on Nov 28: `need` replaced the ask on a close and failed both loop walks, `opener` changed no line | Unit tests and the worker's walks |

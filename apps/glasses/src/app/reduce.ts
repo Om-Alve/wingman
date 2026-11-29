@@ -14,7 +14,7 @@ import {
   togglePlanItem,
 } from "@wingman/shared";
 import type { InputType } from "../input/input";
-import { cueStale, dwelling, hearing, requestPending, turnAwaiting, usedOver } from "./coach";
+import { cueStale, dwelling, hearing, requestPending, turnAwaiting } from "./coach";
 import { addStaging, loseInFlight, onStageMessage } from "./staging";
 import {
   type AppState,
@@ -65,7 +65,9 @@ export type Effect =
   | { type: "send"; message: ClientMessage }
   | { type: "mic"; open: boolean }
   | { type: "exit" }
-  | { type: "reconnect" };
+  | { type: "reconnect" }
+  // Play the built-in sample conversation instead of a relay, so an unpaired wearer can try it.
+  | { type: "sample" };
 
 export type Step = { state: AppState; effects: Effect[] };
 
@@ -475,8 +477,12 @@ function runConfirmable<S extends LiveScreen | DebriefScreen>(
   return run(gesture, { ...state, notice: null, screen: disarmed }, disarmed);
 }
 
-// Without a pairing only the exit gesture works. Lifecycle events still reach the screen.
-const UNPAIRED: Gestures<Screen> = { double_tap: exitPlugin };
+// Without a pairing a tap starts the sample and a double tap exits. Lifecycle events still reach
+// the screen.
+const UNPAIRED: Gestures<Screen> = {
+  tap: (state) => stay(state, [{ type: "sample" }]),
+  double_tap: exitPlugin,
+};
 const LIFECYCLE: ReadonlySet<InputType> = new Set(["foreground_enter", "foreground_exit", "exit"]);
 
 // An input the screen does not handle leaves everything, including the notice, as it was.
@@ -560,7 +566,9 @@ function tickCountdown(state: AppState, ticked: AppState, screen: CountdownScree
 const olderThan = (atMs: number | null, nowMs: number, limitMs: number): boolean =>
   atMs !== null && nowMs - atMs > limitMs;
 
-const NEW_CUE_NOTICE = "New cue - scroll up";
+const NEW_CUE_NOTICE = "New line - scroll up";
+// A tap that gets nothing, whether the relay says so or never answers.
+const NO_LINE_NOTICE = "No line for that";
 
 // A cue goes on the lens when it is shown, not when it arrived. One that waited answers an older
 // line if they have spoken since.
@@ -569,7 +577,6 @@ const shownNow = ({ cue, re }: PendingCue, nowMs: number, lastThem: string | nul
   atMs: nowMs,
   earlier: re !== lastThem,
   re,
-  usedAtMs: null,
 });
 
 // Clears what the clock has ended, so the state matches what coachState derives from it, and
@@ -577,7 +584,7 @@ const shownNow = ({ cue, re }: PendingCue, nowMs: number, lastThem: string | nul
 function tickLive(state: AppState, screen: LiveScreen): Step {
   const { nowMs } = state;
   const { cue, turn, heard, pendingCue } = screen;
-  const cleared = cue !== null && (cueStale(cue, nowMs) || usedOver(cue, nowMs));
+  const cleared = cue !== null && cueStale(cue, nowMs);
   const promoted = pendingCue !== null && (cue === null || !dwelling(cue, nowMs));
   const unanswered =
     screen.cueRequestedAtMs !== null && !requestPending(screen.cueRequestedAtMs, nowMs);
@@ -586,7 +593,7 @@ function tickLive(state: AppState, screen: LiveScreen): Step {
   const quiet = heard !== null && hearing(heard, nowMs) === null;
   if (!cleared && !promoted && !unanswered && !expired && !settled && !quiet) return stay(state);
   const notice = unanswered
-    ? "No cue"
+    ? NO_LINE_NOTICE
     : promoted && screen.view.kind === "brief"
       ? NEW_CUE_NOTICE
       : expired && state.notice === END_ARMED_NOTICE
@@ -802,22 +809,21 @@ function onHeard(screen: LiveScreen, message: HeardMessage, nowMs: number): Live
         cue: cue === null || cue.re === text ? cue : { ...cue, earlier: true },
       };
     }
-    // The wearer has moved on, so a cue still waiting for its turn on the lens is dropped.
+    // The wearer has moved on, so a cue still waiting for its turn on the lens is dropped, and a
+    // cue they just said is done with and leaves the lens.
     case "me": {
       const { cue, turn } = screen;
-      const said = cue !== null && cue.usedAtMs === null && echoes(text, [cue.cue.text]);
+      const said = cue !== null && echoes(text, [cue.cue.text]);
       return {
         ...screen,
         turn: turn?.text === text ? { ...turn, awaiting: false } : turn,
-        cue: said ? { ...cue, usedAtMs: nowMs } : cue,
+        cue: said ? null : cue,
         pendingCue: null,
         wearerSpoke: true,
       };
     }
   }
 }
-
-const NO_LINE_NOTICE = "No line for that";
 
 // A session the relay refuses or has lost cannot continue, so it ends without a live_stop.
 const ENDS_LIVE: ReadonlySet<ErrorCode> = new Set(["unauthorized", "not_found"]);

@@ -1244,7 +1244,7 @@ const EXTRAS = "pricing support hardware onboarding training analytics contracts
 
 describe("the wearer saying the cue", () => {
   const onLens = stateOn(liveOn({ cue: shown(PILOT_CUE, NOW_MS - 4000) }));
-  const used = stateOn(liveOn({ cue: shown(PILOT_CUE, NOW_MS - 4000, { usedAtMs: NOW_MS }) }));
+  const used = stateOn(liveOn({ cue: null }));
 
   test.each([
     [
@@ -1266,27 +1266,8 @@ describe("the wearer saying the cue", () => {
   test("their line or an unknown one with the cue's words is not the wearer saying it", () => {
     for (const speaker of ["them", "unknown"] as const) {
       const step = receive(onLens, heardOf("Offer ten pilot seats.", speaker));
-      expect(liveScreen(step.state).cue?.usedAtMs).toBe(null);
+      expect(liveScreen(step.state).cue?.cue).toEqual(PILOT_CUE);
     }
-  });
-
-  test("a cue already said keeps the time it was first said", () => {
-    const later = stateOn(used.screen, { nowMs: NOW_MS + 1000 });
-    expect(receive(later, heardOf("Offer ten pilot seats.", "me"))).toEqual(unchanged(later));
-  });
-
-  test.each([
-    [
-      "2999 ms keeps it",
-      2999,
-      liveOn({ cue: shown(PILOT_CUE, NOW_MS - 4000, { usedAtMs: NOW_MS }) }),
-    ],
-    ["3000 ms clears it", 3000, liveOn()],
-  ])("a tick %s after it was said", (_, ageMs, screen) => {
-    const state = stateOn(used.screen, { nowMs: NOW_MS + ageMs - 250 });
-    expect(tick(state, NOW_MS + ageMs)).toEqual(
-      unchanged(stateOn(screen, { nowMs: NOW_MS + ageMs })),
-    );
   });
 });
 
@@ -1322,13 +1303,11 @@ describe("cue", () => {
     );
   });
 
-  test("a cue replaces the cue on the lens, said or not", () => {
-    for (const usedAtMs of [null, NOW_MS - 1000]) {
-      const state = stateOn(liveOn({ cue: shown(SAY_CUE, NOW_MS - 9000, { usedAtMs }) }));
-      expect(receive(state, { type: "cue", cue: ASK_CUE })).toEqual(
-        unchanged(stateOn(liveOn({ cue: shown(ASK_CUE, NOW_MS) }))),
-      );
-    }
+  test("a cue replaces the cue on the lens", () => {
+    const state = stateOn(liveOn({ cue: shown(SAY_CUE, NOW_MS - 9000) }));
+    expect(receive(state, { type: "cue", cue: ASK_CUE })).toEqual(
+      unchanged(stateOn(liveOn({ cue: shown(ASK_CUE, NOW_MS) }))),
+    );
   });
 
   test("a cue that arrives on a brief page says so and keeps the page", () => {
@@ -1336,7 +1315,7 @@ describe("cue", () => {
     expect(receive(state, { type: "cue", cue: SAY_CUE })).toEqual(
       unchanged(
         stateOn(liveOn({ view: { kind: "brief", page: 2 }, cue: shown(SAY_CUE, NOW_MS) }), {
-          notice: "New cue - scroll up",
+          notice: "New line - scroll up",
         }),
       ),
     );
@@ -1528,7 +1507,7 @@ describe("cue dwell", () => {
   test("a waiting cue shown while the brief is up says so", () => {
     const onBrief = waiting(NOW_MS + 1300, { view: { kind: "brief", page: 1 } });
     const step = tick(onBrief, NOW_MS + 1500);
-    expect(step.state.notice).toBe("New cue - scroll up");
+    expect(step.state.notice).toBe("New line - scroll up");
     expect(liveScreen(step.state).cue?.cue).toEqual(ASK_CUE);
   });
 
@@ -1563,14 +1542,6 @@ describe("cue dwell", () => {
         ),
       ),
     );
-  });
-
-  test("a cue the wearer already said is replaced at once", () => {
-    const said = reading(NOW_MS + 600, { cue: shown(SAY_CUE, NOW_MS, { usedAtMs: NOW_MS + 400 }) });
-    expect(liveScreen(receive(said, { type: "cue", cue: ASK_CUE }).state)).toMatchObject({
-      cue: shown(ASK_CUE, NOW_MS + 600, { re: LATER }),
-      pendingCue: null,
-    });
   });
 
   test("the same cue again refreshes the one on the lens instead of waiting", () => {
@@ -1694,7 +1665,7 @@ describe("asking for a cue", () => {
 
   test.each([
     ["8000 ms", 8000, liveOn({ cueRequestedAtMs: NOW_MS }), null],
-    ["8001 ms", 8001, liveOn(), "No cue"],
+    ["8001 ms", 8001, liveOn(), "No line for that"],
   ])("a request unanswered for %s after a tick", (_, ageMs, screen, notice) => {
     const state = stateOn(liveOn({ cueRequestedAtMs: NOW_MS }), { nowMs: NOW_MS + ageMs - 250 });
     expect(tick(state, NOW_MS + ageMs)).toEqual(
@@ -1735,7 +1706,7 @@ describe("scrolling while live", () => {
   });
 
   test("scroll_up back to the cue clears the new-cue notice", () => {
-    expect(press(stateOn(onPage(0), { notice: "New cue - scroll up" }), "scroll_up")).toEqual(
+    expect(press(stateOn(onPage(0), { notice: "New line - scroll up" }), "scroll_up")).toEqual(
       unchanged(stateOn(cueView)),
     );
   });
@@ -1792,13 +1763,13 @@ describe("ending a live conversation", () => {
   test("an expiring arm keeps a notice that replaced its own", () => {
     const armed = stateOn(liveOn({ endArmedAtMs: NOW_MS, view: { kind: "brief", page: 0 } }), {
       nowMs: NOW_MS + 3000,
-      notice: "New cue - scroll up",
+      notice: "New line - scroll up",
     });
     expect(tick(armed, NOW_MS + 3001)).toEqual(
       unchanged(
         stateOn(liveOn({ view: { kind: "brief", page: 0 } }), {
           nowMs: NOW_MS + 3001,
-          notice: "New cue - scroll up",
+          notice: "New line - scroll up",
         }),
       ),
     );
@@ -2451,7 +2422,6 @@ describe("execute safety", () => {
         analyzing: 0,
         suggestion: 0,
         suggestion_earlier: 0,
-        used: 0,
         recover: 0,
       },
     };
@@ -2654,20 +2624,28 @@ describe("send while not online", () => {
     );
   });
 
-  test("tap on Send while unpaired does nothing, because only double tap works unpaired", () => {
+  test("tap on Send while unpaired starts the sample instead, because the lens offers it", () => {
     const state = stateOn(previewOf(), { link: "unpaired" });
-    expect(press(state, "tap")).toEqual(unchanged(state));
+    expect(press(state, "tap")).toEqual({ state, effects: [{ type: "sample" }] });
   });
 });
 
 describe("unpaired gestures", () => {
-  test.each(["tap", "scroll_up", "scroll_down", "hold_start", "hold_end"] as const)(
+  test.each(["scroll_up", "scroll_down", "hold_start", "hold_end"] as const)(
     "%s does nothing at home",
     (input) => {
       const state = stateOn(homeAt(0), { link: "unpaired", notice: "Unknown device token" });
       expect(press(state, input)).toEqual(unchanged(state));
     },
   );
+
+  test("tap starts the sample and clears the notice", () => {
+    const state = stateOn(homeAt(0), { link: "unpaired", notice: "Unknown device token" });
+    expect(press(state, "tap")).toEqual({
+      state: stateOn(homeAt(0), { link: "unpaired" }),
+      effects: [{ type: "sample" }],
+    });
+  });
 
   test.each([
     ["home", homeAt(1)],

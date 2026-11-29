@@ -50,7 +50,7 @@ const HOME_HINT = "Tap choose  Hold speak  2xTap exit";
 const NO_MEETING_LINE = "Say who you are about to meet and what you want.";
 const OBJECTION =
   "That is a small sample. Why wouldn't a company like ours just build this into Copilot?";
-const LIVE_HINT = "Tap words now  Scroll brief  2xTap end";
+const LIVE_HINT = "Tap for a line  Scroll brief  2xTap end";
 const ARMED = "2xTap again to end";
 const HOLD_MS = 1000;
 const BRIEF_MS = 45_000;
@@ -64,7 +64,7 @@ const MIN_FRAMES = 150;
 // The live view's titles: a cue on the lens, then every state of the coach.
 const CUE_TITLE = /^(SAY THIS|ASK THIS|USE THIS|STEER|RECOVER - SAY THIS)( \(earlier\))?$/;
 const COACH_TITLE =
-  /^(LISTENING( - .+)?|ANALYZING\.\.\.|GOOD - KEEP GOING|(SAY THIS|ASK THIS|USE THIS|STEER|RECOVER - SAY THIS)( \(earlier\))?)$/;
+  /^(LISTENING( - .+)?|ANALYZING\.\.\.|(SAY THIS|ASK THIS|USE THIS|STEER|RECOVER - SAY THIS)( \(earlier\))?)$/;
 const ANALYZING = "ANALYZING...";
 const HEARING = "Hearing: ";
 const ROLES_LINE = /^\[wingman\] speaker roles (\{.*\})$/;
@@ -216,34 +216,23 @@ const reText = (lens) => {
 };
 
 /**
- * The turn the coach is thinking about, joined from its two lines.
- * @param {Lens} lens
- */
-const aboutText = (lens) =>
-  lens.kind === "live" && lens.title === ANALYZING && lens.body[2] === "Thinking about:"
-    ? uncut(lens.body.slice(3, 5).join(" "))
-    : null;
-
-/**
- * The words in the hearing bar, without the ellipsis that marks a cut start.
+ * The words in the hearing bar.
  * @param {Lens} lens
  */
 const hearingText = (lens) => {
   const bar = lens.body[0] ?? "";
-  return lens.kind === "live" && bar.startsWith(HEARING)
-    ? bar.slice(HEARING.length).replace(/^\.\.\./, "")
-    : null;
+  return lens.kind === "live" && bar.startsWith(HEARING) ? bar.slice(HEARING.length) : null;
 };
 
 /**
- * True when the lens shows this line anywhere: the end of it in the bar, the start of it as the
- * turn being thought about or as the line a cue answers.
+ * True when the lens shows this line anywhere: the end of it in the bar, or the start of it as
+ * the line a cue answers.
  * @param {Lens} lens
  * @param {string} line
  */
 const mentions = (lens, line) => {
   const tail = hearingText(lens);
-  const head = aboutText(lens) ?? reText(lens);
+  const head = reText(lens);
   return (
     (tail !== null && tail.length > 0 && line.endsWith(tail)) ||
     (head !== null && head.length > 0 && line.startsWith(head))
@@ -621,7 +610,7 @@ try {
       `03 click on the brief starts LISTENING - ${PERSON.toUpperCase()}`,
       lens.kind === "live" &&
         lens.title === `LISTENING - ${PERSON.toUpperCase()}` &&
-        ["Starting...", "Listening..."].includes(lens.body[0] ?? "") &&
+        ["Starting...", ""].includes(lens.body[0] ?? "") &&
         lens.hint === LIVE_HINT,
       describeLens(lens),
     );
@@ -639,12 +628,12 @@ try {
     const analyzing = await waitForLens(
       live,
       started.id,
-      (line) => isScriptedThem(aboutText(line)),
+      (line) => line.kind === "live" && line.title === ANALYZING,
       CUE_MS,
     );
     check(
-      "03 ANALYZING... shows the other person's line once it ends",
-      analyzing.title === ANALYZING,
+      "03 ANALYZING... once the other person's line ends, with their words in the bar",
+      CONVERSATION.some(({ text }) => text.endsWith(hearingText(analyzing) ?? "-")),
       describeLens(analyzing),
     );
     const firstCue = await waitForLens(
@@ -811,7 +800,7 @@ try {
     check(
       "06 every ANALYZING... ends with a cue, the wearer's line, or a no_cue, never by the lens's timeout",
       stretches.length > 0 && timedOut.length === 0,
-      `${stretches.length} stretches, ${noCues.length} no_cue received, ${quiet.length} quiet; timed out: ${timedOut.map(({ from, to }) => `${to.ts - from.ts} ms about ${aboutText(from) ?? "a tap"}`).join(" | ") || "none"}`,
+      `${stretches.length} stretches, ${noCues.length} no_cue received, ${quiet.length} quiet; timed out: ${timedOut.map(({ from, to }) => `${to.ts - from.ts} ms after ${hearingText(from) ?? "a tap"}`).join(" | ") || "none"}`,
     );
 
     // A prepared answer the relay sent reaches the lens within a second of the line it answers

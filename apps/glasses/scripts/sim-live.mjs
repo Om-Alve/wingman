@@ -40,8 +40,8 @@ const FRAME_BYTES = 3200;
 const MIN_FRAMES = 20;
 const LIVE_TITLE = "LIVE - TIM COOK";
 const LISTENING_TITLE = "LISTENING - TIM COOK";
-const LIVE_HINT = "Tap words now  Scroll brief  2xTap end";
-const BRIEF_VIEW_HINT = "Scroll up for cue  2xTap end";
+const LIVE_HINT = "Tap for a line  Scroll brief  2xTap end";
+const BRIEF_VIEW_HINT = "Scroll up to return  2xTap end";
 const ARMED = "2xTap again to end";
 const DEBRIEF_HINT = "Tap save  Scroll more  2xTap discard";
 const COUNTDOWN_MS = 5000;
@@ -60,7 +60,6 @@ const LATE_TEXT = "Ask if they would pilot it with one team for a month.";
 const LAST = "And who would pay for it, the team or each person?";
 const TAPPED_TEXT = "Mention the 1,200 weekly app users.";
 const ASK_LINE = "Your ask:";
-const SAID = "Said. Listen for their answer.";
 const SHOT_STABLE_MS = 600;
 const AUDIO_LINE = /^\[wingman\] audio sent (\d+) frames (\d+) bytes$/;
 const NO_CUE_LINE = "[wingman] receive no_cue";
@@ -117,17 +116,19 @@ const shows = (lens, title, text) =>
   lens.kind === "live" && lens.title === title && card(lens) === text;
 
 /**
+ * ANALYZING..., and when `about` is given, with the end of that turn still in the hearing bar.
  * @param {Lens} lens
- * @param {string} about
+ * @param {string} [about]
  */
-const analyzing = (lens, about) =>
-  lens.kind === "live" &&
-  lens.title === "ANALYZING..." &&
-  lens.body[2] === "Thinking about:" &&
-  lens.body
-    .slice(3, 5)
-    .filter((line) => line !== "")
-    .join(" ") === about;
+const analyzing = (lens, about) => {
+  const bar = lens.body[0] ?? "";
+  return (
+    lens.kind === "live" &&
+    lens.title === "ANALYZING..." &&
+    (about === undefined ||
+      (bar.startsWith("Hearing: ") && about.endsWith(bar.slice("Hearing: ".length))))
+  );
+};
 
 const { vitePort, automationPort } = simArgs();
 
@@ -175,7 +176,7 @@ try {
     "00 down and click on Coach me now start a conversation with no brief",
     lens.kind === "live" &&
       lens.title === "LISTENING" &&
-      ["Starting...", "Listening..."].includes(lens.body[0] ?? ""),
+      ["Starting...", ""].includes(lens.body[0] ?? ""),
     describeLens(lens),
   );
   const coached = await gesture(live, lens.id, ["double_click", "double_click"]);
@@ -229,7 +230,7 @@ try {
     "01 click on the brief starts the conversation, LISTENING with the wearer's ask",
     lens.kind === "live" &&
       lens.title === LISTENING_TITLE &&
-      ["Starting...", "Listening..."].includes(lens.body[0] ?? "") &&
+      ["Starting...", ""].includes(lens.body[0] ?? "") &&
       card(lens).startsWith(ASK_LINE) &&
       lens.hint === LIVE_HINT,
     describeLens(lens),
@@ -263,8 +264,8 @@ try {
   );
   await live.screenshot("live-02-analyzing.png");
   check(
-    "02 ANALYZING... with Thinking about: the question once it ends, and the bar does not repeat it",
-    thinking.body[0] === "Listening...",
+    "02 ANALYZING... once the question ends, with the ask still on the card",
+    card(thinking).startsWith(ASK_LINE),
     describeLens(thinking),
   );
   const suggested = await waitForLens(
@@ -279,35 +280,21 @@ try {
     re(suggested) === QUESTION && suggested.hint === LIVE_HINT,
     describeLens(suggested),
   );
-  const good = await waitForLens(
+  const said = await waitForLens(
     live,
     suggested.id,
-    (line) => shows(line, "GOOD - KEEP GOING", SAID),
+    (line) => line.kind === "live" && line.title === LISTENING_TITLE,
     SCRIPT_MS,
   );
-  await shoot(live, "live-02-good.png", SHOT_STABLE_MS);
-  const toGood = lensLines((await live.consolePage(suggested.id)).entries).filter(
-    (line) => line.id <= good.id,
-  );
+  await shoot(live, "live-02-said.png", SHOT_STABLE_MS);
   check(
-    "02 the wearer reading the line out turns it into GOOD - KEEP GOING",
-    toGood.some((line) => line.title === "ANALYZING...") && good.kind === "live",
-    toGood.map((line) => line.title).join(" -> "),
-  );
-  const backToListening = await waitForLens(
-    live,
-    good.id,
-    (line) => line.kind === "live" && line.title === LISTENING_TITLE,
-    ANSWER_MS,
-  );
-  check(
-    "02 then back to LISTENING with no cue",
-    backToListening.ts - good.ts >= 2500 && card(backToListening).startsWith(ASK_LINE),
-    `${backToListening.ts - good.ts} ms later: ${describeLens(backToListening)}`,
+    "02 the wearer reading the line out clears it, back to LISTENING with the ask",
+    card(said).startsWith(ASK_LINE),
+    describeLens(said),
   );
   const statement = await waitForLens(
     live,
-    good.id,
+    said.id,
     (line) => analyzing(line, STATEMENT),
     SCRIPT_MS,
   );
@@ -421,7 +408,7 @@ try {
   const requests = await logged(earlier.id, "[wingman] send cue_request");
   check(
     "03 click shows ANALYZING... and then a suggestion",
-    analyzing(tapped, LAST) && re(answered) === LAST,
+    analyzing(tapped) && re(answered) === LAST,
     `${describeLens(tapped)} => ${describeLens(answered)}`,
   );
   check("03 one cue_request was sent", requests.length === 1, `${requests.length} sent`);
