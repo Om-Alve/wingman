@@ -7,14 +7,14 @@ Wingman is a conversation coach for Even Realities G2 glasses. You say who is in
 - [Online demo](https://wingman.omalve.com/)
 - Demo video: https://youtu.be/WuJDaIuqiF4
 - DoraHacks submission: https://dorahacks.io/build/52557
-- Tested on real hardware: I ran it on G2 glasses on November 29, 2026, as well as in the Even Hub simulator.
+- I tested Wingman in the Even Hub simulator and on G2 glasses on November 29, 2026. I also tried it live with a friend.
 
-I built this for the [Even Realities Heads Up Hackathon](https://dorahacks.io/hackathon/even-realities/), in Track 04, AI Assistants & Work. It uses Claude and Notion from the track's listed services, with Deepgram for speech and Exa and the X API for public research. Work started on November 25, 2026, the date of the first commit.
+I built this for the [Even Realities Heads Up Hackathon](https://dorahacks.io/hackathon/even-realities/), in Track 04, AI Assistants & Work. It uses Claude and Notion from the track's listed services, with Deepgram for speech and Exa for public research. Work started on November 25, 2026, the date of the first commit.
 
 ## How it works
 
 1. Hold on the ring or glasses and say a person, a company and a goal, such as "Tim Cook from Apple, I want an internship."
-2. The relay reads your profile and your playbook of past lessons from Notion, and researches the person on the public web through Exa and the X API. Each source is optional; a missing one makes the brief thinner.
+2. The relay reads your profile and playbook from Notion and researches the person on the public web through Exa. Each source is optional.
 3. Claude writes a brief for you and this goal. The lens shows it as a few short pages: who they are, what they said recently, your angle, what to say first, and what to avoid.
 4. Tap to start the conversation. The glasses stream the microphone, speech-to-text splits the turns, and after the other person speaks the relay decides whether a line would help. If it would, the lens shows one short line. Silence is a valid answer.
 5. Double tap to end. Claude writes a debrief: the outcome, what went well, what to do differently, and the next step. The lens lists the Notion writes it will make (the conversation page, the person's page, and new playbook lessons) and, once you connect Telegram, a debrief message to your own Telegram chat. You can switch any of them off before a 5-second undo runs out.
@@ -28,7 +28,7 @@ Even Hub plugin (apps/glasses): the lens, and a phone page for pairing and sign-
    | HTTPS and WebSocket
 Relay (apps/relay): pairing, SQLite, every third-party call
    +-- Notion      profile, playbook, people, conversations
-   +-- Exa, X API  public research on the person
+   +-- Exa        public research on the person
    +-- Claude      intents, briefs, cues, debriefs
    +-- Deepgram    streaming speech-to-text
    +-- Telegram    optional debrief message to your own chat

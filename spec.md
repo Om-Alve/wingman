@@ -19,7 +19,7 @@ The body shows only what is worth a glance, as plain lines: the next meeting whe
 The wearer says a person, a company, and a goal. The relay then does three things at once.
 
 - It reads the wearer's own profile from Notion: skills, resume, projects. This is cached, so it costs nothing per request.
-- It researches the person on the public web. Exa finds their LinkedIn profile and posts, interviews, and news. The X API returns their recent posts. Each source is optional. A missing one makes the brief thinner and never blocks it.
+- It uses Exa to find the person's LinkedIn profile and posts, interviews, and news. Each source is optional. The brief uses whichever sources answer.
 - It reads the wearer's playbook, a Notion page of lessons from earlier conversations.
 
 Claude turns that into a brief written for this wearer and this goal. The lens shows progress while it works, then the brief as a few short pages.
@@ -63,7 +63,7 @@ Even Hub already has live-hint apps (Conversate, SalesEye, IRIS, Aside, Hinty). 
 
 ## Hackathon fit
 
-Track 04, AI Assistants and Work. Listed services used: Claude, Notion. Supporting services: Deepgram for speech, Exa and the X API for public research.
+Track 04, AI Assistants and Work. Wingman uses Claude and Notion from the track's list, plus Deepgram for speech and Exa for public research.
 
 | Criterion | Weight | How this scores |
 | --- | --- | --- |
@@ -82,7 +82,7 @@ Track 04, AI Assistants and Work. Listed services used: Claude, Notion. Supporti
 
 ## Known limits
 
-- LinkedIn and X block direct scraping. Research goes through Exa's index and the official X API. A person with little public footprint gets a thin brief.
+- Research uses Exa's index. A person with little public footprint gets a thin brief. The optional X API adapter remains unverified against the live API.
 - The brief takes tens of seconds, not two. The lens shows progress.
 - A cue arrives about two seconds after the other person stops speaking. Both numbers are estimates until measured with live keys.
 
@@ -96,7 +96,8 @@ Even Hub plugin (apps/glasses): the lens, and a phone page to sign up, type a pr
 Relay (apps/relay), one hosted relay for every wearer, each with a daily allowance
    | ports, each with a fake and a live adapter
    +-- ProfilePort    the wearer's own Notion, or the profile they typed: profile, playbook
-   +-- ResearchPort   Exa: LinkedIn and web        SocialPort  X API: recent posts
+   +-- ResearchPort   Exa: LinkedIn and web
+   +-- SocialPort     optional X API adapter for recent posts
    +-- LlmPort        Claude: intent, brief, cues, debrief
    +-- SttPort        Deepgram: streaming speech with speaker labels
    +-- CrmPort        the wearer's own Notion: conversations, people, playbook writes

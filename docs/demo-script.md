@@ -2,6 +2,8 @@
 
 A three-minute run that shows the whole loop: a brief, live coaching, a debrief, the Notion writes, and a second brief that has learned from the first conversation.
 
+I tested Wingman on G2 glasses in a live conversation with a friend.
+
 ## Before you start
 
 1. Fill `.env` at the repository root. The demo needs `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL`, `OPENAI_COMPAT_BASE_URL`, `OPENAI_COMPAT_API_KEY`, `DEEPGRAM_API_KEY`, `EXA_API_KEY`, `NOTION_TOKEN`, `NOTION_PROFILE_PAGE_ID`, and the ids that `pnpm --filter @wingman/relay notion:bootstrap` prints.
@@ -15,8 +17,8 @@ A three-minute run that shows the whole loop: a brief, live coaching, a debrief,
 | Time | What you do | What the audience sees |
 | --- | --- | --- |
 | 0:00 | Say what the product is in one sentence. Point at the profile page in Notion. | The wearer's real profile, which the coach reads. |
-| 0:15 | Press Long Press in the simulator. Say "Satya Nadella from Microsoft, I want to pitch a developer tool for agents." Press Long Press Release. | The lens lists each source as it reports: your profile, your playbook, LinkedIn, recent posts, the web. |
-| 0:25 | Wait. Scroll Down through the pages. | A brief that opens on who he is, what his company does, and what he believes, then his recent posts, an angle built from your profile, an opener, and an ask. The last page has no playbook lessons yet. Say so. |
+| 0:15 | Press Long Press in the simulator. Say "Satya Nadella from Microsoft, I want to pitch a developer tool for agents." Press Long Press Release. | The lens shows progress for your profile, your playbook, and public research. |
+| 0:25 | Wait. Scroll Down through the pages. | The brief covers who he is and what his company does. It gives you an angle based on your profile, an opener, and an ask. The last page has no playbook lessons yet. Say so. |
 | 0:50 | Click. Start the conversation with your partner. Open with the line on the lens. | `Listening - Satya Nadella`. After your partner speaks, their line appears, then usually a cue two to four seconds later. Not every line gets one: the model may decide none is needed, and cues are spaced at least four seconds apart. |
 | 1:20 | Have your partner ask a hard question, such as why a large company would not build this itself. Answer it badly on purpose. | A cue that suggests a better answer. |
 | 1:50 | Have your partner offer a next step. Promise something by a date. Double click twice to end. | `Wrapping up`, then the debrief: the outcome, what went well, what to do differently, what each side promised, and one or two lessons. |
@@ -35,11 +37,11 @@ A three-minute run that shows the whole loop: a brief, live coaching, a debrief,
 
 ## Known limits
 
-- Speech recognition tells two speakers apart by voice. Two similar voices can be merged into one speaker, and then cues fire on the wearer's own lines. On glasses, the Even app tags each audio frame as the wearer or someone else, and the plugin forwards that tag to the relay, where it overrides the voice-based label. The simulator tags every frame as unknown, so this path has never run for real.
+- Speech recognition tells two speakers apart by voice. It can mistake similar voices for one speaker and cue on the wearer's lines. On G2, the plugin forwards the Even app's speaker tags to the relay, where they override voice-based labels. The simulator tags every frame as unknown.
 - A brief takes 8 to 13 seconds. Research finishes in under 2 seconds. The rest is the model writing.
 - A cue arrives about 3 seconds after the other person stops: 0.6 seconds for their line to be recognised and 2.2 to 3.6 seconds more for the cue. Measured with synthetic voices and clean pauses, and in a scripted walk. A real room is slower.
-- This script has never been run start to finish with two people speaking. The automated walk scripts the speech, and the real-audio test runs at the relay without the lens.
-- X posts are not included. The adapter exists and has never run against the X API.
+- The automated walk uses scripted speech, and the real-audio test runs at the relay without the lens.
+- The demo uses Exa for public research. The optional X API adapter remains unverified against the live API.
 
 ## If something goes wrong
 

@@ -33,7 +33,7 @@ This writes `apps/glasses/app.json`, builds `dist/`, scans it for secrets, and w
 
 ## Install the pack
 
-Unverified. Per the Even Hub private testing docs:
+Wingman 0.1.2 was uploaded to Even Hub as a private build.
 
 1. Upload `wingman.ehpk` in the developer portal (your project, Builds tab), or run `evenhub login` once and then `evenhub upload wingman.ehpk -m "What changed"` from `apps/glasses`. A new app needs `evenhub create` first.
 2. On the phone, open the Even Hub tab, then Me, Apps, Private builds, and tap Install.

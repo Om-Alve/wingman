@@ -2,7 +2,7 @@
 
 How to run one relay on your own server for everyone who installs the plugin. People sign up from the plugin's phone page, can connect their own Notion, and get a daily allowance. You pay for the models with your own keys.
 
-Run on Nov 29 on a Mac with Docker: the image build, the relay behind Caddy with a local certificate, `/health`, a WebSocket through Caddy, and the backup and restore below. Not tried yet: a real server with a real domain and a Let's Encrypt certificate, the Notion sign-in, and the plugin upload. Steps marked unverified come from the Notion and Docker docs.
+On November 29, 2026, I built the image on a Mac with Docker and tested `/health` and a WebSocket connection through Caddy with a local certificate. I also tested backup and restore. I tested the Azure relay over HTTPS through a Cloudflare Tunnel. I uploaded Wingman 0.1.2 to Even Hub as a private build. Public certificate issuance through Caddy and Notion sign-in remain unverified.
 
 ## What you need
 
