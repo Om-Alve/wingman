@@ -20,7 +20,9 @@ import {
 /** @typedef {import("./sim.mjs").Lens} Lens */
 /** @typedef {import("./sim.mjs").ConsoleEntry} ConsoleEntry */
 
-const HOME_HINT = "Tap choose  Hold speak  2xTap exit";
+// Brief Alex waits at home, so the hint at rest offers the scroll to it.
+const HOME_HINT = "Hold speak  Tap live  Scroll choose";
+const CHOSEN_HINT = "Tap open  Scroll up to return  2xTap exit";
 const OFFLINE_HINT = "Offline. Reconnecting...";
 const RESEARCH_MS = 15_000;
 const OFFLINE_WITHIN_MS = 5000;
@@ -34,7 +36,7 @@ const showsRelayHome = (lens) =>
   lens.kind === "home" &&
   lens.body[0]?.startsWith("Next (") === true &&
   lens.body[0].includes("Alex Chen") &&
-  lens.body.includes("  Coach me now");
+  lens.body.some((line) => /^(> | {2})?Brief Alex$/.test(line));
 
 /** @param {ConsoleEntry[]} entries */
 const logged = (entries, /** @type {string} */ line) =>
@@ -74,8 +76,8 @@ try {
   let lens = await waitForLens(sim, -1, (line) => showsRelayHome(line) && line.hint === HOME_HINT);
   await shoot(sim, "relay-01-home.png");
   check(
-    "01 the lens shows the relay home with Alex next up and the cursor on Brief Alex",
-    lens.title === "Wingman" && lens.body.includes("> Brief Alex"),
+    "01 the lens shows the relay home at rest, with Alex next up and Brief Alex waiting",
+    lens.title === "Wingman" && lens.body.join(" / ") === `${lens.body[0]} / Brief Alex`,
     describeLens(lens),
   );
 
@@ -91,7 +93,7 @@ try {
 
   const live = sim;
   const homeId = lens.id;
-  lens = await gesture(live, homeId, ["click"]);
+  lens = await gesture(live, homeId, ["down", "click"]);
   const askedFor = lens;
   // The relay sends the brief at once, then again with its prepared answers as a sixth page.
   lens = await waitForLens(
@@ -110,7 +112,7 @@ try {
     alexTitles.join(" -> "),
   );
   check(
-    "03 click on Brief Alex asks the relay to prepare the meeting and opens his brief",
+    "03 down and click on Brief Alex ask the relay to prepare the meeting and open his brief",
     askedFor.title === "Thinking" &&
       askedFor.body[0] === "Alex Chen from Sequoia, prepare me for our meeting" &&
       lens.title === "Alex Chen - Sequoia 1/6" &&
@@ -120,7 +122,7 @@ try {
   lens = await gesture(live, lens.id, ["double_click"]);
   check(
     "03 double_click returns home on Brief Alex",
-    showsRelayHome(lens) && lens.body.includes("> Brief Alex"),
+    showsRelayHome(lens) && lens.body.includes("> Brief Alex") && lens.hint === CHOSEN_HINT,
     describeLens(lens),
   );
 
@@ -131,14 +133,14 @@ try {
   });
   if (!scripted.ok) throw new Error(`stt script failed: ${scripted.status}`);
   const speakId = lens.id;
-  lens = await gesture(live, speakId, ["down", "click", "click"]);
+  lens = await gesture(live, speakId, ["long_press", "long_press_release"]);
   lens = await waitForLens(live, speakId, (line) => line.title === "Elena - TonX 1/6", RESEARCH_MS);
   await shoot(live, "relay-04-brief-elena.png");
   const toBrief = lensLines((await live.consolePage(speakId)).entries).filter(
     (line) => line.id <= lens.id,
   );
   check(
-    '04 down to Speak and saying "Elena from TonX" researches through the relay and opens her brief',
+    '04 a hold saying "Elena from TonX" researches through the relay and opens her brief',
     toBrief.some((line) => line.kind === "researching") && lens.title === "Elena - TonX 1/6",
     `${toBrief.map((line) => line.title).join(" -> ")}; ${describeLens(lens)}`,
   );
@@ -195,10 +197,11 @@ try {
   await sleep(2000);
   relay = await startRelay(relayOptions);
   const restartedAt = Date.now();
+  // The cursor is still on Brief Alex, where the wearer came back from his brief.
   lens = await waitForLens(
     sim,
     lens.id,
-    (line) => showsRelayHome(line) && line.hint === HOME_HINT,
+    (line) => showsRelayHome(line) && line.hint === CHOSEN_HINT,
     BACK_WITHIN_MS + 3000,
   );
   const backMs = Date.now() - restartedAt;

@@ -14,8 +14,8 @@ import {
 /** @typedef {import("./sim.mjs").Sim} Sim */
 
 const DEFAULT_RELAY_PORT = 8787;
-// Home shows this hint only once the link is online.
-const HOME_HINT = "Tap choose  Hold speak  2xTap exit";
+// Home shows a hint that starts with these two gestures only once the link is online.
+const HOME_HINT = "Hold speak  Tap live";
 // How far past the asked-for port to look for a free one.
 const PORT_SPAN = 20;
 const ONLINE_MS = 30_000;
@@ -65,7 +65,12 @@ try {
   });
   const pagePath = await autoPairPath(relay.base);
   sim = await startSim({ vitePort, automationPort, path: pagePath, label: "-demo" });
-  await waitForLens(sim, -1, (line) => line.kind === "home" && line.hint === HOME_HINT, ONLINE_MS);
+  await waitForLens(
+    sim,
+    -1,
+    (line) => line.kind === "home" && line.hint.startsWith(HOME_HINT),
+    ONLINE_MS,
+  );
   // The relay's snapshot lands right after the link goes online.
   await waitForStableLens(sim);
 
@@ -82,7 +87,10 @@ try {
       "Try this:",
       `1. Press Long Press in the simulator, say a person, a company, and a goal, such as "${SUGGESTION}", then press Long Press Release.`,
       "2. When the brief opens, scroll Down and Up through its pages.",
-      "3. Click to start a conversation.",
+      "3. Click to start a conversation with that brief.",
+      "",
+      "On the first screen, Click starts a conversation with no brief. Double Click twice to end one.",
+      "A brief that is ready shows there as a line: scroll Down to it and Click to open it.",
       "",
       `Relay ${relay.base}, plugin ${sim.appUrl}, logs in ${SIM_DIR}.`,
       "Stop with Ctrl-C, or close the simulator window.",

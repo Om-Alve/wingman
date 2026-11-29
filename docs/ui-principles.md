@@ -102,16 +102,39 @@ this audit: no tap for a cue, sentence case, and double tap on the debrief means
 
 ### Home
 
-- "Next (8m): Alex Chen - Sequoia", "Last: Elena - Progress", then the menu "> Brief Alex / Speak /
-  Coach me now / Recent talks (3)". Hint "Tap choose  Hold speak  2xTap exit".
+- **A menu on the screen the wearer rests on.** It was "Next (8m): Alex Chen - Sequoia", "Last:
+  Elena - Progress", then the menu "> Brief Alex / Speak / Coach me now / Recent talks (3)", with
+  the hint "Tap choose  Hold speak  2xTap exit", and with no meeting the first line read "Say who
+  you are about to meet and what you want." The cursor was always on something, so every tap chose
+  something; "Speak" did what a hold already did; and the "Last:" line repeated what "Recent
+  talks" covers. Breaks L2 and L5. **Decided** 2026-11-29, by the owner: a resting screen with two
+  actions and nothing to choose. A hold speaks an instruction, a tap starts a conversation with no
+  brief, and a double tap exits. "Speak", "Coach me now", the "Last:" line, and the line shown
+  with no meeting are gone.
+- **What it shows now.** The meeting line when there is a meeting, then what waits, as plain lines
+  with no cursor: "Ready: Tim Cook" (the two newest), "Brief Alex", "Unsaved debrief", "Recent
+  talks (3)". With nothing waiting the body is empty and the hint is "Hold speak  Tap live  2xTap
+  exit". No line tells a first-time wearer what to do: the hint names both actions (L2, L5).
+- **Reaching a line.** A scroll down puts the cursor on the first waiting line, and the hint
+  becomes "Tap open  Scroll up to return  2xTap exit". A scroll up from the first line takes the
+  cursor away. The cursor holds the line it is on, not a position, so a brief that becomes ready
+  or a debrief that is saved never moves it onto another line; when its own line goes, the lens is
+  back at rest.
+- **The third place in the hint.** With lines waiting, hold, tap, scroll, and double tap are four
+  gestures and L5 allows three. The hint at rest is then "Hold speak  Tap live  Scroll choose":
+  scroll is the only one the wearer cannot guess, and double tap is back or exit on every screen
+  (L6) and is named again once the cursor is on a line.
 - The meeting line was body text in capitals, "NEXT (8m): ALEX CHEN - SEQUOIA" (L7). **Decided**:
   sentence case, with the name and the company as they are written.
-- A debrief the wearer went back from without saving is offered as "Unsaved debrief", just above
+- A debrief the wearer went back from without saving waits as "Unsaved debrief", just above
   "Recent talks", until it is saved (see Debrief).
-- "Speak" does not say what speaking does, and "Hold speak" teaches a second way to do the same
-  thing. Hold is also the gesture the OS claims for its menu after a tap (Even device docs), so it
-  is the least reliable one to teach. **Open**: name the item "Say who you're meeting", and drop
-  "Hold speak" from this hint once the item says it.
+- "Speak" did not say what speaking does, and "Hold speak" taught a second way to do the same
+  thing. **Resolved** by the decision above: there is one way, the hold. Hold is still the gesture
+  the OS claims for its menu after a tap (Even device docs), so it is the least reliable one, and
+  the lens now has no other way to speak. The way round it is the phone: a sentence typed there
+  becomes a "Ready:" line that a scroll and a tap open. **Open**: try the hold on real glasses.
+- **Open**: nothing on the lens says what to say after a hold. The listening screen's "Speak now"
+  could say it there, at the moment it is needed, instead of on the resting screen.
 
 ### Speaking a command
 
@@ -191,10 +214,11 @@ this audit: no tap for a cue, sentence case, and double tap on the debrief means
 - Hint "Tap save  Scroll more  2xTap discard": double tap discarded here (armed, "2xTap again to
   discard") but means back everywhere else. Breaks L6. **Decided**: the hint is "Tap save  Scroll
   more  2xTap back", and one double tap goes back home and discards nothing. Recent talks lists
-  only saved talks and opens none, so the debrief is kept on the home menu instead, as "Unsaved
-  debrief" with the cursor on it, and a tap reopens it. It leaves the menu when it is saved. The
-  lens keeps one: going back from a newer debrief replaces it, and only then is the relay told to
-  discard the older plan.
+  only saved talks and opens none, so the debrief waits at home instead, as an "Unsaved debrief"
+  line. Home comes back at rest, so the next tap starts a conversation and does not reopen what
+  the wearer just left; a scroll to the line and a tap reopen it. The line goes when the debrief
+  is saved. The lens keeps one: going back from a newer debrief replaces it, and only then is the
+  relay told to discard the older plan.
 - Preview "Tap select  Hold 2s send  2xTap cancel" relies on hold, which the OS may claim; the
   "Send (5s undo)" row covers it. Countdown said "ANY INPUT = CANCEL" in capitals. **Fixed** in
   ccdfa4d ("Touch to cancel").

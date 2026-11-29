@@ -39,7 +39,7 @@ try {
   const ready = await waitForLens(
     live,
     home.id,
-    (line) => line.kind === "home" && line.body.includes("  Ready: Tim Cook"),
+    (line) => line.kind === "home" && line.body.includes("Ready: Tim Cook"),
     STAGE_MS,
   );
   await sleep(SETTLE_MS);
@@ -48,8 +48,8 @@ try {
     (line) => line.id <= ready.id,
   );
   check(
-    "01 the staged brief appears on Home as Ready: Tim Cook, after Brief Alex",
-    ready.body[1] === "> Brief Alex" && ready.body[2] === "  Ready: Tim Cook",
+    "01 the staged brief appears on Home as Ready: Tim Cook, ahead of Brief Alex, with no cursor",
+    ready.body[1] === "Ready: Tim Cook" && ready.body[2] === "Brief Alex",
     describeLens(ready),
   );
   check(

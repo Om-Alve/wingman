@@ -6,9 +6,15 @@ This replaces the warm-intro product in `docs/spec-v1-warm-intros.md`. The earli
 
 ## The moment
 
-You see Tim Cook across the room and you want an internship. You tap your glasses and say "Tim Cook from Apple, I want an internship." You do not take out your phone.
+You see Tim Cook across the room and you want an internship. You press and hold on your glasses and say "Tim Cook from Apple, I want an internship." You do not take out your phone.
 
 ## What happens
+
+### 0. The resting screen
+
+The lens rests with two actions and nothing to choose. A hold speaks an instruction: a person, a company, and a goal. A tap starts live coaching at once, with no brief. A double tap exits.
+
+The body shows only what is worth a glance, as plain lines: the next meeting when there is one, then what is waiting, in this order: briefs that are ready (the two newest), a brief to prepare for the next meeting, a debrief left unsaved, and the count of recent talks. With nothing waiting the body is empty. A scroll down puts a cursor on the first waiting line. With the cursor on a line a tap opens that line, and a scroll up from the first line takes the cursor away again.
 
 ### 1. Brief, before you walk over
 

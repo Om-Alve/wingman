@@ -49,4 +49,5 @@ A three-minute run that shows the whole loop: a brief, live coaching, a debrief,
 | A source shows `Unavailable` or `Timed out` | That service failed. | Carry on. The brief is written from the sources that answered. |
 | No cue after your partner speaks | Their line was labelled as yours. A line that comes within four seconds of the last cue gets its cue when the four seconds are up. | Carry on. Cues come on their own and there is no gesture to ask for one; their next line is decided afresh. |
 | `Too short to debrief` | The conversation had fewer than two turns. | Talk longer before ending. |
+| The lens says `Listening` with no name | A click on the first screen started a conversation with no brief. | Double click twice to end it, then Long Press to speak. |
 | The second brief shows no playbook lesson | The debrief produced no lessons, or the save was cancelled. | Check the Playbook page in Notion. |

@@ -123,6 +123,11 @@ async function step(file, actions, done, stableMs) {
 /** @param {Lens} lens */
 const selected = (lens) => lens.body.find((line) => line.startsWith("> ")) ?? "none";
 
+// The fixture day has a meeting, so one line waits at home and the hint offers the scroll to it.
+const HOME_BODY = ["Next (8m): Alex Chen - Sequoia", "Brief Alex"].join(" / ");
+const HOME_HINT = "Hold speak  Tap live  Scroll choose";
+const CHOSEN_HINT = "Tap open  Scroll up to return  2xTap exit";
+
 try {
   {
     const { lens } = await waitForLens(-1, (line) => line.body[0]?.startsWith("Next (") === true);
@@ -130,45 +135,44 @@ try {
     writeFileSync(path.join(SIM_DIR, "01-home.png"), await waitForStableLens(sim));
     check("01 home title", lens.title === "Wingman", describe(lens));
     check(
-      "01 home shows the next meeting, then the three items with the cursor on Brief Alex",
-      lens.body.join(" / ") ===
-        ["Next (8m): Alex Chen - Sequoia", "> Brief Alex", "  Speak", "  Coach me now"].join(
-          " / ",
-        ) && lens.hint === "Tap choose  Hold speak  2xTap exit",
+      "01 home rests: the next meeting and the one waiting line, with no cursor",
+      lens.body.join(" / ") === HOME_BODY && lens.hint === HOME_HINT,
       `${lens.body.join(" / ")} | ${lens.hint}`,
     );
   }
 
   {
-    const { lens } = await step("02-home-last-item.png", ["down", "down"], () => true);
+    const { lens } = await step("02-home-cursor.png", ["down"], () => true);
     check(
-      "02 down twice reaches the last item, Coach me now",
-      selected(lens) === "> Coach me now",
-      selected(lens),
+      "02 down puts the cursor on the waiting line, Brief Alex, and the hint says what a tap opens",
+      selected(lens) === "> Brief Alex" && lens.hint === CHOSEN_HINT,
+      `${selected(lens)} | ${lens.hint}`,
     );
-    const back = await step("02-home-speak-item.png", ["up"], () => true);
+    const back = await step("02-home-rest.png", ["up"], () => true);
     check(
-      "02 up once puts the cursor on Speak and the lens stays lit",
-      selected(back.lens) === "> Speak" && litPixelCount(back.png) > 0,
-      `${selected(back.lens)}; ${litPixelCount(back.png)} lit pixels`,
+      "02 up from the first line takes the cursor away and the lens stays lit",
+      back.lens.body.join(" / ") === HOME_BODY &&
+        back.lens.hint === HOME_HINT &&
+        litPixelCount(back.png) > 0,
+      `${describe(back.lens)}; ${litPixelCount(back.png)} lit pixels`,
     );
   }
 
   {
-    const { lens } = await step("03-listening.png", ["click"], () => true);
+    const { lens } = await step("03-listening.png", ["long_press"], () => true);
     check(
-      "03 click on Speak starts listening",
+      "03 long_press at rest starts listening",
       lens.kind === "listening" && lens.title === "Listening" && lens.body[0] === "Speak now",
       describe(lens),
     );
     // The brief opens at once and again with its one prepared answer, as a sixth page.
     const stopped = await step(
       "04-brief.png",
-      ["click"],
+      ["long_press_release"],
       (line) => line.title === "Elena Volkova - TonX 1/6",
     );
     check(
-      "04 click stops, thinks over the first scripted transcript, then researches",
+      "04 long_press_release stops, thinks over the first scripted transcript, then researches",
       stopped.seen.some(
         (line) => line.title === "Thinking" && line.body[0] === "Elena from TonX",
       ) && stopped.seen.some((line) => line.kind === "researching"),
@@ -214,8 +218,8 @@ try {
   {
     const { lens } = await step("06-home-back.png", ["double_click"], () => true);
     check(
-      "06 double_click returns home on Speak",
-      lens.kind === "home" && selected(lens) === "> Speak",
+      "06 double_click returns home at rest",
+      lens.kind === "home" && lens.body.join(" / ") === HOME_BODY && lens.hint === HOME_HINT,
       describe(lens),
     );
   }
@@ -225,7 +229,7 @@ try {
     const heldAt = Date.now();
     const { lens } = await step("07a-listening-hold.png", ["long_press"], () => true);
     check(
-      "07 long_press at home starts recording",
+      "07 long_press at home starts recording again",
       lens.kind === "listening" && lens.title === "Listening",
       describe(lens),
     );
@@ -283,13 +287,14 @@ try {
 
   {
     const beforeRecording = lastId;
+    // No release follows, as when the hold's end is lost, so the recording is still open to cancel.
     const { lens } = await step(
       "08b-recording.png",
-      ["click"],
+      ["long_press"],
       (line) => line.kind === "listening",
     );
     check(
-      "08 click on Speak starts recording again",
+      "08 long_press at rest starts recording again",
       lens.kind === "listening" && lens.title === "Listening",
       describe(lens),
     );

@@ -19,10 +19,10 @@ import {
 /** @typedef {import("./sim.mjs").ConsoleEntry} ConsoleEntry */
 
 // Line 1 of the fixture's audio script is the Tim Cook request, so the first hold plays it.
-// The day has no meeting coming up, so home opens on Speak.
+// The day has no meeting coming up, so home rests with nothing waiting.
 const PAGE_PATH = "/?relay=fixture&script=1&meeting=none";
 const HOME_TITLE = "Wingman";
-const NO_MEETING_LINE = "Say who you are about to meet and what you want.";
+const HOME_HINT = "Hold speak  Tap live  2xTap exit";
 const HOLD_MS = 1000;
 const RESEARCH_MS = 15_000;
 // The fixture speaks a word every 300 ms, decides each speaker 900 ms after the line ends, and
@@ -157,23 +157,18 @@ try {
   };
 
   // 00
-  let lens = await waitForLens(
-    live,
-    -1,
-    (line) => line.kind === "home" && line.body[0] === NO_MEETING_LINE,
-  );
+  let lens = await waitForLens(live, -1, (line) => line.kind === "home" && line.hint === HOME_HINT);
   await shoot(live, "live-00-home.png");
   check(
-    "00 home with no meeting shows the prompt and Speak, Coach me now",
-    lens.title === HOME_TITLE &&
-      lens.body.join(" / ") === [NO_MEETING_LINE, "> Speak", "  Coach me now"].join(" / "),
+    "00 home with no meeting rests: an empty body, and a hint for hold, tap, and exit",
+    lens.title === HOME_TITLE && lens.body.join(" / ") === "",
     describeLens(lens),
   );
   const coachFrom = lens.id;
-  lens = await gesture(live, coachFrom, ["down", "click"]);
+  lens = await gesture(live, coachFrom, ["click"]);
   await shoot(live, "live-00-coach.png");
   check(
-    "00 down and click on Coach me now start a conversation with no brief",
+    "00 a click at rest starts a conversation with no brief",
     lens.kind === "live" &&
       lens.title === "Listening" &&
       ["Starting...", ""].includes(lens.body[0] ?? ""),
@@ -194,7 +189,7 @@ try {
     "00 two double_clicks end it, Wrapping up reports Too short to debrief, and home returns",
     coachTrail.some((line) => line.kind === "wrapping") &&
       lens.title === HOME_TITLE &&
-      lens.body.includes("> Speak"),
+      lens.body.join(" / ") === "",
     coachTrail.map(describeLens).join(" -> "),
   );
   const coachStarts = await logged(-1, "[wingman] send live_start");
@@ -529,16 +524,13 @@ try {
   await shoot(live, "live-08-back.png");
   const discards = await logged(-1, "[wingman] send discard");
   check(
-    "08 double_click goes back home, which now offers the unsaved debrief, and discards nothing",
-    lens.kind === "home" &&
-      lens.body.join(" / ") ===
-        [NO_MEETING_LINE, "  Speak", "  Coach me now", "> Unsaved debrief"].join(" / ") &&
-      discards.length === 0,
+    "08 double_click goes back home at rest, which now lists the unsaved debrief, and discards nothing",
+    lens.kind === "home" && lens.body.join(" / ") === "Unsaved debrief" && discards.length === 0,
     `${describeLens(lens)}; ${discards.length} discard sent`,
   );
-  lens = await gesture(live, lens.id, ["click"]);
+  lens = await gesture(live, lens.id, ["down", "click"]);
   check(
-    "08 click on Unsaved debrief reopens it at page 1",
+    "08 down and click on Unsaved debrief reopen it at page 1",
     lens.kind === "debrief" &&
       lens.title === "Debrief - progress 1/4" &&
       lens.hint === DEBRIEF_HINT,
@@ -598,26 +590,19 @@ try {
   lens = await waitForLens(
     live,
     counting.id,
-    (line) => line.kind === "home" && line.body.includes("  Recent talks (1)"),
+    (line) => line.kind === "home" && line.body.includes("Recent talks (1)"),
     ANSWER_MS,
   );
   await shoot(live, "live-10-home-recent.png");
   check(
-    "10 the saved talk shows as the Last line and a Recent talks item",
-    lens.body.join(" / ") ===
-      [
-        NO_MEETING_LINE,
-        "Last: Tim - Progress",
-        "> Speak",
-        "  Coach me now",
-        "  Recent talks (1)",
-      ].join(" / "),
+    "10 the saved talk is counted on a Recent talks line, and the debrief no longer waits",
+    lens.body.join(" / ") === "Recent talks (1)",
     describeLens(lens),
   );
-  lens = await gesture(live, lens.id, ["down", "down", "click"]);
+  lens = await gesture(live, lens.id, ["down", "click"]);
   await shoot(live, "live-10-recent.png");
   check(
-    "10 down twice and click open the recent talks",
+    "10 down and click open the recent talks",
     lens.kind === "recent" &&
       lens.title === "Recent talks (1)" &&
       lens.body.join(" / ") === "> Tim - Progress  today" &&

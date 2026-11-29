@@ -24,7 +24,7 @@ import {
   type DebriefScreen,
   type HomeScreen,
   homeItemLabel,
-  homeMenu,
+  homeItems,
   type LinkStatus,
   type ListeningScreen,
   type LiveScreen,
@@ -79,7 +79,11 @@ const thinking = (returnTo: BaseScreen, transcript = ""): ListeningScreen => ({
   returnTo,
 });
 
-const homeAt = (cursor: number): HomeScreen => ({ kind: "home", cursor });
+const homeAt = (cursor: string | null): HomeScreen => ({ kind: "home", cursor });
+const REST = homeAt(null);
+// The fixture radar's one waiting line is Brief Alex.
+const ON_ALEX = homeAt("brief:alex-chen");
+const ON_RECENT = homeAt("recent");
 
 const researching = (returnTo: BaseScreen, steps: ResearchEntry[]): ResearchingScreen => ({
   kind: "researching",
@@ -98,7 +102,7 @@ const TIM_BRIEF: Brief = {
   person: { ...FIXTURE_BRIEF.person, name: "Tim Cook", company: "Apple" },
 };
 // A brief page for another person, to stand for any screen a wearer starts from.
-const timPage = (page: number): BriefScreen => briefOn(homeAt(0), page, TIM_BRIEF);
+const timPage = (page: number): BriefScreen => briefOn(REST, page, TIM_BRIEF);
 const PEOPLE_STARTED: ResearchEntry = { step: "people", status: "started", detail: "" };
 const progressOf = (entry: ResearchEntry): ServerMessage => ({
   type: "research_progress",
@@ -110,18 +114,14 @@ const unchanged = (state: AppState): Step => ({ state, effects: [] });
 const RECONNECT: Effect[] = [{ type: "reconnect" }];
 const PAUSED = "Cancelled (app was paused)";
 
-describe("home menu", () => {
+describe("what waits at home", () => {
   test.each([
-    [
-      "a next meeting and recent talks",
-      WITH_RECENT,
-      ["Brief Alex", "Speak", "Coach me now", "Recent talks (3)"],
-    ],
-    ["a next meeting only", RADAR, ["Brief Alex", "Speak", "Coach me now"]],
-    ["recent talks only", RECENT_ONLY, ["Speak", "Coach me now", "Recent talks (3)"]],
-    ["neither", NO_MEETING, ["Speak", "Coach me now"]],
+    ["a next meeting and recent talks", WITH_RECENT, ["Brief Alex", "Recent talks (3)"]],
+    ["a next meeting only", RADAR, ["Brief Alex"]],
+    ["recent talks only", RECENT_ONLY, ["Recent talks (3)"]],
+    ["neither", NO_MEETING, []],
   ] as const)("with %s", (_, radar, labels) => {
-    expect(homeMenu({ radar, unsaved: null }).map(homeItemLabel)).toEqual(labels);
+    expect(homeItems({ radar, unsaved: null }).map(homeItemLabel)).toEqual(labels);
   });
 
   test.each([
@@ -142,57 +142,51 @@ const stagedAs = (name: string, briefId: string): StagedBrief => ({
 });
 const TIM_STAGED = stagedAs("Tim Cook", "brief-tim-cook");
 const STAGED = [TIM_STAGED, stagedAs("Jony Ive", "brief-jony"), stagedAs("Eddy Cue", "brief-eddy")];
+const ON_TIM = homeAt("staged:brief-tim-cook");
 
-describe("staged briefs on the home menu", () => {
-  test("the two newest follow the meeting's Brief item, by full name", () => {
+describe("staged briefs at home", () => {
+  test("the two newest come first, by full name, ahead of the meeting's Brief item", () => {
     expect(
-      homeMenu({ radar: { ...WITH_RECENT, staged: STAGED }, unsaved: null }).map(homeItemLabel),
-    ).toEqual([
-      "Brief Alex",
-      "Ready: Tim Cook",
-      "Ready: Jony Ive",
-      "Speak",
-      "Coach me now",
-      "Recent talks (3)",
-    ]);
+      homeItems({ radar: { ...WITH_RECENT, staged: STAGED }, unsaved: null }).map(homeItemLabel),
+    ).toEqual(["Ready: Tim Cook", "Ready: Jony Ive", "Brief Alex", "Recent talks (3)"]);
     expect(
-      homeMenu({ radar: { ...NO_MEETING, staged: [TIM_STAGED] }, unsaved: null }).map(
+      homeItems({ radar: { ...NO_MEETING, staged: [TIM_STAGED] }, unsaved: null }).map(
         homeItemLabel,
       ),
-    ).toEqual(["Ready: Tim Cook", "Speak", "Coach me now"]);
+    ).toEqual(["Ready: Tim Cook"]);
   });
 
-  test("tap opens the staged brief by id, waiting where a spoken brief does", () => {
+  test("tap on one opens it by id, waiting where a spoken brief does", () => {
     const radar = { ...RADAR, staged: STAGED };
-    const tapped = press(stateOn(homeAt(1), { radar }), "tap");
+    const tapped = press(stateOn(ON_TIM, { radar }), "tap");
     expect(tapped).toEqual({
-      state: stateOn(thinking(homeAt(1), "Opening Tim Cook"), { radar }),
+      state: stateOn(thinking(ON_TIM, "Opening Tim Cook"), { radar }),
       effects: [{ type: "send", message: { type: "open_brief", briefId: "brief-tim-cook" } }],
     });
     const opened = receive(tapped.state, { type: "brief", brief: TIM_BRIEF });
-    expect(opened).toEqual(unchanged(stateOn(briefOn(homeAt(1), 0, TIM_BRIEF), { radar })));
+    expect(opened).toEqual(unchanged(stateOn(briefOn(ON_TIM, 0, TIM_BRIEF), { radar })));
   });
 
   test.each<LinkStatus>(["offline", "connecting"])(
     "tap while %s sends nothing and says Offline",
     (link) => {
       const radar = { ...RADAR, staged: STAGED };
-      expect(press(stateOn(homeAt(1), { radar, link }), "tap")).toEqual(
-        unchanged(stateOn(homeAt(1), { radar, link, notice: "Offline" })),
+      expect(press(stateOn(ON_TIM, { radar, link }), "tap")).toEqual(
+        unchanged(stateOn(ON_TIM, { radar, link, notice: "Offline" })),
       );
     },
   );
 
   test("a brief that is gone goes back home with the relay's notice", () => {
     const radar = { ...RADAR, staged: STAGED };
-    const tapped = press(stateOn(homeAt(1), { radar }), "tap").state;
+    const tapped = press(stateOn(ON_TIM, { radar }), "tap").state;
     expect(
       receive(tapped, { type: "error", code: "not_found", message: 'No brief with id "x"' }),
-    ).toEqual(unchanged(stateOn(homeAt(1), { radar, notice: 'No brief with id "x"' })));
+    ).toEqual(unchanged(stateOn(ON_TIM, { radar, notice: 'No brief with id "x"' })));
   });
 
   test("staging messages never move the lens, whatever screen it is on", () => {
-    const screens: Screen[] = [homeAt(1), timPage(2), thinking(homeAt(0), "Elena")];
+    const screens: Screen[] = [REST, ON_ALEX, timPage(2), thinking(REST, "Elena")];
     for (const screen of screens) {
       const state = stateOn(screen);
       for (const message of [
@@ -204,22 +198,121 @@ describe("staged briefs on the home menu", () => {
       }
     }
   });
+
+  test("a brief that becomes ready while the lens rests is listed and leaves it at rest", () => {
+    const radar = { ...NO_MEETING, staged: [TIM_STAGED] };
+    const listed = receive(stateOn(REST, { radar: NO_MEETING }), { type: "snapshot", radar });
+    expect(listed).toEqual(unchanged(stateOn(REST, { radar })));
+    expect(press(listed.state, "tap").state.screen.kind).toBe("live");
+  });
+
+  test("a brief that becomes ready above the cursor leaves the cursor on the line it was on", () => {
+    const radar = { ...RADAR, staged: [TIM_STAGED] };
+    const listed = receive(stateOn(ON_ALEX), { type: "snapshot", radar });
+    expect(listed).toEqual(unchanged(stateOn(ON_ALEX, { radar })));
+    expect(press(listed.state, "tap").effects).toEqual([
+      {
+        type: "send",
+        message: { type: "utterance", text: "Alex Chen from Sequoia, prepare me for our meeting" },
+      },
+    ]);
+  });
+
+  test("a ready brief that leaves the list under the cursor puts the lens back at rest, not on the next line", () => {
+    const before = stateOn(ON_TIM, { radar: { ...RADAR, staged: [TIM_STAGED] } });
+    expect(receive(before, { type: "snapshot", radar: RADAR })).toEqual(unchanged(stateOn(REST)));
+  });
 });
 
 describe("home gestures", () => {
+  const LIVE_START: Effect[] = [
+    { type: "mic", open: true },
+    { type: "send", message: { type: "live_start", briefId: null, roleTagged: true } },
+  ];
+  // Tim's ready brief, Brief Alex, and Recent talks wait, in that order.
+  const WAITING = { radar: { ...WITH_RECENT, staged: [TIM_STAGED] } };
+  const NOTHING = { radar: NO_MEETING };
+
+  test.each<[LinkStatus, string, Partial<AppState>]>([
+    ["online", "nothing waiting", NOTHING],
+    ["online", "three lines waiting", WAITING],
+    ["fixture", "nothing waiting", NOTHING],
+  ])("at rest a tap while %s with %s starts a conversation with no brief", (link, _, listed) => {
+    expect(press(stateOn(REST, { link, ...listed }), "tap")).toEqual({
+      state: stateOn(
+        liveOn({
+          briefId: null,
+          brief: null,
+          phase: "starting",
+          wearerSpoke: false,
+          returnTo: REST,
+        }),
+        { link, ...listed },
+      ),
+      effects: LIVE_START,
+    });
+  });
+
+  test.each<LinkStatus>(["offline", "connecting"])(
+    "at rest a tap while %s stays home and says Offline",
+    (link) => {
+      expect(press(stateOn(REST, { link }), "tap")).toEqual(
+        unchanged(stateOn(REST, { link, notice: "Offline" })),
+      );
+    },
+  );
+
+  test("at rest a hold starts listening for an instruction", () => {
+    expect(press(stateOn(REST, NOTHING), "hold_start")).toEqual({
+      state: stateOn(recording(REST), NOTHING),
+      effects: OPEN_MIC,
+    });
+  });
+
+  test("a hold starts listening from a line too, and remembers the line", () => {
+    expect(press(stateOn(ON_ALEX), "hold_start")).toEqual({
+      state: stateOn(recording(ON_ALEX)),
+      effects: OPEN_MIC,
+    });
+  });
+
+  test.each(["scroll_down", "scroll_up"] as const)(
+    "at rest with nothing waiting %s does nothing",
+    (input) => {
+      expect(press(stateOn(REST, NOTHING), input)).toEqual(unchanged(stateOn(REST, NOTHING)));
+    },
+  );
+
   test.each([
-    ["scroll_down moves down", homeAt(0), "scroll_down", homeAt(1)],
-    ["scroll_down clamps at the last item", homeAt(2), "scroll_down", homeAt(2)],
-    ["scroll_up moves up", homeAt(2), "scroll_up", homeAt(1)],
-    ["scroll_up clamps at the first item", homeAt(0), "scroll_up", homeAt(0)],
+    ["scroll_down from rest lands on the first waiting line", REST, "scroll_down", ON_TIM],
+    ["scroll_down moves down a line", ON_TIM, "scroll_down", ON_ALEX],
+    ["scroll_down stops at the last line", ON_RECENT, "scroll_down", ON_RECENT],
+    ["scroll_up moves up a line", ON_RECENT, "scroll_up", ON_ALEX],
+    ["scroll_up from the first line goes back to rest", ON_TIM, "scroll_up", REST],
+    ["scroll_up at rest stays at rest", REST, "scroll_up", REST],
   ] as const)("%s", (_, from, input, to) => {
-    expect(press(stateOn(from), input)).toEqual({ state: stateOn(to), effects: [] });
+    expect(press(stateOn(from, WAITING), input)).toEqual(unchanged(stateOn(to, WAITING)));
+  });
+
+  test("a tap after scrolling down opens the first waiting line and does not go live", () => {
+    const chosen = press(stateOn(REST, WAITING), "scroll_down").state;
+    expect(press(chosen, "tap")).toEqual({
+      state: stateOn(thinking(ON_TIM, "Opening Tim Cook"), WAITING),
+      effects: [{ type: "send", message: { type: "open_brief", briefId: "brief-tim-cook" } }],
+    });
+  });
+
+  test("scrolling back up to rest makes a tap start a conversation again", () => {
+    const chosen = press(stateOn(REST, WAITING), "scroll_down").state;
+    const rested = press(chosen, "scroll_up").state;
+    expect(rested).toEqual(stateOn(REST, WAITING));
+    expect(press(rested, "tap").effects).toEqual(LIVE_START);
   });
 
   test("tap on Brief Alex says the prepare request for him and waits on the thinking screen", () => {
     const text = "Alex Chen from Sequoia, prepare me for our meeting";
-    expect(press(stateOn(homeAt(0)), "tap")).toEqual({
-      state: stateOn(thinking(homeAt(0), text)),
+    expect(press(stateOn(ON_ALEX), "tap")).toEqual({
+      state: stateOn(thinking(ON_ALEX, text)),
       effects: [{ type: "send", message: { type: "utterance", text } }],
     });
   });
@@ -227,92 +320,43 @@ describe("home gestures", () => {
   test.each<LinkStatus>(["offline", "connecting"])(
     "tap on Brief Alex while %s stays home and says Offline",
     (status) => {
-      expect(press(stateOn(homeAt(0), { link: status }), "tap")).toEqual(
-        unchanged(stateOn(homeAt(0), { link: status, notice: "Offline" })),
-      );
-    },
-  );
-
-  test("tap on Speak starts listening and remembers the cursor", () => {
-    expect(press(stateOn(homeAt(1)), "tap")).toEqual({
-      state: stateOn(recording(homeAt(1))),
-      effects: OPEN_MIC,
-    });
-  });
-
-  test.each<LinkStatus>(["online", "fixture"])(
-    "tap on Coach me now while %s starts a conversation with no brief",
-    (status) => {
-      expect(press(stateOn(homeAt(2), { link: status }), "tap")).toEqual({
-        state: stateOn(
-          liveOn({
-            briefId: null,
-            brief: null,
-            phase: "starting",
-            wearerSpoke: false,
-            returnTo: homeAt(2),
-          }),
-          { link: status },
-        ),
-        effects: [
-          { type: "mic", open: true },
-          { type: "send", message: { type: "live_start", briefId: null, roleTagged: true } },
-        ],
-      });
-    },
-  );
-
-  test.each<LinkStatus>(["offline", "connecting"])(
-    "tap on Coach me now while %s stays home and says Offline",
-    (status) => {
-      expect(press(stateOn(homeAt(2), { link: status }), "tap")).toEqual(
-        unchanged(stateOn(homeAt(2), { link: status, notice: "Offline" })),
+      expect(press(stateOn(ON_ALEX, { link: status }), "tap")).toEqual(
+        unchanged(stateOn(ON_ALEX, { link: status, notice: "Offline" })),
       );
     },
   );
 
   test("tap on Recent talks opens the list on the newest", () => {
-    const state = stateOn(homeAt(3), { radar: WITH_RECENT });
+    const state = stateOn(ON_RECENT, { radar: WITH_RECENT });
     expect(press(state, "tap")).toEqual(
       unchanged(stateOn({ kind: "recent", cursor: 0 }, { radar: WITH_RECENT })),
     );
   });
 
-  test("without a next meeting the first item is Speak", () => {
-    expect(press(stateOn(homeAt(0), { radar: NO_MEETING }), "tap")).toEqual({
-      state: stateOn(recording(homeAt(0)), { radar: NO_MEETING }),
-      effects: OPEN_MIC,
-    });
-  });
-
-  test("hold_start starts listening from any item", () => {
-    expect(press(stateOn(homeAt(2)), "hold_start")).toEqual({
-      state: stateOn(recording(homeAt(2))),
-      effects: OPEN_MIC,
-    });
-  });
-
-  test("double_tap exits the plugin", () => {
-    expect(press(stateOn(homeAt(1)), "double_tap")).toEqual({
-      state: stateOn(homeAt(1)),
+  test.each([
+    ["at rest", REST],
+    ["from a line", ON_ALEX],
+  ] as const)("double_tap %s exits the plugin", (_, screen) => {
+    expect(press(stateOn(screen), "double_tap")).toEqual({
+      state: stateOn(screen),
       effects: [{ type: "exit" }],
     });
   });
 
   test.each(["hold_end", "foreground_exit", "exit"] as const)("%s does nothing", (input) => {
-    expect(press(stateOn(homeAt(1)), input)).toEqual(unchanged(stateOn(homeAt(1))));
+    expect(press(stateOn(REST), input)).toEqual(unchanged(stateOn(REST)));
   });
 
   test("a conversation started from home that the relay finds too short lands back home", () => {
-    const started = press(stateOn(homeAt(2)), "tap").state;
+    const started = press(stateOn(REST), "tap").state;
     const listening = receive(started, liveState("listening")).state;
     const armed = press(listening, "double_tap").state;
     const ending = press(armed, "double_tap").state;
     const wrapping = receive(ending, liveState("ended")).state;
-    expect(wrapping.screen).toEqual(wrappingOn(NOW_MS, homeAt(2)));
+    expect(wrapping.screen).toEqual(wrappingOn(NOW_MS, REST));
     expect(
       receive(wrapping, { type: "error", code: "bad_message", message: "Too short to debrief" }),
-    ).toEqual(unchanged(stateOn(homeAt(0), { notice: "Too short to debrief" })));
+    ).toEqual(unchanged(stateOn(REST, { notice: "Too short to debrief" })));
   });
 });
 
@@ -333,20 +377,20 @@ describe("recent talks", () => {
 
   test("double_tap returns home on Recent talks", () => {
     expect(press(on(2), "double_tap")).toEqual(
-      unchanged(stateOn(homeAt(3), { radar: WITH_RECENT })),
+      unchanged(stateOn(ON_RECENT, { radar: WITH_RECENT })),
     );
     expect(press(stateOn(recentAt(1), { radar: RECENT_ONLY }), "double_tap")).toEqual(
-      unchanged(stateOn(homeAt(2), { radar: RECENT_ONLY })),
+      unchanged(stateOn(ON_RECENT, { radar: RECENT_ONLY })),
     );
   });
 
-  test("a snapshot clamps the cursor, and a list emptied by it returns to the first item", () => {
+  test("a snapshot clamps the cursor, and a list emptied by it returns home at rest", () => {
     const shorter = { ...WITH_RECENT, recent: RECENT.slice(0, 1) };
     expect(receive(on(2), { type: "snapshot", radar: shorter })).toEqual(
       unchanged(stateOn(recentAt(0), { radar: shorter })),
     );
     const emptied = receive(on(2), { type: "snapshot", radar: RADAR }).state;
-    expect(press(emptied, "double_tap")).toEqual(unchanged(stateOn(homeAt(0))));
+    expect(press(emptied, "double_tap")).toEqual(unchanged(stateOn(REST)));
   });
 
   test("forwards no audio", () => {
@@ -365,8 +409,8 @@ describe("listening gestures", () => {
   });
 
   test("double_tap while recording closes the mic, then sends audio_cancel, not audio_stop", () => {
-    expect(press(stateOn(recording(homeAt(1))), "double_tap")).toEqual({
-      state: stateOn(homeAt(1)),
+    expect(press(stateOn(recording(ON_ALEX)), "double_tap")).toEqual({
+      state: stateOn(ON_ALEX),
       effects: [
         { type: "mic", open: false },
         { type: "send", message: { type: "audio_cancel" } },
@@ -416,46 +460,49 @@ describe("listening gestures", () => {
 
 describe("notice", () => {
   test("the next input clears it", () => {
-    expect(press(stateOn(homeAt(0), { notice: "Relay down" }), "scroll_down")).toEqual(
-      unchanged(stateOn(homeAt(1))),
+    expect(press(stateOn(REST, { notice: "Relay down" }), "scroll_down")).toEqual(
+      unchanged(stateOn(ON_ALEX)),
     );
   });
 });
 
 describe("server messages", () => {
-  test("snapshot replaces the radar and clamps the home cursor", () => {
+  test("snapshot replaces the radar, and a home cursor whose line it took goes back to rest", () => {
+    expect(receive(stateOn(ON_ALEX), { type: "snapshot", radar: NO_MEETING })).toEqual(
+      unchanged(stateOn(REST, { radar: NO_MEETING })),
+    );
+  });
+
+  test("snapshot leaves a home cursor on its line when other lines come and go", () => {
     expect(
-      receive(stateOn(homeAt(2)), {
-        type: "snapshot",
-        radar: NO_MEETING,
-      }),
-    ).toEqual(unchanged(stateOn(homeAt(1), { radar: NO_MEETING })));
+      receive(stateOn(ON_RECENT, { radar: WITH_RECENT }), { type: "snapshot", radar: RECENT_ONLY }),
+    ).toEqual(unchanged(stateOn(ON_RECENT, { radar: RECENT_ONLY })));
   });
 
   test("transcript updates the listening screen", () => {
     expect(
-      receive(stateOn(recording(homeAt(0))), {
+      receive(stateOn(recording(REST)), {
         type: "transcript",
         text: "Elena from",
         final: false,
       }),
-    ).toEqual(unchanged(stateOn(recording(homeAt(0), "Elena from"))));
+    ).toEqual(unchanged(stateOn(recording(REST, "Elena from"))));
   });
 
   test("transcript is ignored outside listening", () => {
-    expect(receive(stateOn(homeAt(0)), { type: "transcript", text: "Elena", final: true })).toEqual(
-      unchanged(stateOn(homeAt(0))),
+    expect(receive(stateOn(REST), { type: "transcript", text: "Elena", final: true })).toEqual(
+      unchanged(stateOn(REST)),
     );
   });
 
   test("error sets the notice", () => {
     expect(
-      receive(stateOn(homeAt(1)), {
+      receive(stateOn(ON_ALEX), {
         type: "error",
         code: "upstream_failed",
         message: "Relay down",
       }),
-    ).toEqual(unchanged(stateOn(homeAt(1), { notice: "Relay down" })));
+    ).toEqual(unchanged(stateOn(ON_ALEX, { notice: "Relay down" })));
   });
 
   test("error while thinking returns to where listening started", () => {
@@ -470,13 +517,13 @@ describe("server messages", () => {
 
   test("error while recording returns and closes the mic", () => {
     expect(
-      receive(stateOn(recording(homeAt(1))), {
+      receive(stateOn(recording(ON_ALEX)), {
         type: "error",
         code: "upstream_failed",
         message: "STT failed",
       }),
     ).toEqual({
-      state: stateOn(homeAt(1), { notice: "STT failed" }),
+      state: stateOn(ON_ALEX, { notice: "STT failed" }),
       effects: [{ type: "mic", open: false }],
     });
   });
@@ -518,8 +565,8 @@ describe("server messages", () => {
 });
 
 test("tick sets the clock", () => {
-  expect(tick(stateOn(homeAt(0)), NOW_MS + 60_000)).toEqual(
-    unchanged(stateOn(homeAt(0), { nowMs: NOW_MS + 60_000 })),
+  expect(tick(stateOn(REST), NOW_MS + 60_000)).toEqual(
+    unchanged(stateOn(REST, { nowMs: NOW_MS + 60_000 })),
   );
 });
 
@@ -569,10 +616,10 @@ describe("coach messages off the live screen are ignored", () => {
     },
   };
   const states: Array<[string, AppState]> = [
-    ["home", stateOn(homeAt(1))],
-    ["recording", stateOn(recording(homeAt(0), "Elena from"))],
-    ["researching", stateOn(researching(homeAt(0), [PEOPLE_STARTED]))],
-    ["brief", stateOn(briefOn(homeAt(0)))],
+    ["home", stateOn(ON_ALEX)],
+    ["recording", stateOn(recording(REST, "Elena from"))],
+    ["researching", stateOn(researching(REST, [PEOPLE_STARTED]))],
+    ["brief", stateOn(briefOn(REST))],
     ["countdown", stateOn(countdown())],
   ];
 
@@ -587,8 +634,8 @@ describe("coach messages off the live screen are ignored", () => {
 
 describe("research_progress", () => {
   test.each<[string, Screen, BaseScreen]>([
-    ["home", homeAt(1), homeAt(1)],
-    ["a brief", briefOn(homeAt(0), 2), briefOn(homeAt(0), 2)],
+    ["home", ON_ALEX, ON_ALEX],
+    ["a brief", briefOn(REST, 2), briefOn(REST, 2)],
     ["thinking", thinking(timPage(0), "Tim Cook from Apple"), timPage(0)],
   ])("the first one opens the researching screen from %s", (_, from, returnTo) => {
     expect(receive(stateOn(from), progressOf(PEOPLE_STARTED))).toEqual(
@@ -597,8 +644,8 @@ describe("research_progress", () => {
   });
 
   test("while recording it opens the researching screen and closes the mic", () => {
-    expect(receive(stateOn(recording(homeAt(1))), progressOf(PEOPLE_STARTED))).toEqual({
-      state: stateOn(researching(homeAt(1), [PEOPLE_STARTED])),
+    expect(receive(stateOn(recording(ON_ALEX)), progressOf(PEOPLE_STARTED))).toEqual({
+      state: stateOn(researching(ON_ALEX, [PEOPLE_STARTED])),
       effects: [{ type: "mic", open: false }],
     });
   });
@@ -624,11 +671,11 @@ describe("research_progress", () => {
     ];
     const final = messages.reduce(
       (state, entry) => receive(state, progressOf(entry)).state,
-      stateOn(thinking(homeAt(1))),
+      stateOn(thinking(ON_ALEX)),
     );
     expect(final).toEqual(
       stateOn(
-        researching(homeAt(1), [
+        researching(ON_ALEX, [
           { step: "profile", status: "done", detail: "Skills, resume" },
           { step: "people", status: "done", detail: "Profile found" },
           { step: "x", status: "failed", detail: "Unavailable" },
@@ -649,8 +696,8 @@ describe("research_progress", () => {
   });
 
   test("double_tap cancels back to where it started and drops the rest of the run", () => {
-    expect(press(stateOn(researching(homeAt(1), [PEOPLE_STARTED])), "double_tap")).toEqual(
-      unchanged(stateOn(homeAt(1), { dismissedResearch: true })),
+    expect(press(stateOn(researching(ON_ALEX, [PEOPLE_STARTED])), "double_tap")).toEqual(
+      unchanged(stateOn(ON_ALEX, { dismissedResearch: true })),
     );
   });
 
@@ -671,37 +718,37 @@ describe("research_progress", () => {
   test.each<LinkStatus>(["offline", "unpaired"])(
     "going %s ends a dismissed run, because its messages can no longer arrive",
     (status) => {
-      expect(link(stateOn(homeAt(1), { dismissedResearch: true }), status)).toEqual(
-        unchanged(stateOn(homeAt(1), { link: status })),
+      expect(link(stateOn(ON_ALEX, { dismissedResearch: true }), status)).toEqual(
+        unchanged(stateOn(ON_ALEX, { link: status })),
       );
     },
   );
 
   test.each<LinkStatus>(["connecting", "online"])("going %s keeps a dismissed run", (status) => {
-    expect(link(stateOn(homeAt(1), { dismissedResearch: true }), status)).toEqual(
-      unchanged(stateOn(homeAt(1), { link: status, dismissedResearch: true })),
+    expect(link(stateOn(ON_ALEX, { dismissedResearch: true }), status)).toEqual(
+      unchanged(stateOn(ON_ALEX, { link: status, dismissedResearch: true })),
     );
   });
 
   test.each(["tap", "scroll_up", "scroll_down", "hold_start", "hold_end", "exit"] as const)(
     "%s does nothing",
     (input) => {
-      const state = stateOn(researching(homeAt(1), [PEOPLE_STARTED]));
+      const state = stateOn(researching(ON_ALEX, [PEOPLE_STARTED]));
       expect(press(state, input)).toEqual(unchanged(state));
     },
   );
 
-  test("a snapshot clamps the home screen it returns to", () => {
+  test("a snapshot puts the home screen it returns to at rest when its line is gone", () => {
     expect(
-      receive(stateOn(researching(homeAt(2), [PEOPLE_STARTED])), {
+      receive(stateOn(researching(ON_ALEX, [PEOPLE_STARTED])), {
         type: "snapshot",
         radar: NO_MEETING,
       }),
-    ).toEqual(unchanged(stateOn(researching(homeAt(1), [PEOPLE_STARTED]), { radar: NO_MEETING })));
+    ).toEqual(unchanged(stateOn(researching(REST, [PEOPLE_STARTED]), { radar: NO_MEETING })));
   });
 
   test("researching forwards no audio", () => {
-    expect(shouldForwardAudio(stateOn(researching(homeAt(1), [PEOPLE_STARTED])))).toBe(false);
+    expect(shouldForwardAudio(stateOn(researching(ON_ALEX, [PEOPLE_STARTED])))).toBe(false);
   });
 });
 
@@ -713,15 +760,15 @@ describe("brief arrives", () => {
   });
 
   test("while thinking it opens page 1", () => {
-    expect(receive(stateOn(thinking(homeAt(1), "Elena, I want a slot")), BRIEF_MESSAGE)).toEqual(
-      unchanged(stateOn(briefOn(homeAt(1)))),
+    expect(receive(stateOn(thinking(ON_ALEX, "Elena, I want a slot")), BRIEF_MESSAGE)).toEqual(
+      unchanged(stateOn(briefOn(ON_ALEX))),
     );
   });
 
   test.each<[string, Screen]>([
-    ["home", homeAt(1)],
-    ["a brief", briefOn(homeAt(0), 2, TIM_BRIEF)],
-    ["recording", recording(homeAt(1), "Tim")],
+    ["home", ON_ALEX],
+    ["a brief", briefOn(REST, 2, TIM_BRIEF)],
+    ["recording", recording(ON_ALEX, "Tim")],
     ["the preview", previewOf()],
     ["a countdown", countdown()],
   ])("on %s it is ignored", (_, screen) => {
@@ -774,16 +821,16 @@ describe("a brief sent again with its prepared answers", () => {
   ])("with %i answers, the wearer on pages 0 to 4 of 5 stays on the same page: %j", (count, to) => {
     const pages = [0, 1, 2, 3, 4].map(
       (page) =>
-        receive(stateOn(briefOn(homeAt(1), page, BARE)), { type: "brief", brief: answered(count) })
+        receive(stateOn(briefOn(ON_ALEX, page, BARE)), { type: "brief", brief: answered(count) })
           .state.screen,
     );
-    expect(pages).toEqual(to.map((page) => briefOn(homeAt(1), page, answered(count))));
+    expect(pages).toEqual(to.map((page) => briefOn(ON_ALEX, page, answered(count))));
   });
 
   test("on the watch page the title goes from 5/5 to 7/7 and nothing else moves", () => {
-    const before = stateOn(briefOn(homeAt(1), 4, BARE));
+    const before = stateOn(briefOn(ON_ALEX, 4, BARE));
     const after = receive(before, { type: "brief", brief: answered(4) });
-    expect(after).toEqual(unchanged(stateOn(briefOn(homeAt(1), 6, answered(4)))));
+    expect(after).toEqual(unchanged(stateOn(briefOn(ON_ALEX, 6, answered(4)))));
     expect([titleOf(before), titleOf(after.state)]).toEqual([
       "Tim Cook - Apple 5/5",
       "Tim Cook - Apple 7/7",
@@ -792,7 +839,7 @@ describe("a brief sent again with its prepared answers", () => {
   });
 
   test("on the first page only the page count in the title changes", () => {
-    const before = stateOn(briefOn(homeAt(1), 0, BARE));
+    const before = stateOn(briefOn(ON_ALEX, 0, BARE));
     const after = receive(before, { type: "brief", brief: answered(3) }).state;
     expect([titleOf(before), titleOf(after)]).toEqual([
       "Tim Cook - Apple 1/5",
@@ -806,14 +853,14 @@ describe("a brief sent again with its prepared answers", () => {
     [{ kind: "brief", page: 1 } as const, { kind: "brief", page: 1 } as const],
     [{ kind: "brief", page: 4 } as const, { kind: "brief", page: 6 } as const],
   ])("during a conversation the brief view on %j stays there as %j", (view, to) => {
-    const live = liveOn({ brief: BARE, view, returnTo: briefOn(homeAt(1), 4, BARE) });
+    const live = liveOn({ brief: BARE, view, returnTo: briefOn(ON_ALEX, 4, BARE) });
     expect(receive(stateOn(live), { type: "brief", brief: answered(4) })).toEqual(
       unchanged(
         stateOn(
           liveOn({
             brief: answered(4),
             view: to,
-            returnTo: briefOn(homeAt(1), 6, answered(4)),
+            returnTo: briefOn(ON_ALEX, 6, answered(4)),
           }),
         ),
       ),
@@ -827,32 +874,32 @@ describe("a brief sent again with its prepared answers", () => {
   });
 
   test("a brief under the screen on top, such as a preview, gets its answers too", () => {
-    const preview = previewOf({ returnTo: briefOn(homeAt(1), 4, BARE) });
+    const preview = previewOf({ returnTo: briefOn(ON_ALEX, 4, BARE) });
     expect(receive(stateOn(preview), { type: "brief", brief: answered(4) })).toEqual(
-      unchanged(stateOn({ ...preview, returnTo: briefOn(homeAt(1), 6, answered(4)) })),
+      unchanged(stateOn({ ...preview, returnTo: briefOn(ON_ALEX, 6, answered(4)) })),
     );
   });
 
   test("while the wearer's next request is routed, the brief they spoke from is updated, and the next brief still opens", () => {
-    const spoken = stateOn(thinking(briefOn(homeAt(1), 2, BARE), "Elena from TonX"));
+    const spoken = stateOn(thinking(briefOn(ON_ALEX, 2, BARE), "Elena from TonX"));
     const updated = receive(spoken, { type: "brief", brief: answered(4) });
     expect(updated).toEqual(
-      unchanged(stateOn(thinking(briefOn(homeAt(1), 2, answered(4)), "Elena from TonX"))),
+      unchanged(stateOn(thinking(briefOn(ON_ALEX, 2, answered(4)), "Elena from TonX"))),
     );
     expect(receive(updated.state, BRIEF_MESSAGE)).toEqual(
-      unchanged(stateOn(briefOn(briefOn(homeAt(1), 2, answered(4))))),
+      unchanged(stateOn(briefOn(briefOn(ON_ALEX, 2, answered(4))))),
     );
   });
 
   test("a brief with a different id on a brief page is ignored as before", () => {
-    const on = stateOn(briefOn(homeAt(1), 3, BARE));
+    const on = stateOn(briefOn(ON_ALEX, 3, BARE));
     expect(receive(on, { type: "brief", brief: { ...answered(4), id: "brief-other" } })).toEqual(
       unchanged(on),
     );
   });
 
   test("a brief with a different id while researching opens on page 1 as before", () => {
-    const from = briefOn(homeAt(1), 3, BARE);
+    const from = briefOn(ON_ALEX, 3, BARE);
     expect(receive(stateOn(researching(from, [PEOPLE_STARTED])), BRIEF_MESSAGE)).toEqual(
       unchanged(stateOn(briefOn(from))),
     );
@@ -861,26 +908,26 @@ describe("a brief sent again with its prepared answers", () => {
 
 describe("brief gestures", () => {
   test.each([
-    ["scroll_down turns to page 2", briefOn(homeAt(1), 0), "scroll_down", briefOn(homeAt(1), 1)],
-    ["scroll_down turns to page 4", briefOn(homeAt(1), 2), "scroll_down", briefOn(homeAt(1), 3)],
-    ["scroll_down clamps at page 5", briefOn(homeAt(1), 4), "scroll_down", briefOn(homeAt(1), 4)],
-    ["scroll_up turns back", briefOn(homeAt(1), 3), "scroll_up", briefOn(homeAt(1), 2)],
-    ["scroll_up clamps at page 1", briefOn(homeAt(1), 0), "scroll_up", briefOn(homeAt(1), 0)],
+    ["scroll_down turns to page 2", briefOn(ON_ALEX, 0), "scroll_down", briefOn(ON_ALEX, 1)],
+    ["scroll_down turns to page 4", briefOn(ON_ALEX, 2), "scroll_down", briefOn(ON_ALEX, 3)],
+    ["scroll_down clamps at page 5", briefOn(ON_ALEX, 4), "scroll_down", briefOn(ON_ALEX, 4)],
+    ["scroll_up turns back", briefOn(ON_ALEX, 3), "scroll_up", briefOn(ON_ALEX, 2)],
+    ["scroll_up clamps at page 1", briefOn(ON_ALEX, 0), "scroll_up", briefOn(ON_ALEX, 0)],
     ["double_tap returns", briefOn(timPage(1), 2), "double_tap", timPage(1)],
     [
       "double_tap returns to an older brief for someone else",
-      briefOn(briefOn(homeAt(1), 1, TIM_BRIEF), 2),
+      briefOn(briefOn(ON_ALEX, 1, TIM_BRIEF), 2),
       "double_tap",
-      briefOn(homeAt(1), 1, TIM_BRIEF),
+      briefOn(ON_ALEX, 1, TIM_BRIEF),
     ],
     [
       "double_tap from a brief asked for again from itself goes home",
-      briefOn(briefOn(homeAt(1), 3), 0),
+      briefOn(briefOn(ON_ALEX, 3), 0),
       "double_tap",
-      homeAt(0),
+      REST,
     ],
-    ["hold_end does nothing", briefOn(homeAt(1), 2), "hold_end", briefOn(homeAt(1), 2)],
-    ["exit does nothing", briefOn(homeAt(1), 2), "exit", briefOn(homeAt(1), 2)],
+    ["hold_end does nothing", briefOn(ON_ALEX, 2), "hold_end", briefOn(ON_ALEX, 2)],
+    ["exit does nothing", briefOn(ON_ALEX, 2), "exit", briefOn(ON_ALEX, 2)],
   ] as const)("%s", (_, from, input, to) => {
     expect(press(stateOn(from), input)).toEqual(unchanged(stateOn(to)));
   });
@@ -900,7 +947,7 @@ describe("brief gestures", () => {
   ])(
     "with %i prepared answers scroll_down visits pages %j and stops at the last",
     (count, pages) => {
-      let state = stateOn(briefOn(homeAt(1), 0, withAnswers(count)));
+      let state = stateOn(briefOn(ON_ALEX, 0, withAnswers(count)));
       const seen = [0];
       for (let step = 0; step < 7; step++) {
         state = press(state, "scroll_down").state;
@@ -927,7 +974,7 @@ describe("brief gestures", () => {
   test("a brief with no hooks and no history has no recent page, so it has one page fewer", () => {
     const quiet: Brief = { ...FIXTURE_BRIEF, hooks: [], history: [] };
     const last = (brief: Brief) => {
-      let state = stateOn(briefOn(homeAt(1), 0, brief));
+      let state = stateOn(briefOn(ON_ALEX, 0, brief));
       for (let step = 0; step < 8; step++) state = press(state, "scroll_down").state;
       return state.screen.kind === "brief" ? state.screen.page : -1;
     };
@@ -937,30 +984,30 @@ describe("brief gestures", () => {
   });
 
   test("hold_start starts listening from the current page", () => {
-    expect(press(stateOn(briefOn(homeAt(1), 2)), "hold_start")).toEqual({
-      state: stateOn(recording(briefOn(homeAt(1), 2))),
+    expect(press(stateOn(briefOn(ON_ALEX, 2)), "hold_start")).toEqual({
+      state: stateOn(recording(briefOn(ON_ALEX, 2))),
       effects: OPEN_MIC,
     });
   });
 
   test("a new brief asked for from a brief returns to the older one", () => {
-    const listening = press(stateOn(briefOn(homeAt(1), 2)), "hold_start").state;
+    const listening = press(stateOn(briefOn(ON_ALEX, 2)), "hold_start").state;
     const stopped = press(listening, "hold_end").state;
     const researched = receive(stopped, progressOf(PEOPLE_STARTED)).state;
-    expect(researched).toEqual(stateOn(researching(briefOn(homeAt(1), 2), [PEOPLE_STARTED])));
+    expect(researched).toEqual(stateOn(researching(briefOn(ON_ALEX, 2), [PEOPLE_STARTED])));
     const briefed = receive(researched, { type: "brief", brief: TIM_BRIEF }).state;
-    expect(briefed).toEqual(stateOn(briefOn(briefOn(homeAt(1), 2), 0, TIM_BRIEF)));
-    expect(press(briefed, "double_tap")).toEqual(unchanged(stateOn(briefOn(homeAt(1), 2))));
+    expect(briefed).toEqual(stateOn(briefOn(briefOn(ON_ALEX, 2), 0, TIM_BRIEF)));
+    expect(press(briefed, "double_tap")).toEqual(unchanged(stateOn(briefOn(ON_ALEX, 2))));
   });
 
-  test("a snapshot clamps the home screen behind a brief", () => {
-    expect(
-      receive(stateOn(briefOn(homeAt(2), 1)), { type: "snapshot", radar: NO_MEETING }),
-    ).toEqual(unchanged(stateOn(briefOn(homeAt(1), 1), { radar: NO_MEETING })));
+  test("a snapshot puts the home screen behind a brief at rest when its line is gone", () => {
+    expect(receive(stateOn(briefOn(ON_ALEX, 1)), { type: "snapshot", radar: NO_MEETING })).toEqual(
+      unchanged(stateOn(briefOn(REST, 1), { radar: NO_MEETING })),
+    );
   });
 });
 
-const TIM_PAGE = briefOn(homeAt(1), 2, TIM_BRIEF);
+const TIM_PAGE = briefOn(ON_ALEX, 2, TIM_BRIEF);
 const liveOn = (overrides: Partial<LiveScreen> = {}): LiveScreen => ({
   kind: "live",
   briefId: "brief-tim-cook",
@@ -1830,12 +1877,10 @@ describe("other messages while live", () => {
     );
   });
 
-  test("a snapshot clamps the home screen behind the brief the conversation returns to", () => {
-    const screen = liveOn({ returnTo: briefOn(homeAt(2), 0, TIM_BRIEF) });
+  test("a snapshot puts the home screen behind the conversation's brief at rest when its line is gone", () => {
+    const screen = liveOn({ returnTo: briefOn(ON_ALEX, 0, TIM_BRIEF) });
     expect(receive(stateOn(screen), { type: "snapshot", radar: NO_MEETING })).toEqual(
-      unchanged(
-        stateOn(liveOn({ returnTo: briefOn(homeAt(1), 0, TIM_BRIEF) }), { radar: NO_MEETING }),
-      ),
+      unchanged(stateOn(liveOn({ returnTo: briefOn(REST, 0, TIM_BRIEF) }), { radar: NO_MEETING })),
     );
   });
 });
@@ -1906,7 +1951,7 @@ describe("wrapping up", () => {
   });
 
   test.each<[string, Screen]>([
-    ["home", homeAt(1)],
+    ["home", ON_ALEX],
     ["a brief", TIM_PAGE],
     ["live while starting", liveOn({ phase: "starting" })],
     ["live while listening", liveOn()],
@@ -1919,7 +1964,7 @@ describe("wrapping up", () => {
 
   test.each([
     ["45000 ms keeps waiting", 45_000, wrappingOn(), null],
-    ["45001 ms gives up and goes home", 45_001, homeAt(0), "No debrief"],
+    ["45001 ms gives up and goes home", 45_001, REST, "No debrief"],
   ])("a tick after %s", (_, ageMs, screen, notice) => {
     const state = stateOn(wrappingOn(), { nowMs: NOW_MS + ageMs - 250 });
     expect(tick(state, NOW_MS + ageMs)).toEqual(
@@ -1928,7 +1973,7 @@ describe("wrapping up", () => {
   });
 
   test("double_tap returns home", () => {
-    expect(press(stateOn(wrappingOn()), "double_tap")).toEqual(unchanged(stateOn(homeAt(0))));
+    expect(press(stateOn(wrappingOn()), "double_tap")).toEqual(unchanged(stateOn(REST)));
   });
 
   test.each(["tap", "scroll_up", "scroll_down", "hold_start", "hold_end", "exit"] as const)(
@@ -1945,7 +1990,7 @@ describe("wrapping up", () => {
         code: "upstream_failed",
         message: "Debrief failed",
       }),
-    ).toEqual(unchanged(stateOn(homeAt(0), { notice: "Debrief failed" })));
+    ).toEqual(unchanged(stateOn(REST, { notice: "Debrief failed" })));
   });
 
   test("wrapping and the debrief forward no audio", () => {
@@ -1975,8 +2020,7 @@ describe("messages a debrief does not take", () => {
 });
 
 const UNSAVED = { debrief: FIXTURE_DEBRIEF, plan: DEBRIEF_PLAN };
-// Home with a debrief left unsaved: Brief Alex, Speak, Coach me now, Unsaved debrief.
-const UNSAVED_ITEM = 3;
+const ON_UNSAVED = homeAt("debrief:plan-2");
 
 describe("debrief gestures", () => {
   test.each([
@@ -2031,50 +2075,52 @@ describe("debrief gestures", () => {
   });
 
   test.each([0, 1, 2, 3])(
-    "double_tap on page %i goes back home, onto the item that reopens it, and discards nothing",
+    "double_tap on page %i goes back home at rest, keeps the debrief, and discards nothing",
     (page) => {
       expect(
         press(stateOn(debriefOn({ page }), { notice: "Failed: Notion down" }), "double_tap"),
-      ).toEqual(unchanged(stateOn(homeAt(UNSAVED_ITEM), { unsaved: UNSAVED })));
+      ).toEqual(unchanged(stateOn(REST, { unsaved: UNSAVED })));
     },
   );
 
-  test("home lists the debrief left unsaved above Recent talks, and a tap reopens it at page 1", () => {
+  test("home lists the debrief left unsaved above Recent talks, and a tap on its line reopens it at page 1", () => {
     const home = press(stateOn(debriefOn({ page: 2 }), { radar: WITH_RECENT }), "double_tap").state;
-    expect(homeMenu(home).map(homeItemLabel)).toEqual([
+    expect(homeItems(home).map(homeItemLabel)).toEqual([
       "Brief Alex",
-      "Speak",
-      "Coach me now",
       "Unsaved debrief",
       "Recent talks (3)",
     ]);
-    expect(press(home, "tap")).toEqual(
+    const chosen = press(press(home, "scroll_down").state, "scroll_down").state;
+    expect(chosen.screen).toEqual(ON_UNSAVED);
+    expect(press(chosen, "tap")).toEqual(
       unchanged(stateOn(debriefOn(), { radar: WITH_RECENT, unsaved: UNSAVED })),
     );
   });
 
+  test("a tap straight after going back starts a conversation and does not reopen the debrief", () => {
+    const home = press(stateOn(debriefOn()), "double_tap").state;
+    expect(press(home, "tap").state.screen.kind).toBe("live");
+  });
+
   test("going back again from the reopened debrief keeps it and still discards nothing", () => {
     const reopened = stateOn(debriefOn({ page: 1 }), { unsaved: UNSAVED });
-    expect(press(reopened, "double_tap")).toEqual(
-      unchanged(stateOn(homeAt(UNSAVED_ITEM), { unsaved: UNSAVED })),
-    );
+    expect(press(reopened, "double_tap")).toEqual(unchanged(stateOn(REST, { unsaved: UNSAVED })));
   });
 
   test("home keeps one: going back from a newer debrief drops the older one on the relay", () => {
     const older = { debrief: FIXTURE_DEBRIEF, plan: { ...DEBRIEF_PLAN, id: "plan-1" } };
     expect(press(stateOn(debriefOn(), { unsaved: older }), "double_tap")).toEqual({
-      state: stateOn(homeAt(UNSAVED_ITEM), { unsaved: UNSAVED }),
+      state: stateOn(REST, { unsaved: UNSAVED }),
       effects: DISCARD,
     });
   });
 
-  test("with every other item, the unsaved debrief takes the second ready brief's line", () => {
+  test("with everything else waiting, the unsaved debrief has its line and both ready briefs keep theirs", () => {
     const listed = { radar: { ...WITH_RECENT, staged: STAGED }, unsaved: UNSAVED };
-    expect(homeMenu(listed).map(homeItemLabel)).toEqual([
-      "Brief Alex",
+    expect(homeItems(listed).map(homeItemLabel)).toEqual([
       "Ready: Tim Cook",
-      "Speak",
-      "Coach me now",
+      "Ready: Jony Ive",
+      "Brief Alex",
       "Unsaved debrief",
       "Recent talks (3)",
     ]);
@@ -2120,36 +2166,43 @@ describe("saving a debrief", () => {
 
   test("every item ok says Saved and goes home", () => {
     expect(receive(stateOn(debriefOn(), { notice: "Sending..." }), executed(ALL_OK))).toEqual(
-      unchanged(stateOn(homeAt(0), { notice: "Saved 3/3" })),
+      unchanged(stateOn(REST, { notice: "Saved 3/3" })),
     );
   });
 
   test("a reopened debrief that is saved is no longer offered at home", () => {
     const reopened = stateOn(debriefOn(), { notice: "Sending...", unsaved: UNSAVED });
     expect(receive(reopened, executed(ALL_OK))).toEqual(
-      unchanged(stateOn(homeAt(0), { notice: "Saved 3/3" })),
+      unchanged(stateOn(REST, { notice: "Saved 3/3" })),
     );
   });
 
-  test("a save that lands after the wearer went back takes the debrief off home", () => {
-    const left = stateOn(homeAt(4), { radar: WITH_RECENT, notice: "Sending...", unsaved: UNSAVED });
-    expect(receive(left, executed(ALL_OK))).toEqual(
-      unchanged(stateOn(homeAt(3), { radar: WITH_RECENT, notice: "Saved 3/3" })),
-    );
-  });
+  test.each([
+    ["at rest stays at rest", REST, REST],
+    ["on another line stays on that line", ON_RECENT, ON_RECENT],
+    ["on the debrief's own line goes back to rest, not onto Recent talks", ON_UNSAVED, REST],
+  ] as const)(
+    "a save that lands after the wearer went back takes the debrief off home: a cursor %s",
+    (_, before, after) => {
+      const left = stateOn(before, { radar: WITH_RECENT, notice: "Sending...", unsaved: UNSAVED });
+      expect(receive(left, executed(ALL_OK))).toEqual(
+        unchanged(stateOn(after, { radar: WITH_RECENT, notice: "Saved 3/3" })),
+      );
+    },
+  );
 
   test("a failed save keeps the debrief on home", () => {
-    const left = stateOn(homeAt(UNSAVED_ITEM), { unsaved: UNSAVED });
+    const left = stateOn(ON_UNSAVED, { unsaved: UNSAVED });
     const results = [{ itemId: "conversation", ok: false, detail: "Notion down" }];
     expect(receive(left, executed(results))).toEqual(
-      unchanged(stateOn(homeAt(UNSAVED_ITEM), { notice: "Failed: Notion down", unsaved: UNSAVED })),
+      unchanged(stateOn(ON_UNSAVED, { notice: "Failed: Notion down", unsaved: UNSAVED })),
     );
   });
 
   test("saving a newer debrief keeps the older one left unsaved", () => {
     const older = { debrief: FIXTURE_DEBRIEF, plan: { ...DEBRIEF_PLAN, id: "plan-1" } };
     expect(receive(stateOn(debriefOn(), { unsaved: older }), executed(ALL_OK))).toEqual(
-      unchanged(stateOn(homeAt(0), { notice: "Saved 3/3", unsaved: older })),
+      unchanged(stateOn(REST, { notice: "Saved 3/3", unsaved: older })),
     );
   });
 
@@ -2419,7 +2472,7 @@ describe("execute safety", () => {
       previewOf({ plan, cursor: next(3) }),
       plan === NOTHING_ON ? previewOf({ plan }) : countdown(NOW_MS + COUNTDOWN_MS, plan),
       TIM_PAGE,
-      homeAt(next(5)),
+      pick(next, [REST, ON_ALEX, ON_RECENT]),
       { kind: "recent", cursor: next(3) },
       liveOn({ phase: pick(next, ["starting", "listening", "ending"] as const) }),
       wrappingOn(),
@@ -2530,8 +2583,8 @@ describe("link status", () => {
   test.each<LinkStatus>(["fixture", "unpaired", "connecting", "online", "offline"])(
     "%s is stored and changes nothing else at home",
     (status) => {
-      expect(link(stateOn(homeAt(1), { notice: "Sent 2/2" }), status)).toEqual(
-        unchanged(stateOn(homeAt(1), { notice: "Sent 2/2", link: status })),
+      expect(link(stateOn(ON_ALEX, { notice: "Sent 2/2" }), status)).toEqual(
+        unchanged(stateOn(ON_ALEX, { notice: "Sent 2/2", link: status })),
       );
     },
   );
@@ -2557,8 +2610,8 @@ describe("link status", () => {
   );
 
   test("offline while recording keeps listening", () => {
-    expect(link(stateOn(recording(homeAt(1))), "offline")).toEqual(
-      unchanged(stateOn(recording(homeAt(1)), { link: "offline" })),
+    expect(link(stateOn(recording(ON_ALEX)), "offline")).toEqual(
+      unchanged(stateOn(recording(ON_ALEX), { link: "offline" })),
     );
   });
 
@@ -2570,8 +2623,8 @@ describe("link status", () => {
   });
 
   test("unpaired while thinking returns to where listening started", () => {
-    expect(link(stateOn(thinking(homeAt(1))), "unpaired")).toEqual(
-      unchanged(stateOn(homeAt(1), { link: "unpaired" })),
+    expect(link(stateOn(thinking(ON_ALEX)), "unpaired")).toEqual(
+      unchanged(stateOn(ON_ALEX, { link: "unpaired" })),
     );
   });
 });
@@ -2624,21 +2677,21 @@ describe("unpaired gestures", () => {
   test.each(["scroll_up", "scroll_down", "hold_start", "hold_end"] as const)(
     "%s does nothing at home",
     (input) => {
-      const state = stateOn(homeAt(0), { link: "unpaired", notice: "Unknown device token" });
+      const state = stateOn(REST, { link: "unpaired", notice: "Unknown device token" });
       expect(press(state, input)).toEqual(unchanged(state));
     },
   );
 
   test("tap starts the sample and clears the notice", () => {
-    const state = stateOn(homeAt(0), { link: "unpaired", notice: "Unknown device token" });
+    const state = stateOn(REST, { link: "unpaired", notice: "Unknown device token" });
     expect(press(state, "tap")).toEqual({
-      state: stateOn(homeAt(0), { link: "unpaired" }),
+      state: stateOn(REST, { link: "unpaired" }),
       effects: [{ type: "sample" }],
     });
   });
 
   test.each([
-    ["home", homeAt(1)],
+    ["home", ON_ALEX],
     ["the preview", previewOf()],
   ] as const)("double tap on %s exits", (_, screen) => {
     expect(press(stateOn(screen, { link: "unpaired" }), "double_tap")).toEqual({
@@ -2650,9 +2703,9 @@ describe("unpaired gestures", () => {
 
 describe("reconnect on foreground_enter", () => {
   test.each([
-    ["home", homeAt(1), []],
-    ["recording", recording(homeAt(1)), [{ type: "mic", open: true }]],
-    ["thinking", thinking(homeAt(1)), []],
+    ["home", ON_ALEX, []],
+    ["recording", recording(ON_ALEX), [{ type: "mic", open: true }]],
+    ["thinking", thinking(ON_ALEX), []],
     ["the preview", previewOf(), []],
     ["a countdown", countdown(), []],
   ] as const)("from %s", (_, screen, before) => {
@@ -2663,7 +2716,7 @@ describe("reconnect on foreground_enter", () => {
   });
 
   test("while unpaired it still asks the link to reconnect", () => {
-    const state = stateOn(homeAt(0), { link: "unpaired" });
+    const state = stateOn(REST, { link: "unpaired" });
     expect(press(state, "foreground_enter")).toEqual({ state, effects: RECONNECT });
   });
 });
@@ -2710,9 +2763,9 @@ describe("stale tick guard", () => {
 
 describe("audio gate", () => {
   test.each<[string, boolean, Screen]>([
-    ["home", false, homeAt(1)],
-    ["listening while recording", true, recording(homeAt(1))],
-    ["listening while thinking", false, thinking(homeAt(1))],
+    ["home", false, ON_ALEX],
+    ["listening while recording", true, recording(ON_ALEX)],
+    ["listening while thinking", false, thinking(ON_ALEX)],
     ["preview", false, previewOf()],
     ["countdown", false, countdown()],
     ["live while starting", true, liveOn({ phase: "starting" })],
@@ -2734,9 +2787,9 @@ describe("audio gate", () => {
       "unknown",
       [0, 10, 20, 30],
     ],
-    ["a spoken command's frame, which stays bare PCM", recording(homeAt(1)), "self", [10, 20, 30]],
+    ["a spoken command's frame, which stays bare PCM", recording(ON_ALEX), "self", [10, 20, 30]],
     ["a frame after the conversation ended", liveOn({ phase: "ending" }), "other", null],
-    ["a frame at home", homeAt(1), "self", null],
+    ["a frame at home", ON_ALEX, "self", null],
   ])("%s goes out as %j", (_, screen, role, bytes) => {
     const frame = outgoingFrame(stateOn(screen), PCM, role);
     expect(frame === null ? null : [...frame]).toEqual(bytes);
@@ -2754,8 +2807,8 @@ describe("mic_failed", () => {
   });
 
   test.each<[string, Screen]>([
-    ["home", homeAt(1)],
-    ["listening while thinking", thinking(homeAt(1))],
+    ["home", ON_ALEX],
+    ["listening while thinking", thinking(ON_ALEX)],
     ["preview", previewOf()],
     ["countdown", countdown()],
   ])("on %s it changes nothing", (_, screen) => {

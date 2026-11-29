@@ -30,8 +30,9 @@ import {
   type DebriefScreen,
   debriefPages,
   type HomeScreen,
+  homeItemKey,
   homeItemLabel,
-  homeMenu,
+  homeItems,
   type ListeningScreen,
   type LiveScreen,
   type PreviewRow,
@@ -90,35 +91,35 @@ function untilLabel(nowMs: number, startsAtIso: string): string {
   return minutes <= 0 ? "now" : `${minutes}m`;
 }
 
-const NO_MEETING_LINE = "Say who you are about to meet and what you want.";
-
-function nextUpLine(nowMs: number, next: RadarSnapshot["nextUp"]): string {
-  if (next === null) return NO_MEETING_LINE;
+function nextUpLine(nowMs: number, next: NonNullable<RadarSnapshot["nextUp"]>): string {
   const { name, company } = next.dossier;
   const who = company === "" ? name : `${name} - ${company}`;
   return `Next (${untilLabel(nowMs, next.startsAtIso)}): ${who}`;
 }
 
-// The menu always fits, so the Last line is the first to go when the body runs out of lines.
-export function homeBody(head: string, last: string | null, menu: readonly string[]): string[] {
-  const full = [head, ...(last === null ? [] : [last]), ...menu];
-  return full.length <= LENS_BODY_LINES ? full : [head, ...menu];
-}
+// At rest the wearer has two actions. Scroll is named only when something waits, and there it
+// takes the place of the exit: double tap goes back or exits on every screen, and the hint names
+// it again as soon as the cursor is on a line.
+const HOME_HINTS = {
+  rest: "Hold speak  Tap live  2xTap exit",
+  waiting: "Hold speak  Tap live  Scroll choose",
+  chosen: "Tap open  Scroll up to return  2xTap exit",
+} as const;
 
+// A resting screen, not a menu: the meeting coming up and what waits for the wearer, as plain
+// lines. The cursor is there only once the wearer has scrolled to a line.
 function homeContent(state: AppState, screen: HomeScreen): Content {
-  const { radar } = state;
-  const [latest] = radar.recent;
-  const menu = homeMenu(state).map((item, index) =>
-    selectable(homeItemLabel(item), index === screen.cursor),
-  );
+  const { nextUp } = state.radar;
+  const items = homeItems(state);
+  const chosen = items.some((item) => homeItemKey(item) === screen.cursor);
+  const lines = items.map((item) => {
+    const label = homeItemLabel(item);
+    return chosen ? selectable(label, homeItemKey(item) === screen.cursor) : label;
+  });
   return {
     title: "Wingman",
-    body: homeBody(
-      nextUpLine(state.nowMs, radar.nextUp),
-      latest === undefined ? null : `Last: ${talkLabel(latest)}`,
-      menu,
-    ),
-    hint: "Tap choose  Hold speak  2xTap exit",
+    body: [...(nextUp === null ? [] : [nextUpLine(state.nowMs, nextUp)]), ...lines],
+    hint: chosen ? HOME_HINTS.chosen : items.length > 0 ? HOME_HINTS.waiting : HOME_HINTS.rest,
   };
 }
 

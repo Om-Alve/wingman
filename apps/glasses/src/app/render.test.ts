@@ -16,12 +16,13 @@ import {
   type LensSlot,
   lensWrap,
   type ResearchStep,
+  type StagedBrief,
   togglePlanItem,
 } from "@wingman/shared";
 import { describe, expect, test } from "vitest";
 import { diffPage } from "../display/page-spec";
 import { FIXTURE_IF_ASKED } from "../relay/fixture-link";
-import { homeBody, render } from "./render";
+import { render } from "./render";
 import type {
   AppState,
   BriefPage,
@@ -34,7 +35,7 @@ import type {
   ResearchingScreen,
   Screen,
 } from "./state";
-import { briefPages, relativeDay } from "./state";
+import { briefPages, homeItemKey, homeItems, relativeDay } from "./state";
 import {
   NO_MEETING,
   NOW_MS,
@@ -52,160 +53,167 @@ function lens(state: AppState) {
   return { title, body: body?.split("\n"), hint };
 }
 
-const HOME_HINT = "Tap choose  Hold speak  2xTap exit";
-const NO_MEETING_LINE = "Say who you are about to meet and what you want.";
+const REST = { kind: "home", cursor: null } as const;
+const homeOn = (cursor: string): Screen => ({ kind: "home", cursor });
+const HOME_HINT = "Hold speak  Tap live  2xTap exit";
+const WAITING_HINT = "Hold speak  Tap live  Scroll choose";
+const CHOSEN_HINT = "Tap open  Scroll up to return  2xTap exit";
+
+const stagedOf = (names: readonly string[]): StagedBrief[] =>
+  names.map((name, index) => ({
+    briefId: `brief-${index}`,
+    name,
+    company: "Apple",
+    headline: "CEO at Apple",
+    goal: "",
+    createdAt: "2026-11-25T09:58:00.000Z",
+  }));
+const TWO_READY = stagedOf(["Tim Cook", "Jony Ive"]);
 
 describe("home", () => {
-  test("with a next meeting and recent talks, every line fits: next, last, and four items", () => {
-    expect(lens(stateOn({ kind: "home", cursor: 0 }, { radar: WITH_RECENT }))).toEqual({
+  test("with nothing waiting the lens rests: no body, and a hint for the two actions and the exit", () => {
+    expect(lens(stateOn(REST, { radar: NO_MEETING }))).toEqual({
+      title: "Wingman",
+      body: [""],
+      hint: HOME_HINT,
+    });
+  });
+
+  test("a meeting and two ready briefs are plain lines, and the hint offers the scroll to them", () => {
+    expect(lens(stateOn(REST, { radar: { ...RADAR, staged: TWO_READY } }))).toEqual({
+      title: "Wingman",
+      body: ["Next (8m): Alex Chen - Sequoia", "Ready: Tim Cook", "Ready: Jony Ive", "Brief Alex"],
+      hint: WAITING_HINT,
+    });
+  });
+
+  test("an unsaved debrief and recent talks wait under no meeting line", () => {
+    const { debrief, plan } = debriefOf(FIXTURE_DEBRIEF);
+    expect(lens(stateOn(REST, { radar: RECENT_ONLY, unsaved: { debrief, plan } }))).toEqual({
+      title: "Wingman",
+      body: ["Unsaved debrief", "Recent talks (3)"],
+      hint: WAITING_HINT,
+    });
+  });
+
+  test("recent talks are counted on one line, with no line for the last one", () => {
+    expect(lens(stateOn(REST, { radar: WITH_RECENT })).body).toEqual([
+      "Next (8m): Alex Chen - Sequoia",
+      "Brief Alex",
+      "Recent talks (3)",
+    ]);
+  });
+
+  test("the cursor marks the line scrolled to, and the hint says what a tap opens and the way back", () => {
+    const radar = { ...RADAR, staged: TWO_READY };
+    expect(lens(stateOn(homeOn("staged:brief-1"), { radar }))).toEqual({
       title: "Wingman",
       body: [
         "Next (8m): Alex Chen - Sequoia",
-        "Last: Elena - Progress",
-        "> Brief Alex",
-        "  Speak",
-        "  Coach me now",
-        "  Recent talks (3)",
+        "  Ready: Tim Cook",
+        "> Ready: Jony Ive",
+        "  Brief Alex",
       ],
-      hint: HOME_HINT,
+      hint: CHOSEN_HINT,
     });
+    expect(lens(stateOn(homeOn("brief:alex-chen"), { radar })).body?.at(-1)).toBe("> Brief Alex");
   });
 
-  test("with a next meeting only there is no Last line and no Recent talks", () => {
-    expect(lens(stateOn({ kind: "home", cursor: 2 })).body).toEqual([
-      "Next (8m): Alex Chen - Sequoia",
-      "  Brief Alex",
-      "  Speak",
-      "> Coach me now",
-    ]);
-  });
-
-  test("with recent talks only, the first line asks who the wearer is about to meet", () => {
-    expect(lens(stateOn({ kind: "home", cursor: 2 }, { radar: RECENT_ONLY })).body).toEqual([
-      NO_MEETING_LINE,
-      "Last: Elena - Progress",
-      "  Speak",
-      "  Coach me now",
-      "> Recent talks (3)",
-    ]);
-  });
-
-  test("with neither, it is the prompt and two items", () => {
-    expect(lens(stateOn({ kind: "home", cursor: 0 }, { radar: NO_MEETING }))).toEqual({
-      title: "Wingman",
-      body: [NO_MEETING_LINE, "> Speak", "  Coach me now"],
-      hint: HOME_HINT,
-    });
-  });
-
-  test.each([
-    ["achieved", "Got it"],
-    ["progress", "Progress"],
-    ["missed", "Missed"],
-    ["unclear", "Unclear"],
-  ] as const)("the Last line labels %s as %s", (outcome, label) => {
-    const [latest] = RECENT;
-    if (latest === undefined) throw new Error("no recent talk");
-    const radar = { ...RADAR, recent: [{ ...latest, outcome }] };
-    expect(lens(stateOn({ kind: "home", cursor: 0 }, { radar })).body?.[1]).toBe(
-      `Last: Elena - ${label}`,
+  test("a cursor whose item is gone draws the lens at rest", () => {
+    const radar = { ...RADAR, staged: TWO_READY };
+    expect(lens(stateOn(homeOn("staged:brief-9"), { radar }))).toEqual(
+      lens(stateOn(REST, { radar })),
     );
   });
 
-  test("the fit rule drops the Last line first", () => {
-    const menu = ["> A", "  B", "  C", "  D", "  E", "  F"];
-    expect(homeBody("NEXT", "Last: Elena - Progress", menu)).toEqual(["NEXT", ...menu]);
-    expect(homeBody("NEXT", "Last: Elena - Progress", menu.slice(0, 5))).toEqual([
-      "NEXT",
-      "Last: Elena - Progress",
-      ...menu.slice(0, 5),
-    ]);
-    expect(homeBody("NEXT", null, menu)).toEqual(["NEXT", ...menu]);
-  });
-
   test("minutes round to the nearest minute and read now once the meeting starts", () => {
-    const at = (offsetMs: number) =>
-      lens(stateOn({ kind: "home", cursor: 0 }, { nowMs: NOW_MS + offsetMs })).body?.[0];
+    const at = (offsetMs: number) => lens(stateOn(REST, { nowMs: NOW_MS + offsetMs })).body?.[0];
     expect(at(-20_000)).toBe("Next (8m): Alex Chen - Sequoia");
     expect(at(5 * 60_000)).toBe("Next (3m): Alex Chen - Sequoia");
     expect(at(8 * 60_000)).toBe("Next (now): Alex Chen - Sequoia");
     expect(at(9 * 60_000)).toBe("Next (now): Alex Chen - Sequoia");
   });
 
-  test("with every item and five staged briefs, the two newest show and the menu still fits", () => {
-    const staged = ["Tim Cook", "Maximiliana Konstantinopoulou-Abernathy", "C", "D", "E"].map(
-      (name, index) => ({
-        briefId: `brief-${index}`,
-        name,
-        company: "Apple",
-        headline: "CEO at Apple",
-        goal: "",
-        createdAt: "2026-11-25T09:58:00.000Z",
-      }),
-    );
-    const { body } = lens(
-      stateOn({ kind: "home", cursor: 1 }, { radar: { ...WITH_RECENT, staged } }),
-    );
-    expect(body).toEqual([
-      "Next (8m): Alex Chen - Sequoia",
-      "  Brief Alex",
-      "> Ready: Tim Cook",
-      "  Ready: Maximiliana Konstantinopoulou-Abernathy",
-      "  Speak",
-      "  Coach me now",
-      "  Recent talks (3)",
-    ]);
-    expect(body?.length).toBe(LENS_BODY_LINES);
-    expect(body?.every((line) => line.length <= LENS_LINE_CHARS)).toBe(true);
-  });
-
-  test("a debrief left unsaved is offered above Recent talks, and with every other item the menu still fits", () => {
+  test("with everything waiting and five staged briefs, the two newest show and the body still fits", () => {
     const { debrief, plan } = debriefOf(FIXTURE_DEBRIEF);
-    const staged = ["Tim Cook", "Jony Ive"].map((name, index) => ({
-      briefId: `brief-${index}`,
-      name,
-      company: "Apple",
-      headline: "CEO at Apple",
-      goal: "",
-      createdAt: "2026-11-25T09:58:00.000Z",
-    }));
-    const home = { kind: "home", cursor: 4 } as const;
+    const staged = stagedOf(["Tim Cook", "Maximiliana Konstantinopoulou-Abernathy", "C", "D", "E"]);
     const { body } = lens(
-      stateOn(home, { radar: { ...WITH_RECENT, staged }, unsaved: { debrief, plan } }),
+      stateOn(REST, { radar: { ...WITH_RECENT, staged }, unsaved: { debrief, plan } }),
     );
     expect(body).toEqual([
       "Next (8m): Alex Chen - Sequoia",
-      "  Brief Alex",
-      "  Ready: Tim Cook",
-      "  Speak",
-      "  Coach me now",
-      "> Unsaved debrief",
-      "  Recent talks (3)",
+      "Ready: Tim Cook",
+      "Ready: Maximiliana Konstantinopoulou-Abernathy",
+      "Brief Alex",
+      "Unsaved debrief",
+      "Recent talks (3)",
     ]);
+    expect(body?.length).toBeLessThanOrEqual(LENS_BODY_LINES);
+    expect(body?.every((line) => line.length <= LENS_LINE_CHARS)).toBe(true);
   });
 
   test("a staged name too long for the line is cut with an ellipsis", () => {
-    const staged = [
-      {
-        briefId: "brief-long",
-        name: "Bartholomew Alexander Fitzgerald-Montgomery Worthington III",
-        company: "",
-        headline: "Investor",
-        goal: "",
-        createdAt: "2026-11-25T09:58:00.000Z",
-      },
-    ];
-    const { body } = lens(
-      stateOn({ kind: "home", cursor: 0 }, { radar: { ...NO_MEETING, staged } }),
-    );
-    expect(body?.[1]).toBe("> Ready: Bartholomew Alexander Fitzgerald-Montgomery...");
-    expect(body?.every((line) => line.length <= LENS_LINE_CHARS)).toBe(true);
+    const staged = stagedOf(["Bartholomew Alexander Fitzgerald-Montgomery Worthington III"]);
+    const radar = { ...NO_MEETING, staged };
+    expect(lens(stateOn(REST, { radar })).body).toEqual([
+      "Ready: Bartholomew Alexander Fitzgerald-Montgomery...",
+    ]);
+    const chosen = lens(stateOn(homeOn("staged:brief-0"), { radar })).body;
+    expect(chosen).toEqual(["> Ready: Bartholomew Alexander Fitzgerald-Montgomery..."]);
+    expect(chosen?.every((line) => line.length <= LENS_LINE_CHARS)).toBe(true);
   });
 
   test("a notice replaces the hint", () => {
-    expect(lens(stateOn({ kind: "home", cursor: 0 }, { notice: "Relay down" })).hint).toBe(
-      "Relay down",
-    );
+    expect(lens(stateOn(REST, { notice: "Relay down" })).hint).toBe("Relay down");
+  });
+
+  // Every home there is: each mix of what can wait, at rest and with the cursor on each line.
+  const homeStates = (): AppState[] =>
+    [NO_MEETING, RADAR, RECENT_ONLY, WITH_RECENT]
+      .flatMap((radar) => [radar, { ...radar, staged: TWO_READY }])
+      .flatMap((radar) => {
+        const { debrief, plan } = debriefOf(FIXTURE_DEBRIEF);
+        return [null, { debrief, plan }].map((unsaved) => ({ radar, unsaved }));
+      })
+      .flatMap((listed) =>
+        [null, ...homeItems(listed).map(homeItemKey)].map((cursor) =>
+          stateOn({ kind: "home", cursor }, listed),
+        ),
+      );
+  const atRest = (state: AppState) => state.screen.kind === "home" && state.screen.cursor === null;
+
+  test("the hint names at most three gestures in every home state, in the words used elsewhere", () => {
+    expect(homeStates().length).toBe(56);
+    for (const state of homeStates()) {
+      const gestures = lens(state).hint?.split("  ") ?? [];
+      expect(gestures.length).toBeLessThanOrEqual(3);
+      for (const gesture of gestures) expect(gesture).toMatch(/^(Hold|Tap|Scroll|2xTap) [a-z]/);
+      expect(gestures.slice(0, 2)).toEqual(
+        atRest(state) ? ["Hold speak", "Tap live"] : ["Tap open", "Scroll up to return"],
+      );
+    }
+  });
+
+  test("double tap to exit is named whenever there is nothing to scroll to or the cursor is out", () => {
+    for (const state of homeStates()) {
+      const scrollTakesItsPlace = atRest(state) && homeItems(state).length > 0;
+      expect(lens(state).hint?.endsWith("2xTap exit")).toBe(!scrollTakesItsPlace);
+    }
+  });
+
+  test("at rest no line carries a cursor or its indent, and one line does once it is scrolled to", () => {
+    for (const state of homeStates()) {
+      const body = lens(state).body ?? [];
+      expect(body.filter((line) => line.startsWith("> ")).length).toBe(atRest(state) ? 0 : 1);
+      if (atRest(state)) expect(body.filter((line) => line.startsWith(" "))).toEqual([]);
+    }
+  });
+
+  test("no home state offers Speak or Coach me now, or asks who the wearer is about to meet", () => {
+    for (const state of homeStates()) {
+      const { body = [], hint = "" } = lens(state);
+      expect([...body, hint].join("\n")).not.toMatch(/Speak|Coach me now|Say who|Last:/);
+    }
   });
 });
 
@@ -223,6 +231,20 @@ describe("recent talks", () => {
   });
 
   test.each([
+    ["achieved", "Got it"],
+    ["progress", "Progress"],
+    ["missed", "Missed"],
+    ["unclear", "Unclear"],
+  ] as const)("a talk that ended %s is labelled %s", (outcome, label) => {
+    const [latest] = RECENT;
+    if (latest === undefined) throw new Error("no recent talk");
+    const radar = { ...RADAR, recent: [{ ...latest, outcome }] };
+    expect(lens(stateOn({ kind: "recent", cursor: 0 }, { radar })).body).toEqual([
+      `> Elena - ${label}  today`,
+    ]);
+  });
+
+  test.each([
     ["2026-11-25T00:00:00.000Z", "today"],
     ["2026-11-24T23:59:59.999Z", "yesterday"],
     ["2026-11-24T00:00:00.000Z", "yesterday"],
@@ -234,7 +256,7 @@ describe("recent talks", () => {
 });
 
 describe("listening", () => {
-  const from = { kind: "home", cursor: 0 } as const;
+  const from = REST;
 
   test("recording with no transcript asks for speech", () => {
     expect(
@@ -265,7 +287,7 @@ describe("listening", () => {
 const researchingOf = (steps: ResearchEntry[]): ResearchingScreen => ({
   kind: "researching",
   steps,
-  returnTo: { kind: "home", cursor: 0 },
+  returnTo: REST,
 });
 
 const started = (step: ResearchStep): ResearchEntry => ({ step, status: "started", detail: "" });
@@ -343,7 +365,7 @@ const briefOf = (brief: Brief, page: number): BriefScreen => ({
   kind: "brief",
   brief,
   page,
-  returnTo: { kind: "home", cursor: 0 },
+  returnTo: REST,
 });
 
 const BRIEF_HINT = "Tap live  Scroll pages  Hold speak  2xTap back";
@@ -891,7 +913,7 @@ describe("brief", () => {
       const page = render(stateOn(screen));
       return { captureId: page.captureId, boxes: page.texts.map(({ content: _, ...box }) => box) };
     };
-    const home = layout({ kind: "home", cursor: 0 });
+    const home = layout(REST);
     expect(layout(researchingOf(SOURCES_STARTED))).toEqual(home);
     expect(layout(briefOf(FIXTURE_BRIEF, 2))).toEqual(home);
   });
@@ -1632,14 +1654,14 @@ const previewOf = (plan: ActionPlan, cursor = 0): PreviewScreen => ({
   plan,
   cursor,
   holdStartedAtMs: null,
-  returnTo: { kind: "home", cursor: 0 },
+  returnTo: REST,
 });
 
 const countdownOf = (plan: ActionPlan, remainingMs: number): CountdownScreen => ({
   kind: "countdown",
   plan,
   endsAtMs: NOW_MS + remainingMs,
-  returnTo: { kind: "home", cursor: 0 },
+  returnTo: REST,
 });
 
 const DEBRIEF: ActionPlan = {
@@ -1751,14 +1773,14 @@ describe("countdown", () => {
 });
 
 const EVERY_SCREEN: Screen[] = [
-  { kind: "home", cursor: 0 },
+  REST,
   { kind: "recent", cursor: 1 },
-  { kind: "listening", phase: "recording", transcript: "", returnTo: { kind: "home", cursor: 0 } },
+  { kind: "listening", phase: "recording", transcript: "", returnTo: REST },
   {
     kind: "listening",
     phase: "thinking",
     transcript: "Elena from TonX",
-    returnTo: { kind: "home", cursor: 0 },
+    returnTo: REST,
   },
   previewOf(SAVE_PLAN),
   previewOf(DEBRIEF, 3),
@@ -1779,6 +1801,7 @@ const EVERY_SCREEN: Screen[] = [
   wrapping,
   debriefOf(FIXTURE_DEBRIEF, 0),
   debriefOf(FIXTURE_DEBRIEF, 2),
+  homeOn("brief:alex-chen"),
 ];
 
 // Capitals compete with the content and cost about 15% of the line, so a title or a section
@@ -1793,7 +1816,7 @@ test("no title is in capitals and no body line is a label in capitals, on any sc
     ...cues.map((screen) => stateOn(screen)),
     ...briefPages(brief).map((_, page) => stateOn(briefOf(brief, page))),
     ...[0, 1, 2, 3].map((page) => stateOn(debriefOf(FIXTURE_DEBRIEF, page))),
-    stateOn({ kind: "home", cursor: 0 }, { link: "unpaired" }),
+    stateOn(REST, { link: "unpaired" }),
   ];
   const capitals = (line: string) => /[A-Z]{2}/.test(line) && line === line.toUpperCase();
   for (const state of states) {
@@ -1867,14 +1890,15 @@ test("very long names, plans, and transcripts never exceed the line budget", () 
     previewOf(longPlan, 8),
     previewOf({ ...longPlan, items: longPlan.items.slice(0, 2) }),
     countdownOf(longPlan, 3000),
-    { kind: "home", cursor: 1 },
-    { kind: "home", cursor: 4 },
+    REST,
+    homeOn("brief:alex-chen"),
+    homeOn("recent"),
     { kind: "recent", cursor: 2 },
     {
       kind: "listening",
       phase: "thinking",
       transcript: long("transcript"),
-      returnTo: { kind: "home", cursor: 0 },
+      returnTo: REST,
     },
   ];
   for (const screen of screens) {
@@ -1890,7 +1914,7 @@ test("very long names, plans, and transcripts never exceed the line budget", () 
 });
 
 describe("link status", () => {
-  const homeScreen = { kind: "home", cursor: 0 } as const;
+  const homeScreen = REST;
 
   test("unpaired says how to pair and offers the sample", () => {
     expect(lens(stateOn(homeScreen, { link: "unpaired" }))).toEqual({
@@ -1918,7 +1942,7 @@ describe("link status", () => {
     (link) => {
       expect(lens(stateOn(homeScreen, { link }))).toEqual({
         title: "Wingman",
-        body: ["Next (8m): Alex Chen - Sequoia", "> Brief Alex", "  Speak", "  Coach me now"],
+        body: ["Next (8m): Alex Chen - Sequoia", "Brief Alex"],
         hint: "Offline. Reconnecting...",
       });
     },
@@ -1934,7 +1958,8 @@ describe("link status", () => {
   });
 
   test.each(["online", "fixture"] as const)("%s shows the usual hint", (link) => {
-    expect(lens(stateOn(homeScreen, { link })).hint).toBe(HOME_HINT);
+    expect(lens(stateOn(homeScreen, { link })).hint).toBe(WAITING_HINT);
+    expect(lens(stateOn(homeScreen, { link, radar: NO_MEETING })).hint).toBe(HOME_HINT);
   });
 
   test("the unpaired and offline pages use the home page's boxes", () => {

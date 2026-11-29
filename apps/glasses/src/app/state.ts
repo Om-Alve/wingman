@@ -6,7 +6,6 @@ import {
   type Cue,
   type Debrief,
   type IfAsked,
-  LENS_BODY_LINES,
   type Outcome,
   type PlanItem,
   type RadarSnapshot,
@@ -33,7 +32,9 @@ export const HEARING_CLEAR_MS = 4000;
 
 export type LinkStatus = "fixture" | "unpaired" | "connecting" | "online" | "offline";
 
-export type HomeScreen = { kind: "home"; cursor: number };
+// The resting screen. cursor: the key of the waiting item the wearer scrolled to, null at rest.
+export type HomeScreen = { kind: "home"; cursor: string | null };
+export const HOME_AT_REST: HomeScreen = { kind: "home", cursor: null };
 // Read-only: the wearer's recent conversations, newest first.
 export type RecentScreen = { kind: "recent"; cursor: number };
 export type BriefScreen = { kind: "brief"; brief: Brief; page: number; returnTo: BaseScreen };
@@ -146,26 +147,24 @@ export type AppState = {
 
 export type PreviewRow = { kind: "send" } | { kind: "item"; item: PlanItem };
 
+// Something waiting for the wearer that home lists and a tap on its line opens.
 export type HomeItem =
-  | { kind: "brief"; person: ContactDossier }
   | { kind: "staged"; staged: StagedBrief }
-  | { kind: "speak" }
-  | { kind: "coach" }
+  | { kind: "brief"; person: ContactDossier }
   | { kind: "debrief"; unsaved: UnsavedDebrief }
   | { kind: "recent"; count: number };
 
 export const EMPTY_RADAR: RadarSnapshot = { nextUp: null, recent: [], staged: [] };
 
-// The line above the menu and six items fill the body. Ready briefs get the lines the other
-// items leave, two at most.
-const HOME_MENU_MAX = LENS_BODY_LINES - 1;
+// The newest ready briefs. With them, the meeting line and one line for each other item still
+// fit the body.
 const HOME_STAGED_MAX = 2;
 
 export function initialState(nowMs: number, link: LinkStatus): AppState {
   return {
     nowMs,
     radar: EMPTY_RADAR,
-    screen: { kind: "home", cursor: 0 },
+    screen: HOME_AT_REST,
     link,
     notice: null,
     dismissedResearch: false,
@@ -274,21 +273,40 @@ export function samePage(before: Brief, page: number, after: Brief): number {
   return briefPages(before)[page]?.kind === "watch" ? count - 1 : clampCursor(page, count);
 }
 
-export function homeMenu({ radar, unsaved }: Pick<AppState, "radar" | "unsaved">): HomeItem[] {
+// What home lists is made from.
+export type Listed = Pick<AppState, "radar" | "unsaved">;
+
+// In the order home lists them: what is ready to open first, then what can wait.
+export function homeItems({ radar, unsaved }: Listed): HomeItem[] {
   const { nextUp, recent, staged } = radar;
-  const next: HomeItem[] = nextUp === null ? [] : [{ kind: "brief", person: nextUp.dossier }];
-  const rest: HomeItem[] = [
-    { kind: "speak" },
-    { kind: "coach" },
+  return [
+    ...staged
+      .slice(0, HOME_STAGED_MAX)
+      .map((brief) => ({ kind: "staged", staged: brief }) as const),
+    ...(nextUp === null ? [] : [{ kind: "brief", person: nextUp.dossier } as const]),
     ...(unsaved === null ? [] : [{ kind: "debrief", unsaved } as const]),
     ...(recent.length === 0 ? [] : [{ kind: "recent", count: recent.length } as const]),
   ];
-  const room = Math.min(HOME_STAGED_MAX, HOME_MENU_MAX - next.length - rest.length);
-  return [
-    ...next,
-    ...staged.slice(0, room).map((brief) => ({ kind: "staged", staged: brief }) as const),
-    ...rest,
-  ];
+}
+
+// What the cursor holds, so it stays on the item the wearer chose when the list changes around
+// it, and never lands on another.
+export function homeItemKey(item: HomeItem): string {
+  switch (item.kind) {
+    case "staged":
+      return `staged:${item.staged.briefId}`;
+    case "brief":
+      return `brief:${item.person.id}`;
+    case "debrief":
+      return `debrief:${item.unsaved.plan.id}`;
+    case "recent":
+      return "recent";
+  }
+}
+
+// The item under the cursor. None at rest, and none once the item has left the list.
+export function homeItemAt(listed: Listed, cursor: string | null): HomeItem | undefined {
+  return homeItems(listed).find((item) => homeItemKey(item) === cursor);
 }
 
 export function firstName(fullName: string): string {
@@ -297,14 +315,10 @@ export function firstName(fullName: string): string {
 
 export function homeItemLabel(item: HomeItem): string {
   switch (item.kind) {
-    case "brief":
-      return `Brief ${firstName(item.person.name)}`;
     case "staged":
       return `Ready: ${item.staged.name}`;
-    case "speak":
-      return "Speak";
-    case "coach":
-      return "Coach me now";
+    case "brief":
+      return `Brief ${firstName(item.person.name)}`;
     case "debrief":
       return "Unsaved debrief";
     case "recent":

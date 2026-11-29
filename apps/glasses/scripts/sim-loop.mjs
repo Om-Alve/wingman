@@ -46,8 +46,8 @@ const PERSON = "Satya Nadella";
 const RELAY_PORTS = { first: 8850, last: 8899 };
 const RELAY_LOG = "loop-relay";
 const ROOT_ENV = path.resolve(GLASSES_DIR, "../../.env");
-const HOME_HINT = "Tap choose  Hold speak  2xTap exit";
-const NO_MEETING_LINE = "Say who you are about to meet and what you want.";
+// The relay starts with nothing stored, so nothing waits at home and the hint names the exit.
+const HOME_HINT = "Hold speak  Tap live  2xTap exit";
 const OBJECTION =
   "That is a small sample. Why wouldn't a company like ours just build this into Copilot?";
 const LIVE_HINT = "Scroll brief  2xTap end";
@@ -564,14 +564,12 @@ try {
     const online = await logged(live, -1, "[wingman] link online");
     check(
       "01 home from the relay with the link online",
-      lens.title === "Wingman" &&
-        lens.body.some((line) => /^[> ] Speak$/.test(line)) &&
-        online.length > 0,
+      lens.title === "Wingman" && online.length > 0,
       `${describeLens(lens)}; ${online.length} link online lines`,
     );
     check(
-      "01 home shows no invented meeting, only the line that asks who you are about to meet",
-      lens.body[0] === NO_MEETING_LINE && !lens.body.some((line) => line.startsWith("Next (")),
+      "01 home shows no invented meeting and nothing waiting: the body is empty",
+      lens.body.join(" / ") === "",
       lens.body.join(" / "),
     );
 
@@ -984,7 +982,6 @@ try {
 
     // 08
     const label = OUTCOME_LABELS[outcome] ?? "?";
-    const lastLine = `Last: Satya - ${label}`;
     lens = await waitForLens(
       live,
       previewId,
@@ -993,8 +990,8 @@ try {
     );
     await shoot(live, "loop-08-home.png");
     check(
-      `08 home shows ${lastLine} and Recent talks (1)`,
-      lens.body.includes(lastLine),
+      "08 home rests and lists Recent talks (1), with no cursor on any line",
+      lens.body.includes("Recent talks (1)") && !lens.body.some((line) => line.startsWith("> ")),
       describeLens(lens),
     );
     for (let moves = 0; moves < 8 && !lens.body.includes("> Recent talks (1)"); moves++) {

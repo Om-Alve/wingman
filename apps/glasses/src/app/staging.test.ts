@@ -6,7 +6,7 @@ import { LOST_LINK, readyRows, type Staging, stagingRow } from "./staging";
 import type { AppState, HomeScreen } from "./state";
 import { RADAR, stateOn } from "./test-fixtures";
 
-const HOME: HomeScreen = { kind: "home", cursor: 0 };
+const HOME: HomeScreen = { kind: "home", cursor: null };
 const TIM_TEXT = "Tim Cook from Apple, I want an internship";
 const TIM: StagedBrief = {
   briefId: "brief-tim",

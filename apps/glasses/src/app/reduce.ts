@@ -29,10 +29,13 @@ import {
   debriefPages,
   END_CONFIRM_MS,
   HOLD_TO_SEND_MS,
-  type HomeItem,
+  HOME_AT_REST,
   type HomeScreen,
-  homeMenu,
+  homeItemAt,
+  homeItemKey,
+  homeItems,
   type LinkStatus,
+  type Listed,
   type ListeningScreen,
   type LiveScreen,
   micOpen,
@@ -124,16 +127,17 @@ function openStaged(state: AppState, screen: HomeScreen, staged: StagedBrief): S
   );
 }
 
-const backHome = (state: AppState, cursor: number, effects: Effect[] = []): Step =>
-  goTo(state, { kind: "home", cursor }, effects);
+const backHome = (state: AppState, effects: Effect[] = []): Step =>
+  goTo(state, HOME_AT_REST, effects);
 
+// Rest sits just above the first waiting item, so one scroll range covers both.
 const moveHomeCursor =
   (delta: number): Gesture<HomeScreen> =>
-  (state, screen) =>
-    goTo(state, {
-      ...screen,
-      cursor: clampCursor(screen.cursor + delta, homeMenu(state).length),
-    });
+  (state, screen) => {
+    const keys = homeItems(state).map(homeItemKey);
+    const at = screen.cursor === null ? -1 : keys.indexOf(screen.cursor);
+    return goTo(state, { ...screen, cursor: keys[Math.min(at + delta, keys.length - 1)] ?? null });
+  };
 
 const moveRecentCursor =
   (delta: number): Gesture<RecentScreen> =>
@@ -143,18 +147,11 @@ const moveRecentCursor =
       cursor: clampCursor(screen.cursor + delta, state.radar.recent.length),
     });
 
-// Back on the home item the wearer came in by, or on the first item if the menu has lost it.
-const backToItem = (state: AppState, kind: HomeItem["kind"], effects: Effect[] = []): Step =>
-  backHome(
-    state,
-    Math.max(
-      0,
-      homeMenu(state).findIndex((item) => item.kind === kind),
-    ),
-    effects,
-  );
-
-const leaveRecent: Gesture<RecentScreen> = (state) => backToItem(state, "recent");
+// Back on the line the wearer came in by, or at rest if the talks are gone.
+const leaveRecent: Gesture<RecentScreen> = (state) => {
+  const item = homeItems(state).find(({ kind }) => kind === "recent");
+  return goTo(state, { kind: "home", cursor: item === undefined ? null : homeItemKey(item) });
+};
 
 const turnBriefPage =
   (delta: number): Gesture<BriefScreen> =>
@@ -168,27 +165,24 @@ const turnBriefPage =
 const leaveBrief: Gesture<BriefScreen> = (state, screen) => {
   const { returnTo } = screen;
   return returnTo.kind === "brief" && returnTo.brief.id === screen.brief.id
-    ? backHome(state, 0)
+    ? backHome(state)
     : goTo(state, returnTo);
 };
 
-const activateHomeItem: Gesture<HomeScreen> = (state, screen) => {
-  const item = homeMenu(state)[screen.cursor];
+// At rest a tap starts a conversation with no brief. On a waiting item it opens that item.
+const tapHome: Gesture<HomeScreen> = (state, screen) => {
+  const item = homeItemAt(state, screen.cursor);
   switch (item?.kind) {
-    case "brief":
-      return prepareFor(state, screen, item.person);
+    case undefined:
+      return startLive(state, null, screen);
     case "staged":
       return openStaged(state, screen, item.staged);
-    case "speak":
-      return startListening(state, screen);
-    case "coach":
-      return startLive(state, null, screen);
+    case "brief":
+      return prepareFor(state, screen, item.person);
     case "debrief":
       return goTo(state, { kind: "debrief", ...item.unsaved, page: 0 });
     case "recent":
       return goTo(state, { kind: "recent", cursor: 0 });
-    case undefined:
-      return stay(state);
   }
 };
 
@@ -352,13 +346,13 @@ const previewDebrief: Gesture<DebriefScreen> = (state, screen) =>
     returnTo: screen,
   });
 
-// Going back keeps the debrief: home offers it until it is saved. Home keeps one, so an older
-// one it replaces can no longer be saved, and the relay is told to drop that one.
+// Going back keeps the debrief: home lists it until it is saved, and comes back at rest, so the
+// next tap starts a conversation and does not reopen what the wearer just left. Home keeps one,
+// so an older one it replaces can no longer be saved, and the relay is told to drop that one.
 const leaveDebrief: Gesture<DebriefScreen> = (state, { debrief, plan }) => {
   const replaced = state.unsaved?.plan.id;
-  return backToItem(
+  return backHome(
     { ...state, unsaved: { debrief, plan } },
-    "debrief",
     replaced === undefined || replaced === plan.id
       ? []
       : [{ type: "send", message: { type: "discard", planId: replaced } }],
@@ -391,7 +385,7 @@ const GESTURES: {
   home: {
     scroll_up: moveHomeCursor(-1),
     scroll_down: moveHomeCursor(1),
-    tap: activateHomeItem,
+    tap: tapHome,
     hold_start: startListening,
     double_tap: exitPlugin,
   },
@@ -445,7 +439,7 @@ const GESTURES: {
     double_tap: (state, screen) => leaveLive(state, screen.returnTo),
   },
   wrapping: {
-    double_tap: (state) => backHome(state, 0),
+    double_tap: (state) => backHome(state),
   },
   debrief: {
     scroll_up: turnDebriefPage(-1),
@@ -586,7 +580,7 @@ function tickLive(state: AppState, screen: LiveScreen): Step {
 
 const tickWrapping = (state: AppState, screen: WrappingScreen): Step =>
   olderThan(screen.sinceMs, state.nowMs, WRAPPING_TIMEOUT_MS)
-    ? backHome(withNotice(state, "No debrief"), 0)
+    ? backHome(withNotice(state, "No debrief"))
     : stay(state);
 
 function onTick(state: AppState, nowMs: number): Step {
@@ -610,14 +604,13 @@ function onTick(state: AppState, nowMs: number): Step {
   }
 }
 
-// The home menu follows the radar and the unsaved debrief, and the recent list the radar, so a
-// cursor is clamped when either changes.
-type Listed = Pick<AppState, "radar" | "unsaved">;
-
+// What waits at home follows the radar and the unsaved debrief, and the recent list the radar.
+// When either changes, a home cursor whose item is gone goes back to rest, so it never lands on
+// an item the wearer did not choose, and the recent cursor is clamped.
 function clampBase(screen: BaseScreen, listed: Listed): BaseScreen {
   switch (screen.kind) {
     case "home":
-      return { ...screen, cursor: clampCursor(screen.cursor, homeMenu(listed).length) };
+      return homeItemAt(listed, screen.cursor) === undefined ? HOME_AT_REST : screen;
     case "recent":
       return { ...screen, cursor: clampCursor(screen.cursor, listed.radar.recent.length) };
     case "debrief":
@@ -857,7 +850,7 @@ function onError(state: AppState, code: ErrorCode, notice: string): Step {
       return ENDS_LIVE.has(code) ? leaveLive(noticed, screen.returnTo) : stay(noticed);
     // The relay could not write the debrief, so there is nothing left to wait for.
     case "wrapping":
-      return backHome(noticed, 0);
+      return backHome(noticed);
     case "home":
     case "recent":
     case "brief":
@@ -889,7 +882,7 @@ function onExecuted(state: AppState, planId: string, results: ExecuteResult[]): 
     clamped({ ...state, unsaved: kept ? null : unsaved }),
     `Saved ${results.length}/${results.length}`,
   );
-  return open ? backHome(saved, 0) : stay(saved);
+  return open ? backHome(saved) : stay(saved);
 }
 
 const HOLDING: ReadonlySet<Screen["kind"]> = new Set(["countdown", "live", "wrapping", "debrief"]);

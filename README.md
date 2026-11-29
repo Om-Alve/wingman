@@ -10,6 +10,8 @@ Wingman is a goal-driven conversation coach for the Even Realities G2 glasses. S
 4. In the simulator, press Long Press, say a person, a company, and a goal, such as "Tim Cook from Apple, I want an internship", and press Long Press Release.
 5. Scroll through the brief, then click to start a conversation. Press Ctrl-C to stop everything.
 
+On the first screen a click starts a conversation with no brief. Lines that wait there, such as a brief that is ready, are opened by scrolling down to one and clicking.
+
 To run it on real glasses with your phone, follow `docs/phone-setup.md`.
 
 ## Layout
