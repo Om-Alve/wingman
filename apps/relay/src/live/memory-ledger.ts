@@ -1,13 +1,4 @@
-import {
-  type Brief,
-  type IfAsked,
-  MEMORY_CUE_WORDS,
-  type Speaker,
-  sharedWith,
-} from "@backchannel/shared";
-import { z } from "zod";
-import { keepIfAsked } from "../briefs/draft";
-import { IF_ASKED_PROMPT_CHARS } from "../briefs/prompt";
+import { type Brief, type Speaker, sharedWith } from "@backchannel/shared";
 import { commitmentsOf } from "../debrief/draft";
 import { toPrintableAscii } from "../ports/cue";
 import { sentences, tidy } from "../text";
@@ -15,8 +6,7 @@ import { profileTerms } from "./conversation";
 
 // The decider sees the last 6 turns and the cue writer the last 12, so in a long conversation the
 // people named, the promises made, and the proof the wearer gave fall out of view. The ledger
-// keeps them: a structural extractor updates it as each turn ends, and an optional fast model
-// refines it in the background while the wearer talks.
+// keeps them: a structural extractor updates it as each turn ends.
 
 export type MentionedPerson = { name: string; context: string; turnIndex: number };
 
@@ -24,8 +14,6 @@ export type ConversationLedger = {
   coveredPoints: string[];
   mentionedPeople: MentionedPerson[];
   commitments: string[];
-  // Newest prediction first.
-  rollingIfAsked: IfAsked[];
   // How many turns, from the first, the extractor has read.
   updatedThroughTurn: number;
 };
@@ -36,21 +24,16 @@ export const EMPTY_LEDGER: ConversationLedger = {
   coveredPoints: [],
   mentionedPeople: [],
   commitments: [],
-  rollingIfAsked: [],
   updatedThroughTurn: 0,
 };
 
-// The matcher chose among 16 prepared questions as fast as among 4 (Nov 27).
 export const LEDGER_LIMITS = {
   coveredPoints: 8,
   mentionedPeople: 6,
   commitments: 6,
-  rollingIfAsked: 6,
-  rollingPerRefresh: 3,
   lineChars: 80,
   contextWords: 6,
   summaryChars: 350,
-  preparedAnswers: 16,
 } as const;
 
 const key = (text: string) =>
@@ -224,218 +207,7 @@ export function extractLedgerUpdate(
       coveredPoints = addLines(coveredPoints, points, LEDGER_LIMITS.coveredPoints);
     }
   });
-  return {
-    ...ledger,
-    coveredPoints,
-    mentionedPeople,
-    commitments,
-    updatedThroughTurn: turns.length,
-  };
-}
-
-// --- Background refiner ---------------------------------------------------------------------
-
-const RefinementSchema = z.object({
-  coveredPoints: z.array(z.string()).catch([]),
-  mentionedPeople: z.array(z.object({ name: z.string(), context: z.string().catch("") })).catch([]),
-  commitments: z.array(z.string()).catch([]),
-  rollingIfAsked: z.array(z.object({ question: z.string(), answer: z.string() })).catch([]),
-});
-
-export type LedgerRefinement = z.infer<typeof RefinementSchema>;
-
-const CUE_LENGTH = `${MEMORY_CUE_WORDS.min} to ${MEMORY_CUE_WORDS.max} words`;
-
-export const LEDGER_REFINE_SYSTEM = [
-  "You keep notes for someone wearing smart glasses during a live face-to-face conversation.",
-  "Speech recognition mishears words and speaker labels, so read for meaning.",
-  'Answer with one JSON object: {"coveredPoints": [], "mentionedPeople": [{"name": "", "context": ""}], "commitments": [], "rollingIfAsked": [{"question": "", "answer": ""}]}.',
-  `coveredPoints: proof, numbers, and projects the wearer has already stated, each under ${LEDGER_LIMITS.lineChars} characters.`,
-  "mentionedPeople: people named other than the wearer and the other person, with the team or role said about them.",
-  `commitments: next steps either side promised, each under ${LEDGER_LIMITS.lineChars} characters, starting Wearer: or Them:.`,
-  `rollingIfAsked: up to ${LEDGER_LIMITS.rollingPerRefresh} follow-up questions the other person is most likely to ask next, given what the wearer just said, each at most ${IF_ASKED_PROMPT_CHARS.question} characters, with an answer that is a memory cue of ${CUE_LENGTH} led by a verb, such as Cite 1,200 weekly users.`,
-  "Every claim about the wearer comes from the profile or the brief, word for word where numbers and names are concerned. Invent nothing; when the profile has no answer, the cue concedes, such as Admit gap, offer to learn.",
-  "Leave a list empty rather than guess. Plain ASCII.",
-].join(" ");
-
-const REFINE_TURNS = 16;
-
-export type LedgerRefineInput = {
-  turns: readonly LedgerTurn[];
-  brief: Brief | null;
-  wearerSummary: string;
-  ledger: ConversationLedger;
-};
-
-const LABELS: Record<Speaker, string> = { me: "Wearer", them: "Them", unknown: "Unknown" };
-
-export function ledgerRefineMessage({
-  turns,
-  brief,
-  wearerSummary,
-  ledger,
-}: LedgerRefineInput): string {
-  const notes = formatLedgerContext(ledger, Number.MAX_SAFE_INTEGER);
-  return [
-    `Wearer profile: ${wearerSummary.trim() === "" ? "(none)" : tidy(wearerSummary, 1_500)}`,
-    brief === null
-      ? "Brief: (none)"
-      : `Brief on ${brief.person.name}, ${brief.person.company}: ${brief.person.headline}. Goal: ${brief.goal}. The ask: ${brief.ask}`,
-    `Notes so far:\n${notes === "" ? "(none)" : notes}`,
-    "Transcript, newest last:",
-    ...turns.slice(-REFINE_TURNS).map((turn) => `${LABELS[turn.speaker]}: ${tidy(turn.text, 300)}`),
-  ].join("\n");
-}
-
-export type LedgerGenerateRequest = { system: string; user: string; signal: AbortSignal };
-
-// Any fast model. It answers with the JSON object, or text that holds it.
-export type LedgerGenerator = (request: LedgerGenerateRequest) => Promise<unknown>;
-
-export function readLedgerRefinement(answer: unknown): LedgerRefinement | null {
-  let value = answer;
-  if (typeof answer === "string") {
-    const json = /\{[\s\S]*\}/.exec(answer)?.[0];
-    try {
-      value = json === undefined ? null : JSON.parse(json);
-    } catch {
-      value = null;
-    }
-  }
-  const parsed = RefinementSchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
-}
-
-const wordCount = (text: string) => text.split(" ").filter((word) => word !== "").length;
-
-// Merges a model's notes into the ledger as it is now, which may have moved on since the call
-// started. Fresh predictions go first; everything else only adds.
-export function mergeRefinement(
-  ledger: ConversationLedger,
-  refinement: LedgerRefinement,
-  brief: Brief | null,
-  wearerName = "",
-): ConversationLedger {
-  const own = new Set(lowerWords(`${wearerName} ${brief?.person.name ?? ""}`));
-  const people = refinement.mentionedPeople
-    .map(({ name, context }) => ({ name: clip(name, 40), context: clip(context) }))
-    .filter(({ name }) => name.split(" ").every(isNameWord))
-    .filter(({ name }) => !lowerWords(name).every((word) => own.has(word)));
-  const fresh = keepIfAsked(refinement.rollingIfAsked, {
-    opener: brief?.opener ?? "",
-    ask: brief?.ask ?? "",
-  })
-    .filter(({ answer }) => wordCount(answer) >= MEMORY_CUE_WORDS.min)
-    .filter(({ answer }) => wordCount(answer) <= MEMORY_CUE_WORDS.max)
-    .slice(0, LEDGER_LIMITS.rollingPerRefresh);
-  const freshKeys = new Set(fresh.map(({ question }) => key(question)));
-  return {
-    coveredPoints: addLines(
-      ledger.coveredPoints,
-      refinement.coveredPoints.map((line) => clip(line)),
-      LEDGER_LIMITS.coveredPoints,
-    ),
-    mentionedPeople: people.reduce(
-      (all, person) =>
-        addPerson(all, { ...person, turnIndex: Math.max(0, ledger.updatedThroughTurn - 1) }),
-      ledger.mentionedPeople,
-    ),
-    commitments: addLines(
-      ledger.commitments,
-      refinement.commitments.map((line) => clip(line)),
-      LEDGER_LIMITS.commitments,
-    ),
-    rollingIfAsked: [
-      ...fresh,
-      ...ledger.rollingIfAsked.filter(({ question }) => !freshKeys.has(key(question))),
-    ].slice(0, LEDGER_LIMITS.rollingIfAsked),
-    updatedThroughTurn: ledger.updatedThroughTurn,
-  };
-}
-
-export type LedgerRefinerOptions = {
-  // Without a generator the refiner does nothing and the structural ledger stands alone.
-  generate: LedgerGenerator | null;
-  // The ledger as it is now, read when a call starts and again when it returns.
-  read(): ConversationLedger;
-  write(ledger: ConversationLedger): void;
-  wearerName?: string;
-  timeoutMs?: number;
-  minNewTurns?: number;
-};
-
-export type LedgerRefiner = {
-  // Never rejects. Resolves once this call, or the call it joined, has finished.
-  refresh(turns: readonly LedgerTurn[], brief: Brief | null, wearerSummary: string): Promise<void>;
-  // Stops the call in flight and every later one, as when the conversation ends.
-  abort(): void;
-  busy(): boolean;
-};
-
-type RefreshArgs = { turns: readonly LedgerTurn[]; brief: Brief | null; wearerSummary: string };
-
-// Meant to run while the wearer talks, off the path of any cue: one call at a time, and a
-// refresh that arrives during a call waits and runs once after it with the newest turns.
-export function createLedgerRefiner(options: LedgerRefinerOptions): LedgerRefiner {
-  const { generate, read, write, wearerName, timeoutMs = 4_000, minNewTurns = 2 } = options;
-  const stop = new AbortController();
-  let lastRunTurns = 0;
-  let running: Promise<void> | null = null;
-  let waiting: RefreshArgs | null = null;
-  const due = (args: RefreshArgs | null): args is RefreshArgs =>
-    args !== null && args.turns.length - lastRunTurns >= minNewTurns;
-
-  async function call(args: RefreshArgs, model: LedgerGenerator): Promise<void> {
-    lastRunTurns = args.turns.length;
-    const timeout = new AbortController();
-    const timer = setTimeout(() => timeout.abort(), timeoutMs);
-    const signal = AbortSignal.any([stop.signal, timeout.signal]);
-    const ended = new Promise<null>((resolve) => {
-      signal.addEventListener("abort", () => resolve(null), { once: true });
-    });
-    try {
-      const user = ledgerRefineMessage({ ...args, ledger: read() });
-      const answer = await Promise.race([
-        model({ system: LEDGER_REFINE_SYSTEM, user, signal }),
-        ended,
-      ]);
-      const refinement = signal.aborted ? null : readLedgerRefinement(answer);
-      if (refinement !== null) write(mergeRefinement(read(), refinement, args.brief, wearerName));
-    } catch {
-      // A failed refinement leaves the ledger as it was.
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  async function drain(first: RefreshArgs, model: LedgerGenerator): Promise<void> {
-    let next: RefreshArgs | null = first;
-    while (next !== null && !stop.signal.aborted) {
-      await call(next, model);
-      next = due(waiting) ? waiting : null;
-      waiting = null;
-    }
-    running = null;
-  }
-
-  return {
-    refresh(turns, brief, wearerSummary) {
-      const args = { turns, brief, wearerSummary };
-      if (generate === null || stop.signal.aborted) return Promise.resolve();
-      if (running !== null) {
-        waiting = args;
-        return running;
-      }
-      if (!due(args)) return Promise.resolve();
-      running = drain(args, generate);
-      return running;
-    },
-    abort() {
-      waiting = null;
-      stop.abort();
-    },
-    busy: () => running !== null,
-  };
+  return { coveredPoints, mentionedPeople, commitments, updatedThroughTurn: turns.length };
 }
 
 // --- Formatting -----------------------------------------------------------------------------
@@ -475,18 +247,4 @@ export function formatLedgerContext(
     });
   }
   return render();
-}
-
-// The brief's prepared answers, then the rolling predictions, for the fast matcher. A rolling
-// question the brief already holds is dropped.
-export function mergedPreparedAnswers(brief: Brief | null, ledger: ConversationLedger): IfAsked[] {
-  const seen = new Set<string>();
-  return [...(brief?.ifAsked ?? []), ...ledger.rollingIfAsked]
-    .filter(({ question }) => {
-      const asked = key(question);
-      if (asked === "" || seen.has(asked)) return false;
-      seen.add(asked);
-      return true;
-    })
-    .slice(0, LEDGER_LIMITS.preparedAnswers);
 }

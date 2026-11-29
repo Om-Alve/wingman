@@ -1,4 +1,4 @@
-import type { IfAsked, Speaker } from "@backchannel/shared";
+import type { Speaker } from "@backchannel/shared";
 import {
   DECIDER_ASK_MADE_MAX,
   DECIDER_MATCH_MIN,
@@ -126,13 +126,12 @@ export function deciderInput(
 export function matchInput(
   conversation: Pick<Conversation, "brief" | "turns">,
   index: number,
-  prepared: readonly IfAsked[] = conversation.brief?.ifAsked ?? [],
 ): MatchInput {
-  const { turns } = conversation;
+  const { brief, turns } = conversation;
   return {
     turns: turns.slice(0, index).map(({ speaker, text }) => ({ speaker, text })),
     latest: turns[index]?.text ?? "",
-    prepared: [...prepared],
+    prepared: [...(brief?.ifAsked ?? [])],
   };
 }
 

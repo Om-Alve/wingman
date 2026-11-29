@@ -65,7 +65,6 @@ import {
   EMPTY_LEDGER,
   extractLedgerUpdate,
   formatLedgerContext,
-  mergedPreparedAnswers,
 } from "./memory-ledger";
 import {
   askedKey,
@@ -578,24 +577,17 @@ export function createLiveService(deps: LiveDeps): LiveService {
   // What the decider and the matcher would be asked about the turn at index among turns.
   function askingKey(entry: Entry, turns: Turn[], index: number): string {
     const view = { ...entry.conversation, turns };
-    const prepared = mergedPreparedAnswers(entry.conversation.brief, entry.ledger);
-    return askedKey(
-      deciderInput(view, index, shownLines(entry)),
-      matchInput(view, index, prepared),
-    );
+    return askedKey(deciderInput(view, index, shownLines(entry)), matchInput(view, index));
   }
 
   // While a prepared answer is unused, a second request beside the decision asks which prepared
   // question the turn asks. It is separate so the decision's answers stay as tuned.
   function ask(entry: Entry, port: DeciderPort, turns: Turn[], index: number): Asked {
     const view = { ...entry.conversation, turns };
-    const prepared = mergedPreparedAnswers(entry.conversation.brief, entry.ledger);
-    const unused = prepared.length > entry.used.size;
+    const unused = (entry.conversation.brief?.ifAsked?.length ?? 0) > entry.used.size;
     return {
       decision: port.decide(deciderInput(view, index, shownLines(entry))).catch(failed("decider")),
-      match: unused
-        ? port.match(matchInput(view, index, prepared)).catch(failed("matcher"))
-        : undefined,
+      match: unused ? port.match(matchInput(view, index)).catch(failed("matcher")) : undefined,
     };
   }
 
@@ -1165,7 +1157,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
     index: number,
     pick: PreparedMatch & { risk: boolean },
   ): boolean {
-    const item = mergedPreparedAnswers(entry.conversation.brief, entry.ledger)[pick.index];
+    const item = entry.conversation.brief?.ifAsked?.[pick.index];
     if (item === undefined) return false;
     const draft: CueDraft = { kind: "say", text: item.answer };
     const repeat = repeatOf(draft.text, earlierLines(entry));
