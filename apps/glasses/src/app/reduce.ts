@@ -65,7 +65,9 @@ export type Effect =
   | { type: "send"; message: ClientMessage }
   | { type: "mic"; open: boolean }
   | { type: "exit" }
-  | { type: "reconnect" };
+  | { type: "reconnect" }
+  // Play the built-in sample conversation instead of a relay, so an unpaired wearer can try it.
+  | { type: "sample" };
 
 export type Step = { state: AppState; effects: Effect[] };
 
@@ -475,8 +477,12 @@ function runConfirmable<S extends LiveScreen | DebriefScreen>(
   return run(gesture, { ...state, notice: null, screen: disarmed }, disarmed);
 }
 
-// Without a pairing only the exit gesture works. Lifecycle events still reach the screen.
-const UNPAIRED: Gestures<Screen> = { double_tap: exitPlugin };
+// Without a pairing a tap starts the sample and a double tap exits. Lifecycle events still reach
+// the screen.
+const UNPAIRED: Gestures<Screen> = {
+  tap: (state) => stay(state, [{ type: "sample" }]),
+  double_tap: exitPlugin,
+};
 const LIFECYCLE: ReadonlySet<InputType> = new Set(["foreground_enter", "foreground_exit", "exit"]);
 
 // An input the screen does not handle leaves everything, including the notice, as it was.

@@ -33,6 +33,7 @@ import { createWsLink } from "./relay/ws-link";
 const TICK_MS = 250;
 const FIXTURE_DELAY_MS = 400;
 const DEFAULT_RELAY_URL = import.meta.env.VITE_RELAY_URL || "http://localhost:8787";
+const SAMPLE_STATUS = "Playing a sample conversation. Pair to use your own relay.";
 
 type Connection = {
   send(message: ClientMessage): void;
@@ -189,6 +190,9 @@ async function main(): Promise<void> {
       case "exit":
         void bridge.shutDownPageContainer(1);
         return;
+      case "sample":
+        startSample();
+        return;
     }
   };
 
@@ -287,13 +291,22 @@ async function main(): Promise<void> {
     return link;
   };
 
+  // The sample plays until the plugin closes or the phone pairs, which replaces the connection.
+  const startSample = () => {
+    connection.close();
+    connection = connectFixture();
+    showPairing(SAMPLE_STATUS, false);
+    dispatch({ type: "link", status: "fixture" });
+    connection.send({ type: "hello", protocol: PROTOCOL_VERSION, deviceToken: "fixture" });
+  };
+
   const pairForm = document.querySelector<HTMLFormElement>("#pair-form");
   const urlField = document.querySelector<HTMLInputElement>("#relay-url");
   const codeField = document.querySelector<HTMLInputElement>("#pair-code");
   const unpairButton = document.querySelector<HTMLButtonElement>("#unpair");
   if (pairForm && urlField && codeField && unpairButton) {
     urlField.value = pairing?.relayUrl ?? DEFAULT_RELAY_URL;
-    if (fixture) showPairing("Using fixture data. Pair to use a relay.", false);
+    if (fixture) showPairing(SAMPLE_STATUS, false);
     else if (pairing === null) showPairing("Not paired", false);
     else showPairing(`Paired with ${pairing.relayUrl}`, true);
 
@@ -378,8 +391,7 @@ async function main(): Promise<void> {
   showStaging(state);
   console.log("[backchannel] ready");
   if (fixture) {
-    connection = connectFixture();
-    connection.send({ type: "hello", protocol: PROTOCOL_VERSION, deviceToken: "fixture" });
+    startSample();
     sayWhenReady(state.link);
   } else if (pairing !== null) {
     connection = connectRelay(pairing);

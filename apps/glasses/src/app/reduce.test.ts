@@ -2612,20 +2612,28 @@ describe("send while not online", () => {
     );
   });
 
-  test("tap on Send while unpaired does nothing, because only double tap works unpaired", () => {
+  test("tap on Send while unpaired starts the sample instead, because the lens offers it", () => {
     const state = stateOn(previewOf(), { link: "unpaired" });
-    expect(press(state, "tap")).toEqual(unchanged(state));
+    expect(press(state, "tap")).toEqual({ state, effects: [{ type: "sample" }] });
   });
 });
 
 describe("unpaired gestures", () => {
-  test.each(["tap", "scroll_up", "scroll_down", "hold_start", "hold_end"] as const)(
+  test.each(["scroll_up", "scroll_down", "hold_start", "hold_end"] as const)(
     "%s does nothing at home",
     (input) => {
       const state = stateOn(homeAt(0), { link: "unpaired", notice: "Unknown device token" });
       expect(press(state, input)).toEqual(unchanged(state));
     },
   );
+
+  test("tap starts the sample and clears the notice", () => {
+    const state = stateOn(homeAt(0), { link: "unpaired", notice: "Unknown device token" });
+    expect(press(state, "tap")).toEqual({
+      state: stateOn(homeAt(0), { link: "unpaired" }),
+      effects: [{ type: "sample" }],
+    });
+  });
 
   test.each([
     ["home", homeAt(1)],

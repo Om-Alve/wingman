@@ -1490,21 +1490,25 @@ test("very long names, plans, and transcripts never exceed the line budget", () 
 describe("link status", () => {
   const homeScreen = { kind: "home", cursor: 0 } as const;
 
-  test("unpaired shows the pairing prompt with an empty hint", () => {
+  test("unpaired says how to pair and offers the sample", () => {
     expect(lens(stateOn(homeScreen, { link: "unpaired" }))).toEqual({
       title: "BACKCHANNEL",
-      body: ["Not paired.", "Open Backchannel on your phone", "and enter your pairing code."],
-      hint: "",
+      body: [
+        "Not paired yet.",
+        "On your phone, open this plugin in the Even app and",
+        "enter your relay address and pairing code.",
+        "",
+        "Or tap to try a sample conversation first.",
+      ],
+      hint: "Tap sample  2xTap exit",
     });
   });
 
   test("unpaired hides any screen and any notice", () => {
     const brief: Screen = { kind: "brief", brief: FIXTURE_BRIEF, page: 1, returnTo: homeScreen };
-    expect(lens(stateOn(brief, { link: "unpaired", notice: "Cancelled" }))).toEqual({
-      title: "BACKCHANNEL",
-      body: ["Not paired.", "Open Backchannel on your phone", "and enter your pairing code."],
-      hint: "",
-    });
+    expect(lens(stateOn(brief, { link: "unpaired", notice: "Cancelled" }))).toEqual(
+      lens(stateOn(homeScreen, { link: "unpaired" })),
+    );
   });
 
   test.each(["offline", "connecting"] as const)(

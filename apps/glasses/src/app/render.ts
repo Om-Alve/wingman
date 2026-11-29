@@ -572,8 +572,14 @@ function countdownContent(nowMs: number, screen: CountdownScreen): Content {
 
 const UNPAIRED: Content = {
   title: "BACKCHANNEL",
-  body: ["Not paired.", "Open Backchannel on your phone", "and enter your pairing code."],
-  hint: "",
+  body: [
+    "Not paired yet.",
+    "On your phone, open this plugin in the Even app and",
+    "enter your relay address and pairing code.",
+    "",
+    "Or tap to try a sample conversation first.",
+  ],
+  hint: "Tap sample  2xTap exit",
 };
 
 const OFFLINE_HINT = "Offline. Reconnecting...";
