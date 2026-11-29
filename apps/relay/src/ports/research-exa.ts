@@ -7,9 +7,9 @@ import type { Finding, PersonFinding, PersonQuery, ResearchPort } from "./resear
 
 export const EXA_SEARCH_URL = "https://api.exa.ai/search";
 
-export type ExaResearchOptions = { apiKey: string; fetchImpl: Fetch; now: () => Date };
+type ExaResearchOptions = { apiKey: string; fetchImpl: Fetch; now: () => Date };
 
-export type ExaSearchBody = {
+type ExaSearchBody = {
   query: string;
   category?: "people";
   includeDomains?: string[];
@@ -19,7 +19,7 @@ export type ExaSearchBody = {
   contents?: { text: { maxCharacters: number } };
 };
 
-export const EXA_LIMITS = {
+const EXA_LIMITS = {
   title: 200,
   author: 100,
   text: 8_000,
@@ -315,10 +315,7 @@ function isoDay(publishedDate: string | undefined): { publishedAt?: string } {
 const byNewest = (a: ExaResult, b: ExaResult) =>
   (b.publishedDate ?? "").localeCompare(a.publishedDate ?? "");
 
-export function recentFirst<T extends { url: string }>(
-  recent: readonly T[],
-  anyDate: readonly T[],
-): T[] {
+function recentFirst<T extends { url: string }>(recent: readonly T[], anyDate: readonly T[]): T[] {
   if (recent.length >= MIN_RECENT_PAGES) return [...recent];
   const seen = new Set(recent.map((result) => result.url));
   return [...recent, ...anyDate.filter((result) => !seen.has(result.url))];

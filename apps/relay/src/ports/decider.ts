@@ -14,7 +14,7 @@ export const TURN_KINDS: readonly TurnKind[] = [
   "closing",
 ];
 
-export type OtherPerson = { name: string; role: string; company: string };
+type OtherPerson = { name: string; role: string; company: string };
 
 // Earlier turns carry the speakers decided so far, unknown where nothing has decided yet.
 export type DeciderInput = {

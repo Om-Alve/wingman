@@ -1,8 +1,7 @@
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
 import { performance } from "node:perf_hooks";
-import { parseConfig, RELAY_DIR } from "../src/config.ts";
+import { parseConfig } from "../src/config.ts";
 import { createExaResearch } from "../src/ports/research-exa.ts";
+import { loadRootEnv } from "./lib.mjs";
 
 const DEFAULT_PEOPLE = [
   "Satya Nadella, Microsoft, pitch a developer tool for agents",
@@ -12,8 +11,7 @@ const DEFAULT_PEOPLE = [
 const POSTS_WINDOW_DAYS = 90;
 const DAY_MS = 24 * 60 * 60_000;
 
-const rootEnvFile = resolve(RELAY_DIR, "../../.env");
-if (existsSync(rootEnvFile)) process.loadEnvFile(rootEnvFile);
+loadRootEnv();
 
 const parsed = parseConfig(process.env);
 if (!parsed.ok) {

@@ -2,7 +2,7 @@ import { WebSocket } from "ws";
 import { z } from "zod";
 import { driveAudioSocket, type LiveSegment, type SegmentSpan, type SttPort } from "./stt";
 
-export const DEEPGRAM_FLUX_URL = "wss://api.deepgram.com/v2/listen";
+const DEEPGRAM_FLUX_URL = "wss://api.deepgram.com/v2/listen";
 
 export type DeepgramFluxOptions = {
   apiKey: string;

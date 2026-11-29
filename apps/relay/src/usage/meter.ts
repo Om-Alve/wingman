@@ -1,10 +1,9 @@
-import type { Database } from "../db/database";
-import { transaction } from "../db/database";
+import { type Database, transaction } from "../db/database";
 
 // What a hosted relay pays for per wearer: a brief's research and writing, the speech recognition
 // and cues of a live conversation, and the model call that routes each thing said or typed.
-export const METER_KINDS = ["briefs", "live_seconds", "utterances"] as const;
-export type MeterKind = (typeof METER_KINDS)[number];
+const METER_KINDS = ["briefs", "live_seconds", "utterances"] as const;
+type MeterKind = (typeof METER_KINDS)[number];
 
 // wearer is each wearer's allowance for a day. total, where set, is a ceiling on all wearers
 // together, so open sign-up cannot run the bill past it.

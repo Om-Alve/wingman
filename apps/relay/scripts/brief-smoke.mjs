@@ -8,6 +8,7 @@ import {
   postJson,
   request,
   runSmoke,
+  sleep,
   startRelay,
   untilBarrier,
   untilBrief,
@@ -24,8 +25,6 @@ const SETTLE_MS = 800;
 function show(...values) {
   return values.map((value) => JSON.stringify(value)).join(" ");
 }
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Reads every message, with the time it arrived, until the brief or an error.
 async function collectBrief(socket, text, label) {

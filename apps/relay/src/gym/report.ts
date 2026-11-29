@@ -93,14 +93,12 @@ function judged(rows: readonly StoredConversation[]): StoredConversation[] {
 
 // The conversations the headline scores: the wearer follows the coach, or replay plays a frozen
 // wearer to it.
-export const scoresCoach = (row: Pick<StoredConversation, "policy">) =>
+const scoresCoach = (row: Pick<StoredConversation, "policy">) =>
   row.policy === "follows" || row.policy === "frozen";
 
 // The rows the headline scores, by scenario. A run with repeats, or several runs pooled, has
 // more than one row per scenario, and the scenario counts once, at the mean of its rows.
-export function scoredByScenario(
-  rows: readonly StoredConversation[],
-): Map<string, StoredConversation[]> {
+function scoredByScenario(rows: readonly StoredConversation[]): Map<string, StoredConversation[]> {
   const groups = new Map<string, StoredConversation[]>();
   for (const row of rows) {
     if (!scoresCoach(row) || row.score?.coachScore == null) continue;
@@ -215,8 +213,8 @@ export function metricsOf(rows: readonly StoredConversation[]): Metrics {
   const done = judged(rows);
   const focus = coached(done);
   const scores = [...scoredByScenario(focus).values()].map(meanScore);
-  const questionTurns = focus.reduce((total, row) => total + (row.score?.questionTurns ?? 0), 0);
-  const answered = focus.reduce((total, row) => total + (row.score?.answeredTurns ?? 0), 0);
+  const questionTurns = sumOver(focus, (row) => row.score?.questionTurns ?? 0);
+  const answered = sumOver(focus, (row) => row.score?.answeredTurns ?? 0);
   const answerLatencies = focus.flatMap((row) => row.score?.answerLatenciesMs ?? []);
   const follows = goalsBy(done, "follows");
   const ignores = goalsBy(done, "ignores");
@@ -295,7 +293,7 @@ export function metricsOf(rows: readonly StoredConversation[]): Metrics {
     latencyP90Ms: percentile(latencies, 0.9),
     speakerAccuracy: ratio(rightSpeaker, turns.length),
     speakerWrong: ratio(wrongSpeaker, turns.length),
-    cueErrors: rows.reduce((total, row) => total + row.cueErrors.length, 0),
+    cueErrors: sumOver(rows, (row) => row.cueErrors.length),
     calls: sumCalls(rows),
     paired: rows.some((row) => row.policy === "ignores"),
     ...coachingFigures(focus),
@@ -332,7 +330,7 @@ const GROUP_TITLES: Record<Group, string> = {
 // The columns that need the ignores policy are left out of a run without it.
 const PAIRED_COLUMNS: ReadonlySet<string> = new Set(["goal ignores", "goal diff"]);
 
-export const BREAKDOWN_COLUMNS: ReadonlyArray<readonly [string, (m: Metrics) => string]> = [
+const BREAKDOWN_COLUMNS: ReadonlyArray<readonly [string, (m: Metrics) => string]> = [
   ["n", (m) => String(m.conversations)],
   ["headline", (m) => fmt(m.headline)],
   ["answer rate", (m) => pct(m.answerRate)],
@@ -358,11 +356,11 @@ function table(header: readonly string[], rows: ReadonlyArray<readonly string[]>
   ];
 }
 
-export function groupKeys(rows: readonly StoredConversation[], group: Group): string[] {
+function groupKeys(rows: readonly StoredConversation[], group: Group): string[] {
   return [...new Set(rows.map((row) => String(row[group])))].sort();
 }
 
-export function breakdown(rows: readonly StoredConversation[], group: Group): string[] {
+function breakdown(rows: readonly StoredConversation[], group: Group): string[] {
   const paired = rows.some((row) => row.policy === "ignores");
   const columns = BREAKDOWN_COLUMNS.filter(([name]) => paired || !PAIRED_COLUMNS.has(name));
   const lines = groupKeys(rows, group).map((key) => {
@@ -407,7 +405,7 @@ export type RunMeta = {
   failed: string[];
 };
 
-export function headlineLines(metrics: Metrics, mode: Mode = "closed"): string[] {
+function headlineLines(metrics: Metrics, mode: Mode = "closed"): string[] {
   return [
     `- Headline (mean coachScore ${mode === "closed" ? "under follows" : "over the frozen conversations"}, -100 to 100, 0 is a silent coach): ${fmt(metrics.headline)}${ci(metrics.headlineCi)}`,
     `- Answer rate on questions and objections: ${pct(metrics.answerRate)} of ${metrics.questionTurns}, median time to suggestion ${ms(metrics.answerMedianMs)}`,
@@ -419,9 +417,7 @@ export function headlineLines(metrics: Metrics, mode: Mode = "closed"): string[]
   ];
 }
 
-export function modeLine(
-  meta: Pick<RunMeta, "mode" | "briefs" | "splitTurns" | "repeats">,
-): string {
+function modeLine(meta: Pick<RunMeta, "mode" | "briefs" | "splitTurns" | "repeats">): string {
   const briefs =
     meta.briefs === "real"
       ? "real briefs with prepared answers"
@@ -458,7 +454,7 @@ export function callLines(metrics: Metrics): string[] {
   ];
 }
 
-export function missLines(metrics: Metrics): string[] {
+function missLines(metrics: Metrics): string[] {
   const missed = MISS_REASONS.reduce((sum, reason) => sum + metrics.misses[reason].turns, 0);
   const points = MISS_REASONS.reduce((sum, reason) => sum + metrics.misses[reason].points, 0);
   return [
@@ -695,7 +691,7 @@ export function pairedRate(
 }
 
 // Paired by scenario on the follows coachScore: B minus A.
-export function compareRuns(
+function compareRuns(
   a: readonly StoredConversation[],
   b: readonly StoredConversation[],
 ): Comparison {

@@ -58,13 +58,11 @@ const Profile = z
     error: `must be ${PROFILE_WORDS.min} to ${PROFILE_WORDS.max} words`,
   });
 
-export const FindingSchema = z.object({ label: Line, text: Line });
-export type ScenarioFinding = z.infer<typeof FindingSchema>;
+const FindingSchema = z.object({ label: Line, text: Line });
 
-export const OpensWithSchema = z.enum(["counterpart", "wearer"]);
-export type OpensWith = z.infer<typeof OpensWithSchema>;
+const OpensWithSchema = z.enum(["counterpart", "wearer"]);
 
-export const HiddenSchema = z.object({
+const HiddenSchema = z.object({
   mood: Line,
   caresAbout: z.array(Line).min(2).max(3),
   objections: z.array(Line).min(2).max(3),
@@ -92,10 +90,10 @@ export const GeneratedScenarioSchema = z.object({
 });
 export type GeneratedScenario = z.infer<typeof GeneratedScenarioSchema>;
 
-export const SplitSchema = z.enum(["dev", "test"]);
+const SplitSchema = z.enum(["dev", "test"]);
 export type Split = z.infer<typeof SplitSchema>;
 
-export const ScenarioSchema = GeneratedScenarioSchema.extend({
+const ScenarioSchema = GeneratedScenarioSchema.extend({
   id: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
   useCase: UseCaseSchema,
   split: SplitSchema,

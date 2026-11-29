@@ -9,6 +9,23 @@ export interface SttStream {
 // Seconds of audio from the start of the stream.
 export type SegmentSpan = { startSec: number; endSec: number };
 
+export type SpeakerRun = { speaker: number | null; text: string; span?: SegmentSpan };
+
+// Consecutive items from one speaker form one group.
+export function groupBySpeaker<T>(
+  items: readonly T[],
+  speakerOf: (item: T) => number | null,
+): Array<{ speaker: number | null; items: T[] }> {
+  const groups: Array<{ speaker: number | null; items: T[] }> = [];
+  for (const item of items) {
+    const speaker = speakerOf(item);
+    const last = groups.at(-1);
+    if (last !== undefined && last.speaker === speaker) last.items.push(item);
+    else groups.push({ speaker, items: [item] });
+  }
+  return groups;
+}
+
 // One run of speech from one speaker. A final segment with empty text only marks a turn end.
 // span is present when the recogniser reports when the words were spoken.
 export type LiveSegment = {
@@ -43,7 +60,7 @@ export interface SttPort {
 
 // What a streaming recogniser's WebSocket expects around the audio: an optional first text
 // frame, a frame that keeps an idle stream open, and a frame that ends the audio.
-export type AudioSocketProtocol = {
+type AudioSocketProtocol = {
   name: string;
   start?: string;
   keepAlive: string | Uint8Array;
@@ -141,7 +158,7 @@ export function driveAudioSocket(
   };
 }
 
-export type SttCounts = { frames: number; bytes: number };
+type SttCounts = { frames: number; bytes: number };
 
 export type ScriptedSegment = LiveSegment & { afterFrames: number };
 

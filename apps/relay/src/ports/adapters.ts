@@ -50,7 +50,7 @@ export type Ports = {
 export type AdapterModes = { [Port in keyof Ports]: AdapterMode } & { cue: AdapterMode };
 
 // The lessons the rule-based debrief adds, so the playbook loop runs on fakes.
-export type DebriefScript = { lessons: string[] };
+type DebriefScript = { lessons: string[] };
 
 export type Fakes = {
   crm: FakeCrm | null;

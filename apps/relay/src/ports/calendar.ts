@@ -1,4 +1,4 @@
-export type Meeting = { startsAtIso: string; attendeeName: string };
+type Meeting = { startsAtIso: string; attendeeName: string };
 
 export interface CalendarPort {
   nextMeeting(uid: string, now: Date): Promise<Meeting | null>;

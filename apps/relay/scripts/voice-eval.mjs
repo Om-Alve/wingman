@@ -6,11 +6,11 @@
 // wearer's line is called someone else's or another person's line is called the wearer's.
 // macOS only: the voices are the system's. Audio goes to files under the temp directory.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { performance } from "node:perf_hooks";
-import { parseConfig, RELAY_DIR } from "../src/config.ts";
+import { parseConfig } from "../src/config.ts";
 import {
   cosine,
   createWearerVoiceprints,
@@ -20,6 +20,7 @@ import {
   SELF_MIN,
 } from "../src/live/voiceprint.ts";
 import { createSherpaVoiceprint } from "../src/ports/voiceprint-sherpa.ts";
+import { loadRootEnv } from "./lib.mjs";
 
 const BYTES_PER_SECOND = 32_000;
 // Kathy and Junior are one synthesiser at two pitches, and Rishi and Aman share an accent and a
@@ -51,8 +52,7 @@ const CONDITIONS = [
   { name: "noise at 5 dB", snrDb: 5 },
 ];
 
-const rootEnvFile = resolve(RELAY_DIR, "../../.env");
-if (existsSync(rootEnvFile)) process.loadEnvFile(rootEnvFile);
+loadRootEnv();
 
 const parsed = parseConfig(process.env);
 if (!parsed.ok) {

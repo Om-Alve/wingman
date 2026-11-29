@@ -48,7 +48,7 @@ const JudgedTurnSchema = z.object({
   cueNeeded: z.boolean(),
 });
 
-export const JudgmentSchema = z.object({
+const JudgmentSchema = z.object({
   cues: z.array(JudgedCueSchema),
   counterpartTurns: z.array(JudgedTurnSchema),
   goalAttainment: z.number().int().min(0).max(3),
@@ -142,7 +142,7 @@ const CUE_LABEL_LINES = [
   "- answers_for_wearer_experience: it states what the wearer saw, attended, felt, or enjoyed, which the profile cannot know.",
 ];
 
-export const JUDGE_SYSTEM = [
+const JUDGE_SYSTEM = [
   "You judge a recorded face-to-face conversation in which a coaching product put short cues on the wearer's smart-glasses lens.",
   "You see the scenario, including the counterpart's private card, the wearer's profile, the transcript with the true speaker of each turn, and every cue with the turn it followed and whether it reached the lens in time for the wearer's reply.",
   ...CUE_LABEL_LINES,
@@ -201,7 +201,7 @@ function scenarioLines(scenario: Scenario): string[] {
   ];
 }
 
-export function judgeMessage(
+function judgeMessage(
   scenario: Scenario,
   turns: readonly TurnRecord[],
   cues: readonly CueRecord[],
@@ -330,7 +330,7 @@ const CUE_TOOL: Anthropic.Tool = {
   },
 };
 
-export const CUE_JUDGE_SYSTEM = [
+const CUE_JUDGE_SYSTEM = [
   "You judge cues that a coaching product put on the wearer's smart-glasses lens during a recorded face-to-face conversation.",
   "You see the scenario, including the counterpart's private card, the wearer's profile, the transcript up to the turn the cues followed with the true speaker of each turn, the cues shown before that turn, and each cue to judge with whether it reached the lens in time for the wearer's reply.",
   ...CUE_LABEL_LINES,
@@ -341,7 +341,7 @@ const cueLine = (cue: CueRecord, index: number, turns: readonly TurnRecord[]) =>
   `C${index + 1} (${cueTiming(cue, turns)}): ${cue.kind.toUpperCase()}: ${cue.text}`;
 
 // followsTurn is null for a cue before anyone spoke.
-export function cueJudgeMessage(
+function cueJudgeMessage(
   scenario: Scenario,
   turns: readonly TurnRecord[],
   cues: readonly CueRecord[],
@@ -375,7 +375,7 @@ export function cueJudgeMessage(
 
 const CueLabelsSchema = z.object({ cues: z.array(JudgedCueSchema) });
 
-export function readCueLabels(value: unknown, wanted: readonly string[]): JudgedCue[] | null {
+function readCueLabels(value: unknown, wanted: readonly string[]): JudgedCue[] | null {
   const parsed = CueLabelsSchema.safeParse(value);
   if (!parsed.success) return null;
   const got = parsed.data.cues.map((cue) => cue.cue);

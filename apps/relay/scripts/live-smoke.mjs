@@ -7,6 +7,7 @@ import {
   postJson,
   request,
   runSmoke,
+  sleep,
   startRelay,
   untilBarrier,
 } from "./lib.mjs";
@@ -16,8 +17,6 @@ const TIM = "Tim Cook from Apple, I want an internship";
 // The relay's defaults: a cue waits 250 ms after a turn end, and at least 4 s after the last one.
 const DEBOUNCE_MS = 250;
 const MIN_GAP_MS = 4_000;
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function show(...values) {
   return values.map((value) => JSON.stringify(value)).join(" ");

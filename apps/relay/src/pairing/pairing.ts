@@ -9,13 +9,11 @@ export type PairingDeps = {
   randomToken: () => string;
 };
 
-export type IssuedCode = { code: string; expiresAtIso: string };
+type IssuedCode = { code: string; expiresAtIso: string };
 
-export type RedeemFailure = "unknown_code" | "expired" | "already_used";
+type RedeemFailure = "unknown_code" | "expired" | "already_used";
 
-export type RedeemResult = { ok: true; deviceToken: string } | { ok: false; reason: RedeemFailure };
-
-export type DeviceSummary = { count: number; lastSeenAtIso: string | null };
+type RedeemResult = { ok: true; deviceToken: string } | { ok: false; reason: RedeemFailure };
 
 export type Pairing = {
   // A new wearer and the first device of theirs, which is the one that asked.
@@ -23,7 +21,6 @@ export type Pairing = {
   // Creates the user, or renames them when the configured name changed.
   ensureUser(uid: string, name: string): void;
   userName(uid: string): string | null;
-  deviceSummary(uid: string): DeviceSummary;
   issueCode(uid: string): IssuedCode;
   redeem(code: string): RedeemResult;
   authenticate(deviceToken: string): { uid: string } | null;
@@ -50,11 +47,6 @@ type CodeRow = z.infer<typeof CodeRowSchema>;
 
 const UserNameRowSchema = z.object({ name: z.string() });
 
-const DeviceSummaryRowSchema = z.object({
-  count: z.number().int(),
-  last_seen_at: z.string().nullable(),
-});
-
 type CodeState = { kind: "redeemable"; uid: string } | { kind: "rejected"; reason: RedeemFailure };
 
 function classifyCode(row: CodeRow | null, now: Date): CodeState {
@@ -69,9 +61,6 @@ export function createPairing(db: Database, deps: PairingDeps): Pairing {
     "INSERT INTO users (uid, name, created_at) VALUES (?, ?, ?) ON CONFLICT (uid) DO UPDATE SET name = excluded.name",
   );
   const selectUserName = db.prepare("SELECT name FROM users WHERE uid = ?");
-  const selectDeviceSummary = db.prepare(
-    "SELECT COUNT(*) AS count, MAX(last_seen_at) AS last_seen_at FROM devices WHERE uid = ?",
-  );
   const selectCode = db.prepare(
     "SELECT uid, expires_at, redeemed_at FROM pairing_codes WHERE code = ?",
   );
@@ -126,11 +115,6 @@ export function createPairing(db: Database, deps: PairingDeps): Pairing {
     userName(uid) {
       const row = selectUserName.get(uid);
       return row === undefined ? null : UserNameRowSchema.parse(row).name;
-    },
-
-    deviceSummary(uid) {
-      const row = DeviceSummaryRowSchema.parse(selectDeviceSummary.get(uid));
-      return { count: row.count, lastSeenAtIso: row.last_seen_at };
     },
 
     issueCode(uid) {

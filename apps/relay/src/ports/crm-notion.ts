@@ -12,7 +12,7 @@ import { noteLine } from "./crm";
 import type { Fetch } from "./fetch";
 import { createNotionClient, type NotionClient, type NotionToken } from "./notion-api";
 
-export type NotionCrmOptions = {
+type NotionCrmOptions = {
   token: NotionToken;
   fetchImpl: Fetch;
   conversationsDataSourceId: string;
@@ -23,7 +23,7 @@ export type NotionCrmOptions = {
 
 // Request limits from developers.notion.com/reference/request-limits: 2000 characters per rich
 // text content, 100 elements per array, including the children of one request.
-export const NOTION_LIMITS = {
+const NOTION_LIMITS = {
   textChars: 2_000,
   richTextItems: 100,
   childrenPerRequest: 100,
@@ -32,11 +32,11 @@ export const NOTION_LIMITS = {
 // Our own cap on a conversation page, so a long talk costs at most three requests.
 export const CONVERSATION_MAX_BLOCKS = 300;
 
-export type RichText = Array<{ type: "text"; text: { content: string } }>;
+type RichText = Array<{ type: "text"; text: { content: string } }>;
 
 type PageMention = { type: "mention"; mention: { type: "page"; page: { id: string } } };
 
-export type BlockRequest =
+type BlockRequest =
   | { type: "heading_2"; heading_2: { rich_text: RichText } }
   | { type: "paragraph"; paragraph: { rich_text: RichText } }
   | {
@@ -99,7 +99,7 @@ const bullet = (text: string): BlockRequest => ({
 });
 
 // The person's page lists each saved conversation as a dated link to its page.
-export function conversationLink(lastMetIso: string, conversationPageId: string): BlockRequest {
+function conversationLink(lastMetIso: string, conversationPageId: string): BlockRequest {
   return {
     type: "bulleted_list_item",
     bulleted_list_item: {

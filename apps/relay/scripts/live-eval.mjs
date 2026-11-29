@@ -5,12 +5,12 @@
 // Printing transcript and cue text is the point of this eval; the relay itself never logs them.
 // Audio goes to files under the temp directory and never to the speakers.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { performance } from "node:perf_hooks";
-import { parseConfig, RELAY_DIR } from "../src/config.ts";
-import { pairDemo, startRelay } from "./lib.mjs";
+import { parseConfig } from "../src/config.ts";
+import { loadRootEnv, median, pairDemo, sleep, startRelay } from "./lib.mjs";
 
 const FRAME_BYTES = 3200;
 const FRAME_MS = 100;
@@ -36,8 +36,7 @@ const UTTERANCES = [
   { speaker: "them", text: "Nice. How many people actually use it?" },
 ];
 
-const rootEnvFile = resolve(RELAY_DIR, "../../.env");
-if (existsSync(rootEnvFile)) process.loadEnvFile(rootEnvFile);
+loadRootEnv();
 
 const parsed = parseConfig(process.env);
 if (!parsed.ok) {
@@ -124,8 +123,6 @@ function schedule(pcms) {
   return { frames, spans };
 }
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
 function connect(url) {
   const socket = new WebSocket(url);
   socket.binaryType = "arraybuffer";
@@ -157,14 +154,6 @@ function connect(url) {
     sendBinary: (frame) => socket.send(frame),
     close: () => socket.close(),
   };
-}
-
-function median(values) {
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1
-    ? sorted[middle]
-    : Math.round((sorted[middle - 1] + sorted[middle]) / 2);
 }
 
 const stat = (values) =>

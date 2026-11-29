@@ -1,10 +1,9 @@
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import Anthropic from "@anthropic-ai/sdk";
 import { FIXTURE_CONTACTS } from "@wingman/shared";
-import { parseConfig, RELAY_DIR } from "../src/config.ts";
+import { parseConfig } from "../src/config.ts";
 import { createClaudeLlm } from "../src/ports/llm-claude.ts";
+import { loadRootEnv } from "./lib.mjs";
 
 const PASS_THRESHOLD = 14;
 const ELENA = "Elena Volkova";
@@ -32,8 +31,7 @@ const ROWS = [
   ["Alex Chan at Sequoia, help me pitch our seed round", "BRIEF", [ALEX, "Sequoia"], "goal"],
 ];
 
-const rootEnvFile = resolve(RELAY_DIR, "../../.env");
-if (existsSync(rootEnvFile)) process.loadEnvFile(rootEnvFile);
+loadRootEnv();
 
 const parsed = parseConfig(process.env);
 if (!parsed.ok) {

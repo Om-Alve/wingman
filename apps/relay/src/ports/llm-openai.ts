@@ -29,7 +29,7 @@ const DIALECTS = {
 
 export type OpenAiCompatDialect = keyof typeof DIALECTS;
 
-export type OpenAiCompatCueOptions = {
+type OpenAiCompatCueOptions = {
   dialect: OpenAiCompatDialect;
   baseUrl: string;
   apiKey: string;
@@ -40,7 +40,7 @@ export type OpenAiCompatCueOptions = {
   timeoutMs?: number;
 };
 
-export type CueFunction = (input: CueInput) => Promise<CueAnswer | null>;
+type CueFunction = (input: CueInput) => Promise<CueAnswer | null>;
 
 const DEFAULT_TIMEOUT_MS = 5_000;
 // A cue is a WHO line and one short line. The cap only bounds a model that rambles or reasons;
@@ -60,7 +60,7 @@ export function chatCompletionsUrl(baseUrl: string): string {
 // pairs of the same request on kept connections: the streamed answer was complete 0.94 s after
 // the request on average (0.95 s median, 1.02 s 90th percentile), the unstreamed one 1.31 s
 // (1.26 s, 1.76 s).
-export function cueRequestBody(
+function cueRequestBody(
   dialect: OpenAiCompatDialect,
   model: string,
   reasoningEffort: string,
@@ -89,7 +89,7 @@ const STREAM_DONE = "[DONE]";
 
 // The text of a streamed chat completion: the content of every chunk, in order. Null when a
 // chunk cannot be read, or there is none. Hosts send chunks with no choice, which carry no text.
-export function streamedContent(body: string): string | null {
+function streamedContent(body: string): string | null {
   const chunks = body.split(/\r?\n/).flatMap((line) => {
     const data = STREAM_DATA.exec(line)?.[1]?.trim();
     return data === undefined || data === "" || data === STREAM_DONE ? [] : [data];
@@ -173,7 +173,7 @@ export function createOpenAiCompatCuePort(
   };
 }
 
-export type OpenAiCompatBriefOptions = {
+type OpenAiCompatBriefOptions = {
   dialect: OpenAiCompatDialect;
   baseUrl: string;
   apiKey: string;
@@ -197,7 +197,7 @@ const BRIEF_RESPONSE_FORMAT = {
 
 // Of a JSON schema response format, a forced tool call, and JSON in plain text, all three
 // answered on this deployment; the response format came first and needs no extra prompt.
-export function briefRequestBody(
+function briefRequestBody(
   dialect: OpenAiCompatDialect,
   model: string,
   reasoningEffort: string,

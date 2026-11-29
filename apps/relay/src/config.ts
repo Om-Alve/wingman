@@ -7,32 +7,32 @@ import { isTimeZone, processTimeZone } from "./time-zone";
 import { DEFAULT_USAGE_LIMITS, type UsageLimits } from "./usage/meter";
 
 // liveModel, when set, streams conversations; model still transcribes commands.
-export type DeepgramConfig = { apiKey: string; model: string; liveModel?: string };
+type DeepgramConfig = { apiKey: string; model: string; liveModel?: string };
 
-export type SonioxConfig = { apiKey: string; model: string };
+type SonioxConfig = { apiKey: string; model: string };
 
 // Which recogniser transcribes. Unset is Deepgram when it has a key; deepgram-flux is
 // Deepgram with Flux streaming conversations.
-export const STT_PROVIDERS = ["deepgram", "deepgram-flux", "soniox"] as const;
+const STT_PROVIDERS = ["deepgram", "deepgram-flux", "soniox"] as const;
 
-export type SttProvider = (typeof STT_PROVIDERS)[number];
+type SttProvider = (typeof STT_PROVIDERS)[number];
 
-export const DEFAULT_FLUX_MODEL = "flux-general-en";
+const DEFAULT_FLUX_MODEL = "flux-general-en";
 
-export const DEFAULT_SONIOX_MODEL = "stt-rt-v6";
+const DEFAULT_SONIOX_MODEL = "stt-rt-v6";
 
-export type AnthropicConfig = {
+type AnthropicConfig = {
   apiKey: string;
   model: string;
   briefModel: string;
   baseUrl: string | null;
 };
 
-export type ExaConfig = { apiKey: string };
+type ExaConfig = { apiKey: string };
 
-export type XConfig = { bearerToken: string };
+type XConfig = { bearerToken: string };
 
-export type NotionConfig = {
+type NotionConfig = {
   token: string;
   profilePageId: string;
   playbookPageId: string | null;
@@ -68,16 +68,16 @@ export type LiveConfig = {
   preEndpoint?: boolean;
 };
 
-export type DecisionConfig = { baseUrl: string; apiKey: string; model: string };
+type DecisionConfig = { baseUrl: string; apiKey: string; model: string };
 
-export type OpenAiCompatConfig = {
+type OpenAiCompatConfig = {
   baseUrl: string;
   apiKey: string;
   cueModel: string;
   reasoningEffort: string;
 };
 
-export type GroqConfig = {
+type GroqConfig = {
   baseUrl: string;
   apiKey: string;
   model: string;
@@ -86,15 +86,15 @@ export type GroqConfig = {
 
 // Which model writes briefs. Claude is the default; openai uses the OpenAI-compatible endpoint,
 // and groq the Groq model.
-export type BriefWriterConfig =
+type BriefWriterConfig =
   | { provider: "claude" }
   | { provider: "openai"; model: string; reasoningEffort: string }
   | { provider: "groq" };
 
 // Which endpoint writes cues. Claude without a key falls to the rules.
-export const CUE_PROVIDERS = ["openai", "groq", "claude"] as const;
+const CUE_PROVIDERS = ["openai", "groq", "claude"] as const;
 
-export type CueProvider = (typeof CUE_PROVIDERS)[number];
+type CueProvider = (typeof CUE_PROVIDERS)[number];
 
 export type Config = {
   port: number;
@@ -132,7 +132,7 @@ export type Config = {
   notionOAuth: (NotionOAuthConfig & { secretsKey: Buffer }) | null;
 };
 
-export type ConfigResult = { ok: true; config: Config } | { ok: false; problems: string[] };
+type ConfigResult = { ok: true; config: Config } | { ok: false; problems: string[] };
 
 export const RELAY_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -142,16 +142,16 @@ const IN_MEMORY = ":memory:";
 
 // The uid every dev pairing has always used, kept so an existing database keeps its talks.
 export const OWNER_UID = "demo";
-export const DEFAULT_OWNER_NAME = "Demo Wearer";
+const DEFAULT_OWNER_NAME = "Demo Wearer";
 
 // Measured on Nov 26: GPT-6 Luna with reasoning off wrote grounded cues in about 2 seconds.
-export const DEFAULT_CUE_MODEL = "luna-hermes";
+const DEFAULT_CUE_MODEL = "luna-hermes";
 
-export const DEFAULT_BRIEF_OPENAI_MODEL = "luna-hermes";
+const DEFAULT_BRIEF_OPENAI_MODEL = "luna-hermes";
 
-export const DEFAULT_GROQ_MODEL = "qwen/qwen3.8-27b";
+const DEFAULT_GROQ_MODEL = "qwen/qwen3.8-27b";
 
-export const DEFAULT_GROQ_BASE_URL = "https://api.groq.com/openai/v1";
+const DEFAULT_GROQ_BASE_URL = "https://api.groq.com/openai/v1";
 
 // The values Groq accepted on Nov 27, read from its 400 for an unknown one. "" leaves the
 // parameter out. qwen/qwen3.8-27b did not reason then either; none pins that down.
@@ -168,13 +168,33 @@ const GROQ_REASONING_EFFORTS = [
 ] as const;
 
 // The fastest current Claude model on the public API.
-export const DEFAULT_ANTHROPIC_MODEL = "claude-haiku-5-5";
+const DEFAULT_ANTHROPIC_MODEL = "claude-haiku-5-5";
+
+const integer = z.coerce
+  .number({ error: "must be an integer" })
+  .int({ error: "must be an integer" });
 
 // Zero is a real limit: it turns that use off.
-const dailyLimit = z.coerce
-  .number({ error: "must be an integer" })
-  .int({ error: "must be an integer" })
-  .min(0, { error: "must be zero or more" });
+const dailyLimit = integer.min(0, { error: "must be zero or more" });
+
+const secret = z.string().regex(/^\S+$/, { error: "must not contain whitespace" });
+
+const httpsUrl = z.url({ protocol: /^https$/, error: "must be an absolute https URL" });
+
+const flag = z
+  .enum(["1", "0", "true", "false"], { error: "must be 1, 0, true, or false" })
+  .default("false")
+  .transform((value) => value === "1" || value === "true");
+
+const millis = integer.min(0, {
+  error: "must be zero or a positive number of milliseconds",
+});
+
+const reasoningEffort = z
+  .string()
+  .regex(/^[a-z]*$/, { error: "must be a reasoning effort such as none or low, or empty" });
+
+const relayPath = z.string().transform((path) => resolve(RELAY_DIR, path));
 
 const ClaudeModelSchema = z.string().regex(/^claude-[a-z0-9.-]+$/, {
   error: `must be a Claude model id such as ${DEFAULT_ANTHROPIC_MODEL}`,
@@ -195,21 +215,9 @@ const DeepgramModelSchema = z.string().regex(/^[a-z0-9][a-z0-9.-]*$/, {
   error: "must be a Deepgram model name such as nova-3",
 });
 
-const NOTION_IDS = [
-  "NOTION_PROFILE_PAGE_ID",
-  "NOTION_PLAYBOOK_PAGE_ID",
-  "NOTION_PARENT_PAGE_ID",
-  "NOTION_CONVERSATIONS_DB_ID",
-  "NOTION_CONVERSATIONS_DATA_SOURCE_ID",
-  "NOTION_PEOPLE_DB_ID",
-  "NOTION_PEOPLE_DATA_SOURCE_ID",
-] as const;
-
 const EnvSchema = z
   .object({
-    PORT: z.coerce
-      .number({ error: "must be an integer" })
-      .int({ error: "must be an integer" })
+    PORT: integer
       .min(1, { error: "must be from 1 to 65535" })
       .max(65535, { error: "must be from 1 to 65535" })
       .default(8787),
@@ -218,17 +226,11 @@ const EnvSchema = z
       .min(1)
       .default("./data/wingman.db")
       .transform((path) => (path === IN_MEMORY ? path : resolve(RELAY_DIR, path))),
-    DEV_ROUTES: z
-      .enum(["1", "0", "true", "false"], { error: "must be 1, 0, true, or false" })
-      .default("false")
-      .transform((flag) => flag === "1" || flag === "true"),
-    DEEPGRAM_API_KEY: z
-      .string()
-      .regex(/^\S+$/, { error: "must not contain whitespace" })
-      .optional(),
+    DEV_ROUTES: flag,
+    DEEPGRAM_API_KEY: secret.optional(),
     DEEPGRAM_MODEL: DeepgramModelSchema.default("nova-3"),
     DEEPGRAM_LIVE_MODEL: DeepgramModelSchema.optional(),
-    SONIOX_API_KEY: z.string().regex(/^\S+$/, { error: "must not contain whitespace" }).optional(),
+    SONIOX_API_KEY: secret.optional(),
     SONIOX_MODEL: z
       .string()
       .regex(/^[a-z0-9][a-z0-9.-]*$/, {
@@ -238,39 +240,24 @@ const EnvSchema = z
     STT_PROVIDER: z
       .enum(STT_PROVIDERS, { error: "must be deepgram, deepgram-flux, or soniox" })
       .optional(),
-    ANTHROPIC_API_KEY: z
-      .string()
-      .regex(/^\S+$/, { error: "must not contain whitespace" })
-      .optional(),
+    ANTHROPIC_API_KEY: secret.optional(),
     ANTHROPIC_MODEL: ClaudeModelSchema.default(DEFAULT_ANTHROPIC_MODEL),
     ANTHROPIC_BRIEF_MODEL: ClaudeModelSchema.optional(),
-    ANTHROPIC_BASE_URL: z
-      .url({ protocol: /^https$/, error: "must be an absolute https URL" })
-      .optional(),
-    OPENAI_COMPAT_BASE_URL: z
-      .url({ protocol: /^https$/, error: "must be an absolute https URL" })
-      .optional(),
-    OPENAI_COMPAT_API_KEY: z
-      .string()
-      .regex(/^\S+$/, { error: "must not contain whitespace" })
-      .optional(),
+    ANTHROPIC_BASE_URL: httpsUrl.optional(),
+    OPENAI_COMPAT_BASE_URL: httpsUrl.optional(),
+    OPENAI_COMPAT_API_KEY: secret.optional(),
     LLM_CUE_MODEL: z
       .string()
       .regex(/^[A-Za-z0-9._-]+$/, {
         error: "must be a deployment or model name such as luna-hermes",
       })
       .default(DEFAULT_CUE_MODEL),
-    LLM_CUE_REASONING_EFFORT: z
-      .string()
-      .regex(/^[a-z]*$/, { error: "must be a reasoning effort such as none or low, or empty" })
-      .default("none"),
+    LLM_CUE_REASONING_EFFORT: reasoningEffort.default("none"),
     LLM_CUE_PROVIDER: z
       .enum(CUE_PROVIDERS, { error: "must be openai, groq, or claude" })
       .optional(),
-    GROQ_BASE_URL: z
-      .url({ protocol: /^https$/, error: "must be an absolute https URL" })
-      .default(DEFAULT_GROQ_BASE_URL),
-    GROQ_API_KEY: z.string().regex(/^\S+$/, { error: "must not contain whitespace" }).optional(),
+    GROQ_BASE_URL: httpsUrl.default(DEFAULT_GROQ_BASE_URL),
+    GROQ_API_KEY: secret.optional(),
     GROQ_MODEL: z
       .string()
       .regex(/^[A-Za-z0-9._/-]+$/, {
@@ -282,19 +269,14 @@ const EnvSchema = z
         error: `must be one of ${GROQ_REASONING_EFFORTS.filter((effort) => effort !== "").join(", ")}, or empty`,
       })
       .default("none"),
-    DECISION_BASE_URL: z
-      .url({ protocol: /^https$/, error: "must be an absolute https URL" })
-      .optional(),
-    DECISION_API_KEY: z
-      .string()
-      .regex(/^\S+$/, { error: "must not contain whitespace" })
-      .optional(),
+    DECISION_BASE_URL: httpsUrl.optional(),
+    DECISION_API_KEY: secret.optional(),
     DECISION_MODEL: z
       .string()
       .regex(/^[A-Za-z0-9._-]+$/, { error: "must be a deployment name such as Decision-1.1" })
       .optional(),
-    EXA_API_KEY: z.string().regex(/^\S+$/, { error: "must not contain whitespace" }).optional(),
-    NOTION_TOKEN: z.string().regex(/^\S+$/, { error: "must not contain whitespace" }).optional(),
+    EXA_API_KEY: secret.optional(),
+    NOTION_TOKEN: secret.optional(),
     NOTION_PROFILE_PAGE_ID: NotionIdSchema.optional(),
     NOTION_PLAYBOOK_PAGE_ID: NotionIdSchema.optional(),
     NOTION_PARENT_PAGE_ID: NotionIdSchema.optional(),
@@ -302,20 +284,14 @@ const EnvSchema = z
     NOTION_CONVERSATIONS_DATA_SOURCE_ID: NotionIdSchema.optional(),
     NOTION_PEOPLE_DB_ID: NotionIdSchema.optional(),
     NOTION_PEOPLE_DATA_SOURCE_ID: NotionIdSchema.optional(),
-    X_BEARER_TOKEN: z.string().regex(/^\S+$/, { error: "must not contain whitespace" }).optional(),
+    X_BEARER_TOKEN: secret.optional(),
     NOTION_TEST_PREFIX: z
       .string()
       .regex(/^\S/, { error: "must start with a visible character, such as [test] " })
       .max(40, { error: "must be at most 40 characters" })
       .optional(),
-    TRACE_FILE: z
-      .string()
-      .transform((path) => resolve(RELAY_DIR, path))
-      .optional(),
-    VOICE_MODEL_PATH: z
-      .string()
-      .transform((path) => resolve(RELAY_DIR, path))
-      .optional(),
+    TRACE_FILE: relayPath.optional(),
+    VOICE_MODEL_PATH: relayPath.optional(),
     WEARER_NAME: z
       .string()
       .trim()
@@ -326,21 +302,11 @@ const EnvSchema = z
       .string()
       .refine(isTimeZone, { error: "must be an IANA time zone such as Asia/Dubai" })
       .default(processTimeZone),
-    RESEARCH_TIMEOUT_MS: z.coerce
-      .number({ error: "must be an integer" })
-      .int({ error: "must be an integer" })
+    RESEARCH_TIMEOUT_MS: integer
       .min(1, { error: "must be a positive number of milliseconds" })
       .default(8_000),
-    LIVE_RESUME_GRACE_MS: z.coerce
-      .number({ error: "must be an integer" })
-      .int({ error: "must be an integer" })
-      .min(0, { error: "must be zero or a positive number of milliseconds" })
-      .default(120_000),
-    LIVE_MAX_MINUTES: z.coerce
-      .number({ error: "must be an integer" })
-      .int({ error: "must be an integer" })
-      .min(1, { error: "must be a positive number of minutes" })
-      .default(30),
+    LIVE_RESUME_GRACE_MS: millis.default(120_000),
+    LIVE_MAX_MINUTES: integer.min(1, { error: "must be a positive number of minutes" }).default(30),
     DAILY_BRIEFS: dailyLimit.default(DEFAULT_USAGE_LIMITS.wearer.briefs),
     DAILY_LIVE_MINUTES: dailyLimit.default(DEFAULT_USAGE_LIMITS.wearer.live_seconds / 60),
     DAILY_UTTERANCES: dailyLimit.default(DEFAULT_USAGE_LIMITS.wearer.utterances),
@@ -359,16 +325,8 @@ const EnvSchema = z
         error: `must be ${SEAL_KEY_BYTES} bytes in base64, as openssl rand -base64 ${SEAL_KEY_BYTES} prints`,
       })
       .optional(),
-    CUE_DEBOUNCE_MS: z.coerce
-      .number({ error: "must be an integer" })
-      .int({ error: "must be an integer" })
-      .min(0, { error: "must be zero or a positive number of milliseconds" })
-      .default(250),
-    CUE_MIN_GAP_MS: z.coerce
-      .number({ error: "must be an integer" })
-      .int({ error: "must be an integer" })
-      .min(0, { error: "must be zero or a positive number of milliseconds" })
-      .default(4_000),
+    CUE_DEBOUNCE_MS: millis.default(250),
+    CUE_MIN_GAP_MS: millis.default(4_000),
     COACH_EXPERIMENTS: z
       .string()
       .default("speculate,avoid")
@@ -385,14 +343,8 @@ const EnvSchema = z
         });
         return z.NEVER;
       }),
-    LIVE_PRE_ENDPOINT: z
-      .enum(["1", "0", "true", "false"], { error: "must be 1, 0, true, or false" })
-      .default("false")
-      .transform((flag) => flag === "1" || flag === "true"),
-    DEMO_MEETING: z
-      .enum(["1", "0", "true", "false"], { error: "must be 1, 0, true, or false" })
-      .default("false")
-      .transform((flag) => flag === "1" || flag === "true"),
+    LIVE_PRE_ENDPOINT: flag,
+    DEMO_MEETING: flag,
     LLM_BRIEF_PROVIDER: z
       .enum(["claude", "openai", "groq"], { error: "must be claude, openai, or groq" })
       .default("claude"),
@@ -402,10 +354,7 @@ const EnvSchema = z
         error: "must be a deployment or model name such as luna-hermes",
       })
       .default(DEFAULT_BRIEF_OPENAI_MODEL),
-    LLM_BRIEF_REASONING_EFFORT: z
-      .string()
-      .regex(/^[a-z]*$/, { error: "must be a reasoning effort such as none or low, or empty" })
-      .default("low"),
+    LLM_BRIEF_REASONING_EFFORT: reasoningEffort.default("low"),
   })
   .superRefine((env, ctx) => {
     const compatUrl = env.OPENAI_COMPAT_BASE_URL !== undefined;
@@ -527,71 +476,31 @@ const EnvSchema = z
     }
   });
 
+// Blank means unset for every variable but these. A blank effort leaves the parameter out of the
+// request and a blank experiment list turns the defaults off; the first three reject blank.
+const KEEP_BLANK = new Set([
+  "PORT",
+  "DATABASE_PATH",
+  "DEV_ROUTES",
+  "LLM_CUE_REASONING_EFFORT",
+  "GROQ_REASONING_EFFORT",
+  "COACH_EXPERIMENTS",
+  "LLM_BRIEF_REASONING_EFFORT",
+]);
+
 function unlessBlank(value: string | undefined): string | undefined {
   return value === "" ? undefined : value;
 }
 
 export function parseConfig(env: Record<string, string | undefined>): ConfigResult {
-  const parsed = EnvSchema.safeParse({
-    PORT: env.PORT,
-    DATABASE_PATH: env.DATABASE_PATH,
-    DEV_ROUTES: env.DEV_ROUTES,
-    DEEPGRAM_API_KEY: unlessBlank(env.DEEPGRAM_API_KEY),
-    DEEPGRAM_MODEL: unlessBlank(env.DEEPGRAM_MODEL),
-    DEEPGRAM_LIVE_MODEL: unlessBlank(env.DEEPGRAM_LIVE_MODEL),
-    SONIOX_API_KEY: unlessBlank(env.SONIOX_API_KEY),
-    SONIOX_MODEL: unlessBlank(env.SONIOX_MODEL),
-    STT_PROVIDER: unlessBlank(env.STT_PROVIDER),
-    ANTHROPIC_API_KEY: unlessBlank(env.ANTHROPIC_API_KEY),
-    ANTHROPIC_MODEL: unlessBlank(env.ANTHROPIC_MODEL),
-    ANTHROPIC_BRIEF_MODEL: unlessBlank(env.ANTHROPIC_BRIEF_MODEL),
-    ANTHROPIC_BASE_URL: unlessBlank(env.ANTHROPIC_BASE_URL),
-    OPENAI_COMPAT_BASE_URL: unlessBlank(env.OPENAI_COMPAT_BASE_URL),
-    OPENAI_COMPAT_API_KEY: unlessBlank(env.OPENAI_COMPAT_API_KEY),
-    LLM_CUE_MODEL: unlessBlank(env.LLM_CUE_MODEL),
-    // An empty effort is meaningful: it leaves the parameter out of the request.
-    LLM_CUE_REASONING_EFFORT: env.LLM_CUE_REASONING_EFFORT,
-    LLM_CUE_PROVIDER: unlessBlank(env.LLM_CUE_PROVIDER),
-    GROQ_BASE_URL: unlessBlank(env.GROQ_BASE_URL),
-    GROQ_API_KEY: unlessBlank(env.GROQ_API_KEY),
-    GROQ_MODEL: unlessBlank(env.GROQ_MODEL),
-    // An empty effort is meaningful: it leaves the parameter out of the request.
-    GROQ_REASONING_EFFORT: env.GROQ_REASONING_EFFORT,
-    DECISION_BASE_URL: unlessBlank(env.DECISION_BASE_URL),
-    DECISION_API_KEY: unlessBlank(env.DECISION_API_KEY),
-    DECISION_MODEL: unlessBlank(env.DECISION_MODEL),
-    EXA_API_KEY: unlessBlank(env.EXA_API_KEY),
-    NOTION_TOKEN: unlessBlank(env.NOTION_TOKEN),
-    ...Object.fromEntries(NOTION_IDS.map((name) => [name, unlessBlank(env[name])])),
-    WEARER_NAME: unlessBlank(env.WEARER_NAME),
-    NOTION_TEST_PREFIX: unlessBlank(env.NOTION_TEST_PREFIX),
-    TRACE_FILE: unlessBlank(env.TRACE_FILE),
-    VOICE_MODEL_PATH: unlessBlank(env.VOICE_MODEL_PATH),
-    X_BEARER_TOKEN: unlessBlank(env.X_BEARER_TOKEN),
-    DEFAULT_TIME_ZONE: unlessBlank(env.DEFAULT_TIME_ZONE),
-    RESEARCH_TIMEOUT_MS: unlessBlank(env.RESEARCH_TIMEOUT_MS),
-    LIVE_RESUME_GRACE_MS: unlessBlank(env.LIVE_RESUME_GRACE_MS),
-    LIVE_MAX_MINUTES: unlessBlank(env.LIVE_MAX_MINUTES),
-    DAILY_BRIEFS: unlessBlank(env.DAILY_BRIEFS),
-    DAILY_LIVE_MINUTES: unlessBlank(env.DAILY_LIVE_MINUTES),
-    DAILY_UTTERANCES: unlessBlank(env.DAILY_UTTERANCES),
-    DAILY_TOTAL_BRIEFS: unlessBlank(env.DAILY_TOTAL_BRIEFS),
-    DAILY_TOTAL_LIVE_MINUTES: unlessBlank(env.DAILY_TOTAL_LIVE_MINUTES),
-    PUBLIC_URL: unlessBlank(env.PUBLIC_URL),
-    NOTION_OAUTH_CLIENT_ID: unlessBlank(env.NOTION_OAUTH_CLIENT_ID),
-    NOTION_OAUTH_CLIENT_SECRET: unlessBlank(env.NOTION_OAUTH_CLIENT_SECRET),
-    SECRETS_KEY: unlessBlank(env.SECRETS_KEY),
-    CUE_DEBOUNCE_MS: unlessBlank(env.CUE_DEBOUNCE_MS),
-    CUE_MIN_GAP_MS: unlessBlank(env.CUE_MIN_GAP_MS),
-    // An empty list is meaningful: it turns off the default experiments.
-    COACH_EXPERIMENTS: env.COACH_EXPERIMENTS,
-    LIVE_PRE_ENDPOINT: unlessBlank(env.LIVE_PRE_ENDPOINT),
-    DEMO_MEETING: unlessBlank(env.DEMO_MEETING),
-    LLM_BRIEF_PROVIDER: unlessBlank(env.LLM_BRIEF_PROVIDER),
-    LLM_BRIEF_MODEL: unlessBlank(env.LLM_BRIEF_MODEL),
-    // An empty effort is meaningful: it leaves the parameter out of the request.
-    LLM_BRIEF_REASONING_EFFORT: env.LLM_BRIEF_REASONING_EFFORT,
-  });
+  const parsed = EnvSchema.safeParse(
+    Object.fromEntries(
+      Object.keys(EnvSchema.shape).map((name) => [
+        name,
+        KEEP_BLANK.has(name) ? env[name] : unlessBlank(env[name]),
+      ]),
+    ),
+  );
   if (!parsed.success) {
     return {
       ok: false,

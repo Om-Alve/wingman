@@ -36,7 +36,7 @@ describe("pairing", () => {
     expect(pairing.authenticate(TOKEN_A)).toEqual({ uid: "id_1" });
     expect(pairing.authenticate(TOKEN_B)).toEqual({ uid: "id_2" });
     expect(pairing.userName("id_1")).toBe("Ada");
-    expect(pairing.deviceSummary("id_1").count).toBe(1);
+    expect(db.prepare("SELECT uid FROM devices WHERE uid = ?").all("id_1")).toHaveLength(1);
   });
 
   test("a redeemed code returns already_used and mints no second device", () => {
@@ -133,22 +133,6 @@ describe("pairing", () => {
 
   test("userName returns the stored name, or null for an unknown uid", () => {
     expect([pairing.userName("u_wearer"), pairing.userName("u_nobody")]).toEqual(["Wearer", null]);
-  });
-
-  test("deviceSummary counts a user's devices and reports the latest last-seen time", () => {
-    expect(pairing.deviceSummary("u_wearer")).toEqual({ count: 0, lastSeenAtIso: null });
-    pairing.issueCode("u_wearer");
-    pairing.redeem("111111");
-    deps.setNow("2026-11-25T10:05:00.000Z");
-    pairing.issueCode("u_wearer");
-    pairing.redeem("222222");
-    deps.setNow("2026-11-25T10:07:00.000Z");
-    pairing.authenticate(TOKEN_A);
-    expect(pairing.deviceSummary("u_wearer")).toEqual({
-      count: 2,
-      lastSeenAtIso: "2026-11-25T10:07:00.000Z",
-    });
-    expect(pairing.deviceSummary("u_other")).toEqual({ count: 0, lastSeenAtIso: null });
   });
 });
 

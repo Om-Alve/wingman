@@ -74,7 +74,7 @@ export function recallProblem(profile: string, recall: string): string | null {
     : `repeated these numbers from the profile: ${repeated.join(", ")}`;
 }
 
-export const RECALL_ATTEMPTS = 3;
+const RECALL_ATTEMPTS = 3;
 
 export type RecallWriter = (system: string, user: string) => Promise<string>;
 

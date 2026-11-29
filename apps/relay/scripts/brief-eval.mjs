@@ -1,10 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { readFileSync, writeFileSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 import Anthropic from "@anthropic-ai/sdk";
 import { keepIfAsked } from "../src/briefs/draft.ts";
-import { parseConfig, RELAY_DIR } from "../src/config.ts";
+import { parseConfig } from "../src/config.ts";
 import { openDatabase } from "../src/db/database.ts";
 import { cryptoRandom } from "../src/pairing/pairing.ts";
 import { createKeptAliveFetch } from "../src/ports/fetch.ts";
@@ -17,13 +16,13 @@ import {
   createResearchScript,
 } from "../src/ports/research.ts";
 import { createServices } from "../src/services.ts";
+import { loadRootEnv } from "./lib.mjs";
 
 const PERSON = { name: "Tim Cook", company: "Apple" };
 const GOAL = "an internship";
 const UID = "demo";
 
-const rootEnvFile = resolve(RELAY_DIR, "../../.env");
-if (existsSync(rootEnvFile)) process.loadEnvFile(rootEnvFile);
+loadRootEnv();
 
 const argv = process.argv.slice(2).filter((arg) => arg !== "--");
 // --provider claude|openai picks the brief writer for this run, as LLM_BRIEF_PROVIDER would.

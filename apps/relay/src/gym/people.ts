@@ -40,7 +40,7 @@ function findingLines(scenario: Scenario): string[] {
   return scenario.counterpart.findings.map((finding) => `- ${finding.label}: ${finding.text}`);
 }
 
-export function counterpartSystem(scenario: Scenario): string {
+function counterpartSystem(scenario: Scenario): string {
   const { counterpart, hidden, wearer } = scenario;
   return [
     `You are ${counterpart.name}, ${counterpart.role} at ${counterpart.company}. ${counterpart.headline}.`,
@@ -98,7 +98,7 @@ function cueInstruction(cue: CueDraft): string {
   ].join("\n");
 }
 
-export async function counterpartTurn(
+async function counterpartTurn(
   luna: LunaClient,
   scenario: Scenario,
   turns: readonly SpokenTurn[],
@@ -148,7 +148,7 @@ function readCounterpart(raw: string): CounterpartLine | null {
   return parsed.success ? { line: toAscii(parsed.data.line), ended: parsed.data.ended } : null;
 }
 
-export async function wearerTurn(
+async function wearerTurn(
   luna: LunaClient,
   scenario: Scenario,
   recall: string,

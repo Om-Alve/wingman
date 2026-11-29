@@ -6,16 +6,15 @@
 // decider that turn's cue is its prepared answer. COACH_EXPERIMENTS turns on the coach's
 // experiments, as it does in the relay. Printing transcript and cue text is the point of this
 // eval; the relay itself never logs them.
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
 import { performance } from "node:perf_hooks";
-import { parseConfig, RELAY_DIR } from "../src/config.ts";
+import { parseConfig } from "../src/config.ts";
 import { repeatOf } from "../src/live/cues.ts";
 import { createLiveService } from "../src/live/service.ts";
 import { createMicrosoftDecider } from "../src/ports/decider-microsoft.ts";
 import { createKeptAliveFetch } from "../src/ports/fetch.ts";
 import { createOpenAiCompatCue } from "../src/ports/llm-openai.ts";
 import { createNotionProfile } from "../src/ports/profile-notion.ts";
+import { loadRootEnv, median, sleep } from "./lib.mjs";
 
 const UID = "demo";
 // The relay's clock jumps this far ahead between turns, so the gap after a cue never holds one
@@ -24,8 +23,7 @@ const TURN_MS = 15_000;
 const SETTLE_MS = 30;
 const MIN_ATTRIBUTED = 12;
 
-const rootEnvFile = resolve(RELAY_DIR, "../../.env");
-if (existsSync(rootEnvFile)) process.loadEnvFile(rootEnvFile);
+loadRootEnv();
 
 const parsed = parseConfig(process.env);
 if (!parsed.ok) {
@@ -214,16 +212,6 @@ function readAloud(cue) {
     .filter((word) => word !== "")
     .join(" ")
     .replace(/\s+([,.?!])/g, "$1");
-}
-
-const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-
-function median(values) {
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1
-    ? sorted[middle]
-    : Math.round((sorted[middle - 1] + sorted[middle]) / 2);
 }
 
 const profile = createNotionProfile({

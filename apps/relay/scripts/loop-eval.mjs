@@ -1,13 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
 import { performance } from "node:perf_hooks";
-import { parseConfig, RELAY_DIR } from "../src/config.ts";
+import { parseConfig } from "../src/config.ts";
 import { openDatabase } from "../src/db/database.ts";
 import { cryptoRandom } from "../src/pairing/pairing.ts";
 import { createPlanExecution } from "../src/plans/execution.ts";
 import { createNotionClient, listChildren } from "../src/ports/notion-api.ts";
 import { createServices } from "../src/services.ts";
+import { loadRootEnv } from "./lib.mjs";
 
 // The dev wearer, whose records are the Notion pages .env names.
 const UID = "demo";
@@ -51,8 +50,7 @@ const CONVERSATION = [
   [1, "Good. Keep it short and lead with the data."],
 ];
 
-const rootEnvFile = resolve(RELAY_DIR, "../../.env");
-if (existsSync(rootEnvFile)) process.loadEnvFile(rootEnvFile);
+loadRootEnv();
 
 const parsed = parseConfig(process.env);
 if (!parsed.ok) {

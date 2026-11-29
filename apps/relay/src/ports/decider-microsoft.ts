@@ -14,12 +14,12 @@ import { type Fetch, postJson, type Reading, warmSockets } from "./fetch";
 
 // An option's name is what the model answers with. A speaker option with no side is a way to
 // abstain, which lowers the probability of both sides.
-export type SpeakerOption = { name: string; side: Side | null; description: string };
-export type KindOption = { name: string; kind: TurnKind; description: string };
+type SpeakerOption = { name: string; side: Side | null; description: string };
+type KindOption = { name: string; kind: TurnKind; description: string };
 
 // The decision model's answers move with the wording of the state, the questions, and the
 // options, and with the options' order, so all of it is data the eval can vary.
-export type DecisionWording = {
+type DecisionWording = {
   labels: Record<Speaker, string>;
   profileChars: number;
   contextTurns: number;
@@ -126,7 +126,7 @@ export const DECISION_WORDING: DecisionWording = {
 // The match request asks one choice question: each prepared question is an option, named by its
 // place from 1 where {n} stands in optionName, and described by its own words where {question}
 // stands in description and its prepared answer where {answer} does; the none option is last.
-export type MatchWording = {
+type MatchWording = {
   labels: Record<Speaker, string>;
   contextTurns: number;
   instructions: string;
@@ -154,7 +154,7 @@ export const MATCH_WORDING: MatchWording = {
   },
 };
 
-export type MicrosoftDeciderOptions = {
+type MicrosoftDeciderOptions = {
   baseUrl: string;
   apiKey: string;
   model: string;
@@ -165,16 +165,16 @@ export type MicrosoftDeciderOptions = {
 };
 
 // Measured on Nov 27: median 345 ms, 99th percentile 1,100 ms over a kept-alive connection.
-export const DECIDER_TIMEOUT_MS = 1_200;
+const DECIDER_TIMEOUT_MS = 1_200;
 
 // decide() and match() run in parallel on each turn, so warm two sockets up front.
-export const DECIDER_WARM_SOCKETS = 2;
+const DECIDER_WARM_SOCKETS = 2;
 
 export function systemOneUrl(baseUrl: string): string {
   return `${baseUrl.replace(/\/+$/, "")}/systemone`;
 }
 
-export function decisionState(input: DeciderInput, wording: DecisionWording) {
+function decisionState(input: DeciderInput, wording: DecisionWording) {
   const { wearer, other } = input;
   const { labels } = wording;
   return {
@@ -200,7 +200,7 @@ const criteriaOf = (options: ReadonlyArray<{ name: string; description: string }
 
 // The ask and the wearer's own lines go in this question alone, so the other answers read the
 // same state as before it was added.
-export function askMadeInstructions(input: DeciderInput, wording: DecisionWording): string {
+function askMadeInstructions(input: DeciderInput, wording: DecisionWording): string {
   const { askMade } = wording;
   const mine = input.turns.filter((turn) => turn.speaker === "me");
   const said = mine
@@ -215,7 +215,7 @@ export function askMadeInstructions(input: DeciderInput, wording: DecisionWordin
   ].join("\n");
 }
 
-export function decisionRequestBody(model: string, input: DeciderInput, wording: DecisionWording) {
+function decisionRequestBody(model: string, input: DeciderInput, wording: DecisionWording) {
   const { speaker, kind, needsLine, turnedAgainst, askMade } = wording;
   return {
     model,
@@ -264,7 +264,7 @@ const ResponseSchema = z.object({
   }),
 });
 
-export function readDecision(body: unknown, wording: DecisionWording): Reading<TurnDecision> {
+function readDecision(body: unknown, wording: DecisionWording): Reading<TurnDecision> {
   const parsed = ResponseSchema.safeParse(body);
   if (!parsed.success) return { ok: false, reason: "response failed the schema" };
   const { speaker, kind, needs_line, turned_against, ask_made } = parsed.data.answers;
@@ -294,7 +294,7 @@ export function readDecision(body: unknown, wording: DecisionWording): Reading<T
 const optionName = (wording: MatchWording, index: number) =>
   wording.optionName.replace("{n}", String(index + 1));
 
-export function matchRequestBody(model: string, input: MatchInput, wording: MatchWording) {
+function matchRequestBody(model: string, input: MatchInput, wording: MatchWording) {
   const { labels } = wording;
   return {
     model,
@@ -322,7 +322,7 @@ export function matchRequestBody(model: string, input: MatchInput, wording: Matc
 
 const MatchResponseSchema = z.object({ answers: z.object({ asks: ChoiceSchema }) });
 
-export function readMatch(
+function readMatch(
   body: unknown,
   questions: number,
   wording: MatchWording,

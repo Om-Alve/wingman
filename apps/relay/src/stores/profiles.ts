@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Database } from "../db/database";
 
 // What a wearer typed about themselves on the phone page. An empty profile is one never typed.
-export type TypedProfile = { name: string; profile: string };
+type TypedProfile = { name: string; profile: string };
 
 export type ProfileStore = {
   get(uid: string): TypedProfile | null;

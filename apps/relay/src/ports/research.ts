@@ -34,7 +34,7 @@ export interface SocialPort {
 
 export type SourceStep = Exclude<ResearchStep, "writing">;
 
-export type ResearchScript = {
+type ResearchScript = {
   fail: readonly SourceStep[];
   hang: readonly SourceStep[];
   delayMs: number;
@@ -69,7 +69,7 @@ async function scripted<T>(
   return answer();
 }
 
-export const FAKE_WEARER_PROFILE: WearerProfile = {
+const FAKE_WEARER_PROFILE: WearerProfile = {
   name: "Demo Wearer",
   summary: [
     "Computer science student at the University of Dubai, graduating in June 2027.",
@@ -81,7 +81,7 @@ export const FAKE_WEARER_PROFILE: WearerProfile = {
   ].join(" "),
 };
 
-export const FAKE_PLAYBOOK: readonly string[] = [
+const FAKE_PLAYBOOK: readonly string[] = [
   "Lead with something you built, not your resume.",
   "Ask one specific question before you make the ask.",
 ];

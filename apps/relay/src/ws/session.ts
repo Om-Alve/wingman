@@ -35,10 +35,10 @@ export type SessionDeps = {
   onBriefingAudio?(uid: string, pcm: Uint8Array): void;
 };
 
-export const HELLO_TIMEOUT_MS = 5_000;
-export const AUDIO_FRAME_LIMIT_BYTES = 64 * 1024;
+const HELLO_TIMEOUT_MS = 5_000;
+const AUDIO_FRAME_LIMIT_BYTES = 64 * 1024;
 // 60 seconds of 16 kHz, 16-bit, mono PCM.
-export const AUDIO_STREAM_LIMIT_BYTES = 60 * 16_000 * 2;
+const AUDIO_STREAM_LIMIT_BYTES = 60 * 16_000 * 2;
 // The first 10 seconds of a briefing are kept for onBriefingAudio.
 export const BRIEFING_AUDIO_LIMIT_BYTES = 10 * 16_000 * 2;
 const HINT_LIMIT = 50;
@@ -418,38 +418,18 @@ export class Session {
           this.io.send(error("bad_message", frame.error));
           return;
         }
-        const {
-          contacts,
-          intents,
-          execution,
-          stt,
-          briefs,
-          live,
-          liveAllowed,
-          debriefs,
-          onBriefingAudio,
-        } = this.deps;
         const ready = this.state;
         const send = (message: ServerMessage) => {
           if (this.state === ready) this.io.send(message);
         };
-        const startBrief = (intent: BriefIntent) => this.startBrief(ready, intent);
-        const ctx = {
+        const ctx: ReadyContext = {
+          ...this.deps,
           uid: ready.uid,
           ready,
-          contacts,
-          intents,
-          execution,
-          stt,
-          briefs,
-          live,
-          liveAllowed,
-          debriefs,
-          onBriefingAudio,
           send,
-          startBrief,
-          startDebrief: (conversationId: string) => this.startDebrief(ready, conversationId),
-          stageBrief: (stageId: string, text: string) => this.stageBrief(ready, stageId, text),
+          startBrief: (intent) => this.startBrief(ready, intent),
+          startDebrief: (conversationId) => this.startDebrief(ready, conversationId),
+          stageBrief: (stageId, text) => this.stageBrief(ready, stageId, text),
           liveSink: () => this.liveSink(ready),
         };
         const reply = await replyTo(ctx, frame.message);

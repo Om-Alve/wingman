@@ -1,11 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import {
-  DEBRIEF_LIMITS,
-  type Intent,
-  IntentSchema,
-  OutcomeSchema,
-  type Speaker,
-} from "@wingman/shared";
+import { DEBRIEF_LIMITS, type Intent, IntentSchema, OutcomeSchema } from "@wingman/shared";
 import { z } from "zod";
 import type { BriefDraft, BriefInput } from "../briefs/draft";
 import {
@@ -26,7 +20,7 @@ import {
 } from "../debrief/draft";
 import { lessonText } from "../playbook";
 import { comparable, tidy, tidyAll } from "../text";
-import { type CueAnswer, cueSystem, cueUserMessage, parseCueAnswer } from "./cue";
+import { type CueAnswer, cueSystem, cueUserMessage, parseCueAnswer, SPEAKER_LABELS } from "./cue";
 import type { KnownPerson, LlmPort } from "./llm";
 
 type ResponseBlock = { type: string; text?: string; name?: string; input?: unknown };
@@ -41,7 +35,7 @@ export type MessagesClient = {
   };
 };
 
-export type ClaudeLlmOptions = {
+type ClaudeLlmOptions = {
   client: MessagesClient;
   model: string;
   briefModel: string;
@@ -56,10 +50,10 @@ type Outcome<T> = { ok: true; value: T } | { ok: false; reason: string };
 
 type Method = keyof LlmPort;
 
-export const ROUTE_TOOL_NAME = "route_intent";
-export const BRIEF_TOOL_NAME = "write_brief";
-export const IF_ASKED_TOOL_NAME = "prepare_answers";
-export const DEBRIEF_TOOL_NAME = "write_debrief";
+const ROUTE_TOOL_NAME = "route_intent";
+const BRIEF_TOOL_NAME = "write_brief";
+const IF_ASKED_TOOL_NAME = "prepare_answers";
+const DEBRIEF_TOOL_NAME = "write_debrief";
 
 const DEFAULT_TIMEOUT_MS = 4_000;
 const DEFAULT_BRIEF_TIMEOUT_MS = 25_000;
@@ -197,8 +191,6 @@ const DebriefToolInputSchema = z.object({
   lessons: z.array(z.string()).default([]),
 });
 
-const SPEAKER_LABELS: Record<Speaker, string> = { me: "Wearer", them: "Them", unknown: "Unknown" };
-
 // The newest turns that fit, oldest first, because the end of a conversation decides its outcome.
 export function debriefTranscript(turns: DebriefInput["turns"]): string[] {
   const lines: string[] = [];
@@ -223,7 +215,7 @@ function debriefBriefLines(brief: DebriefInput["brief"]): string[] {
   ];
 }
 
-export function debriefMessage(input: DebriefInput): string {
+function debriefMessage(input: DebriefInput): string {
   const { wearer, playbook, cues } = input;
   return [
     `Goal: ${input.goal === "" ? "(none stated)" : input.goal}`,

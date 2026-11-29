@@ -27,7 +27,7 @@ export type UpsertPersonInput = {
   conversationPageId: string | null;
 };
 
-export type AddLessonsInput = { lessons: string[]; dateIso: string; about: string };
+type AddLessonsInput = { lessons: string[]; dateIso: string; about: string };
 
 export type SavedPage = { pageId: string; url: string | null };
 
@@ -37,7 +37,7 @@ export interface CrmPort {
   addLessons(input: AddLessonsInput): Promise<void>;
 }
 
-export type CrmPerson = {
+type CrmPerson = {
   pageId: string;
   name: string;
   company: string;
@@ -48,7 +48,7 @@ export type CrmPerson = {
   conversationPageIds: string[];
 };
 
-export type CrmConversation = SaveConversationInput & { pageId: string };
+type CrmConversation = SaveConversationInput & { pageId: string };
 
 export type FakeCrm = CrmPort & {
   readonly people: readonly CrmPerson[];

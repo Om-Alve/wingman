@@ -1,4 +1,4 @@
-export type Migration = { id: number; sql: string };
+type Migration = { id: number; sql: string };
 
 export const MIGRATIONS: readonly Migration[] = [
   {

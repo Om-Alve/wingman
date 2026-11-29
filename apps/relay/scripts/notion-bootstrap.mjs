@@ -1,11 +1,8 @@
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
-import { RELAY_DIR } from "../src/config.ts";
 import { createNotionClient } from "../src/ports/notion-api.ts";
 import { bootstrapNotion, envLines } from "../src/ports/notion-bootstrap.ts";
+import { loadRootEnv } from "./lib.mjs";
 
-const rootEnvFile = resolve(RELAY_DIR, "../../.env");
-if (existsSync(rootEnvFile)) process.loadEnvFile(rootEnvFile);
+loadRootEnv();
 
 const token = process.env.NOTION_TOKEN ?? "";
 const parentPageId = process.env.NOTION_PARENT_PAGE_ID ?? "";

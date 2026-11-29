@@ -1,18 +1,18 @@
 import { z } from "zod";
 import { listChildren, type NotionBlock, type NotionClient } from "./notion-api";
 
-export const PLAYBOOK_TITLE = "Playbook";
-export const CONVERSATIONS_TITLE = "Conversations";
-export const PEOPLE_TITLE = "People";
+const PLAYBOOK_TITLE = "Playbook";
+const CONVERSATIONS_TITLE = "Conversations";
+const PEOPLE_TITLE = "People";
 
-export const PLAYBOOK_PREAMBLE =
+const PLAYBOOK_PREAMBLE =
   "Wingman adds a dated lesson here after each conversation and reads them before each brief.";
 
-export const OUTCOMES = ["Achieved", "Progress", "Missed", "Unclear"] as const;
+const OUTCOMES = ["Achieved", "Progress", "Missed", "Unclear"] as const;
 
-export type NotionDatabaseIds = { databaseId: string; dataSourceId: string };
+type NotionDatabaseIds = { databaseId: string; dataSourceId: string };
 
-export type BootstrapResult = {
+type BootstrapResult = {
   created: string[];
   playbookPageId: string;
   conversations: NotionDatabaseIds;
@@ -34,7 +34,7 @@ const text = (content: string) => [{ type: "text", text: { content } }];
 
 const RICH_TEXT = { rich_text: {} };
 
-export const CONVERSATIONS_PROPERTIES = {
+const CONVERSATIONS_PROPERTIES = {
   Name: { title: {} },
   Person: RICH_TEXT,
   Company: RICH_TEXT,
@@ -44,7 +44,7 @@ export const CONVERSATIONS_PROPERTIES = {
   Minutes: { number: { format: "number" } },
 };
 
-export const PEOPLE_PROPERTIES = {
+const PEOPLE_PROPERTIES = {
   Name: { title: {} },
   Company: RICH_TEXT,
   Headline: RICH_TEXT,

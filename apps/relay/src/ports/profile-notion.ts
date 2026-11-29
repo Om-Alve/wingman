@@ -9,7 +9,7 @@ import {
 } from "./notion-api";
 import type { ProfilePort, WearerProfile } from "./research";
 
-export type NotionProfileOptions = {
+type NotionProfileOptions = {
   token: NotionToken;
   profilePageId: string;
   playbookPageId: string | null;
@@ -18,7 +18,7 @@ export type NotionProfileOptions = {
   now: () => Date;
 };
 
-export const PROFILE_MAX_CHARS = 6_000;
+const PROFILE_MAX_CHARS = 6_000;
 export const PLAYBOOK_MAX_LESSONS = 20;
 export const PROFILE_CACHE_MS = 5 * 60_000;
 
@@ -30,7 +30,7 @@ const LIST_ITEMS = new Set(["bulleted_list_item", "numbered_list_item"]);
 const NESTING = new Set(["toggle", "bulleted_list_item", "numbered_list_item"]);
 const PLAIN = new Set(["paragraph", "quote", "callout", "toggle"]);
 
-export type PlacedBlock = NotionBlock & { depth: number };
+type PlacedBlock = NotionBlock & { depth: number };
 
 async function readPage(client: NotionClient, pageId: string): Promise<PlacedBlock[]> {
   const placed: PlacedBlock[] = [];
@@ -59,7 +59,7 @@ function cutOnLine(lines: readonly string[], maxChars: number): string {
   return text.trim();
 }
 
-export function flattenBlocks(blocks: readonly PlacedBlock[]): string {
+function flattenBlocks(blocks: readonly PlacedBlock[]): string {
   const lines: string[] = [];
   const numbers = new Map<number, number>();
   for (const block of blocks) {
@@ -92,7 +92,7 @@ function nameUnderWhoIAm(blocks: readonly PlacedBlock[]): string | null {
   return null;
 }
 
-export function playbookLines(blocks: readonly PlacedBlock[]): string[] {
+function playbookLines(blocks: readonly PlacedBlock[]): string[] {
   return blocks
     .filter((block) => block.depth === 0 && LIST_ITEMS.has(block.type) && block.text !== "")
     .map((block) => block.text)

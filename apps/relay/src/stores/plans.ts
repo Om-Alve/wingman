@@ -3,9 +3,9 @@ import { z } from "zod";
 import { type Database, transaction } from "../db/database";
 import type { StoreDeps } from "./deps";
 
-export type StoredPlan = { plan: ActionPlan; executedAt: string | null };
+type StoredPlan = { plan: ActionPlan; executedAt: string | null };
 
-export type ClaimedPlan = { plan: ActionPlan };
+type ClaimedPlan = { plan: ActionPlan };
 
 export type PlanStore = {
   save(input: { uid: string; plan: ActionPlan }): void;

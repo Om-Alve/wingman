@@ -2,8 +2,8 @@ import { z } from "zod";
 import { listChildren, type NotionClient } from "../ports/notion-api";
 import { bootstrapNotion } from "../ports/notion-bootstrap";
 
-export const ROOT_TITLE = "Wingman";
-export const PROFILE_TITLE = "About me";
+const ROOT_TITLE = "Wingman";
+const PROFILE_TITLE = "About me";
 
 // What the relay reads and writes in a wearer's Notion: the page that describes them, and what
 // notion:bootstrap makes, all under one page named Wingman.

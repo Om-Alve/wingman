@@ -15,7 +15,7 @@ import {
 } from "./oauth";
 import { setUpWorkspace } from "./workspace";
 
-export type ConnectResult = "connected" | "stale_link" | "failed";
+type ConnectResult = "connected" | "stale_link" | "failed";
 
 // Each wearer's own Notion: signing in to it, the records kept in it, and signing out.
 export type NotionAccounts = {
@@ -31,7 +31,7 @@ export type NotionAccounts = {
   forget(uid: string): void;
 };
 
-export type NotionAccountsDeps = {
+type NotionAccountsDeps = {
   oauth: NotionOAuthConfig;
   store: ConnectionStore;
   profiles: ProfileStore;

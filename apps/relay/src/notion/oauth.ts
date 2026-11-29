@@ -9,9 +9,9 @@ export type NotionOAuthConfig = { clientId: string; clientSecret: string; public
 
 export type NotionTokens = { accessToken: string; refreshToken: string | null };
 
-export type NotionGrant = NotionTokens & { workspaceName: string | null };
+type NotionGrant = NotionTokens & { workspaceName: string | null };
 
-export const redirectUri = ({ publicUrl }: NotionOAuthConfig) =>
+const redirectUri = ({ publicUrl }: NotionOAuthConfig) =>
   `${publicUrl}${ACCOUNT_ROUTES.notionCallback}`;
 
 export function authorizeUrl(config: NotionOAuthConfig, state: string): string {

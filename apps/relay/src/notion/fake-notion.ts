@@ -5,7 +5,7 @@ type Block = { id: string; type: string; text: string };
 
 type Page = { id: string; title: string; url: string; children: Block[] };
 
-export type FakeNotionCall = { method: string; path: string; body: unknown };
+type FakeNotionCall = { method: string; path: string; body: unknown };
 
 // A Notion workspace in memory, for tests: the sign-in endpoints, and enough of pages, blocks,
 // and databases for the relay to set a wearer up and read and write their records.

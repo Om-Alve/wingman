@@ -1,6 +1,5 @@
 import { z } from "zod";
-import type { Database } from "../db/database";
-import { transaction } from "../db/database";
+import { type Database, transaction } from "../db/database";
 import { hashToken } from "../pairing/pairing";
 import type { NotionTokens } from "./oauth";
 import type { Sealer } from "./seal";
@@ -21,7 +20,7 @@ const ConnectionSchema = z.object({
 export type NotionConnection = NotionTokens & NotionWorkspace & { workspaceName: string | null };
 
 // expired: Notion stopped accepting the tokens, so the wearer has to sign in again.
-export type StoredConnection = { connection: NotionConnection; expired: boolean };
+type StoredConnection = { connection: NotionConnection; expired: boolean };
 
 export type ConnectionStore = {
   get(uid: string): StoredConnection | null;
@@ -34,7 +33,7 @@ export type ConnectionStore = {
   redeemState(state: string): string | null;
 };
 
-export type ConnectionStoreDeps = { sealer: Sealer; now: () => Date; randomToken: () => string };
+type ConnectionStoreDeps = { sealer: Sealer; now: () => Date; randomToken: () => string };
 
 export const STATE_TTL_MS = 10 * 60_000;
 

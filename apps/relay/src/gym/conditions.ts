@@ -26,7 +26,7 @@ export function noiseLevelOf(id: string): NoiseLevel {
 
 export const MAX_TURNS = 16;
 // The wearer's voice id changes once, a third of the way into the longest conversation.
-export const DRIFT_TURN = Math.floor(MAX_TURNS / 3);
+const DRIFT_TURN = Math.floor(MAX_TURNS / 3);
 
 // The diarization label each turn arrives with. The first voice heard is 0, the second 1.
 // merged: after the first turn both people get the second label. drifting: the wearer gets a

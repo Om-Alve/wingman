@@ -146,7 +146,7 @@ export function withNeeds(
 }
 
 // The needs as the score reads a judgment's counterpart turns.
-export function needsOf(
+function needsOf(
   conversation: FrozenConversation,
 ): Array<{ turn: number; kind: Need["kind"]; cueNeeded: boolean }> {
   return conversation.turns.flatMap((turn, index) =>

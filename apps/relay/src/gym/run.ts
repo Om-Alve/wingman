@@ -148,7 +148,7 @@ export type RunDeps = {
 
 export const WALL_LIMIT_MS = 3 * 60_000;
 // A brisk conversational pace. Each sentence's final result arrives when it has been spoken.
-export const WORDS_PER_SECOND = 3;
+const WORDS_PER_SECOND = 3;
 const TURN_GAP_MS = 500;
 export const FINAL_SETTLE_MS = 3_000;
 

@@ -50,7 +50,7 @@ export type CueAnswer = { who: Who; cue: CueDraft | null };
 
 export type ParsedCue = { type: "cue"; cue: CueDraft } | { type: "none" };
 
-export const CUE_PROMPT_LIMITS = {
+const CUE_PROMPT_LIMITS = {
   profileChars: 1_500,
   turns: 12,
   transcriptChars: 1_800,
@@ -118,7 +118,11 @@ const VOICE_NOTES: Record<"me" | "them", string> = {
   them: "the other person's recent lines",
 };
 
-const LABELS: Record<Speaker, string> = { me: "Wearer", them: "Them", unknown: "Unknown" };
+export const SPEAKER_LABELS: Record<Speaker, string> = {
+  me: "Wearer",
+  them: "Them",
+  unknown: "Unknown",
+};
 
 const SPOKE_LINE = "Someone just finished speaking.";
 
@@ -165,7 +169,7 @@ export function recentTranscript(turns: CueInput["turns"]): string[] {
   let chars = 0;
   for (const turn of [...turns].reverse()) {
     if (lines.length === CUE_PROMPT_LIMITS.turns) break;
-    const line = `${LABELS[turn.speaker]}: ${turn.text}`;
+    const line = `${SPEAKER_LABELS[turn.speaker]}: ${turn.text}`;
     if (lines.length === 0 && line.length > CUE_PROMPT_LIMITS.transcriptChars) {
       lines.push(line.slice(-CUE_PROMPT_LIMITS.transcriptChars));
       break;

@@ -20,11 +20,11 @@ import {
 } from "./scenario";
 import { jaccard, toAscii } from "./words";
 
-export const HAND_WRITTEN_FILE = resolve(GYM_DIR, "hand-written.json");
+const HAND_WRITTEN_FILE = resolve(GYM_DIR, "hand-written.json");
 
 const MAX_RETRIES = 3;
 // Goal plus win condition sharing this much vocabulary with a sibling reads as the same scenario.
-export const NEAR_DUPLICATE_JACCARD = 0.35;
+const NEAR_DUPLICATE_JACCARD = 0.35;
 const GENERATE_TIMEOUT_MS = 300_000;
 const GENERATE_MAX_TOKENS = 32_000;
 
@@ -190,10 +190,7 @@ function readCandidates(raw: string): Candidate[] {
 const signature = (scenario: GeneratedScenario) =>
   `${scenario.goal} ${scenario.hidden.winCondition}`;
 
-export function nearDuplicate(
-  scenario: GeneratedScenario,
-  others: readonly GeneratedScenario[],
-): boolean {
+function nearDuplicate(scenario: GeneratedScenario, others: readonly GeneratedScenario[]): boolean {
   return others.some(
     (other) => jaccard(signature(scenario), signature(other)) >= NEAR_DUPLICATE_JACCARD,
   );
@@ -274,7 +271,7 @@ function firstName(name: string): string {
   return name.replace(/^(?:Dr\.?|Professor|Prof\.?)\s+/i, "").split(/\s+/)[0] ?? name;
 }
 
-export function avoidOf(scenarios: readonly GeneratedScenario[]): Avoid {
+function avoidOf(scenarios: readonly GeneratedScenario[]): Avoid {
   return {
     names: [
       ...new Set(

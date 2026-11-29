@@ -20,7 +20,7 @@ export interface GroundingPort {
 // the sentence on concessions, concessions and questions back were dropped as unsupported. Without
 // the one on the goal, 9 of 270 memory cues in evals/match-bank-turns.json that make the ask were
 // dropped, and 24 in all against 7 with it.
-export type GroundingWording = {
+type GroundingWording = {
   instructions: string;
   criteria: { true: string; false: string } | null;
 };
@@ -40,7 +40,7 @@ export const GROUNDING_WORDING: GroundingWording = {
 // 2 of 55 supported ones dropped; with the sentence on the goal, 20 and 1.
 export const GROUNDING_THRESHOLD = 0.6;
 
-export const GROUNDING_TIMEOUT_MS = 3_000;
+const GROUNDING_TIMEOUT_MS = 3_000;
 
 // Checks run at once. Twelve at once took 2.1 to 2.7 s each on Nov 27, near the timeout, where a
 // check that times out keeps its answer unchecked. Four at once took 0.7 s, so a bank of 12 is
@@ -51,7 +51,7 @@ export const GROUNDING_CONCURRENCY = 4;
 const NO_PROFILE = "(none)";
 const NO_GOAL = "(none stated)";
 
-export function groundingRequestBody(
+function groundingRequestBody(
   model: string,
   profile: WearerProfile | null,
   goal: string,
@@ -95,7 +95,7 @@ export function keepSupported(
   });
 }
 
-export type DecisionGroundingOptions = {
+type DecisionGroundingOptions = {
   baseUrl: string;
   apiKey: string;
   model: string;

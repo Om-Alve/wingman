@@ -4,7 +4,7 @@ import type { LessonStore } from "../stores/lessons";
 import type { ProfileStore } from "../stores/profiles";
 import type { RecordsFor } from "./records";
 
-export type LocalRecordsDeps = { profiles: ProfileStore; lessons: LessonStore; now: () => Date };
+type LocalRecordsDeps = { profiles: ProfileStore; lessons: LessonStore; now: () => Date };
 
 // The records of a wearer without Notion: the profile they typed and the lessons their debriefs
 // wrote, both kept by the relay. A wearer who has typed nothing has no profile.

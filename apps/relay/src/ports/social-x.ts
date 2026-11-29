@@ -3,13 +3,13 @@ import { tidy } from "../text";
 import type { Fetch } from "./fetch";
 import type { Finding, SocialPort } from "./research";
 
-export const X_API_URL = "https://api.x.com/2";
+const X_API_URL = "https://api.x.com/2";
 
 export type FindHandle = (name: string, company: string) => Promise<string | null>;
 
-export type XSocialOptions = { bearerToken: string; fetchImpl: Fetch; findHandle: FindHandle };
+type XSocialOptions = { bearerToken: string; fetchImpl: Fetch; findHandle: FindHandle };
 
-export const X_MAX_POSTS = 5;
+const X_MAX_POSTS = 5;
 const POST_TEXT_CHARS = 1_000;
 
 const HandleSchema = z.string().regex(/^[A-Za-z0-9_]{1,15}$/);

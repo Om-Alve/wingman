@@ -167,7 +167,7 @@ export function loadFrozen(): Map<string, FrozenConversation> {
   return new Map(set.conversations.map((conversation) => [conversation.scenarioId, conversation]));
 }
 
-export function loadBriefs(): Map<string, Brief> {
+function loadBriefs(): Map<string, Brief> {
   if (!existsSync(BRIEFS_FILE)) return new Map();
   const cached = CachedBriefsSchema.parse(JSON.parse(readFileSync(BRIEFS_FILE, "utf8")));
   return new Map(cached.briefs.map(({ scenarioId, brief }) => [scenarioId, brief]));
@@ -184,10 +184,7 @@ export function loadScenarios(): Scenario[] {
   return ScenarioSetSchema.parse(JSON.parse(readFileSync(SCENARIOS_FILE, "utf8")));
 }
 
-export function selectScenarios(
-  all: readonly Scenario[],
-  args: Pick<RunArgs, "set" | "scenarios">,
-) {
+function selectScenarios(all: readonly Scenario[], args: Pick<RunArgs, "set" | "scenarios">) {
   const inSet =
     args.set === "quick"
       ? all.filter((scenario) => QUICK_IDS.includes(scenario.id))

@@ -36,7 +36,7 @@ export type BriefWriters = Pick<LlmPort, "writeBrief" | "prepareAnswers">;
 
 // A model that failed falls back to the rules' brief, and its answers come back empty. Neither
 // belongs in a cache meant to stand for the product's brief, so either is written again.
-export const BRIEF_ATTEMPTS = 3;
+const BRIEF_ATTEMPTS = 3;
 
 // As the brief service does: the brief and its answers written beside each other from the same
 // input, the answers kept when they fit the lens and add to the opener and the ask, then

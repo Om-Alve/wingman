@@ -3,12 +3,14 @@ import { z } from "zod";
 import {
   type AudioSocket,
   driveAudioSocket,
+  groupBySpeaker,
   type LiveOptions,
   type SegmentSpan,
+  type SpeakerRun,
   type SttPort,
 } from "./stt";
 
-export const SONIOX_URL = "wss://stt-rt.soniox.com/transcribe-websocket";
+const SONIOX_URL = "wss://stt-rt.soniox.com/transcribe-websocket";
 
 export type SonioxOptions = {
   apiKey: string;
@@ -83,8 +85,6 @@ function textOf(tokens: readonly Token[]): string {
     .trim();
 }
 
-type Run = { speaker: number | null; text: string; span?: SegmentSpan };
-
 function spanOf(tokens: readonly Token[]): SegmentSpan | null {
   const startMs = tokens[0]?.start_ms;
   const endMs = tokens.at(-1)?.end_ms;
@@ -94,20 +94,15 @@ function spanOf(tokens: readonly Token[]): SegmentSpan | null {
 }
 
 // Consecutive tokens from one speaker form one run.
-function runsOf(tokens: readonly Token[]): Run[] {
-  const groups: Array<{ speaker: number | null; tokens: Token[] }> = [];
-  for (const token of tokens) {
-    const speaker = speakerOf(token.speaker);
-    const last = groups.at(-1);
-    if (last !== undefined && last.speaker === speaker) last.tokens.push(token);
-    else groups.push({ speaker, tokens: [token] });
-  }
-  return groups.flatMap(({ speaker, tokens: spoken }) => {
-    const text = textOf(spoken);
-    const span = spanOf(spoken);
-    if (text === "") return [];
-    return [span === null ? { speaker, text } : { speaker, text, span }];
-  });
+function runsOf(tokens: readonly Token[]): SpeakerRun[] {
+  return groupBySpeaker(tokens, (token) => speakerOf(token.speaker)).flatMap(
+    ({ speaker, items: spoken }) => {
+      const text = textOf(spoken);
+      const span = spanOf(spoken);
+      if (text === "") return [];
+      return [span === null ? { speaker, text } : { speaker, text, span }];
+    },
+  );
 }
 
 type ResolvedOptions = Required<SonioxOptions>;
@@ -119,7 +114,7 @@ function openSoniox(options: ResolvedOptions, live: LiveOptions, diarize: boolea
   const { onSegment, onError } = live;
   let finals: Token[] = [];
 
-  function send(runs: readonly Run[], final: boolean): void {
+  function send(runs: readonly SpeakerRun[], final: boolean): void {
     const last = runs.at(-1);
     for (const run of runs) onSegment({ ...run, final, turnEnd: final && run === last });
   }

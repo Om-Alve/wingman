@@ -43,6 +43,7 @@ import {
 } from "../src/ports/decider-microsoft.ts";
 import { createKeptAliveFetch } from "../src/ports/fetch.ts";
 import { createClaudeLlm } from "../src/ports/llm-claude.ts";
+import { loadRootEnv } from "./lib.mjs";
 
 const SET_FILE = resolve(RELAY_DIR, "evals/decider-turns.json");
 const MATCH_SET_FILE = resolve(RELAY_DIR, "evals/match-turns.json");
@@ -853,8 +854,7 @@ function printRisky(rows, set, count) {
 }
 
 async function evaluate() {
-  const rootEnvFile = resolve(RELAY_DIR, "../../.env");
-  if (existsSync(rootEnvFile)) process.loadEnvFile(rootEnvFile);
+  loadRootEnv();
   const parsed = parseConfig(process.env);
   if (!parsed.ok) {
     for (const problem of parsed.problems) console.error(`decider eval: config: ${problem}`);
@@ -919,8 +919,7 @@ const matchConversationOf = (set, scenario) =>
   set.conversations.find((c) => c.id.endsWith(`-a/${scenario}/follows`));
 
 function loadConfig() {
-  const rootEnvFile = resolve(RELAY_DIR, "../../.env");
-  if (existsSync(rootEnvFile)) process.loadEnvFile(rootEnvFile);
+  loadRootEnv();
   const parsed = parseConfig(process.env);
   if (!parsed.ok) {
     for (const problem of parsed.problems) console.error(`decider eval: config: ${problem}`);

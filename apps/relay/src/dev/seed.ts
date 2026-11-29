@@ -1,7 +1,7 @@
 import { type ContactDossier, FIXTURE_CONTACTS } from "@wingman/shared";
 import type { ContactStore } from "../stores/contacts";
 
-export type SeedDeps = { contacts: ContactStore };
+type SeedDeps = { contacts: ContactStore };
 
 export function fixtureContact(id: string): ContactDossier {
   const found = FIXTURE_CONTACTS.find((contact) => contact.id === id);

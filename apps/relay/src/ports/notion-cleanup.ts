@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Fetch } from "./fetch";
 import { createNotionClient, listChildren } from "./notion-api";
 
-export type NotionCleanupOptions = {
+type NotionCleanupOptions = {
   token: string;
   fetchImpl: Fetch;
   conversationsDataSourceId: string;
@@ -11,7 +11,7 @@ export type NotionCleanupOptions = {
   testPrefix: string;
 };
 
-export type CleanupCounts = { conversations: number; people: number; lessons: number };
+type CleanupCounts = { conversations: number; people: number; lessons: number };
 
 export type NotionCleanup = () => Promise<CleanupCounts>;
 

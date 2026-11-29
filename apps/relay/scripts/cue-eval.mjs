@@ -2,25 +2,23 @@
 // cue to the terminal. --runs N repeats it N times and prints each model's latency spread;
 // the lines print for the first run only. Printing them is the point of this eval; the relay itself never logs
 // transcript or cue text.
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { parseArgs } from "node:util";
 import Anthropic from "@anthropic-ai/sdk";
-import { parseConfig, RELAY_DIR } from "../src/config.ts";
+import { parseConfig } from "../src/config.ts";
 import { createRuleBasedLlm } from "../src/ports/llm.ts";
 import { createClaudeLlm } from "../src/ports/llm-claude.ts";
 import { createOpenAiCompatCue } from "../src/ports/llm-openai.ts";
 import { createNotionProfile } from "../src/ports/profile-notion.ts";
 import { createFakeProfile, createResearchScript } from "../src/ports/research.ts";
+import { loadRootEnv, median } from "./lib.mjs";
 
 const UID = "demo";
 // Generous, so the eval measures how long each model takes instead of cutting it off.
 const EVAL_TIMEOUT_MS = 20_000;
 const RELAY_CUE_TIMEOUT_MS = 5_000;
 
-const rootEnvFile = resolve(RELAY_DIR, "../../.env");
-if (existsSync(rootEnvFile)) process.loadEnvFile(rootEnvFile);
+loadRootEnv();
 
 const parsed = parseConfig(process.env);
 if (!parsed.ok) {
@@ -172,14 +170,6 @@ function claudeModel() {
     cueTimeoutMs: EVAL_TIMEOUT_MS,
   });
   return { label: `${anthropic.model} (Claude adapter)`, cue: (input) => llm.cue(input) };
-}
-
-function median(values) {
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1
-    ? sorted[middle]
-    : Math.round((sorted[middle - 1] + sorted[middle]) / 2);
 }
 
 function p95(values) {

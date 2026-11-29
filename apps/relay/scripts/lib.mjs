@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -31,6 +31,22 @@ const OFFLINE_ENV = {
   DEMO_MEETING: "",
   VOICE_MODEL_PATH: "",
 };
+
+// Eval scripts read their keys from the repo root .env. Already-set variables win.
+export function loadRootEnv() {
+  const rootEnvFile = resolve(RELAY_DIR, "../../.env");
+  if (existsSync(rootEnvFile)) process.loadEnvFile(rootEnvFile);
+}
+
+export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+export function median(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1
+    ? sorted[middle]
+    : Math.round((sorted[middle - 1] + sorted[middle]) / 2);
+}
 
 const results = [];
 
@@ -142,7 +158,7 @@ async function waitForHealth(base, exited) {
     if (dead) throw new Error("relay exited before /health answered");
     const res = await fetch(`${base}/health`).catch(() => null);
     if (res?.ok) return;
-    await new Promise((r) => setTimeout(r, 100));
+    await sleep(100);
   }
   throw new Error("relay /health did not answer within 15 seconds");
 }

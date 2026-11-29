@@ -12,7 +12,7 @@ const STOP_WORDS = new Set(
   ).split(" "),
 );
 
-export function normalisedWords(text: string): string[] {
+function normalisedWords(text: string): string[] {
   return text
     .toLowerCase()
     .replace(/\u2019/g, "'")
@@ -23,7 +23,7 @@ export function normalisedWords(text: string): string[] {
     .filter((word) => word !== "");
 }
 
-export function contentWordSet(text: string): Set<string> {
+function contentWordSet(text: string): Set<string> {
   return new Set(normalisedWords(text).filter((word) => !STOP_WORDS.has(word)));
 }
 
