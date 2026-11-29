@@ -39,7 +39,7 @@ Tasks are scheduled into waves so no two concurrent agents edit the same files. 
 
 ### 2. Live Coaching & Ergonomics Enhancements
 - **Persistent Goal Milestone Strip**: Show a 1-line progress tracker (`[x] Hook  [>] Proof  [ ] Ask`) on the live lens so the wearer never walks away having forgotten to make the ask.
-- **Voice Enrollment for Speaker Attribution**: Capture a 10-second enrollment sample of the wearer's voice to anchor speaker separation in noisy rooms / multi-speaker settings without relying solely on text heuristics or unverified Even OS role tags.
+- **Voice Enrollment for Speaker Attribution**: Built on Nov 29 behind `VOICE_MODEL_PATH`: the relay learns the wearer's voice from each spoken briefing and a speaker verification model (ERes2Net through sherpa-onnx) decides the segments the Even app leaves untagged. Measured on synthetic voices only (`eval:voice`, `eval:live`). Left: a sitting with two real voices, keeping the voiceprint across relay restarts, learning from a conversation with no spoken briefing, and the hosted image.
 
 ### 3. Post-Conversation Follow-Through & Compounding Playbook
 - **Auto-Draft Follow-Ups & Reminders**: Generate ready-to-send follow-up email/DM drafts citing exact commitments discussed, plus due-date reminders / calendar holds for `"me"` commitments.

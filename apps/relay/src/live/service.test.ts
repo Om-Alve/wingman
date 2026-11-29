@@ -87,6 +87,7 @@ const final = (speaker: number | null, text: string, turnEnd = true): LiveSegmen
 function serviceWith(
   profile: LiveDeps["profile"] = { wearerProfile: async () => WEARER },
   accountName = "Om Alve",
+  voiceprints?: LiveDeps["voiceprints"],
 ): LiveService {
   return createLiveService({
     stt: stubStt(),
@@ -114,6 +115,7 @@ function serviceWith(
     nowMs: () => Date.now(),
     config: { resumeGraceMs: GRACE_MS, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
     onDropped: (cue) => dropped.push(cue),
+    ...(voiceprints === undefined ? {} : { voiceprints }),
   });
 }
 
@@ -361,6 +363,52 @@ describe("live conversation", () => {
     ]);
     expect(logged.mock.calls.flat().at(-1)).toBe(
       "[relay] live conversation ended (stopped) after 0 s: 4 turns (me 2, them 1, unknown 1; decided by role 3, echo 0, model 0, voice 0), cues sent 0, none from the model 0, no_cue sent 0, dropped as repeats of a cue 0, as stale 0, as not theirs 0, retried 0; audio roles self 5, other 3, unknown 2",
+    );
+  });
+
+  test("a voiceprint decides a segment the Even app left untagged, from that segment's own sound", async () => {
+    const logged = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    // Each frame is filled with its voice: 1 is the wearer's, 2 is someone else's.
+    const judged: Array<{ uid: string; voices: number[]; bytes: number }> = [];
+    const frame = (voice: number) => new Uint8Array(FRAME.byteLength).fill(voice);
+    live = serviceWith(undefined, undefined, {
+      judge(uid, pcm) {
+        judged.push({ uid, voices: [...new Set(pcm)], bytes: pcm.byteLength });
+        if (pcm[0] === 1) return { role: "self", alike: 0.9 };
+        return pcm[0] === 2 ? { role: "other", alike: 0.1 } : { role: "unknown", alike: 0.5 };
+      },
+    });
+    const { sink, sent } = recordingSink();
+    live.start("u1", TIM_BRIEF.id, sink);
+    await vi.advanceTimersByTimeAsync(0);
+    for (const voice of [1, 1, 1, 2, 2, 2, 3, 3]) live.write("u1", frame(voice), "unknown");
+    const s = stream(0);
+    s.segment({ ...final(1, "Hi Satya, I'm Om."), span: { startSec: 0, endSec: 0.3 } });
+    s.segment({ ...final(1, "Nice to meet you."), span: { startSec: 0.3, endSec: 0.6 } });
+    s.segment({ ...final(0, "What brings you here?"), span: { startSec: 0.6, endSec: 0.8 } });
+    live.write("u1", frame(2), "self");
+    live.write("u1", frame(2), "self");
+    s.segment(final(0, "Agents."));
+    live.stop("u1");
+
+    expect(judged).toEqual([
+      { uid: "u1", voices: [1], bytes: 3 * FRAME.byteLength },
+      { uid: "u1", voices: [2], bytes: 3 * FRAME.byteLength },
+      { uid: "u1", voices: [3], bytes: 2 * FRAME.byteLength },
+    ]);
+    expect(
+      sent.flatMap((message) =>
+        message.type === "heard" && message.speaker !== "unknown"
+          ? [[message.speaker, message.text]]
+          : [],
+      ),
+    ).toEqual([
+      ["me", "Hi Satya, I'm Om."],
+      ["them", "Nice to meet you."],
+      ["me", "Agents."],
+    ]);
+    expect(logged.mock.calls.flat().at(-1)).toMatch(
+      /decided by role 3, .*; untagged segments by voiceprint: the wearer's 1, someone else's 1, undecided 1 \(0 not compared, 1 alike from 0\.50 to 0\.50\)$/,
     );
   });
 

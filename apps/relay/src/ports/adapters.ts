@@ -32,6 +32,8 @@ import { createScriptedStt, type ScriptedStt, type SttPort } from "./stt";
 import { createDeepgramStt } from "./stt-deepgram";
 import { createDeepgramFluxStt, isFluxModel } from "./stt-deepgram-flux";
 import { createSonioxStt } from "./stt-soniox";
+import type { VoiceprintPort } from "./voiceprint";
+import { createSherpaVoiceprint } from "./voiceprint-sherpa";
 
 export type AdapterMode = "fake" | "live";
 
@@ -68,6 +70,8 @@ export type Adapters = {
   decider: DeciderPort | null;
   // Without a decision model the prepared answers go out unchecked.
   grounding: GroundingPort | null;
+  // Without a voiceprint model no voice is told from another.
+  voiceprint: VoiceprintPort | null;
 };
 
 export type AdapterConfig = Pick<
@@ -75,7 +79,9 @@ export type AdapterConfig = Pick<
   "deepgram" | "anthropic" | "openAiCompat" | "exa" | "notion" | "x" | "demoMeeting" | "briefWriter"
 > &
   // Absent, as in a test that builds services by hand, is the same as null.
-  Partial<Pick<Config, "decision" | "groq" | "cueProvider" | "soniox" | "sttProvider">>;
+  Partial<
+    Pick<Config, "decision" | "groq" | "cueProvider" | "soniox" | "sttProvider" | "voiceprintModel">
+  >;
 
 type SttAdapter = { mode: "fake"; port: ScriptedStt } | { mode: "live"; port: SttPort };
 
@@ -339,5 +345,9 @@ export function createAdapters(config: AdapterConfig, now: () => Date): Adapters
     notionCleanup: crm.mode === "live" ? crm.cleanup : null,
     decider: selectDecider(config, cue.mode),
     grounding: selectGrounding(config, llm.mode),
+    voiceprint:
+      config.voiceprintModel === undefined || config.voiceprintModel === null
+        ? null
+        : createSherpaVoiceprint({ modelPath: config.voiceprintModel }),
   };
 }

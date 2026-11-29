@@ -1,6 +1,8 @@
 // Plays a synthesized two-voice conversation through a relay with the real Deepgram and cue
-// adapters, in real time, and prints what was heard and cued with timings. Printing transcript
-// and cue text is the point of this eval; the relay itself never logs them.
+// adapters, in real time, and prints what was heard and cued with timings. The briefing is spoken
+// first in the wearer's voice, as on the glasses, so a relay with VOICE_MODEL_PATH learns that
+// voice and tells it from the other, and its closing line counts what the voiceprint decided.
+// Printing transcript and cue text is the point of this eval; the relay itself never logs them.
 // Audio goes to files under the temp directory and never to the speakers.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -42,7 +44,7 @@ if (!parsed.ok) {
   for (const problem of parsed.problems) console.error(`live eval: config: ${problem}`);
   process.exit(2);
 }
-const { deepgram, openAiCompat, notion } = parsed.config;
+const { deepgram, openAiCompat, notion, voiceprintModel } = parsed.config;
 if (deepgram === null || openAiCompat === null) {
   console.error(
     "live eval: needs DEEPGRAM_API_KEY, OPENAI_COMPAT_BASE_URL, and OPENAI_COMPAT_API_KEY. Add them to the repository root .env, then rerun.",
@@ -59,6 +61,7 @@ const LIVE_ENV = {
   ...(notion === null
     ? {}
     : { NOTION_TOKEN: notion.token, NOTION_PROFILE_PAGE_ID: notion.profilePageId }),
+  ...(voiceprintModel === null ? {} : { VOICE_MODEL_PATH: voiceprintModel }),
 };
 
 // macOS writes extra chunks before the samples, so the header is not a fixed 44 bytes.
@@ -73,10 +76,11 @@ function pcmOf(wav) {
   throw new Error("no data chunk in the WAV file");
 }
 
+// The briefing in the wearer's voice, then each utterance in its speaker's.
 function synthesize() {
   const dir = mkdtempSync(join(tmpdir(), "live-eval-"));
   try {
-    return UTTERANCES.map((utterance, index) => {
+    return [{ speaker: "me", text: TIM }, ...UTTERANCES].map((utterance, index) => {
       const path = join(dir, `utterance-${index}.wav`);
       execFileSync("say", [
         "-v",
@@ -166,8 +170,19 @@ function median(values) {
 const stat = (values) =>
   values.length === 0 ? "none" : `median ${median(values)} ms, worst ${Math.max(...values)} ms`;
 
+async function paced(socket, frames) {
+  const t0 = performance.now();
+  for (const [index, frame] of frames.entries()) {
+    const wait = t0 + index * FRAME_MS - performance.now();
+    if (wait > 0) await sleep(wait);
+    socket.sendBinary(frame);
+  }
+  return t0;
+}
+
 async function run() {
-  const { frames, spans } = schedule(synthesize());
+  const [briefing, ...utterances] = synthesize();
+  const { frames, spans } = schedule(utterances);
   const relay = await startRelay(true, LIVE_ENV);
   let socket;
   try {
@@ -176,17 +191,20 @@ async function run() {
     await socket.opened;
     socket.send({ type: "hello", protocol: 1, deviceToken });
     await socket.waitFor(({ body }) => body.type === "snapshot", "snapshot");
+    socket.send({ type: "audio_start" });
+    await paced(socket, framesOf(briefing));
+    socket.send({ type: "audio_stop" });
+    await socket.waitFor(
+      ({ body }) => body.type === "transcript" && body.final,
+      "the briefing's transcript",
+    );
+    // The recogniser may hear the briefing in words the rules do not route, so it is typed too.
     socket.send({ type: "utterance", text: TIM });
     const brief = await socket.waitFor(({ body }) => body.type === "brief", "brief");
     socket.send({ type: "live_start", briefId: brief.body.brief.id });
     await socket.waitFor(({ body }) => body.type === "live_state", "live_state");
 
-    const t0 = performance.now();
-    for (const [index, frame] of frames.entries()) {
-      const wait = t0 + index * FRAME_MS - performance.now();
-      if (wait > 0) await sleep(wait);
-      socket.sendBinary(frame);
-    }
+    const t0 = await paced(socket, frames);
     socket.send({ type: "live_stop" });
     await socket.waitFor(
       ({ body }) => body.type === "live_state" && body.state === "ended",
@@ -224,7 +242,7 @@ async function run() {
     }
 
     console.log(
-      `\nvoices: me ${VOICES.me}, them ${VOICES.them}. Times in ms from the first frame.`,
+      `\nvoices: me ${VOICES.me}, them ${VOICES.them}; voiceprint ${voiceprintModel === null ? "off" : "on"}. Times in ms from the first frame.`,
     );
     console.log(" utt  said by  audio end   final heard          labels      first cue after it");
     for (const [index, span] of timed.entries()) {

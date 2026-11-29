@@ -76,7 +76,7 @@ Track 04, AI Assistants and Work. Listed services used: Claude, Notion. Supporti
 
 ## Safety
 
-- The app listens to a person who has not agreed to it. It stores no audio. The transcript exists in memory during the conversation and is written to Notion only if the wearer leaves that write switched on in the debrief.
+- The app listens to a person who has not agreed to it. It stores no audio. A relay with a voiceprint model holds the last minute of sound in memory while a conversation runs, to tell the wearer's voice from the other person's, and keeps the wearer's voice in memory as numbers; it keeps nothing of the other person's voice. The transcript exists in memory during the conversation and is written to Notion only if the wearer leaves that write switched on in the debrief.
 - Research uses only public pages and public posts.
 - Nothing is written or sent without the preview and the 5-second undo.
 - A cue never invents a fact about the wearer. Claims about the wearer come from the Notion profile.

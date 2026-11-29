@@ -19,6 +19,8 @@
     "eval:live": "tsx scripts/live-eval.mjs",
     "eval:attribution": "tsx scripts/attribution-eval.mjs",
     "eval:decider": "tsx scripts/decider-eval.mjs",
+    "eval:voice": "tsx scripts/voice-eval.mjs",
+    "voice:model": "node scripts/voice-model.mjs",
     "eval:loop": "tsx scripts/loop-eval.mjs",
     "gym:generate": "tsx scripts/gym-generate.mjs",
     "gym:run": "tsx scripts/gym-run.mjs",
@@ -32,9 +34,10 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.13.0",
-    "@wingman/shared": "workspace:*",
     "@hono/node-server": "^2.1.11",
+    "@wingman/shared": "workspace:*",
     "hono": "^4.13.21",
+    "sherpa-onnx-node": "2.0.3",
     "ws": "^8.23.0",
     "zod": "^4.6.7"
   },

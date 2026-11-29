@@ -46,6 +46,11 @@ server.listen(config.port, () => {
   }
   console.log(`[relay] stt adapter: ${services.adapterModes.stt}`);
   console.log(
+    config.voiceprintModel === null
+      ? "[relay] voiceprint: off, set VOICE_MODEL_PATH to tell the wearer's voice from others"
+      : "[relay] voiceprint: on",
+  );
+  console.log(
     `[relay] llm adapter: ${config.anthropic === null ? "fake" : `live (${config.anthropic.model})`}`,
   );
   console.log(`[relay] brief writer: ${services.briefModel}`);

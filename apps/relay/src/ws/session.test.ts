@@ -788,6 +788,24 @@ describe("session audio", () => {
     expect(client.sent[0]).toEqual({ type: "transcript", text: SPOKEN, final: true });
   });
 
+  test("a relay with voiceprints learns the wearer's voice from a transcribed briefing", async () => {
+    const enrolled: Array<{ uid: string; pcm: number[] }> = [];
+    services = {
+      ...services,
+      voiceprints: {
+        enroll: (uid, pcm) => void enrolled.push({ uid, pcm: [...pcm] }),
+        judge: () => ({ role: "unknown", alike: null }),
+      },
+    };
+    stubStt(async () => SPOKEN);
+    const client = await readySession();
+    await client.receive({ type: "audio_start" });
+    await client.session.receiveAudio(Uint8Array.of(1, 2, 3));
+    await client.receive({ type: "audio_stop" });
+
+    expect(enrolled).toEqual([{ uid: "demo", pcm: [1, 2, 3] }]);
+  });
+
   test("only the first 10 seconds of a briefing are kept", async () => {
     const shared: Uint8Array[] = [];
     stubStt(async () => SPOKEN, { onBriefingAudio: (_uid, pcm) => shared.push(pcm) });

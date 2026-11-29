@@ -1,308 +1,125 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { VoiceprintPort } from "../ports/voiceprint";
 import {
-  type AcousticSnapshot,
-  createAcousticClassifier,
-  enrollWearerVoiceprint,
-  SAMPLE_RATE,
-  type WearerVoiceprint,
+  cosine,
+  createWearerVoiceprints,
+  MAX_SPEECH_SECONDS,
+  MIN_SPEECH_SECONDS,
+  OTHER_MAX,
+  SELF_MIN,
 } from "./voiceprint";
 
-// Deterministic noise, so every run hears the same room.
-function random(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+const BYTES_PER_SECOND = 32_000;
+
+// A stretch of speech whose every byte is its voice: the fake embedding turns by that angle, in
+// degrees, so two voices are as alike as the cosine of the angle between them.
+const speech = (degrees: number, seconds = 2) =>
+  new Uint8Array(seconds * BYTES_PER_SECOND).fill(degrees);
+
+function anglePort(): VoiceprintPort & { heard: Uint8Array[] } {
+  const heard: Uint8Array[] = [];
+  return {
+    heard,
+    embed(pcm) {
+      heard.push(pcm);
+      const radians = ((pcm[0] ?? 0) * Math.PI) / 180;
+      return Float32Array.of(Math.cos(radians), Math.sin(radians));
+    },
   };
 }
 
-type Formants = readonly [number, number, number];
+const degreesAt = (alike: number) => (Math.acos(alike) * 180) / Math.PI;
 
-// A voice: its pitch, and its vocal tract as a few vowels' formants scaled by its length.
-type Voice = { f0: number; tract: number; vowels: readonly Formants[] };
+beforeEach(() => {
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
+});
 
-const VOWELS: readonly Formants[] = [
-  [730, 1090, 2440],
-  [270, 2290, 3010],
-  [530, 1840, 2480],
-  [570, 840, 2410],
-];
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
-// The wearer: a low voice. The other person: a higher voice and a shorter vocal tract.
-const WEARER: Voice = { f0: 115, tract: 1, vowels: VOWELS };
-const OTHER: Voice = { f0: 225, tract: 1.3, vowels: VOWELS };
-
-type Piece = { voice: Voice; seconds: number; db: number } | { silence: number };
-
-const NOISE_DB = -62;
-
-// Harmonics of a wobbling pitch shaped by formant resonances, moving through the voice's vowels
-// a syllable at a time, over a faint noise floor.
-function render(pieces: readonly Piece[], seed: number): Float64Array {
-  const next = random(seed);
-  const total = Math.round(
-    pieces.reduce((sum, piece) => sum + ("silence" in piece ? piece.silence : piece.seconds), 0) *
-      SAMPLE_RATE,
-  );
-  const out = new Float64Array(total);
-  const noise = 10 ** (NOISE_DB / 20) * Math.sqrt(3);
-  for (let n = 0; n < total; n++) out[n] = noise * (2 * next() - 1);
-  let offset = 0;
-  for (const piece of pieces) {
-    if ("silence" in piece) {
-      offset += Math.round(piece.silence * SAMPLE_RATE);
-      continue;
-    }
-    const { voice } = piece;
-    const length = Math.round(piece.seconds * SAMPLE_RATE);
-    const syllable = 0.22 + 0.06 * next();
-    const vowelOffset = Math.floor(next() * voice.vowels.length);
-    const vibratoPhase = next() * 2 * Math.PI;
-    const harmonics = Math.floor(7_000 / (voice.f0 * 1.05));
-    const phases = Array.from({ length: harmonics }, () => next() * 2 * Math.PI);
-    const segment = new Float64Array(length);
-    let phase = 0;
-    for (let n = 0; n < length; n++) {
-      const t = n / SAMPLE_RATE;
-      const index = Math.floor(t / syllable);
-      const vowel = voice.vowels[(index + vowelOffset) % voice.vowels.length] ?? [];
-      const f0 = voice.f0 * (1 + 0.04 * Math.sin(2 * Math.PI * 4.5 * t + vibratoPhase));
-      phase += (2 * Math.PI * f0) / SAMPLE_RATE;
-      const within = (t % syllable) / syllable;
-      const envelope = 0.55 + 0.45 * Math.sin(Math.PI * within);
-      let sample = 0;
-      for (let h = 1; h <= harmonics; h++) {
-        const hz = h * f0;
-        let gain = 0.02;
-        for (const formant of vowel) {
-          const center = formant * voice.tract;
-          const width = 60 + center * 0.06;
-          gain += 1 / (1 + ((hz - center) / width) ** 2);
-        }
-        sample += (gain / h ** 0.5) * Math.sin(h * phase + (phases[h - 1] ?? 0));
-      }
-      segment[n] = envelope * sample;
-    }
-    let energy = 0;
-    for (const value of segment) energy += value * value;
-    const scale = 10 ** (piece.db / 20) / Math.sqrt(energy / length);
-    for (let n = 0; n < length; n++)
-      out[offset + n] = (out[offset + n] ?? 0) + (segment[n] ?? 0) * scale;
-    offset += length;
-  }
-  return out;
-}
-
-function pcm(samples: Float64Array): Uint8Array {
-  const bytes = new Uint8Array(samples.length * 2);
-  samples.forEach((value, n) => {
-    const int = Math.max(-32_768, Math.min(32_767, Math.round(value * 32_768)));
-    bytes[2 * n] = int & 0xff;
-    bytes[2 * n + 1] = (int >> 8) & 0xff;
-  });
-  return bytes;
-}
-
-// 100 ms chunks, as the glasses send them, each stamped with the time at its end.
-function chunks(bytes: Uint8Array, chunkMs = 100): Uint8Array[] {
-  const size = (SAMPLE_RATE / 1000) * chunkMs * 2;
-  return Array.from({ length: Math.ceil(bytes.length / size) }, (_, i) =>
-    bytes.subarray(i * size, (i + 1) * size),
-  );
-}
-
-function stream(
-  profile: WearerVoiceprint | null,
-  bytes: Uint8Array,
-  startMs = 0,
-): AcousticSnapshot[] {
-  const classifier = createAcousticClassifier(profile);
-  let nowMs = startMs;
-  return chunks(bytes).map((chunk) => {
-    nowMs += chunk.length / 32;
-    return classifier.push(chunk, nowMs);
-  });
-}
-
-const BRIEFING: Piece[] = [
-  { silence: 0.3 },
-  { voice: WEARER, seconds: 1.4, db: -20 },
-  { silence: 0.25 },
-  { voice: WEARER, seconds: 1.6, db: -20 },
-  { silence: 0.3 },
-];
-
-function enrolled(): WearerVoiceprint {
-  const profile = enrollWearerVoiceprint(chunks(pcm(render(BRIEFING, 1))));
-  if (profile === null) throw new Error("enrollment failed");
-  return profile;
-}
-
-// A stream opens in the room's quiet before anyone talks.
-function talking(voice: Voice, db: number, seed: number, seconds = 2): Uint8Array {
-  return pcm(render([{ silence: 0.3 }, { voice, seconds, db }], seed));
-}
-
-function roles(snapshots: readonly AcousticSnapshot[]) {
-  const counts = { self: 0, other: 0, unknown: 0 };
-  for (const snapshot of snapshots) if (snapshot.speechActive) counts[snapshot.role]++;
-  return counts;
-}
-
-describe("enrollWearerVoiceprint", () => {
-  test("describes the wearer's voice and loudness from a spoken briefing", () => {
-    const profile = enrolled();
-    expect(profile.mfccMean).toHaveLength(12);
-    expect(profile.mfccVar).toHaveLength(12);
-    expect(profile.voicedMs).toBeGreaterThan(2_500);
-    expect(profile.voicedMs).toBeLessThan(3_100);
-    expect(profile.rmsDb).toBeGreaterThan(-26);
-    expect(profile.rmsDb).toBeLessThan(-14);
-    expect(profile.centroidHz).toBeGreaterThan(300);
-  });
-
-  test("reads PCM split at odd byte boundaries the same", () => {
-    const bytes = pcm(render(BRIEFING, 1));
-    const odd = Array.from({ length: Math.ceil(bytes.length / 777) }, (_, i) =>
-      bytes.subarray(i * 777, (i + 1) * 777),
-    );
-    expect(enrollWearerVoiceprint(odd)).toEqual(enrolled());
-  });
-
-  test("is null for silence, a room's noise, or under half a second of speech", () => {
-    expect(enrollWearerVoiceprint([])).toBeNull();
-    expect(enrollWearerVoiceprint([new Uint8Array(SAMPLE_RATE * 2 * 3)])).toBeNull();
-    expect(enrollWearerVoiceprint([pcm(render([{ silence: 3 }], 2))])).toBeNull();
-    const short = render(
-      [{ silence: 0.5 }, { voice: WEARER, seconds: 0.3, db: -20 }, { silence: 0.5 }],
-      3,
-    );
-    expect(enrollWearerVoiceprint([pcm(short)])).toBeNull();
+describe("cosine", () => {
+  test("is 1 for one direction, 0 across, and 0 against silence", () => {
+    expect(cosine(Float32Array.of(2, 0), Float32Array.of(5, 0))).toBeCloseTo(1);
+    expect(cosine(Float32Array.of(1, 0), Float32Array.of(0, 3))).toBeCloseTo(0);
+    expect(cosine(Float32Array.of(0, 0), Float32Array.of(1, 1))).toBe(0);
   });
 });
 
-describe("createAcousticClassifier", () => {
-  test("tags the wearer's voice as self and another voice as other", () => {
-    const profile = enrolled();
-    const wearer = stream(profile, talking(WEARER, -20, 11));
-    const other = stream(profile, talking(OTHER, -32, 12));
-    const self = roles(wearer);
-    const them = roles(other);
-    expect(self.self).toBeGreaterThanOrEqual(15);
-    expect(self.other).toBe(0);
-    expect(them.other).toBeGreaterThanOrEqual(15);
-    expect(them.self).toBe(0);
-    expect(wearer.some((snapshot) => snapshot.wearerSpeaking)).toBe(true);
-    expect(other.some((snapshot) => snapshot.wearerSpeaking)).toBe(false);
+describe("wearer voiceprints", () => {
+  test("a wearer with no voiceprint has every voice unknown, and nothing is embedded", () => {
+    const port = anglePort();
+    const voiceprints = createWearerVoiceprints(port);
+    expect(voiceprints.judge("u1", speech(0))).toEqual({ role: "unknown", alike: null });
+    expect(port.heard).toEqual([]);
   });
 
-  test("still tells the voices apart when AGC makes them equally loud", () => {
-    const profile = enrolled();
-    for (const db of [-14, -20, -26]) {
-      const self = roles(stream(profile, talking(WEARER, db, 21)));
-      const them = roles(stream(profile, talking(OTHER, db, 22)));
-      expect({ db, self: self.other, them: them.self }).toEqual({ db, self: 0, them: 0 });
-      expect(self.self).toBeGreaterThanOrEqual(12);
-      expect(them.other).toBeGreaterThanOrEqual(12);
-    }
+  test("speech is the wearer's at the bar, someone else's under the other, and unknown between", () => {
+    const voiceprints = createWearerVoiceprints(anglePort());
+    voiceprints.enroll("u1", speech(0));
+    expect(voiceprints.judge("u1", speech(0)).role).toBe("self");
+    expect(voiceprints.judge("u1", speech(Math.floor(degreesAt(SELF_MIN)))).role).toBe("self");
+    expect(voiceprints.judge("u1", speech(Math.ceil(degreesAt(SELF_MIN)))).role).toBe("unknown");
+    expect(voiceprints.judge("u1", speech(Math.floor(degreesAt(OTHER_MAX)))).role).toBe("unknown");
+    expect(voiceprints.judge("u1", speech(Math.ceil(degreesAt(OTHER_MAX)))).role).toBe("other");
+    expect(voiceprints.judge("u1", speech(90)).role).toBe("other");
+    expect(voiceprints.judge("u1", speech(60)).alike).toBeCloseTo(0.5);
   });
 
-  test("without a profile it still tracks speech but never names a speaker", () => {
-    const snapshots = stream(null, talking(WEARER, -20, 31, 1));
-    expect(snapshots.some((snapshot) => snapshot.speechActive)).toBe(true);
-    expect(snapshots.every((snapshot) => snapshot.role === "unknown")).toBe(true);
-    expect(snapshots.every((snapshot) => !snapshot.wearerSpeaking)).toBe(true);
+  test("one wearer's voiceprint says nothing of another wearer's speech", () => {
+    const voiceprints = createWearerVoiceprints(anglePort());
+    voiceprints.enroll("u1", speech(0));
+    expect(voiceprints.judge("u2", speech(0)).role).toBe("unknown");
   });
 
-  test("fires speech, other_speech_end and wearer_onset events at the right times", () => {
-    const profile = enrolled();
-    const audio = render(
-      [
-        { silence: 0.3 },
-        { voice: OTHER, seconds: 1.5, db: -30 },
-        { silence: 0.6 },
-        { voice: WEARER, seconds: 1.2, db: -20 },
-        { silence: 0.6 },
-      ],
-      41,
-    );
-    const snapshots = stream(profile, pcm(audio), 10_000);
-    const events = snapshots.flatMap((snapshot) => snapshot.events);
-    // Times to the nearest 50 ms: a frame is 25 ms long and starts every 10 ms.
-    const rounded = events.map((event) =>
-      Object.fromEntries(
-        Object.entries(event).map(([key, value]) => [
-          key,
-          typeof value === "number" && key !== "detectedAtMs" ? Math.round(value / 50) * 50 : value,
-        ]),
-      ),
-    );
-    expect(rounded).toEqual([
-      { type: "speech_start", atMs: 10_300 },
-      { type: "speech_end", atMs: 11_800, silenceMs: 250, role: "other" },
-      { type: "other_speech_end", atMs: 11_800, silenceMs: 250 },
-      { type: "speech_start", atMs: 12_400 },
-      { type: "wearer_onset", atMs: 12_400, detectedAtMs: expect.any(Number) },
-      { type: "speech_end", atMs: 13_600, silenceMs: 250, role: "self" },
-    ]);
-    const onset = events.find((event) => event.type === "wearer_onset");
-    expect(onset?.type === "wearer_onset" && onset.detectedAtMs - onset.atMs).toBeLessThan(400);
-    expect(snapshots.map((snapshot) => snapshot.wearerSpeaking).lastIndexOf(true)).toBeLessThan(
-      snapshots.length - 1,
-    );
+  test("too little speech neither enrolls nor is judged", () => {
+    const port = anglePort();
+    const voiceprints = createWearerVoiceprints(port);
+    const short = new Uint8Array(MIN_SPEECH_SECONDS * BYTES_PER_SECOND - 2);
+    voiceprints.enroll("u1", short);
+    expect(voiceprints.judge("u1", speech(0)).role).toBe("unknown");
+    voiceprints.enroll("u1", speech(0));
+    port.heard.length = 0;
+    expect(voiceprints.judge("u1", short).role).toBe("unknown");
+    expect(port.heard).toEqual([]);
   });
 
-  test("counts silence since the last voiced frame", () => {
-    const audio = render(
-      [{ silence: 0.3 }, { voice: WEARER, seconds: 0.5, db: -20 }, { silence: 1 }],
-      51,
-    );
-    const snapshots = stream(null, pcm(audio));
-    expect(snapshots[0]?.silenceMs).toBe(100);
-    expect(snapshots[5]?.silenceMs).toBe(0);
-    expect(snapshots.at(-1)?.silenceMs).toBeGreaterThan(900);
-    expect(snapshots.at(-1)?.silenceMs).toBeLessThan(1_050);
-    expect(snapshots.at(-1)?.speechActive).toBe(false);
+  test("a long stretch is judged by its end", () => {
+    const port = anglePort();
+    const voiceprints = createWearerVoiceprints(port);
+    voiceprints.enroll("u1", speech(0));
+    const long = new Uint8Array((MAX_SPEECH_SECONDS + 3) * BYTES_PER_SECOND);
+    long.fill(90, 0, 3 * BYTES_PER_SECOND);
+    expect(voiceprints.judge("u1", long).role).toBe("self");
+    expect(port.heard.at(-1)?.byteLength).toBe(MAX_SPEECH_SECONDS * BYTES_PER_SECOND);
   });
 
-  test("hears speech over a coffee shop's noise floor", () => {
-    const profile = enrolled();
-    const loud = render(
-      [{ silence: 1 }, { voice: WEARER, seconds: 1.5, db: -20 }, { silence: 0.5 }],
-      61,
-    );
-    const next = random(62);
-    const noisy = loud.map((value) => value + 0.02 * (2 * next() - 1));
-    const snapshots = stream(profile, pcm(noisy));
-    const starts = snapshots.flatMap((snapshot) =>
-      snapshot.events.filter((event) => event.type === "speech_start"),
-    );
-    expect(starts).toHaveLength(1);
-    expect(starts[0]?.atMs).toBeGreaterThan(950);
-    expect(starts[0]?.atMs).toBeLessThan(1_100);
-    expect(roles(snapshots).self).toBeGreaterThanOrEqual(10);
+  test("each briefing adds to the voiceprint by its seconds of speech", () => {
+    const voiceprints = createWearerVoiceprints(anglePort());
+    voiceprints.enroll("u1", speech(0, 2));
+    voiceprints.enroll("u1", speech(90, 6));
+    // The sum leans three to one towards the longer briefing: about 72 degrees.
+    expect(voiceprints.judge("u1", speech(72)).role).toBe("self");
+    expect(voiceprints.judge("u1", speech(0)).role).toBe("unknown");
   });
 
-  test("analyses 100 ms of audio in well under 2 ms", () => {
-    const profile = enrolled();
-    const bytes = talking(OTHER, -25, 71, 10);
-    const classifier = createAcousticClassifier(profile);
-    const parts = chunks(bytes);
-    const started = performance.now();
-    for (const [i, chunk] of parts.entries()) classifier.push(chunk, (i + 1) * 100);
-    const perChunk = (performance.now() - started) / parts.length;
-    expect(perChunk).toBeLessThan(2);
+  test("speech that gives no embedding neither enrolls nor is judged", () => {
+    let answers = true;
+    const voiceprints = createWearerVoiceprints({
+      embed: () => (answers ? Float32Array.of(1, 0) : null),
+    });
+    answers = false;
+    voiceprints.enroll("u1", speech(0));
+    answers = true;
+    expect(voiceprints.judge("u1", speech(0)).role).toBe("unknown");
+    voiceprints.enroll("u1", speech(0));
+    answers = false;
+    expect(voiceprints.judge("u1", speech(0)).role).toBe("unknown");
   });
 
-  test("reset forgets the stream", () => {
-    const classifier = createAcousticClassifier(enrolled());
-    const bytes = talking(WEARER, -20, 81, 1);
-    for (const [i, chunk] of chunks(bytes).entries()) classifier.push(chunk, (i + 1) * 100);
-    classifier.reset();
-    const after = classifier.push(new Uint8Array(3_200), 5_000);
-    expect(after).toMatchObject({ speechActive: false, role: "unknown", noiseFloorDb: -100 });
+  test("learning a voice logs seconds and never sound", () => {
+    const logged = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    createWearerVoiceprints(anglePort()).enroll("u1", speech(0, 3));
+    expect(logged.mock.calls).toEqual([["[relay] wearer voiceprint learned from 3.0 s of speech"]]);
   });
 });

@@ -103,6 +103,9 @@ export type Config = {
   // A file that gets everything heard, decided, and shown, words included, while a bug is being
   // found. Null on every relay that is not being debugged.
   traceFile: string | null;
+  // A speaker verification model in ONNX form, which lets the relay tell the wearer's voice from
+  // anyone else's. Null leaves who spoke to the Even app's tags and the words.
+  voiceprintModel: string | null;
   // The dev wearer, whom the dev routes pair glasses to and whose records .env names.
   // WEARER_NAME names them. Every other wearer signs up.
   owner: { uid: string; name: string };
@@ -306,6 +309,10 @@ const EnvSchema = z
       .max(40, { error: "must be at most 40 characters" })
       .optional(),
     TRACE_FILE: z
+      .string()
+      .transform((path) => resolve(RELAY_DIR, path))
+      .optional(),
+    VOICE_MODEL_PATH: z
       .string()
       .transform((path) => resolve(RELAY_DIR, path))
       .optional(),
@@ -559,6 +566,7 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     WEARER_NAME: unlessBlank(env.WEARER_NAME),
     NOTION_TEST_PREFIX: unlessBlank(env.NOTION_TEST_PREFIX),
     TRACE_FILE: unlessBlank(env.TRACE_FILE),
+    VOICE_MODEL_PATH: unlessBlank(env.VOICE_MODEL_PATH),
     X_BEARER_TOKEN: unlessBlank(env.X_BEARER_TOKEN),
     DEFAULT_TIME_ZONE: unlessBlank(env.DEFAULT_TIME_ZONE),
     RESEARCH_TIMEOUT_MS: unlessBlank(env.RESEARCH_TIMEOUT_MS),
@@ -627,6 +635,7 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
       databasePath: parsed.data.DATABASE_PATH,
       devRoutes: parsed.data.DEV_ROUTES,
       traceFile: parsed.data.TRACE_FILE ?? null,
+      voiceprintModel: parsed.data.VOICE_MODEL_PATH ?? null,
       owner: { uid: OWNER_UID, name: parsed.data.WEARER_NAME ?? DEFAULT_OWNER_NAME },
       deepgram:
         deepgramKey === undefined

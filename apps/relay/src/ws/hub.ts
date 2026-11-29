@@ -11,6 +11,7 @@ export function sessionDeps(
   execution: Pick<PlanExecution, "execute">,
 ): SessionDeps {
   const briefStore = createBriefStore(services.db);
+  const { voiceprints } = services;
   return {
     authenticate: (deviceToken) => services.pairing.authenticate(deviceToken),
     contacts: services.contacts,
@@ -23,6 +24,8 @@ export function sessionDeps(
     liveAllowed: (uid) => services.meter.remaining(uid, "live_seconds") > 0,
     debriefs: services.debriefs,
     radar: (uid) => buildRadar({ ...services, briefStore }, uid, services.now()),
+    // A briefing is said while the wearer holds the glasses, so its voice is theirs.
+    ...(voiceprints === null ? {} : { onBriefingAudio: voiceprints.enroll }),
   };
 }
 

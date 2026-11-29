@@ -29,6 +29,7 @@ const OFFLINE_ENV = {
   NOTION_PROFILE_PAGE_ID: "",
   X_BEARER_TOKEN: "",
   DEMO_MEETING: "",
+  VOICE_MODEL_PATH: "",
 };
 
 const results = [];

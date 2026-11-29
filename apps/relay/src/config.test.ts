@@ -14,6 +14,7 @@ describe("parseConfig", () => {
         databasePath: resolve(RELAY_DIR, "data/wingman.db"),
         devRoutes: false,
         traceFile: null,
+        voiceprintModel: null,
         owner: { uid: "demo", name: "Demo Wearer" },
         deepgram: null,
         soniox: null,
@@ -53,6 +54,7 @@ describe("parseConfig", () => {
         databasePath: join(RELAY_DIR, "tmp", "x.db"),
         devRoutes: false,
         traceFile: null,
+        voiceprintModel: null,
         owner: { uid: "demo", name: "Demo Wearer" },
         deepgram: null,
         soniox: null,
@@ -91,6 +93,7 @@ describe("parseConfig", () => {
         databasePath: "/var/lib/wingman/relay.db",
         devRoutes: false,
         traceFile: null,
+        voiceprintModel: null,
         owner: { uid: "demo", name: "Demo Wearer" },
         deepgram: null,
         soniox: null,
@@ -129,6 +132,7 @@ describe("parseConfig", () => {
         databasePath: ":memory:",
         devRoutes: false,
         traceFile: null,
+        voiceprintModel: null,
         owner: { uid: "demo", name: "Demo Wearer" },
         deepgram: null,
         soniox: null,
@@ -172,6 +176,7 @@ describe("parseConfig", () => {
         databasePath: resolve(RELAY_DIR, "data/wingman.db"),
         devRoutes,
         traceFile: null,
+        voiceprintModel: null,
         owner: { uid: "demo", name: "Demo Wearer" },
         deepgram: null,
         soniox: null,
@@ -445,6 +450,15 @@ describe("parseConfig Notion", () => {
       ok: false,
       problems: ["TRACE_FILE is only allowed when DEV_ROUTES is on"],
     });
+  });
+
+  test("a voiceprint model is taken relative to the relay, and without one there is none", () => {
+    const parsed = parseConfig({ VOICE_MODEL_PATH: "models/voice.onnx" });
+    expect(parsed.ok && parsed.config.voiceprintModel).toBe(
+      resolve(RELAY_DIR, "models/voice.onnx"),
+    );
+    const blank = parseConfig({ VOICE_MODEL_PATH: "" });
+    expect(blank.ok && blank.config.voiceprintModel).toBe(null);
   });
 
   test("a test prefix without dev routes, or one that starts with a space, is a problem", () => {

@@ -326,3 +326,12 @@ describe("createAdapters speech recognition", () => {
     expect(spies.soniox.mock.calls).toEqual([[SONIOX]]);
   });
 });
+
+describe("createAdapters voiceprint", () => {
+  test("no voice is told from another without a model, and a model that is missing says how to get it", () => {
+    expect(adaptersFor(OFFLINE).voiceprint).toBeNull();
+    expect(() => adaptersFor({ ...OFFLINE, voiceprintModel: "/nowhere/voice.onnx" })).toThrow(
+      "voiceprint model not found at /nowhere/voice.onnx; run pnpm --filter @wingman/relay voice:model",
+    );
+  });
+});

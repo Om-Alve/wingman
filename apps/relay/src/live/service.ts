@@ -4,7 +4,7 @@ import type { CueAnswer, CueDraft, CueInput } from "../ports/cue";
 import type { DeciderPort, QuestionMatch, Side, TurnDecision } from "../ports/decider";
 import type { LlmPort } from "../ports/llm";
 import type { ProfilePort, WearerProfile } from "../ports/research";
-import type { LiveSegment, LiveStream, SttPort } from "../ports/stt";
+import type { LiveSegment, LiveStream, SegmentSpan, SttPort } from "../ports/stt";
 import {
   type Decision,
   decideAfterModel,
@@ -15,6 +15,7 @@ import {
   trustedSide,
   type VoiceVotes,
 } from "./attribution";
+import { type AudioLog, EMPTY_AUDIO_LOG, logAudio, takeAudio } from "./audio-log";
 import {
   addFinal,
   type Conversation,
@@ -80,6 +81,7 @@ import {
   segmentRole,
 } from "./roles";
 import { createTurnDetector, type TurnDetector } from "./turn-detector";
+import type { WearerVoiceprints } from "./voiceprint";
 
 export type LiveSink = { send(message: ServerMessage): void };
 
@@ -100,6 +102,9 @@ export type LiveDeps = {
   usage?: { allowanceMs(uid: string): number; ended(uid: string, ms: number): void };
   // Absent, the cue model decides who spoke each turn and whether it gets a cue.
   decider?: DeciderPort;
+  // Says whose voice a segment is in when the Even app's role tag does not, as in the simulator
+  // and on a phone's microphone. Absent, only the tag and the words say who spoke.
+  voiceprints?: Pick<WearerVoiceprints, "judge">;
   // Hears every cue the model wrote that was not sent, with its text, for evals. The relay
   // leaves it unset, so what was said never reaches its logs.
   onDropped?(dropped: Dropped): void;
@@ -135,10 +140,17 @@ type Frame = { pcm: Uint8Array; role: SpeakerRole };
 
 // failures counts errors since the stream last produced a segment, so a stream that recovered
 // may be reopened again later. While the wearer's profile loads, audio waits in memory, so the
-// stream opens with the profile's names as hints. roles follows the stream's own clock.
+// stream opens with the profile's names as hints. roles and audio follow the stream's own clock,
+// and audio is kept only when there are voiceprints to hear it against.
 type SttState =
   | { kind: "opening"; buffered: Frame[]; bytes: number; timer: Timer }
-  | { kind: "open"; stream: LiveStream; failures: number; roles: RoleLog }
+  | {
+      kind: "open";
+      stream: LiveStream;
+      failures: number;
+      roles: RoleLog;
+      audio: AudioLog | null;
+    }
   | { kind: "stopped" };
 
 type Entry = {
@@ -232,6 +244,11 @@ type Tally = {
   dropped: { repeat: number; stale: number; not_them: number };
   retried: number;
   planned: Record<TurnPlan["type"], number>;
+  // Segments the Even app left untagged, by what the wearer's voiceprint said of each, how many
+  // it could not compare, and how alike the wearer's voice each undecided one it compared was.
+  voiceprint: RoleCounts;
+  notCompared: number;
+  undecidedAlike: number[];
   recover: number;
   undecided: number;
   // Prepared answers sent, and those dropped on the way to the lens.
@@ -261,6 +278,9 @@ const EMPTY_TALLY: Tally = {
   dropped: { repeat: 0, stale: 0, not_them: 0 },
   retried: 0,
   planned: { wearer: 0, prepared: 0, line: 0, ask: 0, quiet: 0, quiet_unsure: 0, fallback: 0 },
+  voiceprint: NO_ROLES,
+  notCompared: 0,
+  undecidedAlike: [],
   recover: 0,
   undecided: 0,
   prepared: { sent: 0, dropped: 0 },
@@ -341,6 +361,16 @@ function describeExperiments(on: ReadonlySet<Experiment>, tally: Tally): string 
   ].join("");
 }
 
+// Only a relay with voiceprints says what they made of the segments the Even app left untagged.
+// Numbers only: how alike a voice is says nothing of what was said.
+function describeVoiceprint({ voiceprint, notCompared, undecidedAlike }: Tally): string {
+  const compared =
+    undecidedAlike.length === 0
+      ? ""
+      : `, ${undecidedAlike.length} alike from ${Math.min(...undecidedAlike).toFixed(2)} to ${Math.max(...undecidedAlike).toFixed(2)}`;
+  return `; untagged segments by voiceprint: the wearer's ${voiceprint.self}, someone else's ${voiceprint.other}, undecided ${voiceprint.unknown} (${notCompared} not compared${compared})`;
+}
+
 function describePreEndpoint({ preEndpoint }: Tally): string {
   const { started, reused, changed, dropped, written, used } = preEndpoint;
   return `; head starts before turns ended ${started}: used ${reused}, dropped as the turn went on ${changed}, dropped otherwise ${dropped}; lines written early ${written}, used ${used}`;
@@ -394,13 +424,20 @@ export function createLiveService(deps: LiveDeps): LiveService {
         if (isCurrent()) sttFailed(entry, error);
       },
     });
-    entry.stt = { kind: "open", stream, failures, roles: EMPTY_ROLE_LOG };
+    entry.stt = {
+      kind: "open",
+      stream,
+      failures,
+      roles: EMPTY_ROLE_LOG,
+      audio: deps.voiceprints === undefined ? null : EMPTY_AUDIO_LOG,
+    };
   }
 
   function send(entry: Entry, { pcm, role }: Frame): void {
     if (entry.stt.kind !== "open") return;
     entry.stt.stream.write(pcm);
     entry.stt.roles = logFrame(entry.stt.roles, role, pcm.byteLength);
+    if (entry.stt.audio !== null) entry.stt.audio = logAudio(entry.stt.audio, pcm);
   }
 
   function sttFailed(entry: Entry, error: Error): void {
@@ -419,6 +456,24 @@ export function createLiveService(deps: LiveDeps): LiveService {
     });
   }
 
+  // A final segment the Even app did not tag takes the role its voice gives it.
+  function heardRole(
+    entry: Entry,
+    stt: Extract<SttState, { kind: "open" }>,
+    tagged: SpeakerRole,
+    span: SegmentSpan | null,
+  ): SpeakerRole {
+    if (stt.audio === null || deps.voiceprints === undefined) return tagged;
+    const taken = takeAudio(stt.audio, span);
+    stt.audio = taken.log;
+    if (tagged !== "unknown") return tagged;
+    const { role, alike } = deps.voiceprints.judge(entry.conversation.uid, taken.pcm);
+    entry.tally.voiceprint = countRoles(entry.tally.voiceprint, [role]);
+    if (alike === null) entry.tally.notCompared += 1;
+    else if (role === "unknown") entry.tally.undecidedAlike.push(alike);
+    return role;
+  }
+
   function receive(entry: Entry, segment: LiveSegment): void {
     const { conversation } = entry;
     const atMs = deps.nowMs();
@@ -428,7 +483,10 @@ export function createLiveService(deps: LiveDeps): LiveService {
     if (entry.stt.kind === "open") {
       entry.stt.failures = 0;
       role = segmentRole(entry.stt.roles, span);
-      if (segment.final && text !== "") entry.stt.roles = afterFinal(entry.stt.roles, span);
+      if (segment.final && text !== "") {
+        entry.stt.roles = afterFinal(entry.stt.roles, span);
+        role = heardRole(entry, entry.stt, role, span);
+      }
     }
     conversation.lastActivityMs = atMs;
     const voice = segment.speaker;
@@ -1218,7 +1276,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
     deps.usage?.ended(conversation.uid, ms);
     const seconds = Math.round(ms / 1000);
     console.log(
-      `[relay] live conversation ended (${reason}) after ${seconds} s: ${describeEnd(conversation, entry.tally, entry.roleCounts, decider !== undefined)}${decider === undefined ? "" : describePrepared(conversation, entry.tally, entry.used.size)}${describeExperiments(experiments, entry.tally)}${config.preEndpoint === true ? describePreEndpoint(entry.tally) : ""}`,
+      `[relay] live conversation ended (${reason}) after ${seconds} s: ${describeEnd(conversation, entry.tally, entry.roleCounts, decider !== undefined)}${decider === undefined ? "" : describePrepared(conversation, entry.tally, entry.used.size)}${describeExperiments(experiments, entry.tally)}${config.preEndpoint === true ? describePreEndpoint(entry.tally) : ""}${deps.voiceprints === undefined ? "" : describeVoiceprint(entry.tally)}`,
     );
   }
 

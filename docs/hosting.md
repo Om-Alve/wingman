@@ -128,10 +128,17 @@ The pack talks to that origin and nothing else. To move the relay to another dom
 
 `docs/phone-setup.md` covers the rest. "Pack the plugin" explains what the pack checks, and "Install the pack" explains the upload to Even Hub. "Set up on the phone" is what each new user does: enter a name, write a few lines about themselves, and optionally connect Notion.
 
+## Telling the wearer's voice from others
+
+Off on a hosted relay as it is built. `VOICE_MODEL_PATH` turns it on, and two things stand in the way: the image holds no model, and its library needs glibc, which the image's Alpine base does not have. With `VOICE_MODEL_PATH` set on the image as it is, the relay exits when it starts.
+
+Tried on Nov 29 on a Mac with Docker: the same `Dockerfile` with `node:22-slim` in place of `node:22-alpine`, and the model from `pnpm --filter @wingman/relay voice:model` mounted into the container, started with the voiceprint on and answered `/health`. Unverified: the health check in the `Dockerfile` calls `wget`, which `node:22-slim` does not have, and nothing was tried on an x86 server.
+
 ## What is stored where
 
 - The `relay-data` volume holds the SQLite database: accounts and their paired devices, the profile a user typed, lessons for users without Notion, briefs, a list of recent conversations (who, their company, the goal, the outcome, and when), and each user's usage for the day.
 - The same database holds each user's Notion connection, encrypted with `SECRETS_KEY`: the tokens and the ids of the pages the relay reads and writes.
 - A user's debriefs, people, and playbook live in their own Notion workspace, not on the server.
 - Audio and conversation transcripts are never written to disk or to the logs. They pass through the relay to the speech and model providers whose keys you set.
+- With `VOICE_MODEL_PATH` set, the relay also holds the last minute of each running conversation's sound, and each wearer's voice as numbers, in memory only. A restart forgets both.
 - The `caddy-data` volume holds the certificate. Caddy keeps no request log.

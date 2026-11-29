@@ -5,6 +5,7 @@ import { createDebriefService, type DebriefService } from "./debrief/service";
 import { createTracedLiveService, fileTrace, tracedStt } from "./dev/trace";
 import { createIntentService, type IntentService } from "./intents/service";
 import { createLiveService, type LiveDeps, type LiveService } from "./live/service";
+import { createWearerVoiceprints, type WearerVoiceprints } from "./live/voiceprint";
 import { createNotionAccounts, type NotionAccounts } from "./notion/accounts";
 import { createConnectionStore } from "./notion/connections";
 import { createSealer } from "./notion/seal";
@@ -42,6 +43,8 @@ export type Services = {
   intents: IntentService;
   briefs: BriefService;
   live: LiveService;
+  // Null on a relay with no voiceprint model.
+  voiceprints: WearerVoiceprints | null;
   debriefs: DebriefService;
   pairing: Pairing;
   calendar: CalendarPort;
@@ -118,6 +121,8 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
   const meter = createMeter(db, config.usage ?? DEFAULT_USAGE_LIMITS, deps.now);
   const trace = traceFile === null ? null : fileTrace(traceFile, deps.now);
   const stt = trace === null ? adapters.ports.stt : tracedStt(adapters.ports.stt, trace);
+  const voiceprints =
+    adapters.voiceprint === null ? null : createWearerVoiceprints(adapters.voiceprint);
   const liveDeps: LiveDeps = {
     stt,
     llm,
@@ -133,6 +138,7 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
       ended: (uid, ms) => meter.add(uid, "live_seconds", Math.round(ms / 1000)),
     },
     ...(adapters.decider === null ? {} : { decider: adapters.decider }),
+    ...(voiceprints === null ? {} : { voiceprints }),
   };
   const live =
     trace === null ? createLiveService(liveDeps) : createTracedLiveService(liveDeps, trace);
@@ -146,6 +152,7 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
     intents: createIntentService({ llm, contacts, plans }),
     briefs,
     live,
+    voiceprints,
     debriefs: createDebriefService({
       live,
       llm,

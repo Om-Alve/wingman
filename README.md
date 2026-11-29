@@ -30,5 +30,6 @@ To run it on real glasses with your phone, follow `docs/phone-setup.md`. To host
 - `pnpm install` installs the workspace. Needs Node 22 and pnpm 11.
 - `pnpm check` runs lint, typecheck, and tests across every package.
 - `pnpm demo` starts the relay, the plugin, and the simulator, paired, for trying the product by voice. `pnpm demo --trace` also writes everything the relay heard, decided, wrote, and showed, with the words, to a file under `apps/glasses/.sim/traces/`, for finding a bug in the coach. The file holds the other person's words, so delete it afterwards.
+- `pnpm --filter @wingman/relay voice:model` fetches the model that lets the relay tell your voice from the other person's, and prints the `.env` line that turns it on. The relay learns your voice from each instruction you hold the glasses to say.
 - `pnpm --filter @wingman/relay smoke` starts throwaway relays with no keys and walks them as the glasses and a new wearer do.
 - The build plan lives in `docs/build-plan.md`; the product spec is `spec.md`.
