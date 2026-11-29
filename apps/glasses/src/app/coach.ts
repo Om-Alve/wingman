@@ -9,7 +9,6 @@ import {
   type HeardTail,
   type LiveScreen,
   type ShownCue,
-  USED_SHOW_MS,
 } from "./state";
 
 // What the coach is doing right now, as the wearer should read it at a glance. `re` is the other
@@ -20,7 +19,6 @@ export type Coach =
   | { kind: "analyzing" }
   | { kind: "suggestion"; cue: Cue; re: string | null; thinking: boolean }
   | { kind: "suggestion_earlier"; cue: Cue; re: string | null; thinking: boolean }
-  | { kind: "used"; cue: Cue }
   | { kind: "recover"; cue: Cue; re: string | null; thinking: boolean };
 
 export const requestPending = (requestedAtMs: number | null, nowMs: number): boolean =>
@@ -31,12 +29,9 @@ export const turnAwaiting = (turn: EndedTurn | null, nowMs: number): boolean =>
 
 export const cueStale = (cue: ShownCue, nowMs: number): boolean => nowMs - cue.atMs > CUE_STALE_MS;
 
-export const usedOver = (cue: ShownCue, nowMs: number): boolean =>
-  cue.usedAtMs !== null && nowMs - cue.usedAtMs >= USED_SHOW_MS;
-
-// An unsaid cue that has not yet been on the lens long enough to read.
+// A cue that has not yet been on the lens long enough to read.
 export const dwelling = (cue: ShownCue, nowMs: number): boolean =>
-  cue.usedAtMs === null && nowMs - cue.atMs < CUE_MIN_DWELL_MS;
+  nowMs - cue.atMs < CUE_MIN_DWELL_MS;
 
 export const hearing = (heard: HeardTail | null, nowMs: number): string | null =>
   heard !== null && nowMs - heard.atMs < HEARING_CLEAR_MS ? heard.text : null;
@@ -45,21 +40,18 @@ const LISTENING: Coach = { kind: "listening" };
 const ANALYZING: Coach = { kind: "analyzing" };
 
 // A pending tap comes first because the wearer just asked. A cue still to be said stays on the
-// lens while the next turn is analyzed, so the wearer's eyes can stay on the other person. A used
-// cue that has been shown long enough counts as cleared, like a stale one, even before a tick
-// clears it.
+// lens while the next turn is analyzed, so the wearer's eyes can stay on the other person. A
+// stale cue counts as cleared even before a tick clears it.
 export function coachState(screen: LiveScreen, nowMs: number): Coach {
   const { cue, turn } = screen;
   if (requestPending(screen.cueRequestedAtMs, nowMs)) {
     return ANALYZING;
   }
-  if (cue !== null && cue.usedAtMs === null && !cueStale(cue, nowMs)) {
+  if (cue !== null && !cueStale(cue, nowMs)) {
     const thinking = turnAwaiting(turn, nowMs) || screen.pendingCue !== null;
     if (cue.cue.risk === true) return { kind: "recover", cue: cue.cue, re: cue.re, thinking };
     const kind = cue.earlier ? "suggestion_earlier" : "suggestion";
     return { kind, cue: cue.cue, re: cue.re, thinking };
   }
-  if (turnAwaiting(turn, nowMs)) return ANALYZING;
-  if (cue === null || cueStale(cue, nowMs) || usedOver(cue, nowMs)) return LISTENING;
-  return { kind: "used", cue: cue.cue };
+  return turnAwaiting(turn, nowMs) ? ANALYZING : LISTENING;
 }

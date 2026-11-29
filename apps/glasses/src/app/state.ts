@@ -29,7 +29,6 @@ export const CUE_REQUEST_TIMEOUT_MS = 8000;
 export const END_CONFIRM_MS = 3000;
 export const WRAPPING_TIMEOUT_MS = 45_000;
 export const ANALYZING_TIMEOUT_MS = 6000;
-export const USED_SHOW_MS = 3000;
 export const HEARING_CLEAR_MS = 4000;
 
 export type LinkStatus = "fixture" | "unpaired" | "connecting" | "online" | "offline";
@@ -81,13 +80,12 @@ export type CountdownScreen = {
 };
 export type LiveView = { kind: "cue" } | { kind: "brief"; page: number };
 // earlier: the other person has said more since this cue arrived, so it answers an older line.
-// re: their newest line when the cue arrived. usedAtMs: when the wearer said it.
+// re: their newest line when the cue arrived.
 export type ShownCue = {
   cue: Cue;
   atMs: number;
   earlier: boolean;
   re: string | null;
-  usedAtMs: number | null;
 };
 // A passive cue that arrived while an unread one was still within CUE_MIN_DWELL_MS. Only the
 // newest waits. re: their newest line when it arrived.

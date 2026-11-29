@@ -14,7 +14,7 @@ import {
   togglePlanItem,
 } from "@backchannel/shared";
 import type { InputType } from "../input/input";
-import { cueStale, dwelling, hearing, requestPending, turnAwaiting, usedOver } from "./coach";
+import { cueStale, dwelling, hearing, requestPending, turnAwaiting } from "./coach";
 import { addStaging, loseInFlight, onStageMessage } from "./staging";
 import {
   type AppState,
@@ -569,7 +569,6 @@ const shownNow = ({ cue, re }: PendingCue, nowMs: number, lastThem: string | nul
   atMs: nowMs,
   earlier: re !== lastThem,
   re,
-  usedAtMs: null,
 });
 
 // Clears what the clock has ended, so the state matches what coachState derives from it, and
@@ -577,7 +576,7 @@ const shownNow = ({ cue, re }: PendingCue, nowMs: number, lastThem: string | nul
 function tickLive(state: AppState, screen: LiveScreen): Step {
   const { nowMs } = state;
   const { cue, turn, heard, pendingCue } = screen;
-  const cleared = cue !== null && (cueStale(cue, nowMs) || usedOver(cue, nowMs));
+  const cleared = cue !== null && cueStale(cue, nowMs);
   const promoted = pendingCue !== null && (cue === null || !dwelling(cue, nowMs));
   const unanswered =
     screen.cueRequestedAtMs !== null && !requestPending(screen.cueRequestedAtMs, nowMs);
@@ -802,14 +801,15 @@ function onHeard(screen: LiveScreen, message: HeardMessage, nowMs: number): Live
         cue: cue === null || cue.re === text ? cue : { ...cue, earlier: true },
       };
     }
-    // The wearer has moved on, so a cue still waiting for its turn on the lens is dropped.
+    // The wearer has moved on, so a cue still waiting for its turn on the lens is dropped, and a
+    // cue they just said is done with and leaves the lens.
     case "me": {
       const { cue, turn } = screen;
-      const said = cue !== null && cue.usedAtMs === null && echoes(text, [cue.cue.text]);
+      const said = cue !== null && echoes(text, [cue.cue.text]);
       return {
         ...screen,
         turn: turn?.text === text ? { ...turn, awaiting: false } : turn,
-        cue: said ? { ...cue, usedAtMs: nowMs } : cue,
+        cue: said ? null : cue,
         pendingCue: null,
         wearerSpoke: true,
       };

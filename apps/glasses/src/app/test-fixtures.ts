@@ -17,7 +17,7 @@ export const shown = (
   cue: Cue,
   atMs = NOW_MS,
   extra: Partial<Omit<ShownCue, "cue" | "atMs">> = {},
-): ShownCue => ({ cue, atMs, earlier: false, re: null, usedAtMs: null, ...extra });
+): ShownCue => ({ cue, atMs, earlier: false, re: null, ...extra });
 
 // Newest first, as the relay sends them: today, yesterday, and five days ago.
 export const RECENT: ConversationSummary[] = [

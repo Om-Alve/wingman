@@ -353,8 +353,6 @@ function coachTitle(screen: LiveScreen, coach: Coach): string {
       return marked(CUE_TITLES[coach.cue.kind], coach.thinking);
     case "suggestion_earlier":
       return marked(`${CUE_TITLES[coach.cue.kind]} (earlier)`, coach.thinking);
-    case "used":
-      return "GOOD - KEEP GOING";
     case "recover":
       return marked("RECOVER - SAY THIS", coach.thinking);
   }
@@ -391,8 +389,6 @@ function coachCard(screen: LiveScreen, coach: Coach): string[] {
     case "suggestion_earlier":
     case "recover":
       return fitLines(wrap(coach.cue.text), CARD_LINES);
-    case "used":
-      return ["Said. Listen for their answer."];
   }
 }
 
@@ -404,7 +400,6 @@ function reLine(coach: Coach): string {
       return coach.re === null ? "" : `Re: ${coach.re}`;
     case "listening":
     case "analyzing":
-    case "used":
       return "";
   }
 }

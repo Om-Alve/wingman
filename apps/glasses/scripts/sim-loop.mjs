@@ -61,7 +61,7 @@ const MIN_FRAMES = 150;
 // The live view's titles: a cue on the lens, then every state of the coach.
 const CUE_TITLE = /^(SAY THIS|ASK THIS|USE THIS|STEER|RECOVER - SAY THIS)( \(earlier\))?$/;
 const COACH_TITLE =
-  /^(LISTENING( - .+)?|ANALYZING\.\.\.|GOOD - KEEP GOING|(SAY THIS|ASK THIS|USE THIS|STEER|RECOVER - SAY THIS)( \(earlier\))?)$/;
+  /^(LISTENING( - .+)?|ANALYZING\.\.\.|(SAY THIS|ASK THIS|USE THIS|STEER|RECOVER - SAY THIS)( \(earlier\))?)$/;
 const ANALYZING = "ANALYZING...";
 const HEARING = "Hearing: ";
 const ROLES_LINE = /^\[backchannel\] speaker roles (\{.*\})$/;

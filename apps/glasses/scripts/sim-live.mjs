@@ -60,7 +60,6 @@ const LATE_TEXT = "Ask if they would pilot it with one team for a month.";
 const LAST = "And who would pay for it, the team or each person?";
 const TAPPED_TEXT = "Mention the 1,200 weekly app users.";
 const ASK_LINE = "Your ask:";
-const SAID = "Said. Listen for their answer.";
 const SHOT_STABLE_MS = 600;
 const AUDIO_LINE = /^\[backchannel\] audio sent (\d+) frames (\d+) bytes$/;
 const NO_CUE_LINE = "[backchannel] receive no_cue";
@@ -282,35 +281,21 @@ try {
     re(suggested) === QUESTION && suggested.hint === LIVE_HINT,
     describeLens(suggested),
   );
-  const good = await waitForLens(
+  const said = await waitForLens(
     live,
     suggested.id,
-    (line) => shows(line, "GOOD - KEEP GOING", SAID),
+    (line) => line.kind === "live" && line.title === LISTENING_TITLE,
     SCRIPT_MS,
   );
-  await shoot(live, "live-02-good.png", SHOT_STABLE_MS);
-  const toGood = lensLines((await live.consolePage(suggested.id)).entries).filter(
-    (line) => line.id <= good.id,
-  );
+  await shoot(live, "live-02-said.png", SHOT_STABLE_MS);
   check(
-    "02 the wearer reading the line out turns it into GOOD - KEEP GOING",
-    toGood.some((line) => line.title === "ANALYZING...") && good.kind === "live",
-    toGood.map((line) => line.title).join(" -> "),
-  );
-  const backToListening = await waitForLens(
-    live,
-    good.id,
-    (line) => line.kind === "live" && line.title === LISTENING_TITLE,
-    ANSWER_MS,
-  );
-  check(
-    "02 then back to LISTENING with no cue",
-    backToListening.ts - good.ts >= 2500 && card(backToListening).startsWith(ASK_LINE),
-    `${backToListening.ts - good.ts} ms later: ${describeLens(backToListening)}`,
+    "02 the wearer reading the line out clears it, back to LISTENING with the ask",
+    card(said).startsWith(ASK_LINE),
+    describeLens(said),
   );
   const statement = await waitForLens(
     live,
-    good.id,
+    said.id,
     (line) => analyzing(line, STATEMENT),
     SCRIPT_MS,
   );

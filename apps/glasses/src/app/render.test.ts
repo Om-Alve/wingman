@@ -801,26 +801,10 @@ describe("live", () => {
       ["", "", ...ASK_LINES],
     ],
     [
-      "a turn ending over a used cue, which analyzes it",
-      liveOf({
-        cue: shown(SAY_CUE, NOW_MS - 1000, { usedAtMs: NOW_MS - 500 }),
-        heard: { text: "And who pays", atMs: NOW_MS },
-        turn: pending(THEM_LINE),
-      }),
-      "ANALYZING...",
-      ["Hearing: And who pays", "", ...ASK_LINES],
-    ],
-    [
       "a turn ending over a stale cue, which analyzes it",
       liveOf({ cue: shown(SAY_CUE, NOW_MS - 25_001), turn: pending(THEM_LINE) }),
       "ANALYZING...",
       ["", "", ...ASK_LINES],
-    ],
-    [
-      "a cue the wearer said",
-      liveOf({ cue: shown(SAY_CUE, NOW_MS, { usedAtMs: NOW_MS, re: THEM_LINE }) }),
-      "GOOD - KEEP GOING",
-      ["", "", "Said. Listen for their answer."],
     ],
     [
       "a recovery",
@@ -870,12 +854,6 @@ describe("live", () => {
       ["", "", SAY_CUE.text],
     ],
     [
-      "used",
-      bare({ cue: shown(SAY_CUE, NOW_MS, { usedAtMs: NOW_MS }) }),
-      "GOOD - KEEP GOING",
-      ["", "", "Said. Listen for their answer."],
-    ],
-    [
       "a recovery",
       bare({ cue: shown(RISK_CUE) }),
       "RECOVER - SAY THIS",
@@ -913,14 +891,6 @@ describe("live", () => {
       liveOf({
         cue: shown(SAY_CUE, NOW_MS, { re: THEM_LINE }),
         heard: { text: SAY_CUE.text, atMs: NOW_MS },
-      }),
-      "",
-    ],
-    [
-      "a used cue while their answer arrives",
-      liveOf({
-        cue: shown(SAY_CUE, NOW_MS, { usedAtMs: NOW_MS }),
-        heard: { text: "Nice, and who pays?", atMs: NOW_MS },
       }),
       "",
     ],
@@ -1045,7 +1015,6 @@ describe("live", () => {
       liveOf({ brief, heard, cue: shown({ ...longest, risk: false }, NOW_MS, { earlier: true }) }),
       liveOf({ brief, heard }),
       liveOf({ brief, heard, turn: pending(words) }),
-      liveOf({ brief, heard, cue: shown(longest, NOW_MS, { usedAtMs: NOW_MS }) }),
     ];
     const bodies = screens.map((screen) => {
       const page = render(stateOn(screen, { notice: "notice ".repeat(20) }));
@@ -1435,7 +1404,6 @@ const EVERY_SCREEN: Screen[] = [
   liveOf({ heard: THEM, turn: pending(THEM_LINE) }),
   liveOf({ cue: shown(ASK_CUE, NOW_MS, { re: THEM_LINE }), heard: THEM }),
   liveOf({ cue: shown(ASK_CUE, NOW_MS, { earlier: true }) }),
-  liveOf({ cue: shown(ASK_CUE, NOW_MS, { usedAtMs: NOW_MS }) }),
   liveOf({ cue: shown(RISK_CUE) }),
   liveOf({ brief: null, briefId: null }),
   liveOf({ view: { kind: "brief", page: 2 } }),

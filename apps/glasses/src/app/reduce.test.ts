@@ -1232,7 +1232,7 @@ const EXTRAS = "pricing support hardware onboarding training analytics contracts
 
 describe("the wearer saying the cue", () => {
   const onLens = stateOn(liveOn({ cue: shown(PILOT_CUE, NOW_MS - 4000) }));
-  const used = stateOn(liveOn({ cue: shown(PILOT_CUE, NOW_MS - 4000, { usedAtMs: NOW_MS }) }));
+  const used = stateOn(liveOn({ cue: null }));
 
   test.each([
     [
@@ -1254,27 +1254,8 @@ describe("the wearer saying the cue", () => {
   test("their line or an unknown one with the cue's words is not the wearer saying it", () => {
     for (const speaker of ["them", "unknown"] as const) {
       const step = receive(onLens, heardOf("Offer ten pilot seats.", speaker));
-      expect(liveScreen(step.state).cue?.usedAtMs).toBe(null);
+      expect(liveScreen(step.state).cue?.cue).toEqual(PILOT_CUE);
     }
-  });
-
-  test("a cue already said keeps the time it was first said", () => {
-    const later = stateOn(used.screen, { nowMs: NOW_MS + 1000 });
-    expect(receive(later, heardOf("Offer ten pilot seats.", "me"))).toEqual(unchanged(later));
-  });
-
-  test.each([
-    [
-      "2999 ms keeps it",
-      2999,
-      liveOn({ cue: shown(PILOT_CUE, NOW_MS - 4000, { usedAtMs: NOW_MS }) }),
-    ],
-    ["3000 ms clears it", 3000, liveOn()],
-  ])("a tick %s after it was said", (_, ageMs, screen) => {
-    const state = stateOn(used.screen, { nowMs: NOW_MS + ageMs - 250 });
-    expect(tick(state, NOW_MS + ageMs)).toEqual(
-      unchanged(stateOn(screen, { nowMs: NOW_MS + ageMs })),
-    );
   });
 });
 
@@ -1310,13 +1291,11 @@ describe("cue", () => {
     );
   });
 
-  test("a cue replaces the cue on the lens, said or not", () => {
-    for (const usedAtMs of [null, NOW_MS - 1000]) {
-      const state = stateOn(liveOn({ cue: shown(SAY_CUE, NOW_MS - 9000, { usedAtMs }) }));
-      expect(receive(state, { type: "cue", cue: ASK_CUE })).toEqual(
-        unchanged(stateOn(liveOn({ cue: shown(ASK_CUE, NOW_MS) }))),
-      );
-    }
+  test("a cue replaces the cue on the lens", () => {
+    const state = stateOn(liveOn({ cue: shown(SAY_CUE, NOW_MS - 9000) }));
+    expect(receive(state, { type: "cue", cue: ASK_CUE })).toEqual(
+      unchanged(stateOn(liveOn({ cue: shown(ASK_CUE, NOW_MS) }))),
+    );
   });
 
   test("a cue that arrives on a brief page says so and keeps the page", () => {
@@ -1551,14 +1530,6 @@ describe("cue dwell", () => {
         ),
       ),
     );
-  });
-
-  test("a cue the wearer already said is replaced at once", () => {
-    const said = reading(NOW_MS + 600, { cue: shown(SAY_CUE, NOW_MS, { usedAtMs: NOW_MS + 400 }) });
-    expect(liveScreen(receive(said, { type: "cue", cue: ASK_CUE }).state)).toMatchObject({
-      cue: shown(ASK_CUE, NOW_MS + 600, { re: LATER }),
-      pendingCue: null,
-    });
   });
 
   test("the same cue again refreshes the one on the lens instead of waiting", () => {
@@ -2439,7 +2410,6 @@ describe("execute safety", () => {
         analyzing: 0,
         suggestion: 0,
         suggestion_earlier: 0,
-        used: 0,
         recover: 0,
       },
     };

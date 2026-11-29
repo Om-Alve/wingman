@@ -115,18 +115,6 @@ describe("coachState", () => {
       { kind: "recover", cue: RISK, re: null, thinking: false },
     ],
     [
-      "a cue said 2999 ms ago is used",
-      liveOn({ cue: shown(SAY, NOW_MS, { usedAtMs: NOW_MS }) }),
-      NOW_MS + 2999,
-      { kind: "used", cue: SAY },
-    ],
-    [
-      "a cue said 3000 ms ago is listening",
-      liveOn({ cue: shown(SAY, NOW_MS, { usedAtMs: NOW_MS }) }),
-      NOW_MS + 3000,
-      LISTENING,
-    ],
-    [
       "a turn ending over a cue keeps the suggestion, thinking",
       liveOn({ cue: shown(SAY), turn: awaiting }),
       NOW_MS,
@@ -166,12 +154,6 @@ describe("coachState", () => {
       "a tap over a cue while a turn awaits is analyzing that turn",
       liveOn({ cue: shown(SAY), turn: awaiting, cueRequestedAtMs: NOW_MS }),
       NOW_MS,
-      THINKING,
-    ],
-    [
-      "a turn ending over a used cue is analyzing",
-      liveOn({ cue: shown(SAY, NOW_MS, { usedAtMs: NOW_MS }), turn: awaiting }),
-      NOW_MS + 1000,
       THINKING,
     ],
   ])("%s", (_, screen, nowMs, coach) => {
@@ -304,13 +286,13 @@ describe("transitions", () => {
       "suggestion",
     ],
     [
-      "suggestion, the wearer says it: the card stays, then used",
+      "suggestion, the wearer says it: the card stays until it is theirs, then listening",
       liveOn({ cue: shown(SAY, NOW_MS, { re: QUESTION }) }),
       [
         [1000, heard("I built a coach that shows the next line to say.", "unknown")],
         [1900, heard("I built a coach that shows the next line to say.", "me")],
       ],
-      "used",
+      "listening",
     ],
     [
       "suggestion, their next turn ends: the card stays while it is analyzed",
@@ -333,24 +315,6 @@ describe("transitions", () => {
       liveOn({ cue: shown(SAY, NOW_MS, { re: QUESTION }) }),
       [[100, { type: "cue", cue: RISK }]],
       "recover",
-    ],
-    [
-      "used, their next turn ends: analyzing",
-      liveOn({ cue: shown(SAY, NOW_MS, { usedAtMs: NOW_MS }) }),
-      [[1000, heard("Who pays for it?", "unknown")]],
-      "analyzing",
-    ],
-    [
-      "used, a tick 2999 ms later: used",
-      liveOn({ cue: shown(SAY, NOW_MS, { usedAtMs: NOW_MS }) }),
-      [[2999, "tick"]],
-      "used",
-    ],
-    [
-      "used, a tick 3000 ms later: listening",
-      liveOn({ cue: shown(SAY, NOW_MS, { usedAtMs: NOW_MS }) }),
-      [[3000, "tick"]],
-      "listening",
     ],
   ])("%s", (_, screen, events, kind) => {
     expect(after(screen, events)).toBe(kind);
