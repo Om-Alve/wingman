@@ -1871,6 +1871,17 @@ describe("other messages while live", () => {
     );
   });
 
+  test("a live start refused for the day's allowance leaves with the relay's message", () => {
+    const refused = "Today's live minutes are used. Resets at 00:00 UTC.";
+    expect(
+      receive(stateOn(liveOn({ phase: "starting" })), {
+        type: "error",
+        code: "limit_reached",
+        message: refused,
+      }),
+    ).toEqual({ state: stateOn(TIM_PAGE, { notice: refused }), effects: [MIC_OFF] });
+  });
+
   test("mic_failed keeps the conversation and says so", () => {
     expect(reduce(stateOn(liveOn()), { type: "mic_failed" })).toEqual(
       unchanged(stateOn(liveOn(), { notice: "Mic unavailable" })),

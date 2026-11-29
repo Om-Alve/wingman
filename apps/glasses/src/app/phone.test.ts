@@ -3,7 +3,7 @@ import { linkStatusText } from "./phone";
 
 test.each([
   ["fixture", "Sample conversation. Nothing is sent anywhere."],
-  ["unpaired", "Not paired. Pair below, or tap the glasses to try a sample."],
+  ["unpaired", "Not set up. Enter your name below, or tap the glasses to try a sample."],
   ["connecting", "Connecting to the relay..."],
   ["online", "Connected."],
   ["offline", "Relay offline. Reconnecting..."],

@@ -51,39 +51,87 @@
       #lens-hint {
         opacity: 0.55;
       }
-      /* Unpaired, pairing is the one thing to do, so it comes before the lens. */
+      /* Signed out, giving a name is the one thing to do, so it comes before the lens. */
       h1,
       #status {
         order: -2;
       }
-      #pairing.unpaired {
+      #account.signed-out {
         order: -1;
+        margin-bottom: 16px;
       }
       h2 {
         margin: 16px 0 8px;
         font-size: 14px;
         letter-spacing: 0.1em;
       }
-      #pair-form {
+      #typed input {
+        font: inherit;
+      }
+      #account form:not([hidden]),
+      #sign-out-confirm:not([hidden]) {
         display: flex;
         flex-wrap: wrap;
         gap: 8px;
         align-items: center;
       }
-      #pair-form input,
-      #typed input {
-        font: inherit;
+      #account label,
+      #account p {
+        flex: 1 1 100%;
       }
-      #relay-url {
-        flex: 1;
-        min-width: 14em;
-      }
-      #pair-code {
-        width: 7em;
-      }
-      #pair-status {
+      #account label {
         color: #7a8f7f;
-        margin: 8px 0 0;
+      }
+      #account input,
+      #account textarea {
+        flex: 1 1 100%;
+        box-sizing: border-box;
+        min-height: 44px;
+        padding: 8px 10px;
+        font: inherit;
+        font-size: 16px;
+        color: #cfe8d4;
+        background: #121614;
+        border: 1px solid #2a3a2e;
+        border-radius: 6px;
+      }
+      #account textarea {
+        min-height: 9em;
+        resize: vertical;
+      }
+      #about-typed:not([hidden]) {
+        display: contents;
+      }
+      #account button {
+        min-height: 44px;
+        padding: 0 16px;
+        font: inherit;
+        color: #cfe8d4;
+        background: #121614;
+        border: 1px solid #2a3a2e;
+        border-radius: 6px;
+      }
+      #account button[type="submit"] {
+        font-weight: bold;
+        color: #0b0d0c;
+        background: #5cff8a;
+        border: 0;
+      }
+      #account a {
+        color: #5cff8a;
+        overflow-wrap: anywhere;
+      }
+      #notion-pending {
+        margin-top: 8px;
+      }
+      #usage,
+      #account-status {
+        color: #7a8f7f;
+        margin: 12px 0;
+      }
+      #usage:empty,
+      #account-status:empty {
+        display: none;
       }
       #typed:not([hidden]) {
         display: flex;
@@ -100,10 +148,8 @@
         display: block;
         margin-top: 16px;
       }
-      #pair-fields:not([hidden]) {
-        display: contents;
-      }
-      #stage h3 {
+      #stage h3,
+      #account h3 {
         margin: 16px 0 6px;
         font-size: 13px;
         letter-spacing: 0.1em;
@@ -203,23 +249,55 @@
       <ul id="ready-list"></ul>
       <p id="ready-empty" class="empty">None yet.</p>
     </section>
-    <section id="pairing">
-      <h2>Pairing</h2>
-      <p id="pair-help" class="help">
-        Enter your relay's address and the 6-digit code it printed. A code lasts 10 minutes.
-      </p>
-      <form id="pair-form">
-        <div id="pair-fields">
-          <label for="relay-url">Relay URL</label>
-          <input id="relay-url" type="text" inputmode="url" autocomplete="off" />
-          <label for="pair-code">Code</label>
-          <input id="pair-code" type="text" inputmode="numeric" maxlength="6" autocomplete="off" />
-          <button type="submit">Pair</button>
+    <section id="account">
+      <div id="signed-out" hidden>
+        <h2>Get started</h2>
+        <form id="signup-form">
+          <label for="signup-name">Your name</label>
+          <input id="signup-name" type="text" autocomplete="name" enterkeyhint="go" />
+          <button type="submit" id="signup-submit">Get started</button>
           <button type="button" id="try-sample">Try a sample</button>
+        </form>
+      </div>
+      <div id="signed-in" hidden>
+        <h2>Your account</h2>
+        <form id="profile-form" hidden>
+          <label for="profile-name">Your name</label>
+          <input id="profile-name" type="text" autocomplete="name" />
+          <div id="about-typed">
+            <label for="profile-about">About you</label>
+            <textarea
+              id="profile-about"
+              placeholder="Who you are, what you do, what you have built, and what you want."
+            ></textarea>
+          </div>
+          <p id="about-notion" class="help" hidden>
+            Your profile is read from Notion.
+            <a id="about-notion-link" href="https://www.notion.so" target="_blank" rel="noopener"
+              >Open it in Notion</a
+            >
+          </p>
+          <button type="submit">Save</button>
+        </form>
+        <div id="notion" hidden>
+          <h3>Notion</h3>
+          <p id="notion-status" class="help"></p>
+          <button type="button" id="notion-connect">Connect Notion</button>
+          <button type="button" id="notion-disconnect">Disconnect</button>
+          <p id="notion-pending" class="help" hidden></p>
         </div>
-        <button type="button" id="unpair" hidden>Unpair</button>
-      </form>
-      <p id="pair-status">Not paired</p>
+        <p id="usage"></p>
+        <button type="button" id="sign-out">Sign out of this phone</button>
+        <div id="sign-out-confirm" hidden>
+          <p class="help">
+            Sign out? This phone will forget your account, and it cannot be recovered here or on
+            another phone yet.
+          </p>
+          <button type="button" id="sign-out-yes">Sign out</button>
+          <button type="button" id="sign-out-no">Stay signed in</button>
+        </div>
+      </div>
+      <p id="account-status"></p>
     </section>
     <form id="typed" hidden>
       <label for="typed-text">Typed transcript (dev)</label>

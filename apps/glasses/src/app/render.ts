@@ -557,7 +557,7 @@ type ActionKind = PlannedAction["kind"];
 type ActionOf<K extends ActionKind> = Extract<PlannedAction, { kind: K }>;
 
 const ACTION_LABELS: { [K in ActionKind]: (action: ActionOf<K>) => string } = {
-  NOTION_SAVE_CONVERSATION: () => "Notion: save conversation",
+  NOTION_SAVE_CONVERSATION: () => "Save conversation",
   NOTION_UPDATE_PERSON: (action) => `Notion: update ${action.name}`,
   NOTION_ADD_LESSONS: ({ lessons }) =>
     `Playbook: ${lessons.length} ${lessons.length === 1 ? "lesson" : "lessons"}`,
@@ -605,9 +605,9 @@ function countdownContent(nowMs: number, screen: CountdownScreen): Content {
 const UNPAIRED: Content = {
   title: "Wingman",
   body: [
-    "Not paired yet.",
-    "On your phone, open this plugin in the Even app and",
-    "enter your relay address and pairing code.",
+    "Not set up yet.",
+    "On your phone, open Wingman in the Even app and",
+    "enter your name.",
     "",
     "Or tap to try a sample conversation first.",
   ],

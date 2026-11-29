@@ -1697,11 +1697,7 @@ describe("preview", () => {
   test("a plan shows Send and both items", () => {
     expect(lens(stateOn(previewOf(SAVE_PLAN)))).toEqual({
       title: "Debrief - save?",
-      body: [
-        "> Send (5s undo)",
-        "  [x] Notion: save conversation",
-        "  [x] Notion: update Elena Volkova",
-      ],
+      body: ["> Send (5s undo)", "  [x] Save conversation", "  [x] Notion: update Elena Volkova"],
       hint: "Tap select  Hold 2s send  2xTap cancel",
     });
   });
@@ -1709,7 +1705,7 @@ describe("preview", () => {
   test("an unchecked item shows an empty box", () => {
     expect(lens(stateOn(previewOf(togglePlanItem(SAVE_PLAN, "conversation"), 1))).body).toEqual([
       "  Send (5s undo)",
-      "> [ ] Notion: save conversation",
+      "> [ ] Save conversation",
       "  [x] Notion: update Elena Volkova",
     ]);
   });
@@ -1723,7 +1719,7 @@ describe("preview", () => {
       title: "Debrief - save?",
       body: [
         "> Send (5s undo)",
-        "  [x] Notion: save conversation",
+        "  [x] Save conversation",
         "  [x] Notion: update Elena Volkova",
         "  [x] Playbook: 2 lessons",
       ],
@@ -1750,7 +1746,7 @@ describe("preview", () => {
 });
 
 describe("countdown", () => {
-  const ACTIONS = ["-> Notion: save conversation", "-> Notion: update Elena Volkova"];
+  const ACTIONS = ["-> Save conversation", "-> Notion: update Elena Volkova"];
 
   test.each([
     [5000, "Sending in 5s", "[##########]"],
@@ -1769,7 +1765,7 @@ describe("countdown", () => {
   test("lists only the enabled items", () => {
     expect(lens(stateOn(countdownOf(togglePlanItem(DEBRIEF, "person"), 2500))).body).toEqual([
       "[#####-----]",
-      "-> Notion: save conversation",
+      "-> Save conversation",
       "-> Playbook: 2 lessons",
     ]);
   });
@@ -1950,13 +1946,13 @@ test("the screens under the product's name centre their title and hint, and no o
 describe("link status", () => {
   const homeScreen = REST;
 
-  test("unpaired says how to pair and offers the sample", () => {
+  test("unpaired says how to set up and offers the sample", () => {
     expect(lens(stateOn(homeScreen, { link: "unpaired" }))).toEqual({
       title: "Wingman",
       body: [
-        "Not paired yet.",
-        "On your phone, open this plugin in the Even app and",
-        "enter your relay address and pairing code.",
+        "Not set up yet.",
+        "On your phone, open Wingman in the Even app and",
+        "enter your name.",
         "",
         "Or tap to try a sample conversation first.",
       ],

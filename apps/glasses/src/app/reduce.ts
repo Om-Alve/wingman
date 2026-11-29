@@ -783,7 +783,7 @@ function onHeard(screen: LiveScreen, message: HeardMessage, nowMs: number): Live
 }
 
 // A session the relay refuses or has lost cannot continue, so it ends without a live_stop.
-const ENDS_LIVE: ReadonlySet<ErrorCode> = new Set(["unauthorized", "not_found"]);
+const ENDS_LIVE: ReadonlySet<ErrorCode> = new Set(["unauthorized", "not_found", "limit_reached"]);
 
 function onLiveMessage(state: AppState, message: LiveMessage): Step {
   const { screen } = state;

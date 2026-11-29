@@ -942,14 +942,14 @@ try {
       items.find((item) => item.startsWith("[x] Playbook: "))?.match(/\d+/)?.[0] ?? 0,
     );
     const known = items.every((item) =>
-      /^\[x\] (Notion: save conversation|Notion: update .+|Playbook: \d lessons?)$/.test(item),
+      /^\[x\] (Save conversation|Notion: update .+|Playbook: \d lessons?)$/.test(item),
     );
     check(
       "07 click opens Debrief - save? with the conversation, the person, and the lessons, all checked, and nothing else",
       lens.kind === "preview" &&
         lens.title === "Debrief - save?" &&
         lens.body[0] === "> Send (5s undo)" &&
-        items.includes("[x] Notion: save conversation") &&
+        items.includes("[x] Save conversation") &&
         items.includes(`[x] Notion: update ${PERSON}`) &&
         lessons > 0 &&
         known,

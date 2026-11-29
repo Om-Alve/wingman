@@ -1,0 +1,228 @@
+import { ACCOUNT_LIMITS, type Account } from "@wingman/shared";
+import type { FetchLike, Pairing } from "../pairing/pairing";
+import {
+  type AccountFailure,
+  type AccountResult,
+  disconnectNotion,
+  loadAccount,
+  saveProfile,
+  signUp,
+  startNotionConnect,
+} from "./client";
+import { accountView, awaitingNotion, CONNECT_POLL_MS } from "./view";
+
+export type AccountSection = {
+  showSignedIn(pairing: Pairing): void;
+  showSignedOut(message: string): void;
+  // Reads the account again, for whenever the relay may have changed it.
+  refresh(): void;
+};
+
+export type AccountOptions = {
+  relayUrl: string;
+  fetchImpl: FetchLike;
+  // Both keep or forget the pairing, move the glasses' connection, and then call back to show it.
+  signIn(pairing: Pairing): Promise<void>;
+  signOut(message: string): Promise<void>;
+};
+
+function find<T extends HTMLElement>(selector: string): T {
+  const element = document.querySelector<T>(selector);
+  if (element === null) throw new Error(`index.html has no ${selector}`);
+  return element;
+}
+
+function linkTo(url: string): HTMLAnchorElement {
+  const link = document.createElement("a");
+  link.href = url;
+  link.textContent = url;
+  link.target = "_blank";
+  link.rel = "noopener";
+  return link;
+}
+
+// The phone page's account section. Relay text only ever goes in as textContent.
+export function mountAccount(options: AccountOptions): AccountSection {
+  const { fetchImpl } = options;
+  const section = find("#account");
+  const status = find("#account-status");
+  const signedOutPanel = find("#signed-out");
+  const signedInPanel = find("#signed-in");
+  const signupForm = find<HTMLFormElement>("#signup-form");
+  const signupName = find<HTMLInputElement>("#signup-name");
+  const signupButton = find<HTMLButtonElement>("#signup-submit");
+  const profileForm = find<HTMLFormElement>("#profile-form");
+  const nameField = find<HTMLInputElement>("#profile-name");
+  const aboutTyped = find("#about-typed");
+  const aboutField = find<HTMLTextAreaElement>("#profile-about");
+  const aboutNotion = find("#about-notion");
+  const aboutNotionLink = find<HTMLAnchorElement>("#about-notion-link");
+  const notionPanel = find("#notion");
+  const notionStatus = find("#notion-status");
+  const connectButton = find("#notion-connect");
+  const disconnectButton = find("#notion-disconnect");
+  const notionPending = find("#notion-pending");
+  const usage = find("#usage");
+  const signOutButton = find("#sign-out");
+  const signOutConfirm = find("#sign-out-confirm");
+
+  signupName.maxLength = ACCOUNT_LIMITS.nameChars;
+  nameField.maxLength = ACCOUNT_LIMITS.nameChars;
+  aboutField.maxLength = ACCOUNT_LIMITS.profileChars;
+
+  let pairing: Pairing | null = null;
+  let account: Account | null = null;
+  let connect: { startedAtMs: number; poll: ReturnType<typeof setInterval> } | null = null;
+
+  const say = (message: string) => {
+    status.textContent = message;
+  };
+
+  const run = (work: Promise<void>) => {
+    void work.catch((error: unknown) => say(String(error)));
+  };
+
+  const askSignOut = (asking: boolean) => {
+    signOutButton.hidden = asking;
+    signOutConfirm.hidden = !asking;
+  };
+
+  const draw = () => {
+    section.classList.toggle("signed-out", pairing === null);
+    signedOutPanel.hidden = pairing !== null;
+    signedInPanel.hidden = pairing === null;
+    const view = account === null ? null : accountView(account);
+    profileForm.hidden = view === null;
+    const profileUrl = view?.profileUrl ?? null;
+    aboutTyped.hidden = profileUrl !== null;
+    aboutNotion.hidden = profileUrl === null;
+    if (profileUrl !== null) aboutNotionLink.href = profileUrl;
+    const notion = view?.notion ?? null;
+    notionPanel.hidden = notion === null;
+    notionStatus.textContent = notion?.text ?? "";
+    connectButton.hidden = notion?.action !== "connect";
+    disconnectButton.hidden = notion?.action !== "disconnect";
+    notionPending.hidden = connect === null;
+    usage.textContent = view?.usage ?? "";
+  };
+
+  const stopWaiting = () => {
+    if (connect !== null) clearInterval(connect.poll);
+    connect = null;
+  };
+
+  const show = (next: Pairing | null, message: string) => {
+    stopWaiting();
+    pairing = next;
+    account = null;
+    askSignOut(false);
+    say(message);
+    draw();
+  };
+
+  const fail = async (failure: AccountFailure) => {
+    if (failure.signedOut) await options.signOut(failure.message);
+    else say(failure.message);
+  };
+
+  // A reply for a session the wearer has since left is dropped. The fields are filled only when
+  // asked, so a reload never replaces what the wearer is typing.
+  const settle = async (session: Pairing, result: AccountResult, fill: boolean, done: string) => {
+    if (pairing !== session) return;
+    if (!result.ok) return fail(result);
+    account = result.account;
+    if (fill) {
+      nameField.value = account.name;
+      aboutField.value = account.profile;
+    }
+    say(done);
+    draw();
+  };
+
+  const refresh = async () => {
+    const session = pairing;
+    if (session === null) return;
+    const result = await loadAccount(session, fetchImpl);
+    await settle(session, result, account === null, "");
+    if (connect !== null && !awaitingNotion(connect.startedAtMs, Date.now(), account)) {
+      stopWaiting();
+      draw();
+    }
+  };
+
+  const start = async () => {
+    say("Setting up...");
+    const result = await signUp(options.relayUrl, signupName.value, fetchImpl);
+    if (!result.ok) return say(result.message);
+    signupName.value = "";
+    await options.signIn({ relayUrl: result.relayUrl, deviceToken: result.deviceToken });
+  };
+
+  // A second tap while the first is on its way would make a second account.
+  const startOnce = async () => {
+    signupButton.disabled = true;
+    await start().finally(() => {
+      signupButton.disabled = false;
+    });
+  };
+
+  const save = async () => {
+    const session = pairing;
+    if (session === null) return;
+    say("Saving...");
+    const update = { name: nameField.value, profile: aboutField.value };
+    await settle(session, await saveProfile(session, update, fetchImpl), true, "Saved.");
+  };
+
+  // A plugin WebView may refuse window.open, so the page also shows the address as a link.
+  const connectNotion = async () => {
+    const session = pairing;
+    if (session === null) return;
+    say("Asking Notion...");
+    const result = await startNotionConnect(session, fetchImpl);
+    if (pairing !== session) return;
+    if (!result.ok) return fail(result);
+    stopWaiting();
+    connect = {
+      startedAtMs: Date.now(),
+      poll: setInterval(() => run(refresh()), CONNECT_POLL_MS),
+    };
+    notionPending.replaceChildren(
+      "Finish connecting in Notion, then come back here. If Notion did not open, tap or copy this link: ",
+      linkTo(result.url),
+    );
+    say("");
+    draw();
+    window.open(result.url, "_blank");
+  };
+
+  const disconnect = async () => {
+    const session = pairing;
+    if (session === null) return;
+    say("Disconnecting...");
+    await settle(session, await disconnectNotion(session, fetchImpl), false, "");
+  };
+
+  signupForm.addEventListener("submit", (submit) => {
+    submit.preventDefault();
+    run(startOnce());
+  });
+  profileForm.addEventListener("submit", (submit) => {
+    submit.preventDefault();
+    run(save());
+  });
+  connectButton.addEventListener("click", () => run(connectNotion()));
+  disconnectButton.addEventListener("click", () => run(disconnect()));
+  signOutButton.addEventListener("click", () => askSignOut(true));
+  find("#sign-out-no").addEventListener("click", () => askSignOut(false));
+  find("#sign-out-yes").addEventListener("click", () => run(options.signOut("Signed out.")));
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") run(refresh());
+  });
+
+  return {
+    showSignedIn: (next) => show(next, ""),
+    showSignedOut: (message) => show(null, message),
+    refresh: () => run(refresh()),
+  };
+}

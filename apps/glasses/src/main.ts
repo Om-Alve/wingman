@@ -1,5 +1,7 @@
 import { waitForEvenAppBridge } from "@evenrealities/even_hub_sdk";
 import { type ClientMessage, PROTOCOL_VERSION, speakerRoleOf } from "@wingman/shared";
+import { SIGNED_OUT_MESSAGE } from "./account/client";
+import { mountAccount } from "./account/page";
 import { devSay, sayOnLink } from "./app/dev-say";
 import { linkStatusText } from "./app/phone";
 import { type AppEvent, type Effect, reduce } from "./app/reduce";
@@ -33,7 +35,7 @@ import { createWsLink } from "./relay/ws-link";
 const TICK_MS = 250;
 const FIXTURE_DELAY_MS = 400;
 const DEFAULT_RELAY_URL = import.meta.env.VITE_RELAY_URL || "http://localhost:8787";
-const SAMPLE_STATUS = "Playing a sample conversation. Pair to use your own relay.";
+const SAMPLE_STATUS = "Playing a sample conversation. Enter your name to use Wingman yourself.";
 
 type Connection = {
   send(message: ClientMessage): void;
@@ -43,7 +45,7 @@ type Connection = {
 };
 
 const NO_CONNECTION: Connection = {
-  send: (message) => console.log(`[wingman] drop ${message.type} (not paired)`),
+  send: (message) => console.log(`[wingman] drop ${message.type} (not signed in)`),
   sendAudio: () => {},
   reconnectNow: () => {},
   close: () => {},
@@ -110,22 +112,6 @@ function showStaging(state: AppState): void {
     ),
   );
   readyEmpty.hidden = ready.length > 0;
-}
-
-// Paired, the section is one line and Unpair. Unpaired, it is the form, and it moves first.
-function showPairing(text: string, paired: boolean): void {
-  const status = document.querySelector("#pair-status");
-  const section = document.querySelector("#pairing");
-  for (const [selector, hidden] of [
-    ["#pair-fields", paired],
-    ["#pair-help", paired],
-    ["#unpair", !paired],
-  ] as const) {
-    const element = document.querySelector<HTMLElement>(selector);
-    if (element) element.hidden = hidden;
-  }
-  if (status) status.textContent = text;
-  section?.classList.toggle("unpaired", !paired);
 }
 
 // Dev builds accept ?relayUrl=<url>&code=<code> so a script can pair without typing.
@@ -287,7 +273,7 @@ async function main(): Promise<void> {
         console.log(`[wingman] link ${status}`);
         if (status === "unpaired") {
           connection = NO_CONNECTION;
-          showPairing("Not paired. The relay no longer accepts this device.", false);
+          account.showSignedOut(SIGNED_OUT_MESSAGE);
           void forgetPairing(store);
         }
         dispatch({ type: "link", status });
@@ -296,64 +282,46 @@ async function main(): Promise<void> {
     });
     link.onMessage((message) => {
       console.log(`[wingman] receive ${message.type}`);
-      if (message.type === "snapshot") void saveRadar(store, message.radar);
+      // The relay sends a snapshot when it connects and whenever the radar changes, which is
+      // when the day's usage may have too, so the account is read again with each one.
+      if (message.type === "snapshot") {
+        void saveRadar(store, message.radar);
+        account.refresh();
+      }
       dispatch({ type: "server", message });
     });
     return link;
   };
 
-  // The sample plays until the plugin closes or the phone pairs, which replaces the connection.
+  // The sample plays until the plugin closes or the wearer signs up, which replaces the connection.
   const startSample = () => {
     connection.close();
     connection = connectFixture();
-    showPairing(SAMPLE_STATUS, false);
+    account.showSignedOut(SAMPLE_STATUS);
     dispatch({ type: "link", status: "fixture" });
     connection.send({ type: "hello", protocol: PROTOCOL_VERSION, deviceToken: "fixture" });
   };
 
-  const pairForm = document.querySelector<HTMLFormElement>("#pair-form");
-  const urlField = document.querySelector<HTMLInputElement>("#relay-url");
-  const codeField = document.querySelector<HTMLInputElement>("#pair-code");
-  const unpairButton = document.querySelector<HTMLButtonElement>("#unpair");
-  const sampleButton = document.querySelector<HTMLButtonElement>("#try-sample");
-  sampleButton?.addEventListener("click", startSample);
-  if (pairForm && urlField && codeField && unpairButton) {
-    urlField.value = pairing?.relayUrl ?? DEFAULT_RELAY_URL;
-    if (fixture) showPairing(SAMPLE_STATUS, false);
-    else if (pairing === null) showPairing("Not paired", false);
-    else showPairing(`Paired with ${pairing.relayUrl}`, true);
-
-    const pair = async () => {
-      showPairing("Pairing...", false);
-      const result = await pairWithCode(urlField.value, codeField.value, browserFetch);
-      if (!result.ok) {
-        showPairing(result.message, false);
-        return;
-      }
-      const paired = { relayUrl: result.relayUrl, deviceToken: result.deviceToken };
+  const account = mountAccount({
+    relayUrl: DEFAULT_RELAY_URL,
+    fetchImpl: browserFetch,
+    signIn: async (paired) => {
       await savePairing(store, paired);
-      codeField.value = "";
-      urlField.value = paired.relayUrl;
-      showPairing(`Paired with ${paired.relayUrl}`, true);
+      account.showSignedIn(paired);
       connection.close();
       connection = connectRelay(paired);
-    };
-    pairForm.addEventListener("submit", (submit) => {
-      submit.preventDefault();
-      void pair().catch((error: unknown) => showPairing(String(error), false));
-    });
-
-    const unpair = async () => {
+    },
+    signOut: async (message) => {
       connection.close();
       connection = NO_CONNECTION;
       await forgetPairing(store);
-      showPairing("Not paired", false);
+      account.showSignedOut(message);
       dispatch({ type: "link", status: "unpaired" });
-    };
-    unpairButton.addEventListener("click", () => {
-      void unpair().catch((error: unknown) => showPairing(String(error), false));
-    });
-  }
+    },
+  });
+  if (pairing === null) account.showSignedOut("");
+  else account.showSignedIn(pairing);
+  document.querySelector("#try-sample")?.addEventListener("click", startSample);
 
   const stageForm = document.querySelector<HTMLFormElement>("#stage-form");
   const stageField = document.querySelector<HTMLInputElement>("#stage-text");
