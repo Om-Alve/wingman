@@ -40,7 +40,7 @@ const liveOn = (overrides: Partial<LiveScreen> = {}): LiveScreen => ({
 const awaiting = { text: QUESTION, endedAtMs: NOW_MS, awaiting: true };
 const settled = { text: QUESTION, endedAtMs: NOW_MS, awaiting: false };
 const LISTENING: Coach = { kind: "listening" };
-const THINKING: Coach = { kind: "analyzing", about: QUESTION };
+const THINKING: Coach = { kind: "analyzing" };
 
 describe("coachState", () => {
   test.each<[string, LiveScreen, number, Coach]>([
@@ -63,7 +63,7 @@ describe("coachState", () => {
       "a tap before any turn ended is analyzing nothing in particular",
       liveOn({ cueRequestedAtMs: NOW_MS }),
       NOW_MS,
-      { kind: "analyzing", about: null },
+      { kind: "analyzing" },
     ],
     [
       "a tap 8000 ms old is analyzing the last turn",
@@ -81,7 +81,7 @@ describe("coachState", () => {
       "a tap over a cue is analyzing",
       liveOn({ cueRequestedAtMs: NOW_MS, cue: shown(SAY) }),
       NOW_MS,
-      { kind: "analyzing", about: null },
+      { kind: "analyzing" },
     ],
     [
       "a cue is a suggestion with the line it answers",

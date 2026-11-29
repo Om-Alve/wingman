@@ -12,12 +12,12 @@ import {
   USED_SHOW_MS,
 } from "./state";
 
-// What the coach is doing right now, as the wearer should read it at a glance. `about` is the
-// turn being thought about, if one has ended. `re` is the other person's line a cue answers.
+// What the coach is doing right now, as the wearer should read it at a glance. `re` is the other
+// person's line a cue answers.
 // `thinking`: a newer turn is being analyzed, or a newer cue waits, behind the card on the lens.
 export type Coach =
   | { kind: "listening" }
-  | { kind: "analyzing"; about: string | null }
+  | { kind: "analyzing" }
   | { kind: "suggestion"; cue: Cue; re: string | null; thinking: boolean }
   | { kind: "suggestion_earlier"; cue: Cue; re: string | null; thinking: boolean }
   | { kind: "used"; cue: Cue }
@@ -42,6 +42,7 @@ export const hearing = (heard: HeardTail | null, nowMs: number): string | null =
   heard !== null && nowMs - heard.atMs < HEARING_CLEAR_MS ? heard.text : null;
 
 const LISTENING: Coach = { kind: "listening" };
+const ANALYZING: Coach = { kind: "analyzing" };
 
 // A pending tap comes first because the wearer just asked. A cue still to be said stays on the
 // lens while the next turn is analyzed, so the wearer's eyes can stay on the other person. A used
@@ -50,7 +51,7 @@ const LISTENING: Coach = { kind: "listening" };
 export function coachState(screen: LiveScreen, nowMs: number): Coach {
   const { cue, turn } = screen;
   if (requestPending(screen.cueRequestedAtMs, nowMs)) {
-    return { kind: "analyzing", about: turn?.text ?? null };
+    return ANALYZING;
   }
   if (cue !== null && cue.usedAtMs === null && !cueStale(cue, nowMs)) {
     const thinking = turnAwaiting(turn, nowMs) || screen.pendingCue !== null;
@@ -58,7 +59,7 @@ export function coachState(screen: LiveScreen, nowMs: number): Coach {
     const kind = cue.earlier ? "suggestion_earlier" : "suggestion";
     return { kind, cue: cue.cue, re: cue.re, thinking };
   }
-  if (turn !== null && turnAwaiting(turn, nowMs)) return { kind: "analyzing", about: turn.text };
+  if (turnAwaiting(turn, nowMs)) return ANALYZING;
   if (cue === null || cueStale(cue, nowMs) || usedOver(cue, nowMs)) return LISTENING;
   return { kind: "used", cue: cue.cue };
 }

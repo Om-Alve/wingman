@@ -117,17 +117,20 @@ const shows = (lens, title, text) =>
   lens.kind === "live" && lens.title === title && card(lens) === text;
 
 /**
+ * ANALYZING..., and when `about` is given, with the end of that turn still in the hearing bar.
  * @param {Lens} lens
- * @param {string} about
+ * @param {string} [about]
  */
-const analyzing = (lens, about) =>
-  lens.kind === "live" &&
-  lens.title === "ANALYZING..." &&
-  lens.body[2] === "Thinking about:" &&
-  lens.body
-    .slice(3, 5)
-    .filter((line) => line !== "")
-    .join(" ") === about;
+const analyzing = (lens, about) => {
+  const bar = lens.body[0] ?? "";
+  return (
+    lens.kind === "live" &&
+    lens.title === "ANALYZING..." &&
+    (about === undefined ||
+      (bar.startsWith("Hearing: ") &&
+        about.endsWith(bar.slice("Hearing: ".length).replace(/^\.\.\./, ""))))
+  );
+};
 
 const { vitePort, automationPort } = simArgs();
 
@@ -175,7 +178,7 @@ try {
     "00 down and click on Coach me now start a conversation with no brief",
     lens.kind === "live" &&
       lens.title === "LISTENING" &&
-      ["Starting...", "Listening..."].includes(lens.body[0] ?? ""),
+      ["Starting...", ""].includes(lens.body[0] ?? ""),
     describeLens(lens),
   );
   const coached = await gesture(live, lens.id, ["double_click", "double_click"]);
@@ -229,7 +232,7 @@ try {
     "01 click on the brief starts the conversation, LISTENING with the wearer's ask",
     lens.kind === "live" &&
       lens.title === LISTENING_TITLE &&
-      ["Starting...", "Listening..."].includes(lens.body[0] ?? "") &&
+      ["Starting...", ""].includes(lens.body[0] ?? "") &&
       card(lens).startsWith(ASK_LINE) &&
       lens.hint === LIVE_HINT,
     describeLens(lens),
@@ -263,8 +266,8 @@ try {
   );
   await live.screenshot("live-02-analyzing.png");
   check(
-    "02 ANALYZING... with Thinking about: the question once it ends, and the bar does not repeat it",
-    thinking.body[0] === "Listening...",
+    "02 ANALYZING... once the question ends, with the ask still on the card",
+    card(thinking).startsWith(ASK_LINE),
     describeLens(thinking),
   );
   const suggested = await waitForLens(
@@ -421,7 +424,7 @@ try {
   const requests = await logged(earlier.id, "[backchannel] send cue_request");
   check(
     "03 click shows ANALYZING... and then a suggestion",
-    analyzing(tapped, LAST) && re(answered) === LAST,
+    analyzing(tapped) && re(answered) === LAST,
     `${describeLens(tapped)} => ${describeLens(answered)}`,
   );
   check("03 one cue_request was sent", requests.length === 1, `${requests.length} sent`);

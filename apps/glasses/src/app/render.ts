@@ -333,10 +333,8 @@ const CUE_TITLES: Record<Cue["kind"], string> = {
   steer: "STEER",
 };
 const CARD_LINES = 4;
-const ABOUT_LINES = 2;
 const STEP_LINES = 3;
 const HEARING = "Hearing: ";
-const LISTENING_BAR = "Listening...";
 // One quiet character, so a card being read is not wiped to say the coach is working.
 const THINKING_MARK = " ~";
 
@@ -362,25 +360,15 @@ function coachTitle(screen: LiveScreen, coach: Coach): string {
   }
 }
 
-const normalised = (text: string): string =>
-  lensAscii(text)
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-
 // Words streaming past a card pull the eye off the other person, so the words being heard show
 // only while there is no card to read. The newest stay in view, so a long turn loses its start.
-// A turn the card is already thinking about is not shown twice.
+// The title already says the coach is listening, so the bar is otherwise empty.
 function hearingBar(screen: LiveScreen, coach: Coach, nowMs: number): string {
   if (screen.phase === "starting") return "Starting...";
   if (screen.phase === "ending") return "Ending...";
-  if (coach.kind !== "listening" && coach.kind !== "analyzing") return LISTENING_BAR;
+  if (coach.kind !== "listening" && coach.kind !== "analyzing") return "";
   const words = hearing(screen.heard, nowMs);
-  const about = coach.kind === "analyzing" ? coach.about : null;
-  if (words === null || (about !== null && normalised(about) === normalised(words))) {
-    return LISTENING_BAR;
-  }
-  return `${HEARING}${fitTail(words, LINE_CHARS - HEARING.length)}`;
+  return words === null ? "" : `${HEARING}${fitTail(words, LINE_CHARS - HEARING.length)}`;
 }
 
 // With no card to read, the lens holds the brief's next step: the opener until the wearer has
@@ -393,12 +381,12 @@ function nextStep({ brief, wearerSpoke }: LiveScreen): string | null {
 
 function coachCard(screen: LiveScreen, coach: Coach): string[] {
   switch (coach.kind) {
-    case "listening": {
+    // The title says the coach is thinking, so the card keeps the next step until a cue lands.
+    case "listening":
+    case "analyzing": {
       const next = nextStep(screen);
       return next === null ? [] : fitLines(wrap(next), STEP_LINES);
     }
-    case "analyzing":
-      return ["Thinking about:", ...fitLines(wrap(coach.about ?? "Your next line"), ABOUT_LINES)];
     case "suggestion":
     case "suggestion_earlier":
     case "recover":
