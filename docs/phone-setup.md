@@ -1,6 +1,6 @@
 # Phone setup
 
-How to run the glasses plugin on a phone and a real G2. Nothing below has been tried on a real phone yet. Steps marked unverified come from the Even Hub docs and CLI help, not from a device.
+How to run the glasses plugin on a phone and a real G2. The plugin ran on a real G2 through the Even Realities app on November 29, 2026. Steps still marked unverified come from the Even Hub docs and CLI help, not from a device.
 
 ## What you need
 
