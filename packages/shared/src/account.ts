@@ -37,7 +37,7 @@ export const NotionStatusSchema = z.discriminatedUnion("state", [
     state: z.literal("connected"),
     workspaceName: z.string().nullable(),
     // The Notion page the profile is read from, for the wearer to open and edit.
-    profileUrl: z.url(),
+    profileUrl: z.httpUrl(),
   }),
 ]);
 export type NotionStatus = z.infer<typeof NotionStatusSchema>;
@@ -84,7 +84,7 @@ export type AccountReply = z.infer<typeof AccountReplySchema>;
 // browser back to the relay, not to the plugin, so the phone page reads GET /me again to see the
 // connection.
 export const NotionConnectReplySchema = z.discriminatedUnion("ok", [
-  z.object({ ok: z.literal(true), url: z.url() }),
+  z.object({ ok: z.literal(true), url: z.httpUrl() }),
   Failed,
 ]);
 export type NotionConnectReply = z.infer<typeof NotionConnectReplySchema>;

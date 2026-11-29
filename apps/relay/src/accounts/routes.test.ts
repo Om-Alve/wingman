@@ -131,6 +131,42 @@ describe("accounts", () => {
     ]);
   });
 
+  test("a browser page on another origin may send the token and use every method the routes take", async () => {
+    const preflight = await app.request("/me/profile", {
+      method: "OPTIONS",
+      headers: {
+        Origin: "https://plugin.example",
+        "Access-Control-Request-Method": "PUT",
+        "Access-Control-Request-Headers": "authorization,content-type",
+      },
+    });
+    expect(preflight.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(preflight.headers.get("Access-Control-Allow-Methods")).toMatch(
+      /PUT.*DELETE|DELETE.*PUT/,
+    );
+    expect(preflight.headers.get("Access-Control-Allow-Headers")).toBe(
+      "authorization,content-type",
+    );
+  });
+
+  test("a relay with no Notion sign-in says so, and refuses to start or end one", async () => {
+    const ada = await signUp("Ada");
+    expect((await account(await app.request("/me", as(ada)))).notion).toEqual({
+      state: "unavailable",
+    });
+    for (const [path, method] of [
+      ["/me/notion/connect", "POST"],
+      ["/me/notion", "DELETE"],
+    ] as const) {
+      const res = await app.request(path, { ...as(ada), method });
+      expect([res.status, await res.json()]).toEqual([
+        400,
+        { ok: false, error: "notion_unavailable" },
+      ]);
+    }
+    expect((await app.request("/notion/callback?state=x&code=y")).status).toBe(400);
+  });
+
   test("the dev wearer keeps the records .env names, and a wearer who signed up does not see them", async () => {
     await signUp("Ada");
     expect(await services.profile.wearerProfile(OWNER_UID)).not.toBeNull();

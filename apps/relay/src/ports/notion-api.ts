@@ -47,22 +47,25 @@ const PageSchema = z.object({ properties: z.record(z.string(), z.unknown()) });
 
 const TitlePropertySchema = z.object({ type: z.literal("title"), title: RichTextSchema });
 
+// A token Notion can stop accepting, as one from a wearer's sign-in can. renew gets a new one
+// and says whether it did; the request that was refused is then sent once more.
+export type RenewableToken = { current(): string; renew(): Promise<boolean> };
+
+// An integration token from .env is a string and never changes.
+export type NotionToken = string | RenewableToken;
+
 export function createNotionClient({
   token,
   fetchImpl,
 }: {
-  token: string;
+  token: NotionToken;
   fetchImpl: Fetch;
 }): NotionClient {
-  async function send(
-    method: "GET" | "POST" | "PATCH" | "DELETE",
-    path: string,
-    body?: unknown,
-  ): Promise<unknown> {
-    const response = await fetchImpl(`${NOTION_API_URL}${path}`, {
+  const request = (method: string, path: string, body: unknown) =>
+    fetchImpl(`${NOTION_API_URL}${path}`, {
       method,
       headers: {
-        Authorization: `Bearer ${token}`,
+        Authorization: `Bearer ${typeof token === "string" ? token : token.current()}`,
         "Notion-Version": NOTION_VERSION,
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       },
@@ -70,6 +73,15 @@ export function createNotionClient({
     }).catch(() => {
       throw new Error("Notion: request failed");
     });
+
+  async function send(
+    method: "GET" | "POST" | "PATCH" | "DELETE",
+    path: string,
+    body?: unknown,
+  ): Promise<unknown> {
+    const first = await request(method, path, body);
+    const renewed = first.status === 401 && typeof token !== "string" && (await token.renew());
+    const response = renewed ? await request(method, path, body) : first;
     const json: unknown = await response.json().catch(() => null);
     if (!response.ok) {
       const error = NotionErrorSchema.safeParse(json);

@@ -210,4 +210,23 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX usage_day_kind ON usage (day, kind);
     `,
   },
+  {
+    id: 13,
+    // A wearer's own Notion, connected by signing in to it. sealed is the connection encrypted
+    // with SECRETS_KEY: its tokens and the pages the relay reads and writes. A state is the
+    // one-time value a sign-in carries to Notion and back, kept as its hash.
+    sql: `
+      CREATE TABLE notion_connections (
+        uid TEXT PRIMARY KEY REFERENCES users (uid),
+        sealed TEXT NOT NULL,
+        expired INTEGER NOT NULL DEFAULT 0,
+        connected_at TEXT NOT NULL
+      );
+      CREATE TABLE notion_states (
+        state_hash TEXT PRIMARY KEY,
+        uid TEXT NOT NULL REFERENCES users (uid),
+        expires_at TEXT NOT NULL
+      );
+    `,
+  },
 ];

@@ -39,6 +39,7 @@ describe("parseConfig", () => {
         demoMeeting: false,
         briefWriter: { provider: "claude" },
         usage: DEFAULT_USAGE_LIMITS,
+        notionOAuth: null,
       },
     });
   });
@@ -77,6 +78,7 @@ describe("parseConfig", () => {
         demoMeeting: false,
         briefWriter: { provider: "claude" },
         usage: DEFAULT_USAGE_LIMITS,
+        notionOAuth: null,
       },
     });
   });
@@ -114,6 +116,7 @@ describe("parseConfig", () => {
         demoMeeting: false,
         briefWriter: { provider: "claude" },
         usage: DEFAULT_USAGE_LIMITS,
+        notionOAuth: null,
       },
     });
   });
@@ -151,6 +154,7 @@ describe("parseConfig", () => {
         demoMeeting: false,
         briefWriter: { provider: "claude" },
         usage: DEFAULT_USAGE_LIMITS,
+        notionOAuth: null,
       },
     });
   });
@@ -193,6 +197,7 @@ describe("parseConfig", () => {
         demoMeeting: false,
         briefWriter: { provider: "claude" },
         usage: DEFAULT_USAGE_LIMITS,
+        notionOAuth: null,
       },
     });
   });
@@ -618,6 +623,50 @@ describe("parseConfig RESEARCH_TIMEOUT_MS", () => {
     ["soon", "RESEARCH_TIMEOUT_MS must be an integer"],
   ])("rejects %s", (raw, problem) => {
     expect(parseConfig({ RESEARCH_TIMEOUT_MS: raw })).toEqual({ ok: false, problems: [problem] });
+  });
+});
+
+describe("parseConfig Notion sign-in", () => {
+  const KEY = Buffer.alloc(32, 9).toString("base64");
+  const SIGN_IN = {
+    PUBLIC_URL: "https://wingman.example.com/",
+    NOTION_OAUTH_CLIENT_ID: "client-id",
+    NOTION_OAUTH_CLIENT_SECRET: "client-secret",
+    SECRETS_KEY: KEY,
+  };
+
+  test("all four variables turn it on, with the relay's origin and the key as bytes", () => {
+    const parsed = parseConfig(SIGN_IN);
+    expect(parsed.ok && parsed.config.notionOAuth).toEqual({
+      clientId: "client-id",
+      clientSecret: "client-secret",
+      publicUrl: "https://wingman.example.com",
+      secretsKey: Buffer.alloc(32, 9),
+    });
+  });
+
+  test("PUBLIC_URL alone turns nothing on", () => {
+    const parsed = parseConfig({ PUBLIC_URL: "https://wingman.example.com" });
+    expect(parsed.ok && parsed.config.notionOAuth).toBeNull();
+  });
+
+  test("a client id without the rest names each one missing", () => {
+    expect(parseConfig({ NOTION_OAUTH_CLIENT_ID: "client-id" })).toEqual({
+      ok: false,
+      problems: [
+        "NOTION_OAUTH_CLIENT_SECRET is required for wearers to sign in to Notion",
+        "SECRETS_KEY is required for wearers to sign in to Notion",
+        "PUBLIC_URL is required for wearers to sign in to Notion",
+      ],
+    });
+  });
+
+  test.each([
+    [{ ...SIGN_IN, SECRETS_KEY: "c2hvcnQ=" }, /^SECRETS_KEY must be 32 bytes in base64/],
+    [{ ...SIGN_IN, PUBLIC_URL: "wingman.example.com" }, /^PUBLIC_URL must be an http or https URL/],
+  ])("rejects %j", (env, problem) => {
+    const parsed = parseConfig(env);
+    expect(!parsed.ok && parsed.problems).toEqual([expect.stringMatching(problem)]);
   });
 });
 

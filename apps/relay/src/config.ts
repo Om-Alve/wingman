@@ -1,6 +1,8 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import type { NotionOAuthConfig } from "./notion/oauth";
+import { SEAL_KEY_BYTES } from "./notion/seal";
 import { isTimeZone, processTimeZone } from "./time-zone";
 import { DEFAULT_USAGE_LIMITS, type UsageLimits } from "./usage/meter";
 
@@ -121,6 +123,8 @@ export type Config = {
   demoMeeting: boolean;
   briefWriter: BriefWriterConfig;
   usage: UsageLimits;
+  // Lets each wearer sign in to their own Notion. secretsKey encrypts what their sign-in gives.
+  notionOAuth: (NotionOAuthConfig & { secretsKey: Buffer }) | null;
 };
 
 export type ConfigResult = { ok: true; config: Config } | { ok: false; problems: string[] };
@@ -333,6 +337,19 @@ const EnvSchema = z
     DAILY_UTTERANCES: dailyLimit.default(DEFAULT_USAGE_LIMITS.wearer.utterances),
     DAILY_TOTAL_BRIEFS: dailyLimit.optional(),
     DAILY_TOTAL_LIVE_MINUTES: dailyLimit.optional(),
+    PUBLIC_URL: z
+      .url({ protocol: /^https?$/, error: "must be an http or https URL" })
+      .transform((url) => new URL(url).origin)
+      .optional(),
+    NOTION_OAUTH_CLIENT_ID: z.string().optional(),
+    NOTION_OAUTH_CLIENT_SECRET: z.string().optional(),
+    SECRETS_KEY: z
+      .string()
+      .transform((key) => Buffer.from(key, "base64"))
+      .refine((key) => key.byteLength === SEAL_KEY_BYTES, {
+        error: `must be ${SEAL_KEY_BYTES} bytes in base64, as openssl rand -base64 ${SEAL_KEY_BYTES} prints`,
+      })
+      .optional(),
     CUE_DEBOUNCE_MS: z.coerce
       .number({ error: "must be an integer" })
       .int({ error: "must be an integer" })
@@ -411,6 +428,22 @@ const EnvSchema = z
           code: "custom",
           path: [name],
           message: `is required when ${decisionSet.map(([set]) => set).join(" and ")} ${decisionSet.length === 1 ? "is" : "are"} set`,
+        });
+      }
+    }
+    const signIn = {
+      NOTION_OAUTH_CLIENT_ID: env.NOTION_OAUTH_CLIENT_ID,
+      NOTION_OAUTH_CLIENT_SECRET: env.NOTION_OAUTH_CLIENT_SECRET,
+      SECRETS_KEY: env.SECRETS_KEY,
+    };
+    // PUBLIC_URL alone turns nothing on, so it may be set without the rest.
+    if (Object.values(signIn).some((value) => value !== undefined)) {
+      for (const [name, value] of Object.entries({ ...signIn, PUBLIC_URL: env.PUBLIC_URL })) {
+        if (value !== undefined) continue;
+        ctx.addIssue({
+          code: "custom",
+          path: [name],
+          message: "is required for wearers to sign in to Notion",
         });
       }
     }
@@ -527,6 +560,10 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     DAILY_UTTERANCES: unlessBlank(env.DAILY_UTTERANCES),
     DAILY_TOTAL_BRIEFS: unlessBlank(env.DAILY_TOTAL_BRIEFS),
     DAILY_TOTAL_LIVE_MINUTES: unlessBlank(env.DAILY_TOTAL_LIVE_MINUTES),
+    PUBLIC_URL: unlessBlank(env.PUBLIC_URL),
+    NOTION_OAUTH_CLIENT_ID: unlessBlank(env.NOTION_OAUTH_CLIENT_ID),
+    NOTION_OAUTH_CLIENT_SECRET: unlessBlank(env.NOTION_OAUTH_CLIENT_SECRET),
+    SECRETS_KEY: unlessBlank(env.SECRETS_KEY),
     CUE_DEBOUNCE_MS: unlessBlank(env.CUE_DEBOUNCE_MS),
     CUE_MIN_GAP_MS: unlessBlank(env.CUE_MIN_GAP_MS),
     // An empty list is meaningful: it turns off the default experiments.
@@ -566,6 +603,10 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     COACH_EXPERIMENTS: experiments,
     DAILY_TOTAL_BRIEFS: totalBriefs,
     DAILY_TOTAL_LIVE_MINUTES: totalLiveMinutes,
+    PUBLIC_URL: publicUrl,
+    NOTION_OAUTH_CLIENT_ID: notionClientId,
+    NOTION_OAUTH_CLIENT_SECRET: notionClientSecret,
+    SECRETS_KEY: secretsKey,
   } = parsed.data;
   const liveModel =
     parsed.data.DEEPGRAM_LIVE_MODEL ??
@@ -668,6 +709,13 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
           ...(totalLiveMinutes === undefined ? {} : { live_seconds: totalLiveMinutes * 60 }),
         },
       },
+      notionOAuth:
+        notionClientId === undefined ||
+        notionClientSecret === undefined ||
+        publicUrl === undefined ||
+        secretsKey === undefined
+          ? null
+          : { clientId: notionClientId, clientSecret: notionClientSecret, publicUrl, secretsKey },
     },
   };
 }

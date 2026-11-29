@@ -4,6 +4,9 @@ import type { Database } from "./db/database";
 import { createDebriefService, type DebriefService } from "./debrief/service";
 import { createIntentService, type IntentService } from "./intents/service";
 import { createLiveService, type LiveService } from "./live/service";
+import { createNotionAccounts, type NotionAccounts } from "./notion/accounts";
+import { createConnectionStore } from "./notion/connections";
+import { createSealer } from "./notion/seal";
 import { createPairing, type Pairing, type PairingDeps } from "./pairing/pairing";
 import {
   type AdapterConfig,
@@ -12,6 +15,7 @@ import {
   type Fakes,
 } from "./ports/adapters";
 import type { CalendarPort } from "./ports/calendar";
+import type { Fetch } from "./ports/fetch";
 import type { LlmPort } from "./ports/llm";
 import type { NotionCleanup } from "./ports/notion-cleanup";
 import type { ProfilePort } from "./ports/research";
@@ -45,6 +49,8 @@ export type Services = {
   // Every wearer's records behind one port, for what reads by uid.
   profile: ProfilePort;
   profiles: ProfileStore;
+  // Null on a relay with no Notion sign-in set up.
+  notion: NotionAccounts | null;
   meter: Meter;
   stt: SttPort;
   adapterModes: AdapterModes;
@@ -55,12 +61,14 @@ export type Services = {
   notionCleanup: NotionCleanup | null;
 };
 
-export type ServiceDeps = StoreDeps & PairingDeps;
+// notionFetch reaches a wearer's Notion. Absent, it is the global fetch.
+export type ServiceDeps = StoreDeps & PairingDeps & { notionFetch?: Fetch };
 
 // Without usage, as in a test that builds services by hand, the limits are the defaults.
+// Without notionOAuth no wearer can sign in to Notion.
 export type ServiceConfig = AdapterConfig &
   Pick<Config, "timeZone" | "researchTimeoutMs" | "live"> &
-  Partial<Pick<Config, "usage">>;
+  Partial<Pick<Config, "usage" | "notionOAuth">>;
 
 export function createServices(db: Database, deps: ServiceDeps, config: ServiceConfig): Services {
   const adapters = createAdapters(config, deps.now);
@@ -75,7 +83,23 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
     lessons: adapters.ports.crm,
     pages: adapters.ports.crm,
   };
-  const records: RecordsFor = (uid) => (uid === OWNER_UID ? dev : local(uid));
+  const { notionOAuth = null } = config;
+  const notion =
+    notionOAuth === null
+      ? null
+      : createNotionAccounts({
+          oauth: notionOAuth,
+          store: createConnectionStore(db, {
+            sealer: createSealer(notionOAuth.secretsKey),
+            now: deps.now,
+            randomToken: deps.randomToken,
+          }),
+          profiles,
+          fetchImpl: deps.notionFetch ?? fetch,
+          now: deps.now,
+        });
+  const records: RecordsFor = (uid) =>
+    uid === OWNER_UID ? dev : (notion?.records(uid) ?? local(uid));
   const profile = profileOver(records);
   const briefs = createBriefService({
     profile,
@@ -133,6 +157,7 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
     records,
     profile,
     profiles,
+    notion,
     meter,
     stt: adapters.ports.stt,
     adapterModes: adapters.modes,

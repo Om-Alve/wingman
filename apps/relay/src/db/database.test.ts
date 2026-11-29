@@ -34,6 +34,8 @@ const TABLES = [
   "conversations",
   "devices",
   "lessons",
+  "notion_connections",
+  "notion_states",
   "pairing_codes",
   "plans",
   "schema_migrations",

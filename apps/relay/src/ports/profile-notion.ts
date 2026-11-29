@@ -4,12 +4,13 @@ import {
   listChildren,
   type NotionBlock,
   type NotionClient,
+  type NotionToken,
   pageTitle,
 } from "./notion-api";
 import type { ProfilePort, WearerProfile } from "./research";
 
 export type NotionProfileOptions = {
-  token: string;
+  token: NotionToken;
   profilePageId: string;
   playbookPageId: string | null;
   wearerName: string | null;

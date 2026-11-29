@@ -10,10 +10,10 @@ import type {
 } from "./crm";
 import { noteLine } from "./crm";
 import type { Fetch } from "./fetch";
-import { createNotionClient, type NotionClient } from "./notion-api";
+import { createNotionClient, type NotionClient, type NotionToken } from "./notion-api";
 
 export type NotionCrmOptions = {
-  token: string;
+  token: NotionToken;
   fetchImpl: Fetch;
   conversationsDataSourceId: string;
   peopleDataSourceId: string;

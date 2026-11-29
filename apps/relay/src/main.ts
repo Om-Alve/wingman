@@ -58,6 +58,15 @@ server.listen(config.port, () => {
       ? "[relay] decider: off"
       : `[relay] decider: on (${config.decision.model})`,
   );
+  const { wearer, total } = config.usage;
+  console.log(
+    `[relay] daily allowance per wearer: ${wearer.briefs} briefs, ${wearer.live_seconds / 60} live minutes; ceiling for all: ${total.briefs ?? "no"} briefs, ${total.live_seconds === undefined ? "no" : total.live_seconds / 60} live minutes`,
+  );
+  console.log(
+    config.notionOAuth === null
+      ? "[relay] notion sign-in: off, set NOTION_OAUTH_CLIENT_ID, NOTION_OAUTH_CLIENT_SECRET, SECRETS_KEY, and PUBLIC_URL to turn it on"
+      : `[relay] notion sign-in: on, Notion returns to ${config.notionOAuth.publicUrl}`,
+  );
   const { profile, research, social } = services.adapterModes;
   console.log(
     `[relay] research adapters: profile ${profile}, research ${research}, social ${social}`,
