@@ -6,6 +6,8 @@
     <title>Backchannel</title>
     <style>
       body {
+        display: flex;
+        flex-direction: column;
         margin: 0;
         padding: 16px;
         background: #0b0d0c;
@@ -21,14 +23,41 @@
         color: #7a8f7f;
         margin: 0 0 12px;
       }
+      /* The lens as the glasses draw it: 576 x 288, a dim title, the body, and a dimmer hint. */
       #lens {
-        margin: 0;
-        padding: 12px;
+        container-type: inline-size;
+        display: grid;
+        grid-template-rows: auto 1fr auto;
+        box-sizing: border-box;
+        width: 100%;
+        max-width: 576px;
+        aspect-ratio: 2 / 1;
+        padding: 2%;
         border: 1px solid #2a3a2e;
         border-radius: 6px;
         background: #000;
         color: #5cff8a;
+        font-family: system-ui, sans-serif;
         white-space: pre-wrap;
+        overflow: hidden;
+      }
+      #lens > div {
+        font-size: 3.3cqw;
+        line-height: 1.3;
+      }
+      #lens-title {
+        opacity: 0.75;
+      }
+      #lens-hint {
+        opacity: 0.55;
+      }
+      /* Unpaired, pairing is the one thing to do, so it comes before the lens. */
+      h1,
+      #status {
+        order: -2;
+      }
+      #pairing.unpaired {
+        order: -1;
       }
       h2 {
         margin: 16px 0 8px;
@@ -71,6 +100,9 @@
         display: block;
         margin-top: 16px;
       }
+      #pair-fields:not([hidden]) {
+        display: contents;
+      }
       #stage h3 {
         margin: 16px 0 6px;
         font-size: 13px;
@@ -78,7 +110,6 @@
         color: #7a8f7f;
       }
       .help,
-      #stage-link,
       .empty {
         color: #7a8f7f;
         margin: 0 0 8px;
@@ -143,7 +174,11 @@
   <body>
     <h1>Backchannel</h1>
     <p id="status">Loading.</p>
-    <pre id="lens"></pre>
+    <section id="lens" aria-label="What the glasses show">
+      <div id="lens-title"></div>
+      <div id="lens-body"></div>
+      <div id="lens-hint"></div>
+    </section>
     <section id="stage" hidden>
       <h2>Prepare a brief</h2>
       <p class="help">
@@ -162,22 +197,27 @@
         />
         <button type="submit">Stage brief</button>
       </form>
-      <p id="stage-link"></p>
       <ul id="stage-list"></ul>
       <h3>Ready briefs</h3>
       <p class="help">The two newest show on the glasses Home screen as Ready: &lt;name&gt;.</p>
       <ul id="ready-list"></ul>
       <p id="ready-empty" class="empty">None yet.</p>
     </section>
-    <section>
+    <section id="pairing">
       <h2>Pairing</h2>
+      <p id="pair-help" class="help">
+        Enter your relay's address and the 6-digit code it printed. A code lasts 10 minutes.
+      </p>
       <form id="pair-form">
-        <label for="relay-url">Relay URL</label>
-        <input id="relay-url" type="text" inputmode="url" autocomplete="off" />
-        <label for="pair-code">Code</label>
-        <input id="pair-code" type="text" inputmode="numeric" maxlength="6" autocomplete="off" />
-        <button type="submit">Pair</button>
-        <button type="button" id="unpair" disabled>Unpair</button>
+        <div id="pair-fields">
+          <label for="relay-url">Relay URL</label>
+          <input id="relay-url" type="text" inputmode="url" autocomplete="off" />
+          <label for="pair-code">Code</label>
+          <input id="pair-code" type="text" inputmode="numeric" maxlength="6" autocomplete="off" />
+          <button type="submit">Pair</button>
+          <button type="button" id="try-sample">Try a sample</button>
+        </div>
+        <button type="button" id="unpair" hidden>Unpair</button>
       </form>
       <p id="pair-status">Not paired</p>
     </section>
