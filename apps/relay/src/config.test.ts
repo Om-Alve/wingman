@@ -14,7 +14,6 @@ describe("parseConfig", () => {
         databasePath: resolve(RELAY_DIR, "data/wingman.db"),
         devRoutes: false,
         owner: { uid: "demo", name: "Demo Wearer" },
-        pairingSecret: null,
         deepgram: null,
         soniox: null,
         sttProvider: null,
@@ -53,7 +52,6 @@ describe("parseConfig", () => {
         databasePath: join(RELAY_DIR, "tmp", "x.db"),
         devRoutes: false,
         owner: { uid: "demo", name: "Demo Wearer" },
-        pairingSecret: null,
         deepgram: null,
         soniox: null,
         sttProvider: null,
@@ -91,7 +89,6 @@ describe("parseConfig", () => {
         databasePath: "/var/lib/wingman/relay.db",
         devRoutes: false,
         owner: { uid: "demo", name: "Demo Wearer" },
-        pairingSecret: null,
         deepgram: null,
         soniox: null,
         sttProvider: null,
@@ -129,7 +126,6 @@ describe("parseConfig", () => {
         databasePath: ":memory:",
         devRoutes: false,
         owner: { uid: "demo", name: "Demo Wearer" },
-        pairingSecret: null,
         deepgram: null,
         soniox: null,
         sttProvider: null,
@@ -172,7 +168,6 @@ describe("parseConfig", () => {
         databasePath: resolve(RELAY_DIR, "data/wingman.db"),
         devRoutes,
         owner: { uid: "demo", name: "Demo Wearer" },
-        pairingSecret: null,
         deepgram: null,
         soniox: null,
         sttProvider: null,
@@ -230,23 +225,6 @@ describe("parseConfig owner and pairing", () => {
     const unset = parseConfig({});
     expect(named.ok && named.config.owner).toEqual({ uid: "demo", name: "Om Alve" });
     expect(unset.ok && unset.config.owner).toEqual({ uid: "demo", name: "Demo Wearer" });
-  });
-
-  test("PAIRING_SECRET turns on the pair command, and blank leaves it off", () => {
-    const set = parseConfig({ PAIRING_SECRET: "pairing-secret-0123456789" });
-    const blank = parseConfig({ PAIRING_SECRET: "" });
-    expect(set.ok && set.config.pairingSecret).toBe("pairing-secret-0123456789");
-    expect(blank.ok && blank.config.pairingSecret).toBe(null);
-  });
-
-  test.each([
-    ["a short secret", "short-secret"],
-    ["whitespace", "pairing secret 0123456789"],
-  ])("rejects a PAIRING_SECRET with %s", (_label, secret) => {
-    expect(parseConfig({ PAIRING_SECRET: secret })).toEqual({
-      ok: false,
-      problems: ["PAIRING_SECRET must be at least 16 characters with no whitespace"],
-    });
   });
 });
 

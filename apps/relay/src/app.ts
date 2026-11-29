@@ -7,7 +7,6 @@ import type { Config } from "./config";
 import { registerNotionDevRoutes } from "./dev/notion-routes";
 import { registerResearchDevRoutes } from "./dev/research-routes";
 import { seedDemo } from "./dev/seed";
-import { bearerMatches, OWNER_CODE_PATH, type OwnerCode } from "./pairing/owner-code";
 import type { Services } from "./services";
 
 export type AppDeps = {
@@ -15,7 +14,6 @@ export type AppDeps = {
   startedAt: Date;
   devRoutes: boolean;
   owner: Config["owner"];
-  pairingSecret: string | null;
 };
 
 const PairBodySchema = z.object({ code: z.string() });
@@ -36,7 +34,7 @@ const LiveScriptBodySchema = z.object({
   ),
 });
 
-export function createApp({ services, startedAt, devRoutes, owner, pairingSecret }: AppDeps): Hono {
+export function createApp({ services, startedAt, devRoutes, owner }: AppDeps): Hono {
   const { db, now, pairing } = services;
   const app = new Hono();
 
@@ -64,23 +62,11 @@ export function createApp({ services, startedAt, devRoutes, owner, pairingSecret
 
   registerAccountRoutes(app, services);
 
-  const ownerCode = (): OwnerCode => {
-    pairing.ensureUser(owner.uid, owner.name);
-    const { code, expiresAtIso } = pairing.issueCode(owner.uid);
-    return { ok: true, code, expiresAtIso, pairedDevices: pairing.deviceSummary(owner.uid).count };
-  };
-
-  if (pairingSecret !== null) {
-    app.post(OWNER_CODE_PATH, (c) =>
-      bearerMatches(c.req.header("Authorization"), pairingSecret)
-        ? c.json(ownerCode())
-        : c.json({ ok: false, error: "unauthorized" }, 401),
-    );
-  }
-
+  // The demo and the simulator scripts pair as the dev wearer with a code, without signing up.
   if (devRoutes) {
     app.post("/dev/pairing-code", (c) => {
-      const { code, expiresAtIso } = ownerCode();
+      pairing.ensureUser(owner.uid, owner.name);
+      const { code, expiresAtIso } = pairing.issueCode(owner.uid);
       seedDemo(services, owner.uid);
       return c.json({ ok: true, code, expiresAtIso });
     });

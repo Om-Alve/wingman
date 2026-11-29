@@ -1,6 +1,3 @@
-import { spawnSync } from "node:child_process";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   check,
   helloSocket,
@@ -15,19 +12,6 @@ import {
 } from "./lib.mjs";
 
 const MINUTE_MS = 60_000;
-const RELAY_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const SECRET = "smoke-pairing-secret-0123456789";
-
-// The pair command as the owner runs it, with the secret it would read from .env.
-function pairCommand(relay, secret) {
-  const run = spawnSync(
-    process.execPath,
-    ["--import", "tsx", "scripts/pair.mjs", "--url", relay.base],
-    { cwd: RELAY_DIR, env: { ...process.env, PAIRING_SECRET: secret }, encoding: "utf8" },
-  );
-  return { status: run.status, out: `${run.stdout}${run.stderr}` };
-}
-
 async function devRelayChecks() {
   const relay = await startRelay(true, { DEMO_MEETING: "1" });
   let socket;
@@ -160,36 +144,95 @@ async function intentChecks(socket, relay, deviceToken) {
   }
 }
 
-async function prodRelayChecks() {
-  const relay = await startRelay(false, { PAIRING_SECRET: SECRET, WEARER_NAME: "Smoke Owner" });
+const bearer = (token) => ({ Authorization: `Bearer ${token}` });
+
+async function account(relay, token) {
+  const res = await fetch(`${relay.base}/me`, { headers: bearer(token) });
+  return { status: res.status, json: await res.json() };
+}
+
+// A hosted relay as a new wearer meets it: no dev routes, no code, only a name.
+async function hostedRelayChecks() {
+  const relay = await startRelay(false, { DAILY_BRIEFS: "1", DAILY_LIVE_MINUTES: "5" });
+  let socket;
   try {
-    const refused = pairCommand(relay, "smoke-pairing-secret-wrong-0000");
+    const signedUp = await postJson(`${relay.base}/signup`, { name: "Smoke Wearer" });
+    const token = signedUp.json.deviceToken;
     check(
-      "the pair command with a wrong secret exits 1 and says the relay refused it",
-      refused.status === 1 && refused.out.includes("refused PAIRING_SECRET"),
-      refused.out,
+      "POST /signup with a name returns a device token",
+      signedUp.status === 200 && signedUp.json.ok === true && typeof token === "string",
+      JSON.stringify(signedUp),
     );
-    const issued = pairCommand(relay, SECRET);
-    const code = /^Pairing code: (\d{6})$/m.exec(issued.out)?.[1];
+
+    const fresh = await account(relay, token);
     check(
-      "the pair command prints a 6-digit code, its expiry, and the relay URL",
-      issued.status === 0 &&
-        code !== undefined &&
-        issued.out.includes(`Relay URL: ${relay.base}`) &&
-        /^Expires: \S+, in 10 minutes$/m.test(issued.out),
-      issued.out,
+      "GET /me shows the name, an empty profile, no Notion sign-in on this relay, and the day's allowance",
+      fresh.json.account?.name === "Smoke Wearer" &&
+        fresh.json.account.profile === "" &&
+        fresh.json.account.notion.state === "unavailable" &&
+        JSON.stringify(fresh.json.account.usage) ===
+          JSON.stringify([
+            { kind: "briefs", used: 0, limit: 1 },
+            { kind: "live_minutes", used: 0, limit: 5 },
+          ]),
+      JSON.stringify(fresh),
     );
-    const paired = await postJson(`${relay.base}/pair`, { code });
+
+    const saved = await fetch(`${relay.base}/me/profile`, {
+      method: "PUT",
+      headers: { ...bearer(token), "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Smoke Wearer", profile: "I build study tools." }),
+    });
+    const savedJson = await saved.json();
     check(
-      "that code pairs with POST /pair, as the plugin's pairing form sends it",
-      paired.status === 200 &&
-        paired.json.ok === true &&
-        typeof paired.json.deviceToken === "string",
-      JSON.stringify(paired),
+      "PUT /me/profile saves what the wearer typed about themselves",
+      saved.status === 200 && savedJson.account?.profile === "I build study tools.",
+      JSON.stringify(savedJson),
+    );
+
+    const stranger = await account(relay, "forged-token");
+    check(
+      "GET /me with an unknown token is unauthorized",
+      stranger.status === 401 && stranger.json.error === "unauthorized",
+      JSON.stringify(stranger),
+    );
+
+    const opened = await helloSocket(relay, token);
+    socket = opened.socket;
+    check(
+      "the token from sign-up opens the glasses' socket, with nothing waiting",
+      opened.snapshot.type === "snapshot" && opened.snapshot.radar.recent.length === 0,
+      JSON.stringify(opened.snapshot),
+    );
+
+    const first = await untilBrief(socket, "Tim Cook from Apple, I want an internship", "brief");
+    check(
+      "the wearer's first brief of the day is written",
+      briefIn(first)?.person.name === "Tim Cook",
+      JSON.stringify(first.at(-1)),
+    );
+    await socket.next("the brief again with its prepared answers");
+
+    const second = await request(
+      socket,
+      { type: "utterance", text: "Tim Cook from Apple, I want an internship" },
+      "second brief",
+    );
+    check(
+      "a brief past the day's allowance is refused with limit_reached",
+      second.type === "error" && second.code === "limit_reached",
+      JSON.stringify(second),
+    );
+    const used = await account(relay, token);
+    check(
+      "GET /me counts the brief that was written",
+      used.json.account?.usage[0]?.used === 1,
+      JSON.stringify(used.json),
     );
 
     for (const [method, path] of [
       ["POST", "/dev/pairing-code"],
+      ["POST", "/pairing-code"],
       ["GET", "/dev/stt/last"],
     ]) {
       const res = await fetch(`${relay.base}${path}`, { method });
@@ -200,11 +243,12 @@ async function prodRelayChecks() {
       );
     }
   } finally {
+    socket?.close();
     await relay.stop();
   }
 }
 
 await runSmoke(async () => {
   await devRelayChecks();
-  await prodRelayChecks();
+  await hostedRelayChecks();
 });

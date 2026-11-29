@@ -100,10 +100,9 @@ export type Config = {
   port: number;
   databasePath: string;
   devRoutes: boolean;
-  // The one wearer this relay serves. WEARER_NAME names them.
+  // The dev wearer, whom the dev routes pair glasses to and whose records .env names.
+  // WEARER_NAME names them. Every other wearer signs up.
   owner: { uid: string; name: string };
-  // Unlocks POST /pairing-code, which the pair command calls. Without it the route is absent.
-  pairingSecret: string | null;
   deepgram: DeepgramConfig | null;
   soniox: SonioxConfig | null;
   sttProvider: SttProvider | null;
@@ -217,10 +216,6 @@ const EnvSchema = z
       .enum(["1", "0", "true", "false"], { error: "must be 1, 0, true, or false" })
       .default("false")
       .transform((flag) => flag === "1" || flag === "true"),
-    PAIRING_SECRET: z
-      .string()
-      .regex(/^\S{16,}$/, { error: "must be at least 16 characters with no whitespace" })
-      .optional(),
     DEEPGRAM_API_KEY: z
       .string()
       .regex(/^\S+$/, { error: "must not contain whitespace" })
@@ -520,7 +515,6 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     PORT: env.PORT,
     DATABASE_PATH: env.DATABASE_PATH,
     DEV_ROUTES: env.DEV_ROUTES,
-    PAIRING_SECRET: unlessBlank(env.PAIRING_SECRET),
     DEEPGRAM_API_KEY: unlessBlank(env.DEEPGRAM_API_KEY),
     DEEPGRAM_MODEL: unlessBlank(env.DEEPGRAM_MODEL),
     DEEPGRAM_LIVE_MODEL: unlessBlank(env.DEEPGRAM_LIVE_MODEL),
@@ -618,7 +612,6 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
       databasePath: parsed.data.DATABASE_PATH,
       devRoutes: parsed.data.DEV_ROUTES,
       owner: { uid: OWNER_UID, name: parsed.data.WEARER_NAME ?? DEFAULT_OWNER_NAME },
-      pairingSecret: parsed.data.PAIRING_SECRET ?? null,
       deepgram:
         deepgramKey === undefined
           ? null

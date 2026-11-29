@@ -32,7 +32,6 @@ const app = createApp({
   startedAt: new Date(),
   devRoutes: config.devRoutes,
   owner: config.owner,
-  pairingSecret: config.pairingSecret,
 });
 const { hub } = wireRelay(services);
 
@@ -42,11 +41,6 @@ const sockets = attachWebSocket(server, hub);
 server.listen(config.port, () => {
   console.log(`[relay] listening on http://localhost:${config.port} (WebSocket ${WS_PATH})`);
   if (config.devRoutes) console.log("[relay] dev routes enabled");
-  console.log(
-    config.pairingSecret === null
-      ? "[relay] pair command: off, set PAIRING_SECRET to turn it on"
-      : `[relay] pair command: on, codes pair glasses to ${config.owner.name}`,
-  );
   console.log(`[relay] stt adapter: ${services.adapterModes.stt}`);
   console.log(
     `[relay] llm adapter: ${config.anthropic === null ? "fake" : `live (${config.anthropic.model})`}`,

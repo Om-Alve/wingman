@@ -22,7 +22,6 @@ beforeEach(() => {
     startedAt: deps.now(),
     devRoutes: false,
     owner: { uid: OWNER_UID, name: "Dev" },
-    pairingSecret: null,
   });
 });
 

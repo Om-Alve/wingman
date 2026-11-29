@@ -7,7 +7,6 @@
     "start": "tsx src/main.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "pair": "tsx scripts/pair.mjs",
     "smoke": "node scripts/pair-smoke.mjs",
     "smoke:brief": "tsx scripts/brief-smoke.mjs",
     "smoke:live": "tsx scripts/live-smoke.mjs",
