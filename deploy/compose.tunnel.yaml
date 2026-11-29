@@ -1,0 +1,30 @@
+# The hosted relay behind a Cloudflare Tunnel, for a server with no ports open to the internet.
+# Cloudflare serves the certificate, so there is no Caddy. docs/hosting.md walks through it.
+# Run from this directory, next to the same .env as compose.yaml and a .env.tunnel that holds
+# TUNNEL_TOKEN:
+#   docker compose -f compose.tunnel.yaml up -d --build
+
+name: wingman
+
+services:
+  relay:
+    extends:
+      file: compose.yaml
+      service: relay
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.10.3
+    restart: unless-stopped
+    depends_on:
+      - relay
+    # The token is in its own file so the relay's environment does not carry it.
+    env_file: .env.tunnel
+    command: tunnel --no-autoupdate run --url http://relay:8787
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+
+volumes:
+  relay-data:

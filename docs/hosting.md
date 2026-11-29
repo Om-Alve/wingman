@@ -82,6 +82,26 @@ Read the logs with `docker compose logs -f relay`. At start the relay prints whi
 
 Both containers start again after a reboot. Stop them with `docker compose down`. The database and the certificates stay in their volumes. `docker compose down -v` deletes them.
 
+## Behind a Cloudflare Tunnel instead of Caddy
+
+Use this when the domain is on Cloudflare and the server has no ports open to the internet. `deploy/compose.tunnel.yaml` runs the same relay with `cloudflared` in place of Caddy. Cloudflare serves the certificate, so the server needs no A record and no open port.
+
+Run on Nov 29 on an Ubuntu server on Azure: the build, `/health` over https, a sign-up, and a brief over the WebSocket through the tunnel.
+
+1. On a computer where `cloudflared` is logged in to the domain's zone, create the tunnel and its DNS record:
+
+   ```sh
+   cloudflared tunnel create wingman-relay
+   cloudflared tunnel route dns wingman-relay wingman.example.com
+   cloudflared tunnel token wingman-relay
+   ```
+
+   Use a name one level under the zone, such as `wingman.example.com`. Cloudflare's free certificate does not cover `relay.wingman.example.com`.
+2. On the server, write `deploy/.env` as above, and put the token the last command printed in `deploy/.env.tunnel` as `TUNNEL_TOKEN=...`. Git ignores both. Run `chmod 600` on both.
+3. From `deploy/`, run `docker compose -f compose.tunnel.yaml up -d --build`.
+
+Every other command in this guide works the same with `-f compose.tunnel.yaml` after `docker compose`. Without it, Compose reads `compose.yaml` and starts Caddy.
+
 ## Update to a new version
 
 ```sh
