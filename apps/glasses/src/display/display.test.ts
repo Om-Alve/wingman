@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { createDisplay } from "./display";
 import { createMemoryDisplay } from "./memory-display";
 import type { PageSpec } from "./page-spec";
 
@@ -40,18 +41,30 @@ describe("display show logic", () => {
     expect(display.ops).toEqual([{ op: "create", spec: page("one") }]);
   });
 
-  test("shows issued together apply in call order", async () => {
+  test("shows issued together draw only the last", async () => {
     const display = createMemoryDisplay();
-    await Promise.all([
+    const drawn = await Promise.all([
       display.show(page("one")),
       display.show(page("two")),
       display.show(page("three")),
     ]);
-    expect(display.ops).toEqual([
-      { op: "create", spec: page("one") },
-      { op: "upgrade", id: 2, content: "two" },
-      { op: "upgrade", id: 2, content: "three" },
-    ]);
+    expect(drawn).toEqual([false, false, true]);
+    expect(display.ops).toEqual([{ op: "create", spec: page("three") }]);
+  });
+
+  test("pages shown during a slow write skip to the newest once it lands", async () => {
+    const applied: string[] = [];
+    let finish = () => {};
+    const display = createDisplay(async (op) => {
+      applied.push(op.op === "upgrade" ? op.content : (op.spec.texts[1]?.content ?? ""));
+      if (applied.length === 1) await new Promise<void>((resolve) => (finish = resolve));
+    });
+    const first = display.show(page("one"));
+    await Promise.resolve();
+    const later = [display.show(page("two")), display.show(page("three"))];
+    finish();
+    expect(await Promise.all([first, ...later])).toEqual([true, false, true]);
+    expect(applied).toEqual(["one", "three"]);
   });
 
   test("an invalid page is rejected and later shows still work", async () => {

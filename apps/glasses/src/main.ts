@@ -215,7 +215,9 @@ async function main(): Promise<void> {
       shown = spec;
       const showing = state;
       mirror(spec, "On the lens.");
-      void display.show(spec).then(() => logScreen(showing, spec));
+      void display.show(spec).then((drawn) => {
+        if (drawn) logScreen(showing, spec);
+      });
     }
     for (const effect of step.effects) perform(effect);
   };
