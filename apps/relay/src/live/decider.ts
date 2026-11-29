@@ -10,7 +10,6 @@ import {
   type QuestionMatch,
   type Side,
   type TurnDecision,
-  type TurnKind,
 } from "../ports/decider";
 import type { Conversation } from "./conversation";
 
@@ -23,7 +22,7 @@ import type { Conversation } from "./conversation";
 export type TurnPlan =
   | { type: "wearer" }
   | { type: "prepared"; index: number; probability: number; risk: boolean }
-  | { type: "line"; kind: TurnKind; risk: boolean }
+  | { type: "line"; risk: boolean }
   | { type: "ask" }
   | { type: "quiet" }
   | { type: "quiet_unsure" }
@@ -61,7 +60,7 @@ function forThem(
     return { type: "prepared", ...prepared, risk: decision.turnedAgainst >= DECIDER_RISK_MIN };
   }
   if (needsLine(decision)) {
-    return { type: "line", kind: decision.kind, risk: decision.turnedAgainst >= DECIDER_RISK_MIN };
+    return { type: "line", risk: decision.turnedAgainst >= DECIDER_RISK_MIN };
   }
   const unasked = askable && decision.kind === "closing" && decision.askMade < DECIDER_ASK_MADE_MAX;
   return unasked ? { type: "ask" } : { type: "quiet" };

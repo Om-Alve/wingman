@@ -2,7 +2,6 @@ import type { Brief } from "@backchannel/shared";
 import { repeatOf } from "../live/cues";
 import { EMPTY_LEDGER, extractLedgerUpdate, formatLedgerContext } from "../live/memory-ledger";
 import type { CueDraft, CueInput, CueTurn } from "../ports/cue";
-import type { TurnKind } from "../ports/decider";
 import { turnRecordsOf } from "./fixtures";
 import type { FrozenConversation, Need } from "./replay";
 import { type ConversationRecord, type CueRecord, type RunDeps, wearerOf } from "./run";
@@ -11,19 +10,11 @@ import { ASKING_KINDS } from "./score";
 import { timeCue } from "./tracking";
 
 // The lab asks the cue writer alone, with no clock: at every frozen turn of theirs that the
-// score counts as needing a line, it makes the request the live coach makes while the decider
-// decides, and every cue counts as on the lens when the turn ended. There is no decider, no
+// score counts as needing a line, it makes the request the live coach makes for a turn taken as
+// theirs, and every cue counts as on the lens when the turn ended. There is no decider, no
 // prepared answer, and no late cue, so the score is what the writer's lines are worth when all
 // around it works. The live coach builds its request inside the live service; this one follows
 // it and can drift from it.
-
-const KINDS: Record<Need["kind"], TurnKind> = {
-  question_to_wearer: "question",
-  objection: "objection",
-  opening_for_the_ask: "opening",
-  statement: "statement",
-  closing: "closing",
-};
 
 const needsLine = (need: Need | null): need is Need =>
   need !== null && (need.cueNeeded || ASKING_KINDS.has(need.kind));
@@ -54,7 +45,6 @@ export async function runLab(
     index: number,
     endedAtMs: number,
     shown: readonly CueDraft[],
-    how: Pick<CueInput, "speculative" | "kind">,
     avoid: readonly string[],
   ): Promise<CueDraft | null> {
     const said = heard.filter((turn) => turn.speaker === "me").slice(-2);
@@ -71,8 +61,8 @@ export async function runLab(
       avoidAll: true,
       voiceSays: null,
       trigger: "them_spoke",
+      theirs: true,
       ...(memory === "" ? {} : { ledger: memory }),
-      ...how,
     };
     const askedMs = deps.nowMs();
     deps.calls.cue++;
@@ -107,16 +97,14 @@ export async function runLab(
     const shown = cues.map(({ kind, text }) => ({ kind, text }));
     const earlier = shown.map(({ text }) => text);
     // A repeat gets the one retry the live coach gives a planned line, told what it repeated.
-    let draft = await ask(index, turn.endedAtMs, shown, { speculative: true }, []);
+    let draft = await ask(index, turn.endedAtMs, shown, []);
     for (const retry of [true, false]) {
       const repeat = draft === null ? null : repeatOf(draft.text, earlier);
       const last = asks.at(-1);
       if (draft === null || repeat === null || last === undefined) break;
       last.dropped = "repeat_cue";
       const avoid = [repeat.of, draft.text];
-      draft = retry
-        ? await ask(index, turn.endedAtMs, shown, { kind: KINDS[turn.need.kind] }, avoid)
-        : null;
+      draft = retry ? await ask(index, turn.endedAtMs, shown, avoid) : null;
     }
     const sent = asks.at(-1);
     if (draft === null || sent === undefined) continue;

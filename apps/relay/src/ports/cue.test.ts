@@ -231,7 +231,8 @@ const said = (speaker: CueTurn["speaker"], voice: number | null, text: string): 
   voice,
 });
 
-const nowOf = (message: string) => message.split("\n").find((line) => line.startsWith("Now: "));
+const nowLines = (message: string) =>
+  message.split("\n").filter((line) => line.startsWith("Now: "));
 
 describe("cueByRules", () => {
   test.each<[string, Partial<CueInput>, CueAnswer["cue"]]>([
@@ -454,46 +455,38 @@ describe("cue prompt", () => {
     );
   });
 
-  test("with a decided kind the model only writes the line, told what kind of line it answers", () => {
-    const input: CueInput = {
-      ...INPUT,
-      turns: [said("them", 1, "Why hire a student?")],
-      trigger: "them_spoke",
-      kind: "objection",
-    };
-    expect(cueSystem(input)).toBe(CUE_WRITE_SYSTEM);
-    expect(cueSystem({ ...input, kind: undefined })).toBe(CUE_SYSTEM);
-    expect(CUE_WRITE_SYSTEM).not.toContain("WHO");
-    expect(nowOf(cueUserMessage(input))).toBe(
-      "Now: The other person just raised an objection. Write a SAY naming the point that answers it.",
-    );
-  });
+  test.each<[string, string, CueInput["trigger"]]>([
+    ["an objection", "Why hire a student?", "them_spoke"],
+    ["a question", "What do you build?", "them_spoke"],
+    ["an opening", "We are hiring interns for next summer.", "them_spoke"],
+    ["a close", "Great to meet you, I have to run.", "them_spoke"],
+    ["a line the wearer tapped about", "Why hire a student?", "requested"],
+  ])(
+    "a request that takes the newest line as theirs only writes the line, and %s is never named as a kind",
+    (_label, text, trigger) => {
+      const input: CueInput = { ...INPUT, turns: [said("them", 1, text)], trigger, theirs: true };
+      expect(cueSystem(input)).toBe(CUE_WRITE_SYSTEM);
+      expect(cueSystem({ ...INPUT, turns: input.turns, trigger })).toBe(CUE_SYSTEM);
+      expect(CUE_WRITE_SYSTEM).not.toContain("WHO");
+      expect(CUE_WRITE_SYSTEM).not.toContain("kind of line");
+      expect(nowLines(cueUserMessage(input))).toEqual([
+        "Now: The other person just finished speaking. Write the line the wearer needs now.",
+      ]);
+    },
+  );
 
-  test("a close before the ask tells the model to cue the ask", () => {
+  test("a close before the ask tells the model to cue the ask, in place of the write line", () => {
     const input: CueInput = {
       ...INPUT,
       turns: [said("them", 1, "Great to meet you, I have to run.")],
       trigger: "them_spoke",
-      kind: "closing",
+      theirs: true,
       askNow: true,
     };
     expect(cueSystem(input)).toBe(CUE_WRITE_SYSTEM);
-    expect(nowOf(cueUserMessage(input))).toBe(
+    expect(nowLines(cueUserMessage(input))).toEqual([
       "Now: The other person is wrapping up, and the wearer has not made the ask yet. Write one SAY that cues the ask now, in words the wearer has not used.",
-    );
-  });
-
-  test("a line written while the turn is decided is the write-only request with no kind", () => {
-    const input: CueInput = {
-      ...INPUT,
-      turns: [said("them", 1, "Why hire a student?")],
-      trigger: "them_spoke",
-      speculative: true,
-    };
-    expect(cueSystem(input)).toBe(CUE_WRITE_SYSTEM);
-    expect(nowOf(cueUserMessage(input))).toBe(
-      "Now: The other person just finished speaking. Write the line the wearer needs now.",
-    );
+    ]);
   });
 
   test("lines to avoid on every request are labelled as such, not as a repeat just made", () => {
@@ -501,7 +494,7 @@ describe("cue prompt", () => {
       ...INPUT,
       turns: [said("them", 1, "Why hire a student?")],
       trigger: "them_spoke",
-      kind: "objection",
+      theirs: true,
       avoid: ["I build StudyLoop.", "Ask about the team."],
     };
     const block = (message: string) =>
@@ -522,7 +515,7 @@ describe("cue prompt", () => {
       turns: [said("them", 1, "Why hire a student?")],
       cues: [{ kind: "say", text: "Cite StudyLoop users" }],
       trigger: "requested",
-      kind: "objection",
+      theirs: true,
     });
     const prefix = first.slice(0, first.indexOf("Lines the lens has shown"));
     expect(prefix).toContain("Brief on Tim Cook, Apple:");

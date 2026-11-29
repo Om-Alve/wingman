@@ -146,7 +146,7 @@ describe("live coach with a decider", () => {
       ["me", "Hi Tim, I came over about internships."],
       ["them", QUESTION],
     ]);
-    expect(cueCalls.map(({ input }) => input.kind)).toEqual(["objection"]);
+    expect(cueCalls.map(({ input }) => input.theirs)).toEqual([true]);
   });
 
   test("the echo of a shown line wins and asks nobody", async () => {
@@ -165,12 +165,12 @@ describe("live coach with a decider", () => {
     expect(cueCalls).toEqual([]);
   });
 
-  test("a confident turn of theirs that needs a line is shown at once, then the cue model writes the line for its kind", async () => {
+  test("a confident turn of theirs that needs a line is shown at once, then the cue model only writes the line", async () => {
     say(1, QUESTION);
     await decisions[0]?.answer(decided({ kind: "objection", needsLine: 0.91 }));
     expect(heard()).toEqual([["them", QUESTION]]);
-    expect(cueCalls.map(({ input }) => [input.trigger, input.kind, input.turns])).toEqual([
-      ["them_spoke", "objection", [{ speaker: "them", text: QUESTION, voice: 1 }]],
+    expect(cueCalls.map(({ input }) => [input.trigger, input.theirs, input.turns])).toEqual([
+      ["them_spoke", true, [{ speaker: "them", text: QUESTION, voice: 1 }]],
     ]);
     await cueCalls[0]?.answer({
       draft: { kind: "say", text: "StudyLoop has 1,200 weekly users." },
@@ -194,7 +194,7 @@ describe("live coach with a decider", () => {
     say(1, QUESTION);
     await decisions[0]?.answer(decision);
     expect(heard()).toEqual([]);
-    expect(cueCalls.map(({ input }) => [input.trigger, input.kind, input.turns.at(-1)])).toEqual([
+    expect(cueCalls.map(({ input }) => [input.trigger, input.theirs, input.turns.at(-1)])).toEqual([
       ["them_spoke", undefined, { speaker: "unknown", text: QUESTION, voice: 1 }],
     ]);
     await cueCalls[0]?.answer({ draft: { kind: "say", text: "I ship every week." }, who: "them" });
@@ -216,7 +216,12 @@ describe("live coach with a decider", () => {
     expect(heard().at(-1)).toEqual(["me", "I built StudyLoop, an iOS planner."]);
     await vi.advanceTimersByTimeAsync(250);
     expect(
-      cueCalls.map(({ input }) => [input.trigger, input.kind, input.voiceSays, input.turns.at(-1)]),
+      cueCalls.map(({ input }) => [
+        input.trigger,
+        input.theirs,
+        input.voiceSays,
+        input.turns.at(-1),
+      ]),
     ).toEqual([["them_spoke", undefined, "me", { speaker: "unknown", text: REPLY, voice: 0 }]]);
     await cueCalls[0]?.answer({ draft: { kind: "say", text: "Mention CI." }, who: "me" });
 
@@ -269,8 +274,8 @@ describe("live coach with a decider", () => {
     await decisions[1]?.answer(decided({ speaker: "me", speakerProbability: 0.95 }));
     live.requestCue("u1");
     expect(
-      cueCalls.map(({ input }) => [input.trigger, input.kind, input.turns.at(-1)?.text]),
-    ).toEqual([["requested", "statement", "We build developer tools for students."]]);
+      cueCalls.map(({ input }) => [input.trigger, input.theirs, input.turns.at(-1)?.text]),
+    ).toEqual([["requested", true, "We build developer tools for students."]]);
     await cueCalls[0]?.answer({ draft: { kind: "ask", text: "Which tools do interns work on?" } });
     expect(cues()).toEqual(["Which tools do interns work on?"]);
   });
@@ -414,8 +419,8 @@ describe("prompting the ask when they close before the wearer has asked", () => 
     say(1, CLOSE);
     await decisions[0]?.answer(closing({}));
     expect(
-      cueCalls.map(({ input }) => [input.trigger, input.kind, input.askNow, input.turns.at(-1)]),
-    ).toEqual([["them_spoke", "closing", true, { speaker: "them", text: CLOSE, voice: 1 }]]);
+      cueCalls.map(({ input }) => [input.trigger, input.theirs, input.askNow, input.turns.at(-1)]),
+    ).toEqual([["them_spoke", true, true, { speaker: "them", text: CLOSE, voice: 1 }]]);
     await cueCalls[0]?.answer({
       draft: { kind: "ask", text: "Could I apply for your internship next summer?" },
     });

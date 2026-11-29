@@ -199,8 +199,8 @@ describe("a turn the early decision says needs a line", () => {
     interim(1, BUILDING);
     await decisions[0]?.answer(decided({}));
     await matches[0]?.answer(asks(0, 0.1));
-    expect(cueCalls.map(({ input }) => [input.kind, input.turns])).toEqual([
-      ["question", [{ speaker: "them", text: BUILDING, voice: 1 }]],
+    expect(cueCalls.map(({ input }) => [input.theirs, input.turns])).toEqual([
+      [true, [{ speaker: "them", text: BUILDING, voice: 1 }]],
     ]);
     await cueCalls[0]?.answer({ kind: "say", text: "Show the planner demo" });
     await vi.advanceTimersByTimeAsync(2_000);

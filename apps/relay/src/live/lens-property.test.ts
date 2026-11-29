@@ -119,7 +119,7 @@ async function runSequence(seed: number): Promise<Run> {
       cue: (input) =>
         new Promise((resolve, reject) => {
           log.push(
-            `  ${input.speculative === true ? "speculative " : ""}${input.trigger} call starts about "${input.turns.at(-1)?.text ?? "nothing"}"`,
+            `  ${input.theirs === true ? "write-only " : ""}${input.trigger} call starts about "${input.turns.at(-1)?.text ?? "nothing"}"`,
           );
           cueCalls.push({ input, resolve, reject: () => reject(new Error("cue model down")) });
         }),

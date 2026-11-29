@@ -96,7 +96,7 @@ async function lab(answers: ReadonlyArray<string | null>) {
 test("the lab asks once about each turn of theirs that needed a line, and counts each cue in time", async () => {
   const { record, asked } = await lab(["Cite rollback tooling win", "Cite 40-service migration"]);
   expect(asked.map((input) => input.turns.length)).toEqual([1, 3]);
-  expect(asked.map((input) => input.speculative)).toEqual([true, true]);
+  expect(asked.map((input) => input.theirs)).toEqual([true, true]);
   expect(asked[1]?.turns.map((turn) => turn.speaker)).toEqual(["them", "me", "them"]);
   expect(asked[1]?.cues).toEqual([{ kind: "say", text: "Cite rollback tooling win" }]);
   expect(asked[1]?.avoid).toEqual([
@@ -121,7 +121,7 @@ test("a line that repeats an earlier cue gets one retry told what it repeated, a
   const repeat = "Cite lead of pager rotation";
   const retried = await lab(["Cite pager rotation lead", repeat, "Cite 40-service migration"]);
   expect(retried.asked.map((input) => input.turns.length)).toEqual([1, 3, 3]);
-  expect(retried.asked[2]?.kind).toBe("objection");
+  expect(retried.asked.map((input) => input.theirs)).toEqual([true, true, true]);
   expect(retried.asked[2]?.avoid).toEqual([
     "I build release tooling that cut rollback time for small teams.",
     "Cite pager rotation lead",

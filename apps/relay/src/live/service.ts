@@ -7,7 +7,7 @@ import type {
 } from "@backchannel/shared";
 import type { Experiment, LiveConfig } from "../config";
 import type { CueAnswer, CueDraft, CueInput, CueTrigger } from "../ports/cue";
-import type { DeciderPort, QuestionMatch, Side, TurnDecision, TurnKind } from "../ports/decider";
+import type { DeciderPort, QuestionMatch, Side, TurnDecision } from "../ports/decider";
 import type { LlmPort } from "../ports/llm";
 import type { ProfilePort, WearerProfile } from "../ports/research";
 import type { LiveSegment, LiveStream, SttPort } from "../ports/stt";
@@ -167,10 +167,9 @@ type Entry = {
   // a turn ended was asked to decide.
   judging: number | null;
   asked: Set<number>;
-  // Turns the decider is deciding now, and what it answered about each turn it decided.
+  // Turns the decider is deciding now, and who it said spoke each turn it decided.
   deciding: Set<number>;
   guesses: Map<number, Side>;
-  kinds: Map<number, TurnKind>;
   // Turns of theirs whose line is a recovery, and those the decider found need none.
   recover: Set<number>;
   quiet: Set<number>;
@@ -608,7 +607,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
       dropHeadStart(entry, previous.index === heard.index ? "changed" : "dropped");
     entry.tally.preEndpoint.started += 1;
     if (decider === undefined) {
-      entry.headStart = { ...heard, runs, asked: null, draft: writeAhead(entry, heard, undefined) };
+      entry.headStart = { ...heard, runs, asked: null, draft: writeAhead(entry, heard, false) };
       return;
     }
     const asked = ask(entry, decider, heard.turns, heard.index);
@@ -625,15 +624,16 @@ export function createLiveService(deps: LiveDeps): LiveService {
         preparedMatch(match ?? null, entry.used),
       );
       if (plan.type !== "line") return;
-      run.draft = writeAhead(entry, heard, plan.kind);
+      run.draft = writeAhead(entry, heard, true);
     });
   }
 
-  // The request the turn would make once it ends: with a kind, about a turn decided as theirs.
-  function writeAhead(entry: Entry, heard: Heard, kind: TurnKind | undefined): Draft {
-    const speaker: Speaker = kind === undefined ? (heard.known ?? "unknown") : "them";
+  // The request the turn would make once it ends. theirs says the decider found the turn theirs
+  // and in need of a line.
+  function writeAhead(entry: Entry, heard: Heard, theirs: boolean): Draft {
+    const speaker: Speaker = theirs ? "them" : (heard.known ?? "unknown");
     const turns = heard.turns.map((turn, at) => (at === heard.index ? { ...turn, speaker } : turn));
-    const input = cueInput(entry, heard.index, "them_spoke", [], kind, false, {
+    const input = cueInput(entry, heard.index, "them_spoke", [], theirs, {
       turns,
       facts: heard.facts,
     });
@@ -794,12 +794,8 @@ export function createLiveService(deps: LiveDeps): LiveService {
   ): void {
     const turn = entry.conversation.turns[index];
     if (turn === undefined) return;
-    if (decision !== null) {
-      entry.guesses.set(index, decision.speaker);
-      entry.kinds.set(index, decision.kind);
-    } else {
-      entry.tally.undecided += 1;
-    }
+    if (decision !== null) entry.guesses.set(index, decision.speaker);
+    else entry.tally.undecided += 1;
     const voice = turnVoice(entry, index);
     const plan = planTurn(
       turn.speaker === "unknown" ? null : turn.speaker,
@@ -991,10 +987,10 @@ export function createLiveService(deps: LiveDeps): LiveService {
     entry.target = target;
     entry.judging =
       target !== null && conversation.turns[target]?.speaker === "unknown" ? target : null;
-    const kind = target === null || entry.judging !== null ? undefined : entry.kinds.get(target);
+    const theirs = target !== null && entry.judging === null && entry.guesses.has(target);
     if (entry.judging !== null && trigger === "them_spoke") entry.asked.add(entry.judging);
     settleByVoice(entry, false);
-    const input = cueInput(entry, target, trigger, avoid, kind, false);
+    const input = cueInput(entry, target, trigger, avoid, theirs);
     const first = trigger === "them_spoke" && avoid.length === 0 && target !== null;
     const drafted = first ? keepDraft(entry, target, input) : undefined;
     const speculated = first && drafted === undefined ? keepSpeculation(entry, target) : undefined;
@@ -1019,7 +1015,7 @@ export function createLiveService(deps: LiveDeps): LiveService {
       }
       const draft = usableDraft(entry, trigger, target, answer);
       const why: NoLine = answer === null ? "failed" : answer.cue === null ? "empty" : "not_them";
-      const retryRepeat = experiment("avoid") && kind !== undefined && trigger === "them_spoke";
+      const retryRepeat = experiment("avoid") && theirs && trigger === "them_spoke";
       dispatch(
         entry,
         { type: "finished", draft, ...(retryRepeat ? { retryRepeat: true as const } : {}) },
@@ -1031,17 +1027,16 @@ export function createLiveService(deps: LiveDeps): LiveService {
   }
 
   // What the cue model is told for a request about the target turn, or about every finished turn
-  // when there is none. A speculative request takes the target as theirs, as a request with a
-  // kind does. Under the avoid experiment, every request that only writes the line lists the
-  // wearer's last two lines and every cue shown as lines not to repeat. heard is the turns to
-  // read, which a head start takes from a turn not yet ended.
+  // when there is none. theirs takes the target as the other person's, so the model only writes
+  // the line: the decider read the turn, or is still deciding it. Under the avoid experiment,
+  // every such request lists the wearer's last two lines and every cue shown as lines not to
+  // repeat. heard is the turns to read, which a head start takes from a turn not yet ended.
   function cueInput(
     entry: Entry,
     target: number | null,
     trigger: CueTrigger,
     avoid: readonly string[],
-    kind: TurnKind | undefined,
-    speculative: boolean,
+    theirs: boolean,
     heard: { turns: readonly Turn[]; facts: readonly TurnFacts[] } = {
       turns: entry.conversation.turns,
       facts: entry.facts,
@@ -1051,12 +1046,12 @@ export function createLiveService(deps: LiveDeps): LiveService {
     const turns = heard.turns
       .slice(0, target === null ? endedTurns(conversation) : target + 1)
       .map(({ speaker, text }, index) => ({
-        speaker: speculative && index === target ? ("them" as const) : speaker,
+        speaker: theirs && index === target ? ("them" as const) : speaker,
         text,
         voice: heard.facts[index]?.voice ?? null,
       }));
     const cues = conversation.cues.map(({ cue }) => ({ kind: cue.kind, text: cue.text }));
-    const avoidAll = experiment("avoid") && (kind !== undefined || speculative);
+    const avoidAll = experiment("avoid") && theirs;
     const said = turns.filter((turn) => turn.speaker === "me").slice(-2);
     const ledger = formatLedgerContext(entry.ledger);
     return {
@@ -1071,10 +1066,9 @@ export function createLiveService(deps: LiveDeps): LiveService {
       voiceSays: target === null ? null : turnVoice(entry, target),
       trigger,
       ...(ledger === "" ? {} : { ledger }),
-      ...(kind === undefined ? {} : { kind }),
+      ...(theirs ? { theirs: true } : {}),
       ...(target !== null && target === entry.nudge ? { askNow: true } : {}),
       ...(avoidAll ? { avoidAll: true } : {}),
-      ...(speculative ? { speculative: true } : {}),
     };
   }
 
@@ -1093,13 +1087,13 @@ export function createLiveService(deps: LiveDeps): LiveService {
   }
 
   // Under the speculate experiment the line for a turn that may be theirs is written while the
-  // decider decides it. Not knowing the turn's kind, it is the write-only request without one.
+  // decider decides it, by the request a turn decided as theirs makes.
   function speculate(entry: Entry, index: number): void {
     if (!experiment("speculate")) return;
     if (turnVoice(entry, index) === "me") return;
     const startedMs = deps.nowMs();
     entry.tally.speculative.started += 1;
-    const written = callCue(cueInput(entry, index, "them_spoke", [], undefined, true));
+    const written = callCue(cueInput(entry, index, "them_spoke", [], true));
     entry.speculating.set(index, written);
     written.then((answer) => {
       console.log(
@@ -1321,7 +1315,6 @@ export function createLiveService(deps: LiveDeps): LiveService {
       asked: new Set(),
       deciding: new Set(),
       guesses: new Map(),
-      kinds: new Map(),
       recover: new Set(),
       quiet: new Set(),
       handled: new Set(),

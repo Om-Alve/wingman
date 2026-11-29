@@ -29,7 +29,7 @@ describe("planTurn", () => {
       "a tagged turn of theirs keeps its side whatever the decider says",
       "them",
       decision({ speaker: "me", speakerProbability: 0.99, kind: "objection" }),
-      { type: "line", kind: "objection", risk: false },
+      { type: "line", risk: false },
     ],
     [
       "a tagged turn of theirs that needs no line",
@@ -59,7 +59,7 @@ describe("planTurn", () => {
       "theirs at exactly the need minimum",
       null,
       decision({ needsLine: 0.6, kind: "opening" }),
-      { type: "line", kind: "opening", risk: false },
+      { type: "line", risk: false },
     ],
     [
       "theirs just below the need minimum",
@@ -98,7 +98,7 @@ describe("planTurn", () => {
       null,
       "them",
       decision({ speaker: "them", kind: "objection" }),
-      { type: "line", kind: "objection", risk: false },
+      { type: "line", risk: false },
     ],
     [
       "their voice overrules the decider's sure wearer",
@@ -133,7 +133,7 @@ describe("planTurn", () => {
       "them",
       "me",
       decision({ speaker: "them", needsLine: 0.9, kind: "question" }),
-      { type: "line", kind: "question", risk: false },
+      { type: "line", risk: false },
     ],
     ["a wearer's voice with no decision falls back", null, "me", null, { type: "fallback" }],
   ])("%s", (_label, known, voice, decided, plan) => {
@@ -213,11 +213,11 @@ describe("planTurn when they close before the wearer has asked", () => {
       { type: "quiet" },
     ],
     [
-      "a close that needs a line gets the line for its kind",
+      "a close that needs a line gets a written line, not the ask",
       null,
       closing({ needsLine: 0.8 }),
       true,
-      { type: "line", kind: "closing", risk: false },
+      { type: "line", risk: false },
     ],
     [
       "a close tagged as theirs prompts it too",
@@ -243,12 +243,12 @@ describe("planTurn and the recover flag", () => {
     [
       "a line at exactly the recover minimum is a recovery",
       decision({ kind: "objection", turnedAgainst: 0.5 }),
-      { type: "line", kind: "objection", risk: true },
+      { type: "line", risk: true },
     ],
     [
       "a line just below the recover minimum is not",
       decision({ kind: "objection", turnedAgainst: 0.4999 }),
-      { type: "line", kind: "objection", risk: false },
+      { type: "line", risk: false },
     ],
     [
       "a quiet turn is never a recovery, however far it turned",

@@ -128,12 +128,10 @@ describe("speculate", () => {
     await vi.advanceTimersByTimeAsync(1_000);
     expect(cueCalls).toEqual([]);
     await decisions[0]?.answer(decided({}));
-    expect(cueCalls.map(({ input }) => [input.kind, input.speculative])).toEqual([
-      ["question", undefined],
-    ]);
+    expect(cueCalls.map(({ input }) => input.theirs)).toEqual([true]);
   });
 
-  test("on: a turn's end starts the write at once, beside the decision, without a kind", async () => {
+  test("on: a turn's end starts the write at once, beside the decision, taking the turn as theirs", async () => {
     await start(["speculate"]);
     say(1, QUESTION);
     expect(decisions).toHaveLength(1);
@@ -147,7 +145,7 @@ describe("speculate", () => {
         avoid: [],
         voiceSays: null,
         trigger: "them_spoke",
-        speculative: true,
+        theirs: true,
       },
     ]);
   });
@@ -253,9 +251,9 @@ describe("speculate", () => {
     say(1, "Good luck with it, I have to go.");
     await cueCalls[0]?.answer(DRAFT);
     await decisions[0]?.answer(decided({ kind: "closing", needsLine: 0.2, askMade: 0.1 }));
-    expect(cueCalls.map(({ input }) => [input.kind, input.askNow, input.speculative])).toEqual([
-      [undefined, undefined, true],
-      ["closing", true, undefined],
+    expect(cueCalls.map(({ input }) => [input.theirs, input.askNow])).toEqual([
+      [true, undefined],
+      [true, true],
     ]);
     await cueCalls[1]?.answer({ kind: "say", text: "Could I apply for the internship?" });
     expect(told()).toEqual(["them", "cue say Could I apply for the internship?"]);
@@ -267,11 +265,9 @@ describe("speculate", () => {
     await decisions[0]?.answer(decided({ speakerProbability: 0.7 }));
     await cueCalls[0]?.answer(DRAFT);
     await vi.advanceTimersByTimeAsync(250);
-    expect(
-      cueCalls.map(({ input }) => [input.kind, input.speculative, input.turns.at(-1)]),
-    ).toEqual([
-      [undefined, true, { speaker: "them", text: QUESTION, voice: 1 }],
-      [undefined, undefined, { speaker: "unknown", text: QUESTION, voice: 1 }],
+    expect(cueCalls.map(({ input }) => [input.theirs, input.turns.at(-1)])).toEqual([
+      [true, { speaker: "them", text: QUESTION, voice: 1 }],
+      [undefined, { speaker: "unknown", text: QUESTION, voice: 1 }],
     ]);
     await cueCalls[1]?.answer({ kind: "say", text: "I ship every week." });
     expect(told()).toEqual(["them", "cue say I ship every week."]);
@@ -364,7 +360,7 @@ describe("avoid", () => {
     say(1, QUESTION);
     await decisions.at(-1)?.answer(decided({ speakerProbability: 0.7 }));
     await vi.advanceTimersByTimeAsync(250);
-    expect(cueCalls.map(({ input }) => [input.kind, input.avoid, input.avoidAll])).toEqual([
+    expect(cueCalls.map(({ input }) => [input.theirs, input.avoid, input.avoidAll])).toEqual([
       [undefined, [], undefined],
     ]);
   });
@@ -379,7 +375,7 @@ describe("avoid", () => {
     ]);
     expect(cueCalls[2]?.input).toMatchObject({
       trigger: "them_spoke",
-      kind: "question",
+      theirs: true,
       avoidAll: true,
     });
     expect(cueCalls[2]?.input.turns.at(-1)?.text).toBe(QUESTION);

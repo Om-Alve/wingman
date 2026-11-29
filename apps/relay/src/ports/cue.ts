@@ -9,7 +9,6 @@ import {
   type Speaker,
 } from "@backchannel/shared";
 import { tidy } from "../text";
-import type { TurnKind } from "./decider";
 import type { WearerProfile } from "./research";
 
 export type CueTrigger = "them_spoke" | "requested";
@@ -37,14 +36,11 @@ export type CueInput = {
   // consistent; null when it has not, or is new.
   voiceSays: "me" | "them" | null;
   trigger: CueTrigger;
-  // Set when the decider found that the other person said the newest line and what kind of
-  // line it is. The model then writes the line only.
-  kind?: TurnKind;
+  // Set when the request takes the newest line as the other person's, so the model only writes
+  // the line and does not say who spoke.
+  theirs?: true;
   // Set when they are closing and the wearer has not made the ask, so the line makes it.
   askNow?: true;
-  // Set when the line is written while the decider still decides the newest turn, under the
-  // speculate experiment. The model only writes the line, as with a kind, without knowing it.
-  speculative?: true;
   // Compact summary of earlier covered points, referred people, and commitments outside the
   // recent transcript window.
   ledger?: string;
@@ -114,7 +110,7 @@ export const CUE_SYSTEM = [
 // Who spoke is already decided, and the wearer needs a line, so the model only writes it.
 export const CUE_WRITE_SYSTEM = [
   ...CUE_INTRO,
-  "The other person said the newest transcript line, and the message says what kind of line it is.",
+  "The other person said the newest transcript line.",
   `Answer in one line: ${CUE_LINE}`,
   ...CUE_RULES,
   "When they raise an objection, the cue is a SAY naming the evidence from the profile that answers it, or an honest concession, such as Concede, ask their metric.",
@@ -134,31 +130,19 @@ const TRIGGER_LINES: Record<CueTrigger, string> = {
   requested: "The wearer tapped for a cue. The newest line may be either person's.",
 };
 
-const KIND_LINES: Record<TurnKind, string> = {
-  question:
-    "The other person just asked the wearer a question. Write a SAY naming the point that answers it.",
-  objection:
-    "The other person just raised an objection. Write a SAY naming the point that answers it.",
-  opening:
-    "The other person just gave the wearer an opening. If the wearer has not made the ask yet, write a cue for the ask; if they have, answer what the other person said.",
-  statement: "The other person just said something the wearer should respond to.",
-  closing: "The other person is wrapping up. Help the wearer secure the next step.",
-};
-
-const SPECULATIVE_LINE =
-  "The other person just finished speaking. Write the line the wearer needs now.";
+// Naming the kind of turn here measured worse on Nov 29 (lab 42.6 against 47.9).
+const WRITE_LINE = "The other person just finished speaking. Write the line the wearer needs now.";
 
 const ASK_NOW_LINE =
   "The other person is wrapping up, and the wearer has not made the ask yet. Write one SAY that cues the ask now, in words the wearer has not used.";
 
 function nowLine(input: CueInput): string {
   if (input.askNow === true) return ASK_NOW_LINE;
-  if (input.kind !== undefined) return KIND_LINES[input.kind];
-  return input.speculative === true ? SPECULATIVE_LINE : TRIGGER_LINES[input.trigger];
+  return input.theirs === true ? WRITE_LINE : TRIGGER_LINES[input.trigger];
 }
 
 export function cueSystem(input: CueInput): string {
-  return input.kind === undefined && input.speculative !== true ? CUE_SYSTEM : CUE_WRITE_SYSTEM;
+  return input.theirs === true ? CUE_WRITE_SYSTEM : CUE_SYSTEM;
 }
 
 function list(title: string, lines: readonly string[]): string[] {
