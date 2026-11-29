@@ -35,7 +35,15 @@ Every outside service sits behind a port with a fake and a live adapter. A key l
 
 ## On the lens
 
-TODO(om): add simulator screenshots of the home screen, a brief page, a live cue and the debrief, as OnCall HUD does under "On the lens".
+These are screenshots from the Even Hub simulator. The plugin is playing its built-in sample conversation, so the person and the lines are sample data.
+
+| Researching the person | A brief page |
+| --- | --- |
+| ![The lens lists each research source as it finishes](docs/img/lens-researching.png) | ![A brief page with your angle on the person](docs/img/lens-brief.png) |
+
+| A live cue | The debrief |
+| --- | --- |
+| ![The lens shows one line to say, above the question it answers](docs/img/lens-cue.png) | ![A debrief page with what went well and what to do differently](docs/img/lens-debrief.png) |
 
 ## Try it
 
