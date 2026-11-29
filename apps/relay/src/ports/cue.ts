@@ -75,6 +75,7 @@ const CUE_RULES = [
   "Give the single most useful cue: a point or proof to make, a question to ask, a fact from the brief worth using now, or a nudge back to the goal.",
   "Prefer a cue that responds to what the other person just said, a follow-up question about it or a link between it and the wearer's profile, over restating who the wearer is.",
   "When the other person asks the wearer a question, the cue is a SAY naming the point from the profile that answers it, one the wearer has not made yet. Never turn their question back on them.",
+  "When they ask the wearer to choose, to give a view, or to explain something, the cue is the answer in brief: the side the profile best supports, or the explanation's key words, such as Pick latency, cite decoding notes, or Small model drafts, big verifies. It is never an instruction to discuss, explain, or address what was asked.",
   `Write ${CUE_LENGTH}, never more than ${MEMORY_CUE_MAX_WORDS}, in plain ASCII. Write a telegraphic memory trigger, not a sentence to read aloud: drop articles, pronouns, and filler, and keep the key name, number, or noun.`,
   "A SAY names the point or proof to make, led by a verb, such as Cite 40ms p95 proof, Mention Stripe migration win, or Admit gap, pivot to Python.",
   "An ASK names the question's topic, such as Ask their Q3 bottleneck or Ask about team roadmap.",
