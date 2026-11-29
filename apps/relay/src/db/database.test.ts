@@ -37,6 +37,7 @@ const TABLES = [
   "pairing_codes",
   "plans",
   "schema_migrations",
+  "usage",
   "users",
 ];
 

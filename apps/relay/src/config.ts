@@ -2,6 +2,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { isTimeZone, processTimeZone } from "./time-zone";
+import { DEFAULT_USAGE_LIMITS, type UsageLimits } from "./usage/meter";
 
 // liveModel, when set, streams conversations; model still transcribes commands.
 export type DeepgramConfig = { apiKey: string; model: string; liveModel?: string };
@@ -119,6 +120,7 @@ export type Config = {
   // The fake calendar invents a meeting with Alex Chen. Meaningless with a real calendar.
   demoMeeting: boolean;
   briefWriter: BriefWriterConfig;
+  usage: UsageLimits;
 };
 
 export type ConfigResult = { ok: true; config: Config } | { ok: false; problems: string[] };
@@ -158,6 +160,12 @@ const GROQ_REASONING_EFFORTS = [
 
 // The fastest current Claude model on the public API.
 export const DEFAULT_ANTHROPIC_MODEL = "claude-haiku-5-5";
+
+// Zero is a real limit: it turns that use off.
+const dailyLimit = z.coerce
+  .number({ error: "must be an integer" })
+  .int({ error: "must be an integer" })
+  .min(0, { error: "must be zero or more" });
 
 const ClaudeModelSchema = z.string().regex(/^claude-[a-z0-9.-]+$/, {
   error: `must be a Claude model id such as ${DEFAULT_ANTHROPIC_MODEL}`,
@@ -320,6 +328,11 @@ const EnvSchema = z
       .int({ error: "must be an integer" })
       .min(1, { error: "must be a positive number of minutes" })
       .default(30),
+    DAILY_BRIEFS: dailyLimit.default(DEFAULT_USAGE_LIMITS.wearer.briefs),
+    DAILY_LIVE_MINUTES: dailyLimit.default(DEFAULT_USAGE_LIMITS.wearer.live_seconds / 60),
+    DAILY_UTTERANCES: dailyLimit.default(DEFAULT_USAGE_LIMITS.wearer.utterances),
+    DAILY_TOTAL_BRIEFS: dailyLimit.optional(),
+    DAILY_TOTAL_LIVE_MINUTES: dailyLimit.optional(),
     CUE_DEBOUNCE_MS: z.coerce
       .number({ error: "must be an integer" })
       .int({ error: "must be an integer" })
@@ -509,6 +522,11 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     RESEARCH_TIMEOUT_MS: unlessBlank(env.RESEARCH_TIMEOUT_MS),
     LIVE_RESUME_GRACE_MS: unlessBlank(env.LIVE_RESUME_GRACE_MS),
     LIVE_MAX_MINUTES: unlessBlank(env.LIVE_MAX_MINUTES),
+    DAILY_BRIEFS: unlessBlank(env.DAILY_BRIEFS),
+    DAILY_LIVE_MINUTES: unlessBlank(env.DAILY_LIVE_MINUTES),
+    DAILY_UTTERANCES: unlessBlank(env.DAILY_UTTERANCES),
+    DAILY_TOTAL_BRIEFS: unlessBlank(env.DAILY_TOTAL_BRIEFS),
+    DAILY_TOTAL_LIVE_MINUTES: unlessBlank(env.DAILY_TOTAL_LIVE_MINUTES),
     CUE_DEBOUNCE_MS: unlessBlank(env.CUE_DEBOUNCE_MS),
     CUE_MIN_GAP_MS: unlessBlank(env.CUE_MIN_GAP_MS),
     // An empty list is meaningful: it turns off the default experiments.
@@ -546,6 +564,8 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
     NOTION_PROFILE_PAGE_ID: profilePageId,
     X_BEARER_TOKEN: xToken,
     COACH_EXPERIMENTS: experiments,
+    DAILY_TOTAL_BRIEFS: totalBriefs,
+    DAILY_TOTAL_LIVE_MINUTES: totalLiveMinutes,
   } = parsed.data;
   const liveModel =
     parsed.data.DEEPGRAM_LIVE_MODEL ??
@@ -637,6 +657,17 @@ export function parseConfig(env: Record<string, string | undefined>): ConfigResu
               reasoningEffort: parsed.data.LLM_BRIEF_REASONING_EFFORT,
             }
           : { provider: parsed.data.LLM_BRIEF_PROVIDER },
+      usage: {
+        wearer: {
+          briefs: parsed.data.DAILY_BRIEFS,
+          live_seconds: parsed.data.DAILY_LIVE_MINUTES * 60,
+          utterances: parsed.data.DAILY_UTTERANCES,
+        },
+        total: {
+          ...(totalBriefs === undefined ? {} : { briefs: totalBriefs }),
+          ...(totalLiveMinutes === undefined ? {} : { live_seconds: totalLiveMinutes * 60 }),
+        },
+      },
     },
   };
 }

@@ -25,6 +25,7 @@ import type { StoreDeps } from "./stores/deps";
 import { createLessonStore } from "./stores/lessons";
 import { createPlanStore, type PlanStore } from "./stores/plans";
 import { createProfileStore, type ProfileStore } from "./stores/profiles";
+import { createMeter, DEFAULT_USAGE_LIMITS, type Meter } from "./usage/meter";
 
 export type Services = {
   db: Database;
@@ -44,6 +45,7 @@ export type Services = {
   // Every wearer's records behind one port, for what reads by uid.
   profile: ProfilePort;
   profiles: ProfileStore;
+  meter: Meter;
   stt: SttPort;
   adapterModes: AdapterModes;
   fakes: Fakes;
@@ -55,7 +57,10 @@ export type Services = {
 
 export type ServiceDeps = StoreDeps & PairingDeps;
 
-export type ServiceConfig = AdapterConfig & Pick<Config, "timeZone" | "researchTimeoutMs" | "live">;
+// Without usage, as in a test that builds services by hand, the limits are the defaults.
+export type ServiceConfig = AdapterConfig &
+  Pick<Config, "timeZone" | "researchTimeoutMs" | "live"> &
+  Partial<Pick<Config, "usage">>;
 
 export function createServices(db: Database, deps: ServiceDeps, config: ServiceConfig): Services {
   const adapters = createAdapters(config, deps.now);
@@ -85,6 +90,7 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
     timeouts: { sourceMs: config.researchTimeoutMs },
   });
   const pairing = createPairing(db, deps);
+  const meter = createMeter(db, config.usage ?? DEFAULT_USAGE_LIMITS, deps.now);
   const live = createLiveService({
     stt: adapters.ports.stt,
     llm,
@@ -95,6 +101,10 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
     newId: deps.newId,
     nowMs: () => deps.now().getTime(),
     config: config.live,
+    usage: {
+      allowanceMs: (uid) => meter.remaining(uid, "live_seconds") * 1000,
+      ended: (uid, ms) => meter.add(uid, "live_seconds", Math.round(ms / 1000)),
+    },
     ...(adapters.decider === null ? {} : { decider: adapters.decider }),
   });
   return {
@@ -123,6 +133,7 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
     records,
     profile,
     profiles,
+    meter,
     stt: adapters.ports.stt,
     adapterModes: adapters.modes,
     fakes: adapters.fakes,

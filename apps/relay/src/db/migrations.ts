@@ -196,4 +196,18 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX lessons_uid ON lessons (uid, id);
     `,
   },
+  {
+    id: 12,
+    // What each wearer has used of each daily allowance. A day is a UTC date.
+    sql: `
+      CREATE TABLE usage (
+        uid TEXT NOT NULL,
+        day TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        amount INTEGER NOT NULL,
+        PRIMARY KEY (uid, day, kind)
+      );
+      CREATE INDEX usage_day_kind ON usage (day, kind);
+    `,
+  },
 ];

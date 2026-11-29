@@ -95,6 +95,9 @@ export type LiveDeps = {
   newId(): string;
   nowMs(): number;
   config: LiveConfig;
+  // A relay that meters its wearers: how long this one may still talk today, which ends a
+  // conversation as its longest length does, and how long each conversation ran once it ends.
+  usage?: { allowanceMs(uid: string): number; ended(uid: string, ms: number): void };
   // Absent, the cue model decides who spoke each turn and whether it gets a cue.
   decider?: DeciderPort;
   // Hears every cue the model wrote that was not sent, with its text, for evals. The relay
@@ -1211,7 +1214,9 @@ export function createLiveService(deps: LiveDeps): LiveService {
     if (reason === "max length") {
       entry.sink?.send({ type: "live_state", state: "ended", conversationId: conversation.id });
     }
-    const seconds = Math.round((deps.nowMs() - conversation.startedAtMs) / 1000);
+    const ms = deps.nowMs() - conversation.startedAtMs;
+    deps.usage?.ended(conversation.uid, ms);
+    const seconds = Math.round(ms / 1000);
     console.log(
       `[relay] live conversation ended (${reason}) after ${seconds} s: ${describeEnd(conversation, entry.tally, entry.roleCounts, decider !== undefined)}${decider === undefined ? "" : describePrepared(conversation, entry.tally, entry.used.size)}${describeExperiments(experiments, entry.tally)}${config.preEndpoint === true ? describePreEndpoint(entry.tally) : ""}`,
     );
@@ -1284,7 +1289,13 @@ export function createLiveService(deps: LiveDeps): LiveService {
         bytes: 0,
         timer: setTimeout(() => openWithHints(entry, conversation.wearer), HINT_WAIT_MS),
       },
-      maxTimer: setTimeout(() => end(entry, "max length"), config.maxMinutes * 60_000),
+      maxTimer: setTimeout(
+        () => end(entry, "max length"),
+        Math.min(
+          config.maxMinutes * 60_000,
+          deps.usage?.allowanceMs(uid) ?? Number.POSITIVE_INFINITY,
+        ),
+      ),
       graceTimer: null,
       cue: IDLE,
       themVersion: 0,

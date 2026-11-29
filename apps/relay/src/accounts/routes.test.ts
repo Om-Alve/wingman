@@ -59,7 +59,10 @@ describe("accounts", () => {
       name: "Ada Lovelace",
       profile: "",
       notion: { state: "unavailable" },
-      usage: [],
+      usage: [
+        { kind: "briefs", used: 0, limit: 20 },
+        { kind: "live_minutes", used: 0, limit: 120 },
+      ],
       usageResetsAtIso: "2026-11-30T00:00:00.000Z",
     });
   });
@@ -115,6 +118,17 @@ describe("accounts", () => {
       expect(res.status).toBe(400);
     }
     expect(services.profiles.get("u_ada")).toEqual({ name: "Ada", profile: "" });
+  });
+
+  test("the account shows what the wearer used today against their allowance, live time in whole minutes", async () => {
+    const ada = await signUp("Ada");
+    services.meter.take("u_ada", "briefs", 1);
+    services.meter.add("u_ada", "live_seconds", 61);
+    services.meter.add("u_bo", "live_seconds", 600);
+    expect((await account(await app.request("/me", as(ada)))).usage).toEqual([
+      { kind: "briefs", used: 1, limit: 20 },
+      { kind: "live_minutes", used: 2, limit: 120 },
+    ]);
   });
 
   test("the dev wearer keeps the records .env names, and a wearer who signed up does not see them", async () => {

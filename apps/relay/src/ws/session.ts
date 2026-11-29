@@ -15,6 +15,7 @@ import type { LiveService, LiveSink } from "../live/service";
 import type { PlanExecution } from "../plans/execution";
 import type { SttPort, SttStream } from "../ports/stt";
 import type { ContactStore } from "../stores/contacts";
+import { limitReached } from "../usage/metered";
 
 export type SessionIO = { send(message: ServerMessage): void; close(): void };
 
@@ -26,6 +27,8 @@ export type SessionDeps = {
   stt: SttPort;
   briefs: BriefService;
   live: LiveService;
+  // False once the wearer has no live time left today. Absent, there is no limit.
+  liveAllowed?(uid: string): boolean;
   debriefs: DebriefService;
   radar(uid: string): Promise<RadarSnapshot>;
   // The start of each voice briefing that was transcribed, so the wearer's voice can be learned.
@@ -68,7 +71,15 @@ type MessageOfType = { [M in ClientMessage as M["type"]]: M };
 
 type ReadyContext = Pick<
   SessionDeps,
-  "contacts" | "intents" | "execution" | "stt" | "briefs" | "live" | "debriefs" | "onBriefingAudio"
+  | "contacts"
+  | "intents"
+  | "execution"
+  | "stt"
+  | "briefs"
+  | "live"
+  | "liveAllowed"
+  | "debriefs"
+  | "onBriefingAudio"
 > & {
   uid: string;
   ready: ReadyState;
@@ -158,6 +169,7 @@ function cancelAudio({ ready }: ReadyContext): Reply {
 // A live_start after a reconnect resumes the conversation, so it answers the same way.
 function startLive(ctx: ReadyContext, briefId: string | null, roleTagged: boolean): Reply {
   const { uid, ready, live } = ctx;
+  if (ctx.liveAllowed?.(uid) === false) return limitReached("live");
   if (ready.audio.kind === "streaming") ready.audio.stream.abort();
   const sink = ready.audio.kind === "live" ? ready.audio.sink : ctx.liveSink();
   const { conversationId } = live.start(uid, briefId, sink);
@@ -320,10 +332,13 @@ export class Session {
         return;
       }
       let staged = false;
+      let refused = "Research failed";
       // The brief is sent again once its prepared answers are written. The store already has
       // them, so only the first copy is announced.
       const emit = (message: ServerMessage) => {
-        if (message.type === "research_progress") {
+        if (message.type === "error") {
+          refused = message.message;
+        } else if (message.type === "research_progress") {
           const { step, status, detail } = message;
           this.deliver({ type: "stage_progress", stageId, step, status, detail });
         } else if (message.type === "brief" && !staged) {
@@ -334,7 +349,7 @@ export class Session {
         }
       };
       await this.deps.briefs.run(uid, intent, emit, NEVER_ABORTED);
-      if (!staged) fail("Research failed");
+      if (!staged) fail(refused);
     } catch (cause) {
       console.error("[relay] staged brief failed", cause);
       fail("Research failed");
@@ -403,8 +418,17 @@ export class Session {
           this.io.send(error("bad_message", frame.error));
           return;
         }
-        const { contacts, intents, execution, stt, briefs, live, debriefs, onBriefingAudio } =
-          this.deps;
+        const {
+          contacts,
+          intents,
+          execution,
+          stt,
+          briefs,
+          live,
+          liveAllowed,
+          debriefs,
+          onBriefingAudio,
+        } = this.deps;
         const ready = this.state;
         const send = (message: ServerMessage) => {
           if (this.state === ready) this.io.send(message);
@@ -419,6 +443,7 @@ export class Session {
           stt,
           briefs,
           live,
+          liveAllowed,
           debriefs,
           onBriefingAudio,
           send,

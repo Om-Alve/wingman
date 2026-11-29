@@ -10,15 +10,8 @@ import type { Services } from "../services";
 
 const BEARER = /^Bearer (.+)$/;
 
-const DAY_MS = 24 * 60 * 60_000;
-
-// A day of usage runs from midnight UTC, so this is the next one.
-export function nextUtcMidnight(now: Date): Date {
-  return new Date((Math.floor(now.getTime() / DAY_MS) + 1) * DAY_MS);
-}
-
 export function registerAccountRoutes(app: Hono, services: Services): void {
-  const { pairing, profiles, now } = services;
+  const { pairing, profiles, meter } = services;
 
   const failed = (c: Context, error: AccountError, status: 400 | 401) =>
     c.json({ ok: false, error }, status);
@@ -35,8 +28,19 @@ export function registerAccountRoutes(app: Hono, services: Services): void {
       name: typed?.name ?? "",
       profile: typed?.profile ?? "",
       notion: { state: "unavailable" },
-      usage: [],
-      usageResetsAtIso: nextUtcMidnight(now()).toISOString(),
+      usage: [
+        {
+          kind: "briefs",
+          used: meter.used(uid, "briefs"),
+          limit: meter.limits.wearer.briefs,
+        },
+        {
+          kind: "live_minutes",
+          used: Math.ceil(meter.used(uid, "live_seconds") / 60),
+          limit: Math.floor(meter.limits.wearer.live_seconds / 60),
+        },
+      ],
+      usageResetsAtIso: meter.resetsAt().toISOString(),
     };
   };
 

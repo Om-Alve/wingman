@@ -1,6 +1,7 @@
 import { join, resolve } from "node:path";
 import { describe, expect, test } from "vitest";
 import { parseConfig, RELAY_DIR } from "./config";
+import { DEFAULT_USAGE_LIMITS } from "./usage/meter";
 
 const PROCESS_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -37,6 +38,7 @@ describe("parseConfig", () => {
         },
         demoMeeting: false,
         briefWriter: { provider: "claude" },
+        usage: DEFAULT_USAGE_LIMITS,
       },
     });
   });
@@ -74,6 +76,7 @@ describe("parseConfig", () => {
         },
         demoMeeting: false,
         briefWriter: { provider: "claude" },
+        usage: DEFAULT_USAGE_LIMITS,
       },
     });
   });
@@ -110,6 +113,7 @@ describe("parseConfig", () => {
         },
         demoMeeting: false,
         briefWriter: { provider: "claude" },
+        usage: DEFAULT_USAGE_LIMITS,
       },
     });
   });
@@ -146,6 +150,7 @@ describe("parseConfig", () => {
         },
         demoMeeting: false,
         briefWriter: { provider: "claude" },
+        usage: DEFAULT_USAGE_LIMITS,
       },
     });
   });
@@ -187,6 +192,7 @@ describe("parseConfig", () => {
         },
         demoMeeting: false,
         briefWriter: { provider: "claude" },
+        usage: DEFAULT_USAGE_LIMITS,
       },
     });
   });
@@ -612,6 +618,38 @@ describe("parseConfig RESEARCH_TIMEOUT_MS", () => {
     ["soon", "RESEARCH_TIMEOUT_MS must be an integer"],
   ])("rejects %s", (raw, problem) => {
     expect(parseConfig({ RESEARCH_TIMEOUT_MS: raw })).toEqual({ ok: false, problems: [problem] });
+  });
+});
+
+describe("parseConfig daily allowances", () => {
+  test("each wearer gets the default allowance and there is no ceiling on everyone together", () => {
+    const parsed = parseConfig({});
+    expect(parsed.ok && parsed.config.usage).toEqual({
+      wearer: { briefs: 20, live_seconds: 7200, utterances: 300 },
+      total: {},
+    });
+  });
+
+  test("reads each allowance and each ceiling, minutes as seconds, and zero as a limit", () => {
+    const parsed = parseConfig({
+      DAILY_BRIEFS: "5",
+      DAILY_LIVE_MINUTES: "0",
+      DAILY_UTTERANCES: "40",
+      DAILY_TOTAL_BRIEFS: "200",
+      DAILY_TOTAL_LIVE_MINUTES: "600",
+    });
+    expect(parsed.ok && parsed.config.usage).toEqual({
+      wearer: { briefs: 5, live_seconds: 0, utterances: 40 },
+      total: { briefs: 200, live_seconds: 36_000 },
+    });
+  });
+
+  test.each([
+    [{ DAILY_BRIEFS: "-1" }, "DAILY_BRIEFS must be zero or more"],
+    [{ DAILY_LIVE_MINUTES: "1.5" }, "DAILY_LIVE_MINUTES must be an integer"],
+    [{ DAILY_TOTAL_BRIEFS: "many" }, "DAILY_TOTAL_BRIEFS must be an integer"],
+  ])("rejects %j", (env, problem) => {
+    expect(parseConfig(env)).toEqual({ ok: false, problems: [problem] });
   });
 });
 

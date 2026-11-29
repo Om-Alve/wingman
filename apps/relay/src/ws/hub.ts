@@ -3,6 +3,7 @@ import type { PlanExecution } from "../plans/execution";
 import { buildRadar } from "../radar";
 import type { Services } from "../services";
 import { createBriefStore } from "../stores/briefs";
+import { meteredBriefs, meteredIntents } from "../usage/metered";
 import { Session, type SessionDeps, type SessionIO } from "./session";
 
 export function sessionDeps(
@@ -13,11 +14,13 @@ export function sessionDeps(
   return {
     authenticate: (deviceToken) => services.pairing.authenticate(deviceToken),
     contacts: services.contacts,
-    intents: services.intents,
+    // What a wearer asks for over their socket counts against their day's allowance.
+    intents: meteredIntents(services.intents, services.meter),
     execution,
     stt: services.stt,
-    briefs: services.briefs,
+    briefs: meteredBriefs(services.briefs, services.meter),
     live: services.live,
+    liveAllowed: (uid) => services.meter.remaining(uid, "live_seconds") > 0,
     debriefs: services.debriefs,
     radar: (uid) => buildRadar({ ...services, briefStore }, uid, services.now()),
   };
