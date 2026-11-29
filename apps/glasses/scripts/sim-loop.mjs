@@ -67,10 +67,10 @@ const COACH_TITLE =
   /^(LISTENING( - .+)?|ANALYZING\.\.\.|GOOD - KEEP GOING|(SAY THIS|ASK THIS|USE THIS|STEER|RECOVER - SAY THIS)( \(earlier\))?)$/;
 const ANALYZING = "ANALYZING...";
 const HEARING = "Hearing: ";
-const ROLES_LINE = /^\[backchannel\] speaker roles (\{.*\})$/;
-const NO_CUE_LINE = "[backchannel] receive no_cue";
-const CUE_LINE = "[backchannel] receive cue";
-const HEARD_LINE = "[backchannel] receive heard";
+const ROLES_LINE = /^\[wingman\] speaker roles (\{.*\})$/;
+const NO_CUE_LINE = "[wingman] receive no_cue";
+const CUE_LINE = "[wingman] receive cue";
+const HEARD_LINE = "[wingman] receive heard";
 const PREPARED_SENT =
   /^\[relay\] live prepared answer to question (\d+) \((\d\.\d\d)\) sent (\d+) ms after the turn ended$/;
 // A prepared answer needs no model call, so it should follow the turn's decided line at once.
@@ -90,7 +90,7 @@ const OUTCOME_LABELS = {
   UNCLEAR: "Unclear",
 };
 const DEBRIEF_TITLE = /^DEBRIEF - (ACHIEVED|PROGRESS|MISSED|UNCLEAR)(?: (\d)\/(\d))?$/;
-const AUDIO_LINE = /^\[backchannel\] audio sent (\d+) frames (\d+) bytes$/;
+const AUDIO_LINE = /^\[wingman\] audio sent (\d+) frames (\d+) bytes$/;
 const MODEL_CUE = /^\[relay\] live cue \(them_spoke\) (say|ask|fact|steer) in (\d+) ms$/;
 const CUE_FAILED = /^\[relay\] (cue model .* failed|live cue failed|llm cue failed)/;
 const NOT_DONE = new Set(["...", "Timed out", "Unavailable"]);
@@ -181,7 +181,7 @@ const timed = (label, ms) => {
 
 /** @param {ConsoleEntry[]} entries */
 const bridgeOps = (entries) =>
-  entries.flatMap((entry) => entry.message.match(/^\[backchannel\] bridge (\w+)/)?.[1] ?? []);
+  entries.flatMap((entry) => entry.message.match(/^\[wingman\] bridge (\w+)/)?.[1] ?? []);
 
 /** @param {Lens} lens */
 const showsCue = (lens) =>
@@ -325,7 +325,7 @@ if (!existsSync(ROOT_ENV)) {
 const rootEnv = parseEnv(readFileSync(ROOT_ENV, "utf8"));
 const args = simArgs();
 const relayPort = args.relayPort || (await sparePort(RELAY_PORTS));
-const dataDir = mkdtempSync(path.join(tmpdir(), "backchannel-sim-loop-"));
+const dataDir = mkdtempSync(path.join(tmpdir(), "wingman-sim-loop-"));
 resetRelayLog(RELAY_LOG);
 
 const notion = createNotionReader({
@@ -435,7 +435,7 @@ async function askForBrief(live, base, sinceId, { step, say, title, label }) {
   const sent = await waitForEntry(
     live,
     sinceId,
-    (entry) => entry.message === "[backchannel] send audio_stop",
+    (entry) => entry.message === "[wingman] send audio_stop",
     ANSWER_MS,
   );
   await waitForLens(live, sent.id, (line) => line.kind === "researching", BRIEF_MS);
@@ -572,10 +572,10 @@ try {
       (line) => line.kind === "home" && line.hint === HOME_HINT,
     );
     await shoot(live, "loop-01-home.png");
-    const online = await logged(live, -1, "[backchannel] link online");
+    const online = await logged(live, -1, "[wingman] link online");
     check(
       "01 home from the relay with the link online",
-      lens.title === "BACKCHANNEL" &&
+      lens.title === "WINGMAN" &&
         lens.body.some((line) => /^[> ] Speak$/.test(line)) &&
         online.length > 0,
       `${describeLens(lens)}; ${online.length} link online lines`,
@@ -670,7 +670,7 @@ try {
     );
     const answered = await waitForLens(live, thinking.id, showsCurrentCue, ANSWER_MS);
     await shoot(live, "loop-04-cue.png");
-    const requests = await logged(live, firstCue.id, "[backchannel] send cue_request");
+    const requests = await logged(live, firstCue.id, "[wingman] send cue_request");
     const requested = requests[0];
     check(
       "04 click shows ANALYZING... and then a cue, from one cue_request",
@@ -746,7 +746,7 @@ try {
       ANSWER_MS,
     );
     await shoot(live, "loop-06-wrapping.png");
-    const stop = (await logged(live, beforeEnd, "[backchannel] send live_stop"))[0];
+    const stop = (await logged(live, beforeEnd, "[wingman] send live_stop"))[0];
     const audio = (await live.consolePage(started.id)).entries
       .map((entry) => entry.message.match(AUDIO_LINE))
       .find((match) => match !== null);
@@ -992,7 +992,7 @@ try {
       SAVE_MS,
     );
     await shoot(live, "loop-07-saved.png");
-    const executes = await logged(live, -1, "[backchannel] send execute");
+    const executes = await logged(live, -1, "[wingman] send execute");
     check(
       `07 the countdown ends in exactly one execute and the notice ${saved}`,
       executes.length === 1 && lens.kind === "home" && lens.hint === saved,

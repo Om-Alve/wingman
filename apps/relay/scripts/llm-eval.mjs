@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import Anthropic from "@anthropic-ai/sdk";
-import { FIXTURE_CONTACTS } from "@backchannel/shared";
+import { FIXTURE_CONTACTS } from "@wingman/shared";
 import { parseConfig, RELAY_DIR } from "../src/config.ts";
 import { createClaudeLlm } from "../src/ports/llm-claude.ts";
 

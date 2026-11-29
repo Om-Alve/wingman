@@ -5,7 +5,7 @@ import {
   IntentSchema,
   OutcomeSchema,
   type Speaker,
-} from "@backchannel/shared";
+} from "@wingman/shared";
 import { z } from "zod";
 import type { BriefDraft, BriefInput } from "../briefs/draft";
 import {

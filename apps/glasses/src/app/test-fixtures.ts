@@ -6,7 +6,7 @@ import {
   FIXTURE_CONTACTS,
   fixtureRadar,
   type RadarSnapshot,
-} from "@backchannel/shared";
+} from "@wingman/shared";
 import type { AppState, Screen, ShownCue } from "./state";
 
 export const NOW_MS = Date.parse("2026-11-25T10:00:00.000Z");

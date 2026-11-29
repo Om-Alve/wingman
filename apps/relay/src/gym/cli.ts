@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import { basename, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
-import type { Brief } from "@backchannel/shared";
+import type { Brief } from "@wingman/shared";
 import { z } from "zod";
 import { REPO_ROOT } from "../config";
 import { type CompatModel, cueCompatModel } from "../ports/adapters";

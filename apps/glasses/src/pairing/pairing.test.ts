@@ -1,4 +1,4 @@
-import { fixtureRadar } from "@backchannel/shared";
+import { fixtureRadar } from "@wingman/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   type FetchLike,
@@ -152,8 +152,8 @@ describe("bridge store mirrored into localStorage", () => {
   });
 
   test.each<[BridgeMode, string]>([
-    ["reject", "[backchannel] setLocalStorage k failed: Error: bridge gone"],
-    ["refuse", "[backchannel] setLocalStorage k failed: refused"],
+    ["reject", "[wingman] setLocalStorage k failed: Error: bridge gone"],
+    ["refuse", "[wingman] setLocalStorage k failed: refused"],
   ])("a bridge that does %s still leaves the localStorage copy usable", async (mode, warning) => {
     const local = fakeStorage();
     const store = createBridgeStore(fakeBridge(mode).bridge, local.storage);

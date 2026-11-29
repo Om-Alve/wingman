@@ -1,4 +1,4 @@
-import { type Brief, type Speaker, sharedWith } from "@backchannel/shared";
+import { type Brief, type Speaker, sharedWith } from "@wingman/shared";
 import { commitmentsOf } from "../debrief/draft";
 import { toPrintableAscii } from "../ports/cue";
 import { sentences, tidy } from "../text";

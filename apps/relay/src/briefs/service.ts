@@ -6,7 +6,7 @@ import {
   type ResearchStatus,
   type ResearchStep,
   type ServerMessage,
-} from "@backchannel/shared";
+} from "@wingman/shared";
 import { lessonText } from "../playbook";
 import type { GroundingPort } from "../ports/grounding";
 import type { LlmPort } from "../ports/llm";

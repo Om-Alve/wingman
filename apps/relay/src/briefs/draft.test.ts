@@ -1,4 +1,4 @@
-import { BRIEF_SLOTS } from "@backchannel/shared";
+import { BRIEF_SLOTS } from "@wingman/shared";
 import { describe, expect, test } from "vitest";
 import { TIM_BRIEF_INPUT, TIM_POST, TIM_PROFILE_FINDING } from "../testing";
 import {

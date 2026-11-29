@@ -26,7 +26,7 @@ const ALEX: ContactDossier = {
   lastTouchpoint: 'TG Oct 12: "send traction"',
   mutuals: ["maya"],
   hooks: ["Wants G2 traction numbers", "Leads seed rounds in AI wearables"],
-  touchpoints: ['Gmail Sep 28: "Re: Backchannel deck"', 'TG Sep 3: "Ping me after Demo Day"'],
+  touchpoints: ['Gmail Sep 28: "Re: Wingman deck"', 'TG Sep 3: "Ping me after Demo Day"'],
   sources: ["gmail"],
 };
 

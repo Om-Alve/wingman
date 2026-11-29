@@ -1,4 +1,4 @@
-import { type Brief, BriefSchema } from "@backchannel/shared";
+import { type Brief, BriefSchema } from "@wingman/shared";
 import { z } from "zod";
 import { keepIfAsked, writeBriefByRules } from "../briefs/draft";
 import { briefLessons } from "../briefs/service";

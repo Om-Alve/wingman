@@ -1,4 +1,4 @@
-import type { Intent } from "@backchannel/shared";
+import type { Intent } from "@wingman/shared";
 import { afterEach, beforeEach, describe, expect, type MockInstance, test, vi } from "vitest";
 import { type BriefDraft, writeBriefByRules } from "../briefs/draft";
 import { briefMessage } from "../briefs/prompt";

@@ -1,4 +1,4 @@
-import type { SpeakerRole } from "@backchannel/shared";
+import type { SpeakerRole } from "@wingman/shared";
 import type { SegmentSpan } from "../ports/stt";
 
 // 16 kHz, 16-bit, mono PCM.

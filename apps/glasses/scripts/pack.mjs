@@ -13,7 +13,7 @@ import {
 import { embeddedSecretNames, readBuiltFiles, readEnvFiles } from "./secrets.mjs";
 
 const DIST_DIR = path.join(GLASSES_DIR, "dist");
-const OUTPUT = "backchannel.ehpk";
+const OUTPUT = "wingman.ehpk";
 const VITE_BIN = path.join(GLASSES_DIR, "node_modules/vite/bin/vite.js");
 const EVENHUB_BIN = path.join(GLASSES_DIR, "node_modules/@evenrealities/evenhub-cli/main.js");
 

@@ -1,4 +1,4 @@
-import type { Intent } from "@backchannel/shared";
+import type { Intent } from "@wingman/shared";
 import { describe, expect, test } from "vitest";
 import { createRuleBasedLlm } from "./llm";
 

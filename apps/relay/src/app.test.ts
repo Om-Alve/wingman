@@ -51,7 +51,7 @@ describe("relay app", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       ok: true,
-      service: "backchannel-relay",
+      service: "wingman-relay",
       protocol: 1,
       database: "ok",
       uptimeSeconds: 90,

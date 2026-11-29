@@ -4,7 +4,7 @@ import {
   ResearchStepSchema,
   type ServerMessage,
   type StagedBrief,
-} from "@backchannel/shared";
+} from "@wingman/shared";
 import { type ResearchEntry, withStep } from "./state";
 
 // What the phone shows for each sentence the wearer typed, newest first.

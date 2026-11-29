@@ -1,6 +1,6 @@
-import type { SpeakerRole } from "@backchannel/shared";
+import type { SpeakerRole } from "@wingman/shared";
 
-// Audio everywhere in Backchannel is 16 kHz, 16-bit signed little-endian, mono PCM.
+// Audio everywhere in Wingman is 16 kHz, 16-bit signed little-endian, mono PCM.
 export const SAMPLE_RATE = 16_000;
 const SAMPLES_PER_MS = SAMPLE_RATE / 1000;
 // 25 ms Hamming-windowed frames every 10 ms.

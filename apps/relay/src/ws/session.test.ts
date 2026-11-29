@@ -8,7 +8,7 @@ import {
   type ServerMessage,
   type SpeakerRole,
   tagFrame,
-} from "@backchannel/shared";
+} from "@wingman/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { openDatabase } from "../db/database";
 import { seedDemo } from "../dev/seed";

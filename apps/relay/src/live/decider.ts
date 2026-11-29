@@ -1,4 +1,4 @@
-import type { Speaker } from "@backchannel/shared";
+import type { Speaker } from "@wingman/shared";
 import {
   DECIDER_ASK_MADE_MAX,
   DECIDER_MATCH_MIN,

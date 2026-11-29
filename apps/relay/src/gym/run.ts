@@ -1,4 +1,4 @@
-import type { Brief, Speaker } from "@backchannel/shared";
+import type { Brief, Speaker } from "@wingman/shared";
 import { type BriefDraft, type BriefInput, writeBriefByRules } from "../briefs/draft";
 import { coverageOf, sourcesOf } from "../briefs/service";
 import type { LiveConfig } from "../config";

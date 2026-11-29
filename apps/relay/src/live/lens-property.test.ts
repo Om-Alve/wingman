@@ -1,4 +1,4 @@
-import type { ServerMessage } from "@backchannel/shared";
+import type { ServerMessage } from "@wingman/shared";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { EXPERIMENTS } from "../config";
 import type { CueAnswer, CueInput } from "../ports/cue";

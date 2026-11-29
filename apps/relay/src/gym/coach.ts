@@ -1,4 +1,4 @@
-import type { Brief, ServerMessage, Speaker } from "@backchannel/shared";
+import type { Brief, ServerMessage, Speaker } from "@wingman/shared";
 import { createLiveService, type LiveSink } from "../live/service";
 import type { CueAnswer, CueDraft, CueInput } from "../ports/cue";
 import type { DeciderPort, QuestionMatch } from "../ports/decider";

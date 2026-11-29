@@ -9,7 +9,7 @@ import {
   type SpeakerRole,
   type StagedBrief,
   togglePlanItem,
-} from "@backchannel/shared";
+} from "@wingman/shared";
 import { describe, expect, test } from "vitest";
 import type { InputType } from "../input/input";
 import { coachState } from "./coach";

@@ -12,7 +12,7 @@ function page(body: string): PageSpec {
   return {
     captureId: 2,
     texts: [
-      { id: 1, name: "header", x: 0, y: 0, width: 576, height: 48, content: "BACKCHANNEL" },
+      { id: 1, name: "header", x: 0, y: 0, width: 576, height: 48, content: "WINGMAN" },
       { id: 2, name: "body", x: 0, y: 48, width: 576, height: 240, content: body },
     ],
   };
@@ -45,7 +45,7 @@ describe("sdk display", () => {
     await display.show(page("Ready"));
     await display.show(page("Them: What have you built?"));
 
-    expect(console.log).toHaveBeenLastCalledWith("[backchannel] bridge upgrade id=2 chars=26");
+    expect(console.log).toHaveBeenLastCalledWith("[wingman] bridge upgrade id=2 chars=26");
   });
 
   test("creates the page, then sends a content change as a text upgrade", async () => {
@@ -59,7 +59,7 @@ describe("sdk display", () => {
     const created = calls[0]?.[1];
     expect(created?.containerTotalNum).toBe(2);
     expect(created?.textObject).toMatchObject([
-      { containerID: 1, containerName: "header", content: "BACKCHANNEL", isEventCapture: 0 },
+      { containerID: 1, containerName: "header", content: "WINGMAN", isEventCapture: 0 },
       { containerID: 2, containerName: "body", content: "Ready", isEventCapture: 1 },
     ]);
     expect(calls[1]?.[1]).toMatchObject({
@@ -68,7 +68,7 @@ describe("sdk display", () => {
       content: "Last input: tap (#1)",
     });
     expect(console.log).toHaveBeenLastCalledWith(
-      '[backchannel] bridge upgrade id=2 content="Last input: tap (#1)"',
+      '[wingman] bridge upgrade id=2 content="Last input: tap (#1)"',
     );
   });
 

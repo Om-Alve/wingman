@@ -4,7 +4,7 @@ import {
   PROTOCOL_VERSION,
   parseServerMessage,
   type ServerMessage,
-} from "@backchannel/shared";
+} from "@wingman/shared";
 import type { RelayLink } from "./link";
 
 export type WsLinkStatus = "connecting" | "online" | "offline" | "unpaired";
@@ -84,7 +84,7 @@ export function createWsLink(options: WsLinkOptions): WsLink {
   };
 
   const transmit = (socket: WebSocketLike, message: ClientMessage) => {
-    console.log(`[backchannel] send ${message.type}`);
+    console.log(`[wingman] send ${message.type}`);
     socket.send(encodeMessage(message));
   };
 
@@ -132,7 +132,7 @@ export function createWsLink(options: WsLinkOptions): WsLink {
   function receive(socket: WebSocketLike, data: string): void {
     const parsed = parseServerMessage(data);
     if (!parsed.ok) {
-      console.warn(`[backchannel] dropped frame: ${parsed.error}`);
+      console.warn(`[wingman] dropped frame: ${parsed.error}`);
       return;
     }
     const { message } = parsed;
@@ -158,7 +158,7 @@ export function createWsLink(options: WsLinkOptions): WsLink {
       }
       // A message is never queued: an execute sent after a reconnect would be one the
       // wearer no longer expects.
-      console.log(`[backchannel] drop ${message.type} (offline)`);
+      console.log(`[wingman] drop ${message.type} (offline)`);
       deliver(OFFLINE_ERROR);
     },
     // Audio is never queued either, and a dropped frame reports nothing: audio_start already

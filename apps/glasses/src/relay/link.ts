@@ -1,4 +1,4 @@
-import type { ClientMessage, ServerMessage } from "@backchannel/shared";
+import type { ClientMessage, ServerMessage } from "@wingman/shared";
 
 export interface RelayLink {
   send(message: ClientMessage): void;

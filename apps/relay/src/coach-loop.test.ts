@@ -4,7 +4,7 @@ import {
   encodeMessage,
   parseClientMessage,
   type ServerMessage,
-} from "@backchannel/shared";
+} from "@wingman/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { openDatabase } from "./db/database";
 import { seedDemo } from "./dev/seed";

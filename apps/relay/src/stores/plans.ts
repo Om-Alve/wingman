@@ -1,4 +1,4 @@
-import { type ActionPlan, ActionPlanSchema } from "@backchannel/shared";
+import { type ActionPlan, ActionPlanSchema } from "@wingman/shared";
 import { z } from "zod";
 import { type Database, transaction } from "../db/database";
 import type { StoreDeps } from "./deps";

@@ -81,13 +81,13 @@ What the same runs showed about the writer: `Admit` cues are about one in seven 
 From the repository root, with the OpenAI-compatible endpoint and the Claude endpoint in `.env`:
 
 ```sh
-pnpm --filter @backchannel/relay gym:run -- --set quick --policies follows,ignores --decider off --label my-change
-pnpm --filter @backchannel/relay gym:run -- --set dev --policies follows --decider on --concurrency 12 --label main-on --record
-pnpm --filter @backchannel/relay gym:run -- --set dev --mode replay --decider on --repeats 3 --concurrency 25 --label my-change
-pnpm --filter @backchannel/relay gym:run -- --set dev --mode lab --repeats 3 --concurrency 8 --label my-prompt
-pnpm --filter @backchannel/relay gym:compare -- <run A> <run B>
-pnpm --filter @backchannel/relay gym:show -- <run> <scenario id> [policy]
-pnpm --filter @backchannel/relay gym:rescore -- <run>
+pnpm --filter @wingman/relay gym:run -- --set quick --policies follows,ignores --decider off --label my-change
+pnpm --filter @wingman/relay gym:run -- --set dev --policies follows --decider on --concurrency 12 --label main-on --record
+pnpm --filter @wingman/relay gym:run -- --set dev --mode replay --decider on --repeats 3 --concurrency 25 --label my-change
+pnpm --filter @wingman/relay gym:run -- --set dev --mode lab --repeats 3 --concurrency 8 --label my-prompt
+pnpm --filter @wingman/relay gym:compare -- <run A> <run B>
+pnpm --filter @wingman/relay gym:show -- <run> <scenario id> [policy]
+pnpm --filter @wingman/relay gym:rescore -- <run>
 ```
 
 - `--set quick` is the first two dev scenarios of each use case, 24 in all: about 13 minutes and 1,100 model calls at `--concurrency 12`, with both policies. `dev` has 49 scenarios: about 24 minutes and 2,200 calls with both policies, and 13 minutes and 1,100 to 1,200 calls with `follows` alone. `test` has 24.

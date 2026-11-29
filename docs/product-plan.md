@@ -110,7 +110,7 @@ This changes shift B. The default is a full line to say, not a 45-character anch
 | Context cards arrive when relevant | The person's profile card at the start, a `REFERENCE` card when their own work comes up, and the wearer's free slots when a time is proposed. |
 | It knows who is speaking | The film's product hears the microphone and the computer's audio separately. Glasses have one microphone. Unit L2 decides the speaker from content, and the Even app's speaker tag should settle it on hardware. |
 
-One thing is not copied. In the film the assistant feeds its user lies about his age and his job. Backchannel's suggestions stay inside what the wearer's profile supports, unless the owner decides otherwise.
+One thing is not copied. In the film the assistant feeds its user lies about his age and his job. Wingman's suggestions stay inside what the wearer's profile supports, unless the owner decides otherwise.
 
 The gym (unit E1) measures this directly with an answer rate: of the questions and objections put to the wearer, the share that got a sayable, grounded answer in time.
 

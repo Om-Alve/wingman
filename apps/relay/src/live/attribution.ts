@@ -1,4 +1,4 @@
-import { contentWords, echoes, type SpeakerRole } from "@backchannel/shared";
+import { contentWords, echoes, type SpeakerRole } from "@wingman/shared";
 
 export type Side = "me" | "them";
 

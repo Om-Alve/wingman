@@ -3,7 +3,7 @@ import {
   encodeMessage,
   fixtureRadar,
   type ServerMessage,
-} from "@backchannel/shared";
+} from "@wingman/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   createWsLink,

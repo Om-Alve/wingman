@@ -1,4 +1,4 @@
-# Backchannel — Discreet Conference Wingman & 1-Tap Warm-Intro Engine for Even G2
+# Wingman — Discreet Conference Wingman & 1-Tap Warm-Intro Engine for Even G2
 
 > **Tagline:** Never forget who you're shaking hands with — and execute double-opt-in Telegram warm intros, CRM logs, and follow-ups in one tap on your R1 ring before you walk away.
 
@@ -15,11 +15,11 @@ At conferences, Demo Days, investor dinners, and networking events, founders, VC
 Even G2 looks like normal eyeglasses with zero camera and zero speaker. Glancing at a subtle 3-line green card in your periphery while shaking hands — then tapping your **Even R1 ring** in your pocket as you walk away — turns networking from stressful phone-juggling into an effortless superpower.
 
 ### Differentiation vs. Existing Even Hub Apps
-| Existing App | What It Does | What's Missing (Backchannel's Edge) |
+| Existing App | What It Does | What's Missing (Wingman's Edge) |
 | :--- | :--- | :--- |
 | `Who's Who G2` (GitHub) | Static offline contact cards from `.vcf`/`.ics` (Read-only) | No live Telegram/Gmail/Notion search, no voice capture, zero outbound actions |
 | `Chesly`, `Glance`, `Heads Up`, `TeleGlance` | Generic Telegram inbox triage & AI message replies | Just notification readers — no relationship graph, no CRM, no **double-opt-in warm intro** workflow |
-| **Backchannel** | **Relationship Radar + Warm-Intro Engine** | **Live cross-app dossier (Telegram + Gmail + Notion + Calendar) + 1-tap Telegram Bot Double-Opt-In Warm Intros + CRM & Calendar writeback** |
+| **Wingman** | **Relationship Radar + Warm-Intro Engine** | **Live cross-app dossier (Telegram + Gmail + Notion + Calendar) + 1-tap Telegram Bot Double-Opt-In Warm Intros + CRM & Calendar writeback** |
 
 ---
 
@@ -32,7 +32,7 @@ Even G2 looks like normal eyeglasses with zero camera and zero speaker. Glancing
 * **Supporting Infrastructure:** Streaming STT (Deepgram Nova / Groq Whisper), OCR for conference badges/QRs via SDK phone camera helper (`captureImageFromCamera`).
 
 ### Rubric Mapping
-| Criterion | Weight | How Backchannel Scores High |
+| Criterion | Weight | How Wingman Scores High |
 | :--- | :---: | :--- |
 | **Usefulness on G2** | 30% | Every judge (TVM Ventures, Daos Hub, Even Realities — hosting Demo Day in Dubai!) lives this exact conference/networking pain weekly. |
 | **Read & Write** | 25% | Reads Telegram + Gmail + Notion + Calendar dossiers; writes **double-opt-in Telegram Bot intros**, **Notion CRM entries**, **Gmail follow-ups**, and **Calendar invites** in 1 tap. |
@@ -59,7 +59,7 @@ Even G2 looks like normal eyeglasses with zero camera and zero speaker. Glancing
 2. **Claude** drafts a polite, high-signal opt-in ping to Alex and flashes a 2-line confirmation card on your lenses:
    `TG OPT-IN -> @alex: "Want intro to Elena (TonX) re: G2 dist?"`
 3. **Single Tap on R1 Ring** (starts 5-second undo bar → fires):
-   * **Step 1 (Telegram Bot Interactive Card):** Sends `@alex` a clean message from your Backchannel Telegram Bot with inline buttons: **`[✓ Accept Intro]`** | **`[✕ Not Now]`**.
+   * **Step 1 (Telegram Bot Interactive Card):** Sends `@alex` a clean message from your Wingman Telegram Bot with inline buttons: **`[✓ Accept Intro]`** | **`[✕ Not Now]`**.
    * **Step 2 (Notion CRM Write):** Logs a row in your Notion **Warm Intros** DB (`Elena ↔ Alex · Status: Pending Opt-In`).
 4. **Automatic Completion (Zero Extra Work from You!):**
    * The moment `@alex` clicks **`[✓ Accept Intro]`** in Telegram, the backend automatically:
@@ -82,7 +82,7 @@ Even G2 looks like normal eyeglasses with zero camera and zero speaker. Glancing
 ### Screen 1: Radar Home (Next Up + Pending Intros)
 ```text
 ┌───────────────────────┬──────────────────────────────────┐
-│ BACKCHANNEL · RADAR   │ NEXT (8m): ALEX CHEN · SEQUOIA   │
+│ WINGMAN · RADAR   │ NEXT (8m): ALEX CHEN · SEQUOIA   │
 │                       │ Last TG: Oct 12 ("send traction")│
 │  ● 2 Pending Intros   │ ──────────────────────────────── │
 │  ✓ 5 Connected Today  │ > [TAP]   Open Alex Dossier      │
@@ -148,7 +148,7 @@ Even G2 looks like normal eyeglasses with zero camera and zero speaker. Glancing
                                                                   │ HTTPS + WSS
                                                                   ▼
 ┌───────────────────────────┐       Webhook /      ┌──────────────────────────────┐
-│  Telegram Mini App + Bot  │ ◄─── Inline Btns ──► │  Backchannel Relay Backend   │
+│  Telegram Mini App + Bot  │ ◄─── Inline Btns ──► │  Wingman Relay Backend   │
 │  • Zero-friction OAuth    │                      │  Node.js (Fastify / Hono)    │
 │  • Contact Graph Setup    │                      │  + Postgres / SQLite + WS    │
 │  • Double-Opt-In Buttons  │                      └────┬─────────┬──────────┬────┘
@@ -165,14 +165,14 @@ Even G2 looks like normal eyeglasses with zero camera and zero speaker. Glancing
 ```
 
 ### Why the Telegram Mini App Is an Architectural Superpower
-1. **Solves Even Hub WebView OAuth:** Opening Google OAuth inside the Even Hub WebView fails — launching onboarding inside a **Telegram Mini App** (opened from your Backchannel Bot) lets users connect Telegram + Notion + Google Workspace in 30 seconds and gives them a 6-digit pairing code for the glasses.
+1. **Solves Even Hub WebView OAuth:** Opening Google OAuth inside the Even Hub WebView fails — launching onboarding inside a **Telegram Mini App** (opened from your Wingman Bot) lets users connect Telegram + Notion + Google Workspace in 30 seconds and gives them a 6-digit pairing code for the glasses.
 2. **Qualifies Strongly for Best Telegram Integration (\$1,000):** Uses **all three** Telegram surfaces called out in the rubric — **Telegram Bot** (interactive double-opt-in inline keyboards), **Telegram Mini App** (CRM & auth companion), and **Telegram chats/accounts** (relationship context & intro delivery).
 
 ---
 
 ## 6. Even Hub SDK Constraints & Mitigations
 
-1. **Foreground-Only Plugin:** When Backchannel is open in your pocket during an event, Beta builds keep the WebSocket alive on locked iOS phones (and auto-reconnect on Android) so when `@alex` accepts a warm intro, your glasses immediately show `✓ Intro Accepted`. If the plugin is closed, the Telegram Bot sends a native Telegram notification mirrored automatically by the Even Realities app.
+1. **Foreground-Only Plugin:** When Wingman is open in your pocket during an event, Beta builds keep the WebSocket alive on locked iOS phones (and auto-reconnect on Android) so when `@alex` accepts a warm intro, your glasses immediately show `✓ Intro Accepted`. If the plugin is closed, the Telegram Bot sends a native Telegram notification mirrored automatically by the Even Realities app.
 2. **WebView CORS & Persistence:** All Telegram, Notion, and Google calls go through the CORS-enabled Relay Backend. Active dossiers and pending intros are cached in `bridge.setLocalStorage` for instant cold-start recovery.
 3. **Overlay Lifecycle Safety:** Treat `FOREGROUND_EXIT_EVENT` as an OS menu dismissal (never disconnect WebSocket); clean up only on `SYSTEM_EXIT_EVENT` / `ABNORMAL_EXIT_EVENT`, and bind root double-tap to `bridge.shutDownPageContainer(1)`.
 4. **Privacy & Safety Defaults:** Never send an intro without explicit **double-opt-in** from the target contact, and enforce a **5-second visual cancel countdown** on every outbound message.
@@ -229,6 +229,6 @@ export interface WarmIntroRequest {
 ---
 
 ## 9. Optional Hackathon Bonus: Even Hub API Feature Requests
-1. **Quick-launch shortcut from native Telegram notifications** so tapping an incoming Telegram reply opens Backchannel directly on that contact's dossier.
+1. **Quick-launch shortcut from native Telegram notifications** so tapping an incoming Telegram reply opens Wingman directly on that contact's dossier.
 2. **BLE proximity / NFC R1 tap-to-exchange** between two Even G2/R1 wearers at conferences to instantly swap dossiers.
 3. **Dashboard widget slot** displaying the next meeting attendee's 1-line hook on head-up tilt.

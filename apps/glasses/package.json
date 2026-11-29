@@ -1,5 +1,5 @@
 {
-  "name": "@backchannel/glasses",
+  "name": "@wingman/glasses",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -22,7 +22,7 @@
     "qr": "node scripts/qr.mjs"
   },
   "dependencies": {
-    "@backchannel/shared": "workspace:*",
+    "@wingman/shared": "workspace:*",
     "@evenrealities/even_hub_sdk": "0.0.16",
     "zod": "^4.6.7"
   },

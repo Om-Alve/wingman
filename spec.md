@@ -1,6 +1,6 @@
-# Backchannel: a goal-driven conversation coach for Even G2
+# Wingman: a goal-driven conversation coach for Even G2
 
-Say who is in front of you and what you want from them. Backchannel researches them, tells you how to approach them given who you are, coaches you through the conversation, and afterwards writes down what happened and what to do better next time.
+Say who is in front of you and what you want from them. Wingman researches them, tells you how to approach them given who you are, coaches you through the conversation, and afterwards writes down what happened and what to do better next time.
 
 This replaces the warm-intro product in `docs/spec-v1-warm-intros.md`. The earlier build plan is `docs/build-plan-v1.md`.
 
@@ -54,7 +54,7 @@ The glasses have no camera and no speaker and look like ordinary glasses. A phon
 
 ## How it differs from what exists
 
-Even Hub already has live-hint apps (Conversate, SalesEye, IRIS, Aside, Hinty). They answer generically. Backchannel starts from a named person and a stated goal, grounds its advice in the wearer's own Notion profile and in research on that person, and writes the result back so that it improves.
+Even Hub already has live-hint apps (Conversate, SalesEye, IRIS, Aside, Hinty). They answer generically. Wingman starts from a named person and a stated goal, grounds its advice in the wearer's own Notion profile and in research on that person, and writes the result back so that it improves.
 
 ## Hackathon fit
 

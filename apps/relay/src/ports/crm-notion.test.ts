@@ -1,4 +1,4 @@
-import type { Debrief } from "@backchannel/shared";
+import type { Debrief } from "@wingman/shared";
 import { beforeEach, describe, expect, test } from "vitest";
 import type { SaveConversationInput, UpsertPersonInput } from "./crm";
 import {

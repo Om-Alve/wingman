@@ -6,7 +6,7 @@ import {
   LENS_LINE_CHARS,
   MEMORY_CUE_MAX_WORDS,
   MEMORY_CUE_WORDS,
-} from "@backchannel/shared";
+} from "@wingman/shared";
 import { z } from "zod";
 import { lessonText } from "../playbook";
 import type { Finding } from "../ports/research";

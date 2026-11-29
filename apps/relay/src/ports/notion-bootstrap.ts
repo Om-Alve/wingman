@@ -6,7 +6,7 @@ export const CONVERSATIONS_TITLE = "Conversations";
 export const PEOPLE_TITLE = "People";
 
 export const PLAYBOOK_PREAMBLE =
-  "Backchannel adds a dated lesson here after each conversation and reads them before each brief.";
+  "Wingman adds a dated lesson here after each conversation and reads them before each brief.";
 
 export const OUTCOMES = ["Achieved", "Progress", "Missed", "Unclear"] as const;
 

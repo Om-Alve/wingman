@@ -3,7 +3,7 @@ import {
   type Outcome,
   OutcomeSchema,
   RECENT_CONVERSATIONS_MAX,
-} from "@backchannel/shared";
+} from "@wingman/shared";
 import { z } from "zod";
 import type { Database } from "../db/database";
 

@@ -1,4 +1,4 @@
-import { cueKeyWords, sharedWith } from "@backchannel/shared";
+import { cueKeyWords, sharedWith } from "@wingman/shared";
 import type { CueDraft, CueTrigger } from "../ports/cue";
 
 // themVersion counts the turns that ended and might be the other person's, so a run can tell

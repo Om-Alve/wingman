@@ -1,5 +1,5 @@
-import { type ClientMessage, PROTOCOL_VERSION, speakerRoleOf } from "@backchannel/shared";
 import { waitForEvenAppBridge } from "@evenrealities/even_hub_sdk";
+import { type ClientMessage, PROTOCOL_VERSION, speakerRoleOf } from "@wingman/shared";
 import { devSay, sayOnLink } from "./app/dev-say";
 import { type AppEvent, type Effect, reduce } from "./app/reduce";
 import { render } from "./app/render";
@@ -42,7 +42,7 @@ type Connection = {
 };
 
 const NO_CONNECTION: Connection = {
-  send: (message) => console.log(`[backchannel] drop ${message.type} (not paired)`),
+  send: (message) => console.log(`[wingman] drop ${message.type} (not paired)`),
   sendAudio: () => {},
   reconnectNow: () => {},
   close: () => {},
@@ -124,11 +124,11 @@ async function devPair(params: URLSearchParams, store: KeyValueStore): Promise<v
   if (relayUrl === null || code === null) return;
   const result = await pairWithCode(relayUrl, code, browserFetch);
   if (!result.ok) {
-    console.warn(`[backchannel] dev pairing failed: ${result.message}`);
+    console.warn(`[wingman] dev pairing failed: ${result.message}`);
     return;
   }
   await savePairing(store, { relayUrl: result.relayUrl, deviceToken: result.deviceToken });
-  console.log(`[backchannel] paired with ${result.relayUrl}`);
+  console.log(`[wingman] paired with ${result.relayUrl}`);
 }
 
 // ?relay=fixture&script=<n> starts the fixture's audio script at line n, so a walk can skip ahead.
@@ -167,10 +167,10 @@ async function main(): Promise<void> {
 
   const openMic = async () => {
     const opened = await bridge.audioControl(true).catch((error: unknown) => {
-      console.warn(`[backchannel] audioControl(true) failed: ${String(error)}`);
+      console.warn(`[wingman] audioControl(true) failed: ${String(error)}`);
       return false;
     });
-    console.log(`[backchannel] mic open ${opened}`);
+    console.log(`[wingman] mic open ${opened}`);
     if (!opened) dispatch({ type: "mic_failed" });
   };
 
@@ -200,8 +200,8 @@ async function main(): Promise<void> {
     const step = reduce(state, event);
     state = step.state;
     if (wasForwarding && !shouldForwardAudio(state)) {
-      console.log(`[backchannel] audio sent ${audioSent.frames} frames ${audioSent.bytes} bytes`);
-      if (wasLive) console.log(`[backchannel] speaker roles ${JSON.stringify(rolesSeen)}`);
+      console.log(`[wingman] audio sent ${audioSent.frames} frames ${audioSent.bytes} bytes`);
+      if (wasLive) console.log(`[wingman] speaker roles ${JSON.stringify(rolesSeen)}`);
       audioSent = { frames: 0, bytes: 0 };
       rolesSeen = {};
     }
@@ -246,12 +246,12 @@ async function main(): Promise<void> {
     let open = true;
     link.onMessage((message) => {
       if (!open) return;
-      console.log(`[backchannel] receive ${message.type}`);
+      console.log(`[wingman] receive ${message.type}`);
       dispatch({ type: "server", message });
     });
     return {
       send: (message) => {
-        console.log(`[backchannel] send ${message.type}`);
+        console.log(`[wingman] send ${message.type}`);
         link.send(message);
       },
       sendAudio: (pcm) => link.sendAudio(pcm),
@@ -267,7 +267,7 @@ async function main(): Promise<void> {
       relayUrl: paired.relayUrl,
       deviceToken: paired.deviceToken,
       onStatus: (status) => {
-        console.log(`[backchannel] link ${status}`);
+        console.log(`[wingman] link ${status}`);
         if (status === "unpaired") {
           connection = NO_CONNECTION;
           showPairing("Not paired. The relay no longer accepts this device.", false);
@@ -278,7 +278,7 @@ async function main(): Promise<void> {
       },
     });
     link.onMessage((message) => {
-      console.log(`[backchannel] receive ${message.type}`);
+      console.log(`[wingman] receive ${message.type}`);
       if (message.type === "snapshot") void saveRadar(store, message.radar);
       dispatch({ type: "server", message });
     });
@@ -363,10 +363,10 @@ async function main(): Promise<void> {
     }
     const input = toInput(event);
     if (input === null) {
-      console.log(`[backchannel] ignored event ${JSON.stringify(event)}`);
+      console.log(`[wingman] ignored event ${JSON.stringify(event)}`);
       return;
     }
-    console.log(`[backchannel] event ${JSON.stringify(event)}`);
+    console.log(`[wingman] event ${JSON.stringify(event)}`);
     dispatch({ type: "input", input: input.type, atMs: Date.now() });
   });
 
@@ -374,7 +374,7 @@ async function main(): Promise<void> {
   logScreen(state, shown);
   mirror(shown, "On the lens.");
   showStaging(state);
-  console.log("[backchannel] ready");
+  console.log("[wingman] ready");
   if (fixture) {
     connection = connectFixture();
     connection.send({ type: "hello", protocol: PROTOCOL_VERSION, deviceToken: "fixture" });

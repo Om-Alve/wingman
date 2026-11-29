@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { type ActionPlan, FIXTURE_DEBRIEF } from "@backchannel/shared";
+import { type ActionPlan, FIXTURE_DEBRIEF } from "@wingman/shared";
 import { afterEach, describe, expect, test } from "vitest";
 import { createPairing, hashToken } from "../pairing/pairing";
 import { createContactStore } from "../stores/contacts";

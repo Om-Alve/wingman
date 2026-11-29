@@ -1,4 +1,4 @@
-import { lensAscii } from "@backchannel/shared";
+import { lensAscii } from "@wingman/shared";
 
 const STOP_WORDS = new Set(
   (

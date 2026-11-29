@@ -1,4 +1,4 @@
-import type { Brief, ContactDossier, Cue, Speaker, SpeakerRole } from "@backchannel/shared";
+import type { Brief, ContactDossier, Cue, Speaker, SpeakerRole } from "@wingman/shared";
 import type { WearerProfile } from "../ports/research";
 import { majorityRole } from "./roles";
 

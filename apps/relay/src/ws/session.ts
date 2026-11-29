@@ -7,7 +7,7 @@ import {
   type ServerMessage,
   stagedBrief,
   untagFrame,
-} from "@backchannel/shared";
+} from "@wingman/shared";
 import type { BriefIntent, BriefService } from "../briefs/service";
 import type { DebriefService } from "../debrief/service";
 import type { IntentService } from "../intents/service";

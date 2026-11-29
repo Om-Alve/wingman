@@ -5,13 +5,12 @@ const MICROPHONE = {
   name: "g2-microphone",
   desc: "Listens to the conversation you are in so the coach can suggest what to say next.",
 };
-const NETWORK_DESC =
-  "Talks to the Backchannel relay, which writes your briefs, cues, and debriefs.";
+const NETWORK_DESC = "Talks to the Wingman relay, which writes your briefs, cues, and debriefs.";
 
 const manifestFor = (origin: string) => ({
-  package_id: "com.backchannel.coach",
+  package_id: "com.wingman.coach",
   edition: "202601",
-  name: "Backchannel",
+  name: "Wingman",
   version: "0.1.0",
   min_sdk_version: "0.0.16",
   entrypoint: "index.html",

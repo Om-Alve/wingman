@@ -1,4 +1,4 @@
-import { ResearchStepSchema } from "@backchannel/shared";
+import { ResearchStepSchema } from "@wingman/shared";
 import type { Hono } from "hono";
 import { z } from "zod";
 import type { Services } from "../services";

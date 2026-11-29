@@ -1,4 +1,4 @@
-import { BRIEF_SLOTS } from "@backchannel/shared";
+import { BRIEF_SLOTS } from "@wingman/shared";
 import { z } from "zod";
 import { requiredSlotLine } from "../briefs/draft";
 import { sentences, tidy } from "../text";

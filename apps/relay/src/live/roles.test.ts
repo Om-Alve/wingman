@@ -1,4 +1,4 @@
-import type { SpeakerRole } from "@backchannel/shared";
+import type { SpeakerRole } from "@wingman/shared";
 import { describe, expect, test } from "vitest";
 import {
   afterFinal,

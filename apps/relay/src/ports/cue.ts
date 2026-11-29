@@ -7,7 +7,7 @@ import {
   MEMORY_CUE_MAX_WORDS,
   MEMORY_CUE_WORDS,
   type Speaker,
-} from "@backchannel/shared";
+} from "@wingman/shared";
 import { tidy } from "../text";
 import type { WearerProfile } from "./research";
 

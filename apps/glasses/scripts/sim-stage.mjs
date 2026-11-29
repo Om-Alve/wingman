@@ -60,12 +60,12 @@ try {
   const received = (await live.consolePage(home.id)).entries.map((entry) => entry.message);
   check(
     "01 the relay answered with stage progress, the staged identity, and a snapshot, never a brief",
-    received.includes("[backchannel] receive stage_progress") &&
-      received.includes("[backchannel] receive brief_staged") &&
-      received.includes("[backchannel] receive snapshot") &&
-      !received.includes("[backchannel] receive brief") &&
-      !received.includes("[backchannel] receive research_progress"),
-    `${received.filter((line) => line.startsWith("[backchannel] receive")).length} receives`,
+    received.includes("[wingman] receive stage_progress") &&
+      received.includes("[wingman] receive brief_staged") &&
+      received.includes("[wingman] receive snapshot") &&
+      !received.includes("[wingman] receive brief") &&
+      !received.includes("[wingman] receive research_progress"),
+    `${received.filter((line) => line.startsWith("[wingman] receive")).length} receives`,
   );
   await live.webviewScreenshot("stage-01-phone.png");
 
@@ -84,10 +84,10 @@ try {
   const sent = (await live.consolePage(ready.id)).entries.map((entry) => entry.message);
   check(
     "02 the tap sent open_brief and nothing that would research again",
-    sent.includes("[backchannel] send open_brief") &&
-      !sent.includes("[backchannel] send utterance") &&
-      !sent.includes("[backchannel] send audio_start"),
-    sent.filter((line) => line.startsWith("[backchannel] send")).join(", "),
+    sent.includes("[wingman] send open_brief") &&
+      !sent.includes("[wingman] send utterance") &&
+      !sent.includes("[wingman] send audio_start"),
+    sent.filter((line) => line.startsWith("[wingman] send")).join(", "),
   );
 
   // 3

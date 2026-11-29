@@ -10,7 +10,7 @@ import {
   type LensSlot,
   lensWrap,
   wholeLine,
-} from "@backchannel/shared";
+} from "@wingman/shared";
 import { repeatOf } from "../live/cues";
 import { lessonText } from "../playbook";
 import { cleanCueText, toPrintableAscii } from "../ports/cue";

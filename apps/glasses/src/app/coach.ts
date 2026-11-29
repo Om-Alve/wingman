@@ -1,4 +1,4 @@
-import type { Cue } from "@backchannel/shared";
+import type { Cue } from "@wingman/shared";
 import {
   ANALYZING_TIMEOUT_MS,
   CUE_MIN_DWELL_MS,

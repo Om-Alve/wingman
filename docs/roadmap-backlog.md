@@ -1,4 +1,4 @@
-# Backchannel Roadmap, Issues & Execution Schedule
+# Wingman Roadmap, Issues & Execution Schedule
 
 Created Nov 27, 2026 to coordinate the post-prototype improvements into conflict-free parallel waves plus a tracked backlog for later implementation.
 

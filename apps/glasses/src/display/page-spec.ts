@@ -1,4 +1,4 @@
-import { DISPLAY } from "@backchannel/shared";
+import { DISPLAY } from "@wingman/shared";
 
 export type Border = { width: number; color: number; radius: number };
 

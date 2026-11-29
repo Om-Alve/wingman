@@ -1,4 +1,4 @@
-import type { PlannedAction, ServerMessage } from "@backchannel/shared";
+import type { PlannedAction, ServerMessage } from "@wingman/shared";
 import { LINKEDIN_PROFILE } from "../briefs/service";
 import type { DebriefService, PendingDebrief } from "../debrief/service";
 import type { CrmPort, SavedPage } from "../ports/crm";

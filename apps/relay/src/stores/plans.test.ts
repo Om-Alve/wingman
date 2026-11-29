@@ -1,4 +1,4 @@
-import type { ActionPlan } from "@backchannel/shared";
+import type { ActionPlan } from "@wingman/shared";
 import { beforeEach, describe, expect, test } from "vitest";
 import { type Database, openDatabase } from "../db/database";
 import { fakeDeps } from "../testing";

@@ -1,4 +1,4 @@
-# Backchannel build plan, version 2
+# Wingman build plan, version 2
 
 The product changed on Nov 26 from warm intros to a goal-driven conversation coach. `spec.md` describes it. This plan turns it into commits on top of what exists. The first plan, with its design decisions, is `docs/build-plan-v1.md`. Those decisions still hold unless this file says otherwise.
 
@@ -65,7 +65,7 @@ One commit each unless noted. The relay lane and the glasses lane run at the sam
 | `EXA_API_KEY` | Public research. |
 | `NOTION_TOKEN`, plus the id of the page that holds your profile | Reading you, and every Notion write. |
 | X API bearer token | Recent posts. Optional. |
-| `PAIRING_SECRET` | Pairing real glasses outside dev mode, with `pnpm --filter @backchannel/relay pair`. |
+| `PAIRING_SECRET` | Pairing real glasses outside dev mode, with `pnpm --filter @wingman/relay pair`. |
 
 ## Risks
 
@@ -438,7 +438,7 @@ Unit P1 removed what did not serve the live coach, at the owner's request.
 | --- | --- |
 | The `Scan badge` home item, the scanning screen, `jsqr`, and the camera permission | Speak and Coach me now. |
 | The Telegram bot, `grammy`, the `TELEGRAM_*` variables, and the debrief's recap message | The Notion conversation page holds the recap, the outcome, the next step, and what each side promised. |
-| The Mini App, its API, Telegram sign-in, and `PUBLIC_URL` and `MINIAPP_DIST` | Notion holds the talks, the playbook, and the people. `pnpm --filter @backchannel/relay pair` prints a pairing code. |
+| The Mini App, its API, Telegram sign-in, and `PUBLIC_URL` and `MINIAPP_DIST` | Notion holds the talks, the playbook, and the people. `pnpm --filter @wingman/relay pair` prints a pairing code. |
 | Spoken follow-ups (`FOLLOW_UP`), messages to people, the calendar hold, the Gmail draft stub, `DECK_URL`, and Telegram handles on contacts | Nothing. Only the bot sent anything, and the calendar and the CRM note were never live. |
 | The `telegram_chats` table, the Telegram columns, and the debrief copy in the relay database | Migration 10 drops them. The relay keeps the summary the home screen lists. |
 

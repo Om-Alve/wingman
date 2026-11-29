@@ -1,4 +1,4 @@
-import type { Brief, ResearchStep, ServerMessage } from "@backchannel/shared";
+import type { Brief, ResearchStep, ServerMessage } from "@wingman/shared";
 import { afterEach, beforeEach, describe, expect, type MockInstance, test, vi } from "vitest";
 import { openDatabase } from "../db/database";
 import type { GroundingPort } from "../ports/grounding";

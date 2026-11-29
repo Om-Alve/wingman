@@ -36,7 +36,7 @@ const args = simArgs();
 const relayPort = await freePort("relay", args.relayPort || DEFAULT_RELAY_PORT);
 const vitePort = await freePort("plugin", args.vitePort);
 const automationPort = await freePort("simulator automation", args.automationPort);
-const dataDir = mkdtempSync(path.join(tmpdir(), "backchannel-demo-"));
+const dataDir = mkdtempSync(path.join(tmpdir(), "wingman-demo-"));
 
 /** @type {Awaited<ReturnType<typeof startRelay>> | null} */
 let relay = null;
@@ -75,7 +75,7 @@ try {
   console.log(
     [
       "",
-      "Backchannel is running in the simulator, paired with a local relay.",
+      "Wingman is running in the simulator, paired with a local relay.",
       `Live adapters: ${named("live")}.`,
       `Fake adapters: ${named("fake")}.`,
       "",

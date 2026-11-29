@@ -10,7 +10,7 @@ describe("parseConfig", () => {
       ok: true,
       config: {
         port: 8787,
-        databasePath: resolve(RELAY_DIR, "data/backchannel.db"),
+        databasePath: resolve(RELAY_DIR, "data/wingman.db"),
         devRoutes: false,
         owner: { uid: "demo", name: "Demo Wearer" },
         pairingSecret: null,
@@ -79,11 +79,11 @@ describe("parseConfig", () => {
   });
 
   test("accepts valid overrides", () => {
-    expect(parseConfig({ PORT: "9000", DATABASE_PATH: "/var/lib/backchannel/relay.db" })).toEqual({
+    expect(parseConfig({ PORT: "9000", DATABASE_PATH: "/var/lib/wingman/relay.db" })).toEqual({
       ok: true,
       config: {
         port: 9000,
-        databasePath: "/var/lib/backchannel/relay.db",
+        databasePath: "/var/lib/wingman/relay.db",
         devRoutes: false,
         owner: { uid: "demo", name: "Demo Wearer" },
         pairingSecret: null,
@@ -160,7 +160,7 @@ describe("parseConfig", () => {
       ok: true,
       config: {
         port: 8787,
-        databasePath: resolve(RELAY_DIR, "data/backchannel.db"),
+        databasePath: resolve(RELAY_DIR, "data/wingman.db"),
         devRoutes,
         owner: { uid: "demo", name: "Demo Wearer" },
         pairingSecret: null,

@@ -1,9 +1,9 @@
-import { type RadarSnapshot, RadarSnapshotSchema } from "@backchannel/shared";
+import { type RadarSnapshot, RadarSnapshotSchema } from "@wingman/shared";
 import { z } from "zod";
 import type { KeyValueStore } from "./store";
 
-export const PAIRING_KEY = "backchannel.pairing";
-export const RADAR_KEY = "backchannel.radar";
+export const PAIRING_KEY = "wingman.pairing";
+export const RADAR_KEY = "wingman.radar";
 
 const PairingSchema = z.object({ relayUrl: z.string().min(1), deviceToken: z.string().min(1) });
 export type Pairing = z.infer<typeof PairingSchema>;

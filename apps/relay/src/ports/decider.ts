@@ -1,4 +1,4 @@
-import { type IfAsked, type Speaker, sharedWith } from "@backchannel/shared";
+import { type IfAsked, type Speaker, sharedWith } from "@wingman/shared";
 import type { WearerProfile } from "./research";
 
 export type Side = "me" | "them";

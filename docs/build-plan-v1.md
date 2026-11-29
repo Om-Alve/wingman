@@ -1,4 +1,4 @@
-# Backchannel build plan
+# Wingman build plan
 
 This plan turns `spec.md` into commits. Each unit below is one commit that ends in a check you can rerun. The coordinator writes briefs, reviews diffs, runs the checks, and commits. Opus 5.5 workers write the code.
 
@@ -6,7 +6,7 @@ Done means the section 8 demo runs end to end against real accounts. Whisper "El
 
 ## Layout
 
-One pnpm workspace rooted at `backchannel/`.
+One pnpm workspace rooted at `wingman/`.
 
 | Path | Owns |
 | --- | --- |

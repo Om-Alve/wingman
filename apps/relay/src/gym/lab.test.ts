@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { Brief } from "@backchannel/shared";
+import type { Brief } from "@wingman/shared";
 import { expect, test } from "vitest";
 import type { CueAnswer, CueInput } from "../ports/cue";
 import { SCENARIOS_FILE } from "./env";

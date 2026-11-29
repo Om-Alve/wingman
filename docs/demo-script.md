@@ -4,7 +4,7 @@ A three-minute run that shows the whole loop: a brief, live coaching, a debrief,
 
 ## Before you start
 
-1. Fill `.env` at the repository root. The demo needs `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL`, `OPENAI_COMPAT_BASE_URL`, `OPENAI_COMPAT_API_KEY`, `DEEPGRAM_API_KEY`, `EXA_API_KEY`, `NOTION_TOKEN`, `NOTION_PROFILE_PAGE_ID`, and the ids that `pnpm --filter @backchannel/relay notion:bootstrap` prints.
+1. Fill `.env` at the repository root. The demo needs `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL`, `OPENAI_COMPAT_BASE_URL`, `OPENAI_COMPAT_API_KEY`, `DEEPGRAM_API_KEY`, `EXA_API_KEY`, `NOTION_TOKEN`, `NOTION_PROFILE_PAGE_ID`, and the ids that `pnpm --filter @wingman/relay notion:bootstrap` prints.
 2. Open three Notion pages side by side with the simulator: the Playbook page, the Conversations database, and your profile page.
 3. Check that the Playbook has no lessons that would spoil the reveal, or note which ones are already there.
 4. Run `pnpm demo`. Wait for the line that lists the live adapters. It must name `llm`, `cue`, `stt`, `profile`, `research`, and `crm`.

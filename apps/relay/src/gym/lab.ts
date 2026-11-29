@@ -1,4 +1,4 @@
-import type { Brief } from "@backchannel/shared";
+import type { Brief } from "@wingman/shared";
 import { repeatOf } from "../live/cues";
 import { EMPTY_LEDGER, extractLedgerUpdate, formatLedgerContext } from "../live/memory-ledger";
 import type { CueDraft, CueInput, CueTurn } from "../ports/cue";

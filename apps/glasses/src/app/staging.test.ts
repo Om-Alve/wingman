@@ -1,4 +1,4 @@
-import { type ServerMessage, STAGE_TEXT_MAX, type StagedBrief } from "@backchannel/shared";
+import { type ServerMessage, STAGE_TEXT_MAX, type StagedBrief } from "@wingman/shared";
 import { describe, expect, test } from "vitest";
 import { type AppEvent, reduce, type Step } from "./reduce";
 import { render } from "./render";

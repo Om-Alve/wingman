@@ -16,7 +16,7 @@ import {
   type ServerMessage,
   ServerMessageSchema,
   type Speaker,
-} from "@backchannel/shared";
+} from "@wingman/shared";
 import { describe, expect, test, vi } from "vitest";
 import { createFixtureLink, FIXTURE_IF_ASKED, type SourceStep } from "./fixture-link";
 

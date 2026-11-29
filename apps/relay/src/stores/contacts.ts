@@ -1,4 +1,4 @@
-import { type ContactDossier, ContactDossierSchema } from "@backchannel/shared";
+import { type ContactDossier, ContactDossierSchema } from "@wingman/shared";
 import { z } from "zod";
 import type { Database } from "../db/database";
 import type { StoreDeps } from "./deps";

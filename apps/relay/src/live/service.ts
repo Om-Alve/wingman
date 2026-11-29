@@ -1,10 +1,4 @@
-import type {
-  Brief,
-  ContactDossier,
-  ServerMessage,
-  Speaker,
-  SpeakerRole,
-} from "@backchannel/shared";
+import type { Brief, ContactDossier, ServerMessage, Speaker, SpeakerRole } from "@wingman/shared";
 import type { Experiment, LiveConfig } from "../config";
 import type { CueAnswer, CueDraft, CueInput, CueTrigger } from "../ports/cue";
 import type { DeciderPort, QuestionMatch, Side, TurnDecision } from "../ports/decider";

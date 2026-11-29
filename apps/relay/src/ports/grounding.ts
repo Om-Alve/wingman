@@ -1,4 +1,4 @@
-import type { IfAsked } from "@backchannel/shared";
+import type { IfAsked } from "@wingman/shared";
 import { z } from "zod";
 import { systemOneUrl } from "./decider-microsoft";
 import { type Fetch, postJson, warmSockets } from "./fetch";

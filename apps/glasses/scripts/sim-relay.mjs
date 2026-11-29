@@ -43,7 +43,7 @@ const logged = (entries, /** @type {string} */ line) =>
 const args = simArgs();
 const relayPort = args.relayPort || (await sparePort());
 const ports = { vitePort: args.vitePort, automationPort: args.automationPort };
-const dataDir = mkdtempSync(path.join(tmpdir(), "backchannel-sim-relay-"));
+const dataDir = mkdtempSync(path.join(tmpdir(), "wingman-sim-relay-"));
 const databasePath = path.join(dataDir, "relay.db");
 resetRelayLog(RELAY_LOG);
 // Home asserts on the demo meeting, which the fake calendar invents only when asked.
@@ -75,18 +75,17 @@ try {
   await shoot(sim, "relay-01-home.png");
   check(
     "01 the lens shows the relay home with Alex next up and the cursor on Brief Alex",
-    lens.title === "BACKCHANNEL" && lens.body.includes("> Brief Alex"),
+    lens.title === "WINGMAN" && lens.body.includes("> Brief Alex"),
     describeLens(lens),
   );
 
   firstConsole = await sim.consoleEntries();
   check(
     "02 the console shows send hello and link online",
-    logged(firstConsole, "[backchannel] send hello") &&
-      logged(firstConsole, "[backchannel] link online"),
+    logged(firstConsole, "[wingman] send hello") && logged(firstConsole, "[wingman] link online"),
     firstConsole
       .filter((entry) => /\] (send|link|paired) /.test(entry.message))
-      .map((entry) => entry.message.replace("[backchannel] ", ""))
+      .map((entry) => entry.message.replace("[wingman] ", ""))
       .join(", "),
   );
 
@@ -223,17 +222,16 @@ try {
   const firstLens = lensLines(secondConsole)[0];
   check(
     "07 a cold start with no query shows the relay home again without pairing",
-    lens.title === "BACKCHANNEL" &&
-      !secondConsole.some((entry) => entry.message.startsWith("[backchannel] paired with")),
+    lens.title === "WINGMAN" &&
+      !secondConsole.some((entry) => entry.message.startsWith("[wingman] paired with")),
     `first ${firstLens ? describeLens(firstLens) : "nothing"}; then ${describeLens(lens)}`,
   );
   check(
     "07 the console shows send hello and link online",
-    logged(secondConsole, "[backchannel] send hello") &&
-      logged(secondConsole, "[backchannel] link online"),
+    logged(secondConsole, "[wingman] send hello") && logged(secondConsole, "[wingman] link online"),
     secondConsole
       .filter((entry) => /\] (send|link|paired) /.test(entry.message))
-      .map((entry) => entry.message.replace("[backchannel] ", ""))
+      .map((entry) => entry.message.replace("[wingman] ", ""))
       .join(", "),
   );
   writeFileSync(path.join(SIM_DIR, "relay-console-2.json"), JSON.stringify(secondConsole, null, 2));

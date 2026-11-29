@@ -1,5 +1,5 @@
 import type { Server } from "node:http";
-import { encodeMessage, parseClientMessage } from "@backchannel/shared";
+import { encodeMessage, parseClientMessage } from "@wingman/shared";
 import { type RawData, WebSocket, WebSocketServer } from "ws";
 import type { Hub } from "./hub";
 

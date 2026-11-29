@@ -1,4 +1,4 @@
-import type { Brief } from "@backchannel/shared";
+import type { Brief } from "@wingman/shared";
 import { z } from "zod";
 import { sentences as splitSentences } from "../text";
 import { startCoach } from "./coach";

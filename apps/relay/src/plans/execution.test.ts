@@ -1,4 +1,4 @@
-import type { ActionPlan, Debrief } from "@backchannel/shared";
+import type { ActionPlan, Debrief } from "@wingman/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { openDatabase } from "../db/database";
 import type { PendingDebrief } from "../debrief/service";

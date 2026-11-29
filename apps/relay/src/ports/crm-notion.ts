@@ -1,4 +1,4 @@
-import type { Outcome } from "@backchannel/shared";
+import type { Outcome } from "@wingman/shared";
 import { z } from "zod";
 import { formatPlaybookLine, shortDate } from "../playbook";
 import type {

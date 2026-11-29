@@ -2,7 +2,7 @@
 
 Written Nov 27, 2026. The hackathon deadline is Nov 29. This document says what is on `main` and what is left, in order. All work has landed; nothing is running.
 
-## What Backchannel is now
+## What Wingman is now
 
 A live sidekick for a conversation, on Even Realities G2 glasses. You say who you are about to talk to and what you want. It researches them and shows a brief. During the conversation it listens and shows the line to say when a question, an objection, or an opening for your ask lands, and stays quiet otherwise. Afterwards it writes a debrief to Notion, and the lessons feed the next brief.
 
@@ -21,7 +21,7 @@ Everything described here is on `main` and pushed. `pnpm check` passes with 2,02
 | Two changes to the coach (`speculate`, `avoid`) | On by default; `COACH_EXPERIMENTS=` turns them off for a gym comparison. `need` and `opener` were removed on Nov 28: `need` replaced the ask on a close and failed both loop walks, `opener` changed no line | Unit tests and the worker's walks |
 | Pre-endpointing: the decider, the matcher, and (when the decision says a line is needed) the cue model start on the other person's turn before speech recognition ends it, and the work is used only if the turn ends with the same words. Nothing reaches the lens before the turn ends | Off by default since Nov 28; `LIVE_PRE_ENDPOINT=1` turns it on. Not yet measured on live audio or scored by the gym, whose scripts have no interim results | `apps/relay/src/live/pre-endpoint.test.ts` and the lens property test with interim results and utterance ends |
 | Debrief, preview with five-second undo, Notion writes | Works | `sim:loop` with real Notion, pages created and cleaned up |
-| Pairing | `pnpm --filter @backchannel/relay pair` prints a code for the plugin's form | Relay smoke test; never tried on a phone |
+| Pairing | `pnpm --filter @wingman/relay pair` prints a code for the plugin's form | Relay smoke test; never tried on a phone |
 | Simulation gym, closed loop and replay | Works, with one known reporting defect (see remaining work, item 1) | A recorded replay run on `main`, three plays per scenario, in `apps/relay/gym/history.tsv` |
 | Anything on real glasses or a phone | Not done | |
 | Relay deployed anywhere | Not done | |
@@ -67,7 +67,7 @@ The plugin on a phone needs a relay it can reach. The relay runs only on this ma
 ### 4. The demo
 
 - `docs/demo-script.md` was written before the lens states, the prepared answers, and the removal. Rewrite it around the live sidekick. The removal unit noted it asks to see a `crm` adapter line the relay never prints.
-- Pack with `pnpm --filter @backchannel/glasses run pack:dev` (`run pack`, not `pack`, which is pnpm's own command), then `evenhub create` or `evenhub upload`.
+- Pack with `pnpm --filter @wingman/glasses run pack:dev` (`run pack`, not `pack`, which is pnpm's own command), then `evenhub create` or `evenhub upload`.
 
 ### 5. Known rough edges in the coach
 
@@ -93,7 +93,7 @@ The plugin on a phone needs a relay it can reach. The relay runs only on this ma
 ### 7. Housekeeping
 
 - Revoke the keys that were pasted into chat, after the demo: Azure, Exa, Deepgram, Notion.
-- About 45 worktrees and branches from finished units sit under `/Users/om/.t3/worktrees/backchannel`. They can be removed with `git worktree remove` once nothing is running. The branch `e2a-on-main` is superseded and can be deleted.
+- About 45 worktrees and branches from finished units sit under `/Users/om/.t3/worktrees/wingman`. They can be removed with `git worktree remove` once nothing is running. The branch `e2a-on-main` is superseded and can be deleted.
 - The Role and Email columns on the Notion People database are filled in by hand.
 
 ## How to run things
@@ -104,17 +104,17 @@ From the repository root. Live services are chosen by what is in `.env`; with no
 | --- | --- |
 | Lint, types, tests | `pnpm check` |
 | The demo on the simulator with a local relay | `pnpm demo` |
-| A pairing code | `pnpm --filter @backchannel/relay pair` |
-| Simulator walks on fixtures | `pnpm --filter @backchannel/glasses sim:smoke`, `sim:relay`, `sim:brief`, `sim:live` |
-| The whole loop with real models and Notion | `pnpm --filter @backchannel/glasses sim:loop` |
-| Speaker attribution on a replay of the owner's session | `pnpm --filter @backchannel/relay eval:attribution` |
-| The decision model on labelled turns | `pnpm --filter @backchannel/relay eval:decider -- --set holdout` |
-| Brief timing and prepared answers for five people | `pnpm --filter @backchannel/relay eval:brief -- --panel 3 --ab` |
-| A gym run, replay, the standard for comparing changes | `pnpm --filter @backchannel/relay gym:run -- --set dev --mode replay --decider on --repeats 3 --concurrency 25 --label <name>` |
-| A gym run, closed loop | `pnpm --filter @backchannel/relay gym:run -- --set dev --policies follows --decider on --concurrency 12 --label <name>` |
-| The full walk with the coach switches off | `COACH_EXPERIMENTS= pnpm --filter @backchannel/glasses sim:loop` |
-| Compare two gym runs | `pnpm --filter @backchannel/relay gym:compare -- <run A> <run B>` |
-| Read one gym conversation | `pnpm --filter @backchannel/relay gym:show -- <run> <scenario>` |
+| A pairing code | `pnpm --filter @wingman/relay pair` |
+| Simulator walks on fixtures | `pnpm --filter @wingman/glasses sim:smoke`, `sim:relay`, `sim:brief`, `sim:live` |
+| The whole loop with real models and Notion | `pnpm --filter @wingman/glasses sim:loop` |
+| Speaker attribution on a replay of the owner's session | `pnpm --filter @wingman/relay eval:attribution` |
+| The decision model on labelled turns | `pnpm --filter @wingman/relay eval:decider -- --set holdout` |
+| Brief timing and prepared answers for five people | `pnpm --filter @wingman/relay eval:brief -- --panel 3 --ab` |
+| A gym run, replay, the standard for comparing changes | `pnpm --filter @wingman/relay gym:run -- --set dev --mode replay --decider on --repeats 3 --concurrency 25 --label <name>` |
+| A gym run, closed loop | `pnpm --filter @wingman/relay gym:run -- --set dev --policies follows --decider on --concurrency 12 --label <name>` |
+| The full walk with the coach switches off | `COACH_EXPERIMENTS= pnpm --filter @wingman/glasses sim:loop` |
+| Compare two gym runs | `pnpm --filter @wingman/relay gym:compare -- <run A> <run B>` |
+| Read one gym conversation | `pnpm --filter @wingman/relay gym:show -- <run> <scenario>` |
 
 The walks accept `--vite-port`, `--automation-port`, and `--relay-port`. The demo uses 8787 and 5173.
 

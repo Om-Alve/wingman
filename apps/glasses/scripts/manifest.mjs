@@ -74,16 +74,16 @@ export function buildManifest({ relayUrl, version, sdkVersion, dev }) {
   return {
     ok: true,
     manifest: {
-      package_id: "com.backchannel.coach",
+      package_id: "com.wingman.coach",
       edition: "202601",
-      name: "Backchannel",
+      name: "Wingman",
       version,
       min_sdk_version: sdkVersion,
       entrypoint: "index.html",
       permissions: [
         {
           name: "network",
-          desc: "Talks to the Backchannel relay, which writes your briefs, cues, and debriefs.",
+          desc: "Talks to the Wingman relay, which writes your briefs, cues, and debriefs.",
           whitelist: [relay.origin],
         },
         {

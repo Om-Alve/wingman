@@ -21,7 +21,7 @@ import {
 // Line 1 of the fixture's audio script is the Tim Cook request, so the first hold plays it.
 // The day has no meeting coming up, so home opens on Speak.
 const PAGE_PATH = "/?relay=fixture&script=1&meeting=none";
-const HOME_TITLE = "BACKCHANNEL";
+const HOME_TITLE = "WINGMAN";
 const NO_MEETING_LINE = "Say who you are about to meet and what you want.";
 const HOLD_MS = 1000;
 const RESEARCH_MS = 15_000;
@@ -62,9 +62,9 @@ const TAPPED_TEXT = "Mention the 1,200 weekly app users.";
 const ASK_LINE = "Your ask:";
 const SAID = "Said. Listen for their answer.";
 const SHOT_STABLE_MS = 600;
-const AUDIO_LINE = /^\[backchannel\] audio sent (\d+) frames (\d+) bytes$/;
-const NO_CUE_LINE = "[backchannel] receive no_cue";
-const EVENT_LINE = /^\[backchannel\] event (\{.*\})$/;
+const AUDIO_LINE = /^\[wingman\] audio sent (\d+) frames (\d+) bytes$/;
+const NO_CUE_LINE = "[wingman] receive no_cue";
+const EVENT_LINE = /^\[wingman\] event (\{.*\})$/;
 /** @type {Record<number, string>} */
 const EVENT_INPUTS = {
   1: "up",
@@ -87,7 +87,7 @@ function inputName(event) {
 
 /** @param {ConsoleEntry[]} entries */
 const bridgeOps = (entries) =>
-  entries.flatMap((entry) => entry.message.match(/^\[backchannel\] bridge (\w+)/)?.[1] ?? []);
+  entries.flatMap((entry) => entry.message.match(/^\[wingman\] bridge (\w+)/)?.[1] ?? []);
 
 /**
  * The card under the hearing bar, its lines joined.
@@ -196,7 +196,7 @@ try {
       lens.body.includes("> Speak"),
     coachTrail.map(describeLens).join(" -> "),
   );
-  const coachStarts = await logged(-1, "[backchannel] send live_start");
+  const coachStarts = await logged(-1, "[wingman] send live_start");
   check(
     "00 that conversation sent one live_start",
     coachStarts.length === 1,
@@ -418,7 +418,7 @@ try {
   );
   lens = answered;
   await shoot(live, "live-03-cue.png");
-  const requests = await logged(earlier.id, "[backchannel] send cue_request");
+  const requests = await logged(earlier.id, "[wingman] send cue_request");
   check(
     "03 click shows ANALYZING... and then a suggestion",
     analyzing(tapped, LAST) && re(answered) === LAST,
@@ -457,7 +457,7 @@ try {
   await sleep(DISARM_WAIT_MS);
   const disarmed = await lastLens();
   await shoot(live, "live-05-disarmed.png");
-  const earlyStops = await logged(startedId, "[backchannel] send live_stop");
+  const earlyStops = await logged(startedId, "[wingman] send live_stop");
   check(
     "05 four seconds later it is still live and the notice is gone",
     disarmed.kind === "live" && disarmed.hint === LIVE_HINT && earlyStops.length === 0,
@@ -478,8 +478,8 @@ try {
       lens.kind !== "live",
     endTrail.map(describeLens).join(" -> "),
   );
-  const stops = await logged(-1, "[backchannel] send live_stop");
-  const starts = await logged(-1, "[backchannel] send live_start");
+  const stops = await logged(-1, "[wingman] send live_stop");
+  const starts = await logged(-1, "[wingman] send live_start");
   check(
     "06 two live_start and two live_stop were sent in all, one each per conversation",
     starts.length === 2 && stops.length === 2,
@@ -583,7 +583,7 @@ try {
   );
   await sleep(SETTLE_MS);
   await shoot(live, "live-10-saved.png");
-  const executes = await logged(-1, "[backchannel] send execute");
+  const executes = await logged(-1, "[wingman] send execute");
   const sendTrail = lensLines((await live.consolePage(counting.id)).entries);
   check(
     "10 the countdown ends in exactly one execute",

@@ -16,7 +16,7 @@ import {
   STAGED_BRIEFS_MAX,
   type StagedBrief,
   stagedBrief,
-} from "@backchannel/shared";
+} from "@wingman/shared";
 import type { RelayLink } from "./link";
 
 // Each audio_stop stands in for the next utterance, so a scripted walk is deterministic.

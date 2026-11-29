@@ -1,4 +1,4 @@
-import { LENS_BODY_LINES, LENS_LINE_CHARS, lensAscii } from "@backchannel/shared";
+import { LENS_BODY_LINES, LENS_LINE_CHARS, lensAscii } from "@wingman/shared";
 
 const ELLIPSIS = "...";
 

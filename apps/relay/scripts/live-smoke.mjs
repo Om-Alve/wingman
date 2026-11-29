@@ -1,4 +1,4 @@
-import { parseServerMessage } from "@backchannel/shared";
+import { parseServerMessage } from "@wingman/shared";
 import {
   check,
   getJson,

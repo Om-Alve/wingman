@@ -1,4 +1,4 @@
-import { lensWrap } from "@backchannel/shared";
+import { lensWrap } from "@wingman/shared";
 import { describe, expect, test } from "vitest";
 import { fitBody, fitLine, fitLines, fitTail } from "./text";
 

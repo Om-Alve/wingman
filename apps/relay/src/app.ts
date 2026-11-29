@@ -1,4 +1,4 @@
-import { PROTOCOL_VERSION } from "@backchannel/shared";
+import { PROTOCOL_VERSION } from "@wingman/shared";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { z } from "zod";
@@ -45,7 +45,7 @@ export function createApp({ services, startedAt, devRoutes, owner, pairingSecret
     db.prepare("SELECT 1").get();
     return c.json({
       ok: true,
-      service: "backchannel-relay",
+      service: "wingman-relay",
       protocol: PROTOCOL_VERSION,
       database: "ok",
       uptimeSeconds: Math.floor((now().getTime() - startedAt.getTime()) / 1000),

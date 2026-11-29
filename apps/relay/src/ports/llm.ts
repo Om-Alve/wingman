@@ -1,4 +1,4 @@
-import type { IfAsked, Intent } from "@backchannel/shared";
+import type { IfAsked, Intent } from "@wingman/shared";
 import {
   type BriefDraft,
   type BriefInput,

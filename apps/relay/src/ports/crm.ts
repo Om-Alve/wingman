@@ -1,4 +1,4 @@
-import type { Debrief, Outcome, Speaker } from "@backchannel/shared";
+import type { Debrief, Outcome, Speaker } from "@wingman/shared";
 import { formatPlaybookLine, shortDate } from "../playbook";
 
 export type ConversationTurn = { speaker: Speaker; text: string };

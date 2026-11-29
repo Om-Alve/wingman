@@ -75,6 +75,6 @@ async function send(bridge: PageBridge, op: DisplayOp, logText: boolean): Promis
 export function createSdkDisplay(bridge: PageBridge, options: { logText: boolean }): Display {
   return createDisplay(async (op) => {
     const summary = await send(bridge, op, options.logText);
-    console.log(`[backchannel] bridge ${summary}`);
+    console.log(`[wingman] bridge ${summary}`);
   });
 }

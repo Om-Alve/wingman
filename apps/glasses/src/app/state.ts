@@ -14,7 +14,7 @@ import {
   type SpeakerRole,
   type StagedBrief,
   tagFrame,
-} from "@backchannel/shared";
+} from "@wingman/shared";
 import type { Staging } from "./staging";
 export const COUNTDOWN_MS = 5000;
 // Prepared answers share a page two at a time: a question line, two answer lines, a blank line.

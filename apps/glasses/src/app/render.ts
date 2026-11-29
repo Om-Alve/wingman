@@ -15,7 +15,7 @@ import {
   type RadarSnapshot,
   type ResearchStep,
   wholeLine,
-} from "@backchannel/shared";
+} from "@wingman/shared";
 import type { PageSpec, TextBox } from "../display/page-spec";
 import { type Coach, coachState, hearing } from "./coach";
 import {
@@ -108,7 +108,7 @@ function homeContent(state: AppState, screen: HomeScreen): Content {
     selectable(homeItemLabel(item), index === screen.cursor),
   );
   return {
-    title: "BACKCHANNEL",
+    title: "WINGMAN",
     body: homeBody(
       nextUpLine(state.nowMs, radar.nextUp),
       latest === undefined ? null : `Last: ${talkLabel(latest)}`,
@@ -615,8 +615,8 @@ function countdownContent(nowMs: number, screen: CountdownScreen): Content {
 }
 
 const UNPAIRED: Content = {
-  title: "BACKCHANNEL",
-  body: ["Not paired.", "Open Backchannel on your phone", "and enter your pairing code."],
+  title: "WINGMAN",
+  body: ["Not paired.", "Open Wingman on your phone", "and enter your pairing code."],
   hint: "",
 };
 

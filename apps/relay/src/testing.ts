@@ -1,4 +1,4 @@
-import type { Brief, ContactDossier } from "@backchannel/shared";
+import type { Brief, ContactDossier } from "@wingman/shared";
 import type { BriefInput } from "./briefs/draft";
 import type { BriefIntent } from "./briefs/service";
 import { fixtureContact } from "./dev/seed";

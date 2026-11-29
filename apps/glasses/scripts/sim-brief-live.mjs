@@ -32,7 +32,7 @@ import {
 const DEFAULT_SAY = "Satya Nadella from Microsoft, I want to pitch a developer tool for agents";
 const RELAY_PORTS = { first: 8850, last: 8899 };
 const RELAY_LOG = "brieflive-relay";
-const SEND_UTTERANCE = "[backchannel] send utterance";
+const SEND_UTTERANCE = "[wingman] send utterance";
 const UTTERANCE_MS = 20_000;
 const BRIEF_MS = 45_000;
 // The relay gives prepared answers up 20 s after it asks for them.
@@ -52,7 +52,7 @@ const { check, failures } = createChecks();
 
 /** @param {ConsoleEntry[]} entries */
 const bridgeOps = (entries) =>
-  entries.flatMap((entry) => entry.message.match(/^\[backchannel\] bridge (\w+)/)?.[1] ?? []);
+  entries.flatMap((entry) => entry.message.match(/^\[wingman\] bridge (\w+)/)?.[1] ?? []);
 
 /** @param {Lens} lens */
 const pageOf = (lens) => lens.title.match(/ (\d)\/\d$/)?.[1] ?? "none";
@@ -91,7 +91,7 @@ const say = args.say ?? DEFAULT_SAY;
 // The person is what comes before " from " or the first comma, as in the default.
 const person = (say.split(/,| from /i)[0] ?? "").trim();
 const relayPort = args.relayPort || (await sparePort(RELAY_PORTS));
-const dataDir = mkdtempSync(path.join(tmpdir(), "backchannel-sim-brief-live-"));
+const dataDir = mkdtempSync(path.join(tmpdir(), "wingman-sim-brief-live-"));
 const databasePath = path.join(dataDir, "relay.db");
 resetRelayLog(RELAY_LOG);
 

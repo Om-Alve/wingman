@@ -1,6 +1,6 @@
 import { performance } from "node:perf_hooks";
 import { isDeepStrictEqual } from "node:util";
-import { parseServerMessage } from "@backchannel/shared";
+import { parseServerMessage } from "@wingman/shared";
 import {
   check,
   helloSocket,

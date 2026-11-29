@@ -23,8 +23,8 @@ const SETTLE_MS = 800;
 const CANCEL_WATCH_MS = 3000;
 // 100 ms of 16 kHz signed 16-bit mono PCM.
 const FRAME_BYTES = 3200;
-const AUDIO_LINE = /^\[backchannel\] audio sent (\d+) frames (\d+) bytes$/;
-const MIC_LINE = /^\[backchannel\] mic open (\w+)$/;
+const AUDIO_LINE = /^\[wingman\] audio sent (\d+) frames (\d+) bytes$/;
+const MIC_LINE = /^\[wingman\] mic open (\w+)$/;
 
 let failures = 0;
 
@@ -59,7 +59,7 @@ const firstLogged = async (sinceId, pattern) =>
 
 /** @param {ConsoleEntry[]} entries */
 const bridgeOps = (entries) =>
-  entries.flatMap((entry) => entry.message.match(/^\[backchannel\] bridge (\w+)/)?.[1] ?? []);
+  entries.flatMap((entry) => entry.message.match(/^\[wingman\] bridge (\w+)/)?.[1] ?? []);
 
 const sleep = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -128,7 +128,7 @@ try {
     const { lens } = await waitForLens(-1, (line) => line.body[0]?.startsWith("NEXT (") === true);
     lastId = lens.id;
     writeFileSync(path.join(SIM_DIR, "01-home.png"), await waitForStableLens(sim));
-    check("01 home title", lens.title === "BACKCHANNEL", describe(lens));
+    check("01 home title", lens.title === "WINGMAN", describe(lens));
     check(
       "01 home shows the next meeting, then the three items with the cursor on Brief Alex",
       lens.body.join(" / ") ===
@@ -267,7 +267,7 @@ try {
     const cancelledAt = lastId;
     const lateBriefs = async () =>
       (await sim.consolePage(cancelledAt)).entries.filter(
-        (entry) => entry.message === "[backchannel] receive brief",
+        (entry) => entry.message === "[wingman] receive brief",
       );
     const deadline = Date.now() + RESEARCH_TAIL_MS;
     while ((await lateBriefs()).length < 2 && Date.now() < deadline) await sleep(200);
@@ -302,17 +302,17 @@ try {
     await sleep(CANCEL_WATCH_MS);
     const sent = (await sim.consolePage(beforeRecording)).entries
       .map((entry) => entry.message)
-      .filter((message) => message.startsWith("[backchannel] send "));
+      .filter((message) => message.startsWith("[wingman] send "));
     check(
       "08 double_click while recording goes home and the console shows send audio_cancel, not audio_stop",
       cancelled.lens.kind === "home" &&
-        sent.includes("[backchannel] send audio_cancel") &&
-        !sent.includes("[backchannel] send audio_stop"),
+        sent.includes("[wingman] send audio_cancel") &&
+        !sent.includes("[wingman] send audio_stop"),
       `${describe(cancelled.lens)}; sent ${sent.join(", ") || "nothing"}`,
     );
     const after = (await sim.consolePage(cancelledAt)).entries;
     const screens = lensLines(after);
-    const briefs = after.filter((entry) => entry.message === "[backchannel] receive brief");
+    const briefs = after.filter((entry) => entry.message === "[wingman] receive brief");
     check(
       `08 no research screen and no brief appear within ${CANCEL_WATCH_MS / 1000} seconds of the cancel`,
       !screens.some((line) => line.kind === "researching" || line.kind === "brief") &&

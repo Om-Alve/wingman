@@ -12,7 +12,7 @@ import {
   STAGE_TEXT_MAX,
   type StagedBrief,
   togglePlanItem,
-} from "@backchannel/shared";
+} from "@wingman/shared";
 import type { InputType } from "../input/input";
 import { cueStale, dwelling, hearing, requestPending, turnAwaiting, usedOver } from "./coach";
 import { addStaging, loseInFlight, onStageMessage } from "./staging";

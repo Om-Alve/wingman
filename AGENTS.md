@@ -1,4 +1,4 @@
-# Backchannel — Agent Engineering Guide
+# Wingman — Agent Engineering Guide
 
 ## Core Principle: Simplicity and General Solutions
 

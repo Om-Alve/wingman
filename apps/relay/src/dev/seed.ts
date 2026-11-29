@@ -1,4 +1,4 @@
-import { type ContactDossier, FIXTURE_CONTACTS } from "@backchannel/shared";
+import { type ContactDossier, FIXTURE_CONTACTS } from "@wingman/shared";
 import type { ContactStore } from "../stores/contacts";
 
 export type SeedDeps = { contacts: ContactStore };

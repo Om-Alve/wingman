@@ -102,7 +102,7 @@ function profileWith(
 }
 
 const WHO_I_AM_PAGE = [
-  block("b1", "paragraph", "Backchannel reads this page before every brief."),
+  block("b1", "paragraph", "Wingman reads this page before every brief."),
   block("b2", "heading_2", "Who I am"),
   block("b3", "paragraph", "Om Alve. AI Engineer at TurboML."),
   block("b4", "heading_2", "Skills"),
@@ -219,7 +219,7 @@ describe("createNotionProfile wearerProfile", () => {
     expect(found).toEqual({
       name: "Om Alve",
       summary:
-        "Backchannel reads this page before every brief.\n\nWho I am\nOm Alve. AI Engineer at TurboML.\n\nSkills\n- Python, TypeScript, C.",
+        "Wingman reads this page before every brief.\n\nWho I am\nOm Alve. AI Engineer at TurboML.\n\nSkills\n- Python, TypeScript, C.",
     });
     expect(fetch.paths().some((path) => path.startsWith("/pages/"))).toBe(false);
   });
@@ -261,7 +261,7 @@ describe("createNotionProfile playbook", () => {
     const fetch = routedFetch({
       [children(PLAYBOOK)]: [
         list([
-          block("preamble", "paragraph", "Backchannel adds a dated lesson here."),
+          block("preamble", "paragraph", "Wingman adds a dated lesson here."),
           ...items,
           block("h", "heading_2", "Old"),
         ]),

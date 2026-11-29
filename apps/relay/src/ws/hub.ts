@@ -1,4 +1,4 @@
-import type { ServerMessage } from "@backchannel/shared";
+import type { ServerMessage } from "@wingman/shared";
 import type { PlanExecution } from "../plans/execution";
 import { buildRadar } from "../radar";
 import type { Services } from "../services";

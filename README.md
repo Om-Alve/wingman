@@ -1,6 +1,6 @@
-# Backchannel
+# Wingman
 
-Backchannel is a goal-driven conversation coach for the Even Realities G2 glasses. Say who is in front of you and what you want from them, and it researches them, briefs you on the lens, cues you during the conversation, and writes down what to do better next time; `spec.md` describes it.
+Wingman is a goal-driven conversation coach for the Even Realities G2 glasses. Say who is in front of you and what you want from them, and it researches them, briefs you on the lens, cues you during the conversation, and writes down what to do better next time; `spec.md` describes it.
 
 ## Try it
 
@@ -26,5 +26,5 @@ To run it on real glasses with your phone, follow `docs/phone-setup.md`.
 - `pnpm install` installs the workspace. Needs Node 22 and pnpm 11.
 - `pnpm check` runs lint, typecheck, and tests across every package.
 - `pnpm demo` starts the relay, the plugin, and the simulator, paired, for trying the product by voice.
-- `pnpm --filter @backchannel/relay pair -- --url <relay URL>` prints a code that pairs real glasses with a running relay. It needs `PAIRING_SECRET` in `.env`, the same value the relay runs with.
+- `pnpm --filter @wingman/relay pair -- --url <relay URL>` prints a code that pairs real glasses with a running relay. It needs `PAIRING_SECRET` in `.env`, the same value the relay runs with.
 - The build plan lives in `docs/build-plan.md`; the product spec is `spec.md`.

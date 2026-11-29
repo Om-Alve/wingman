@@ -85,7 +85,7 @@ describe("bootstrapNotion", () => {
                     type: "text",
                     text: {
                       content:
-                        "Backchannel adds a dated lesson here after each conversation and reads them before each brief.",
+                        "Wingman adds a dated lesson here after each conversation and reads them before each brief.",
                     },
                   },
                 ],

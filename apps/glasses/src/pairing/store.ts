@@ -29,7 +29,7 @@ export type WebStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 // warns: the localStorage copy still holds the value.
 export function createBridgeStore(bridge: StorageBridge, local: WebStorage): KeyValueStore {
   const warn = (call: string, key: string, reason: unknown) =>
-    console.warn(`[backchannel] ${call} ${key} failed: ${String(reason)}`);
+    console.warn(`[wingman] ${call} ${key} failed: ${String(reason)}`);
 
   const writeBridge = async (key: string, value: string) => {
     const failure = await bridge.setLocalStorage(key, value).then(

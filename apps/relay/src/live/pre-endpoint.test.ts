@@ -1,4 +1,4 @@
-import type { Brief, ServerMessage } from "@backchannel/shared";
+import type { Brief, ServerMessage } from "@wingman/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { CueAnswer, CueDraft, CueInput } from "../ports/cue";
 import type { DeciderInput, MatchInput, QuestionMatch, TurnDecision } from "../ports/decider";

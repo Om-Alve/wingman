@@ -1,4 +1,4 @@
-import { type RadarSnapshot, STAGED_BRIEFS_MAX, stagedBrief } from "@backchannel/shared";
+import { type RadarSnapshot, STAGED_BRIEFS_MAX, stagedBrief } from "@wingman/shared";
 import type { CalendarPort } from "./ports/calendar";
 import type { BriefStore } from "./stores/briefs";
 import type { ContactStore } from "./stores/contacts";

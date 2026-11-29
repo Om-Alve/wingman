@@ -27,7 +27,7 @@ if (!host) {
 const url = `http://${host}:${values.port}`;
 console.log(`Dev server URL: ${url}`);
 console.log(
-  `The phone can reach it only if Vite listens on the LAN: run \`pnpm --filter @backchannel/glasses dev --host --port ${values.port}\` (vite --host) in another terminal.`,
+  `The phone can reach it only if Vite listens on the LAN: run \`pnpm --filter @wingman/glasses dev --host --port ${values.port}\` (vite --host) in another terminal.`,
 );
 const { status } = spawnSync(process.execPath, [EVENHUB_BIN, "qr", "--url", url], {
   cwd: GLASSES_DIR,

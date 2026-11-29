@@ -17,7 +17,7 @@ import {
   lensWrap,
   type ResearchStep,
   togglePlanItem,
-} from "@backchannel/shared";
+} from "@wingman/shared";
 import { describe, expect, test } from "vitest";
 import { diffPage } from "../display/page-spec";
 import { FIXTURE_IF_ASKED } from "../relay/fixture-link";
@@ -58,7 +58,7 @@ const NO_MEETING_LINE = "Say who you are about to meet and what you want.";
 describe("home", () => {
   test("with a next meeting and recent talks, every line fits: next, last, and four items", () => {
     expect(lens(stateOn({ kind: "home", cursor: 0 }, { radar: WITH_RECENT }))).toEqual({
-      title: "BACKCHANNEL",
+      title: "WINGMAN",
       body: [
         "NEXT (8m): ALEX CHEN - SEQUOIA",
         "Last: Elena - Progress",
@@ -92,7 +92,7 @@ describe("home", () => {
 
   test("with neither, it is the prompt and two items", () => {
     expect(lens(stateOn({ kind: "home", cursor: 0 }, { radar: NO_MEETING }))).toEqual({
-      title: "BACKCHANNEL",
+      title: "WINGMAN",
       body: [NO_MEETING_LINE, "> Speak", "  Coach me now"],
       hint: HOME_HINT,
     });
@@ -1899,8 +1899,8 @@ describe("link status", () => {
 
   test("unpaired shows the pairing prompt with an empty hint", () => {
     expect(lens(stateOn(homeScreen, { link: "unpaired" }))).toEqual({
-      title: "BACKCHANNEL",
-      body: ["Not paired.", "Open Backchannel on your phone", "and enter your pairing code."],
+      title: "WINGMAN",
+      body: ["Not paired.", "Open Wingman on your phone", "and enter your pairing code."],
       hint: "",
     });
   });
@@ -1908,8 +1908,8 @@ describe("link status", () => {
   test("unpaired hides any screen and any notice", () => {
     const brief: Screen = { kind: "brief", brief: FIXTURE_BRIEF, page: 1, returnTo: homeScreen };
     expect(lens(stateOn(brief, { link: "unpaired", notice: "Cancelled" }))).toEqual({
-      title: "BACKCHANNEL",
-      body: ["Not paired.", "Open Backchannel on your phone", "and enter your pairing code."],
+      title: "WINGMAN",
+      body: ["Not paired.", "Open Wingman on your phone", "and enter your pairing code."],
       hint: "",
     });
   });
@@ -1918,7 +1918,7 @@ describe("link status", () => {
     "%s keeps the last home page and says it is reconnecting",
     (link) => {
       expect(lens(stateOn(homeScreen, { link }))).toEqual({
-        title: "BACKCHANNEL",
+        title: "WINGMAN",
         body: ["NEXT (8m): ALEX CHEN - SEQUOIA", "> Brief Alex", "  Speak", "  Coach me now"],
         hint: "Offline. Reconnecting...",
       });

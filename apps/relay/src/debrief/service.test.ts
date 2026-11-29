@@ -1,4 +1,4 @@
-import type { ActionPlan, Debrief, ServerMessage } from "@backchannel/shared";
+import type { ActionPlan, Debrief, ServerMessage } from "@wingman/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { openDatabase } from "../db/database";
 import type { Conversation, Turn } from "../live/conversation";

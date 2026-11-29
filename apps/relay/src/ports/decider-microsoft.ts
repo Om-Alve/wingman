@@ -1,4 +1,4 @@
-import type { Speaker } from "@backchannel/shared";
+import type { Speaker } from "@wingman/shared";
 import { z } from "zod";
 import { tidy } from "../text";
 import type {

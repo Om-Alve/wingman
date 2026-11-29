@@ -199,7 +199,7 @@ const EnvSchema = z
     DATABASE_PATH: z
       .string()
       .min(1)
-      .default("./data/backchannel.db")
+      .default("./data/wingman.db")
       .transform((path) => (path === IN_MEMORY ? path : resolve(RELAY_DIR, path))),
     DEV_ROUTES: z
       .enum(["1", "0", "true", "false"], { error: "must be 1, 0, true, or false" })

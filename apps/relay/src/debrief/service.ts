@@ -6,7 +6,7 @@ import type {
   PlanItem,
   ServerMessage,
   Speaker,
-} from "@backchannel/shared";
+} from "@wingman/shared";
 import type { Conversation } from "../live/conversation";
 import type { LiveService } from "../live/service";
 import type { LlmPort } from "../ports/llm";

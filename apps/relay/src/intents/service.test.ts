@@ -3,7 +3,7 @@ import {
   type ContactDossier,
   FIXTURE_CONTACTS,
   type ServerMessage,
-} from "@backchannel/shared";
+} from "@wingman/shared";
 import { beforeEach, describe, expect, test } from "vitest";
 import type { BriefIntent } from "../briefs/service";
 import { type Database, openDatabase } from "../db/database";

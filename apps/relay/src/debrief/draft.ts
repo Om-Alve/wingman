@@ -1,10 +1,4 @@
-import {
-  type Brief,
-  type Cue,
-  DEBRIEF_LIMITS,
-  type Debrief,
-  type Speaker,
-} from "@backchannel/shared";
+import { type Brief, type Cue, DEBRIEF_LIMITS, type Debrief, type Speaker } from "@wingman/shared";
 import type { WearerProfile } from "../ports/research";
 import { sentences, tidy } from "../text";
 

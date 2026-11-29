@@ -1,4 +1,4 @@
-import type { ErrorCode, Intent, ServerMessage } from "@backchannel/shared";
+import type { ErrorCode, Intent, ServerMessage } from "@wingman/shared";
 import type { BriefIntent } from "../briefs/service";
 import type { LlmPort } from "../ports/llm";
 import type { ContactStore } from "../stores/contacts";

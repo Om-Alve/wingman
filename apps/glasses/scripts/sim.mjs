@@ -7,7 +7,7 @@ import { inflateSync } from "node:zlib";
 
 export const GLASSES_DIR = fileURLToPath(new URL("..", import.meta.url));
 export const SIM_DIR = path.join(GLASSES_DIR, ".sim");
-export const READY_LINE = "[backchannel] ready";
+export const READY_LINE = "[wingman] ready";
 
 const VITE_BIN = path.join(GLASSES_DIR, "node_modules/vite/bin/vite.js");
 const SIMULATOR_BIN = path.join(
@@ -92,7 +92,7 @@ export function beforeStopOnSignal(work) {
   trapSignals();
 }
 
-const SCREEN_LINE = /^\[backchannel\] screen (\w+) (\{.*\})$/;
+const SCREEN_LINE = /^\[wingman\] screen (\w+) (\{.*\})$/;
 
 /**
  * Every dispatch logs the screen kind and the three lens boxes after the lens shows them.

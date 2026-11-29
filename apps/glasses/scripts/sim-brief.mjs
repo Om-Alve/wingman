@@ -23,7 +23,7 @@ const PAGE_PATH = "/?relay=fixture&script=1";
 const HOLD_MS = 1000;
 const RESEARCH_MS = 15_000;
 const SETTLE_MS = 800;
-const HOME_TITLE = "BACKCHANNEL";
+const HOME_TITLE = "WINGMAN";
 const BRIEF_HINT = "Tap live  Scroll pages  Hold speak  2xTap back";
 const ELENA_TITLE = "ELENA VOLKOVA - TONX 1/6";
 const STEP_LABELS = [
@@ -40,7 +40,7 @@ const { check, failures } = createChecks();
 
 /** @param {ConsoleEntry[]} entries */
 const bridgeOps = (entries) =>
-  entries.flatMap((entry) => entry.message.match(/^\[backchannel\] bridge (\w+)/)?.[1] ?? []);
+  entries.flatMap((entry) => entry.message.match(/^\[wingman\] bridge (\w+)/)?.[1] ?? []);
 
 /** @param {Lens[]} lines */
 const trail = (lines) => lines.map((line) => `${line.title}: ${line.body[0] ?? ""}`).join(" -> ");
@@ -210,7 +210,7 @@ try {
   await live.input("down");
   await sleep(SETTLE_MS);
   const afterExtra = (await live.consolePage(lastBefore)).entries;
-  const extraEvents = afterExtra.filter((entry) => entry.message.startsWith("[backchannel] event"));
+  const extraEvents = afterExtra.filter((entry) => entry.message.startsWith("[wingman] event"));
   const extraScreens = lensLines(afterExtra);
   await shoot(live, "brief-03-page7-again.png");
   check(
@@ -264,16 +264,16 @@ try {
   );
   const cancelId = lens.id;
   const deadline = Date.now() + RESEARCH_MS;
-  let briefLanded = (await logged(cancelId, "[backchannel] receive brief")).length;
+  let briefLanded = (await logged(cancelId, "[wingman] receive brief")).length;
   while (briefLanded < 2 && Date.now() < deadline) {
     await sleep(200);
-    briefLanded = (await logged(cancelId, "[backchannel] receive brief")).length;
+    briefLanded = (await logged(cancelId, "[wingman] receive brief")).length;
   }
   await sleep(SETTLE_MS);
   await shoot(live, "brief-06-after-brief.png");
   const afterCancel = (await live.consolePage(cancelId)).entries;
   const lateProgress = afterCancel.filter(
-    (entry) => entry.message === "[backchannel] receive research_progress",
+    (entry) => entry.message === "[wingman] receive research_progress",
   ).length;
   const lateScreens = lensLines(afterCancel);
   check(

@@ -5,7 +5,5 @@ export function screenLogLine(
   text: Record<string, string>,
   logText: boolean,
 ): string {
-  return logText
-    ? `[backchannel] screen ${kind} ${JSON.stringify(text)}`
-    : `[backchannel] screen ${kind}`;
+  return logText ? `[wingman] screen ${kind} ${JSON.stringify(text)}` : `[wingman] screen ${kind}`;
 }

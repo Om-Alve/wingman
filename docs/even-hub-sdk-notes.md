@@ -45,7 +45,7 @@ Unit 1.1 ran `apps/glasses/scripts/sim-smoke.mjs` against simulator 0.9.5 and lo
 - `toInput` in `apps/glasses/src/input/input.ts` reads `eventType` from whichever of `textEvent`, `listEvent`, or `sysEvent` is present and treats a missing value as a tap.
 - A capturing text box that does not overflow still delivers scroll events. The simulator plays a short bounce that clips the text, so a screenshot taken straight after a scroll can catch a shifted frame. The driver waits for two identical frames.
 - `shutDownPageContainer(1)` blanks the lens with no confirmation dialog. A scripted run cannot continue after a double tap on the root page.
-- The `[backchannel] ready` console line appears about 1 s after launch.
+- The `[wingman] ready` console line appears about 1 s after launch.
 - `GET /api/console?since_id=N` is exclusive and ids start at 0. Omit the parameter to read every entry.
 - Bridge `setLocalStorage` and `getLocalStorage` work within one simulator session. The values are lost when the simulator restarts. The WebView's `window.localStorage` survives a restart (unit 2.3).
 - The simulator logs nothing to the console when a WebSocket connection is refused.
@@ -505,7 +505,7 @@ Usage: evenhub pack [options] <manifest> <project>
   --enforce-manual-version  Stamp app.json's min_app_version even below the SDK floor
 ```
 
-Use `evenhub pack app.json dist -o backchannel.ehpk --sdk-ver 0.0.16`.
+Use `evenhub pack app.json dist -o wingman.ehpk --sdk-ver 0.0.16`.
 
 `qr --help`:
 
@@ -587,7 +587,7 @@ async function main(): Promise<void> {
     textObject: [new TextContainerProperty({
       xPosition: 0, yPosition: 0, width: 576, height: 60,
       containerID: TEXT_ID, containerName: TEXT_NAME,
-      content: 'BACKCHANNEL', isEventCapture: 0,
+      content: 'WINGMAN', isEventCapture: 0,
     })],
     listObject: [new ListContainerProperty({
       xPosition: 0, yPosition: 70, width: 576, height: 210,
@@ -609,7 +609,7 @@ async function main(): Promise<void> {
   await bridge.textContainerUpgrade(new TextContainerUpgrade({
     containerID: TEXT_ID,
     containerName: TEXT_NAME,
-    content: 'BACKCHANNEL · RADAR',
+    content: 'WINGMAN · RADAR',
   }));
 }
 

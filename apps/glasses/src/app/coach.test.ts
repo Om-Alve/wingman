@@ -1,4 +1,4 @@
-import { type Cue, FIXTURE_BRIEF, type ServerMessage } from "@backchannel/shared";
+import { type Cue, FIXTURE_BRIEF, type ServerMessage } from "@wingman/shared";
 import { describe, expect, test } from "vitest";
 import { type Coach, coachState } from "./coach";
 import { reduce } from "./reduce";

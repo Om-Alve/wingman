@@ -1,4 +1,4 @@
-import type { ResearchStep } from "@backchannel/shared";
+import type { ResearchStep } from "@wingman/shared";
 
 export type Finding = {
   title: string;
@@ -75,7 +75,7 @@ export const FAKE_WEARER_PROFILE: WearerProfile = {
     "Computer science student at the University of Dubai, graduating in June 2027.",
     "Writes Swift and TypeScript every day and ships small apps end to end.",
     "Built StudyLoop, an iOS study planner in SwiftUI with 1,200 weekly users on the App Store.",
-    "Built Backchannel, an app for Even G2 smart glasses that briefs you before a conversation.",
+    "Built Wingman, an app for Even G2 smart glasses that briefs you before a conversation.",
     "Interned at Mintline, a Dubai payments startup, in summer 2026, shipping the refund flow in Swift.",
     "Looking for a software engineering internship for summer 2027.",
   ].join(" "),
