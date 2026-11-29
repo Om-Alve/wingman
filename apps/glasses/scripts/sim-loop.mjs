@@ -213,14 +213,12 @@ const reText = (lens) => {
 };
 
 /**
- * The words in the hearing bar, without the ellipsis that marks a cut start.
+ * The words in the hearing bar.
  * @param {Lens} lens
  */
 const hearingText = (lens) => {
   const bar = lens.body[0] ?? "";
-  return lens.kind === "live" && bar.startsWith(HEARING)
-    ? bar.slice(HEARING.length).replace(/^\.\.\./, "")
-    : null;
+  return lens.kind === "live" && bar.startsWith(HEARING) ? bar.slice(HEARING.length) : null;
 };
 
 /**

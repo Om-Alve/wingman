@@ -126,8 +126,7 @@ const analyzing = (lens, about) => {
     lens.kind === "live" &&
     lens.title === "ANALYZING..." &&
     (about === undefined ||
-      (bar.startsWith("Hearing: ") &&
-        about.endsWith(bar.slice("Hearing: ".length).replace(/^\.\.\./, ""))))
+      (bar.startsWith("Hearing: ") && about.endsWith(bar.slice("Hearing: ".length))))
   );
 };
 

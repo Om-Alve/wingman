@@ -19,9 +19,15 @@ describe("fitTail", () => {
   test.each([
     ["text that fits is kept whole", "So what are you", 20, "So what are you"],
     ["exactly the width is kept whole", "abcde fghij", 11, "abcde fghij"],
-    ["a cut starts at the next whole word", "one two three four", 14, "...three four"],
-    ["a cut that lands on a word start keeps that word", "one two three four", 13, "...three four"],
-    ["a last word longer than the line is cut inside it", "a abcdefghijklmnop", 10, "...jklmnop"],
+    ["a cut starts at the next whole word", "one two three four", 13, "three four"],
+    [
+      "a cut that lands on a word start keeps that word",
+      "one two three four",
+      14,
+      "two three four",
+    ],
+    ["a cut adds no ellipsis", "one two three four", 12, "three four"],
+    ["a last word longer than the line is cut inside it", "a abcdefghijklmnop", 10, "ghijklmnop"],
     [
       "spaces collapse and curly quotes become ASCII",
       "  they said “yes”   ",

@@ -908,7 +908,7 @@ describe("live", () => {
         heard: { text: `${THEM_LINE} And who pays?`, atMs: NOW_MS },
         turn: pending(THEM_LINE),
       }),
-      "Hearing: ...you building on the glasses? And who pays?",
+      "Hearing: are you building on the glasses? And who pays?",
     ],
   ])("the bar with %s", (_, screen, bar) => {
     expect(lens(stateOn(screen)).body?.[0]).toBe(bar);
@@ -947,10 +947,10 @@ describe("live", () => {
     expect(lens(stateOn(screen, { nowMs: NOW_MS + ageMs })).body).toEqual(body);
   });
 
-  test("the bar keeps the newest words and cuts the oldest on a word boundary", () => {
+  test("the bar keeps the newest whole words, with no ellipsis for the oldest", () => {
     const text = "So what are you building on the glasses, and who is it really for in the end?";
     expect(lens(stateOn(liveOf({ heard: { text, atMs: NOW_MS } }))).body?.[0]).toBe(
-      "Hearing: ...and who is it really for in the end?",
+      "Hearing: glasses, and who is it really for in the end?",
     );
   });
 
@@ -1037,7 +1037,7 @@ describe("live", () => {
       "Re: word word word word word word word word word word...",
     ]);
     expect(bodies[2]).toEqual([
-      `Hearing: ...${"x".repeat(44)}`,
+      `Hearing: ${"x".repeat(47)}`,
       "",
       "Your ask: word word word word word word word word word",
       "word word word word word word word word word word word",
