@@ -602,6 +602,8 @@ describe("live cues", () => {
         avoid: [],
         voiceSays: null,
         trigger: "them_spoke",
+        // The opener names Swift, which the wearer's profile holds.
+        ledger: `Wearer already covered: ${TIM_BRIEF.opener}`,
       },
     ]);
     await pendingCues[0]?.answer({ kind: "say", text: "I built StudyLoop." });

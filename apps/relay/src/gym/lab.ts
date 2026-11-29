@@ -91,7 +91,10 @@ export async function runLab(
   }
 
   for (const [index, turn] of conversation.turns.entries()) {
-    ledger = extractLedgerUpdate(ledger, heard, brief);
+    ledger = extractLedgerUpdate(ledger, heard, brief, {
+      wearerName: wearer.name,
+      wearerSummary: wearer.summary,
+    });
     heard.push({
       speaker: turn.speaker === "wearer" ? "me" : "them",
       text: turn.segments

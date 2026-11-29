@@ -163,4 +163,49 @@ describe("live service end-to-end wiring", () => {
     expect(cueCalls).toHaveLength(1);
     expect(cueCalls[0]?.input.ledger).toContain("Sarah Park");
   });
+
+  test("reads the ledger with the wearer's profile, so a project named in it counts as covered", async () => {
+    live.start("u1", "brief-1", { send: (msg) => sent.push(msg) });
+    await vi.advanceTimersByTimeAsync(0);
+
+    // No number and not the ask: only the profile marks StudyLoop as the wearer's proof.
+    segment({
+      text: "I built StudyLoop for my classmates.",
+      final: true,
+      turnEnd: true,
+      speaker: 0,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    await decisions[0]?.answer({
+      speaker: "me",
+      speakerProbability: 0.95,
+      kind: "statement",
+      needsLine: 0.05,
+      turnedAgainst: 0.01,
+      askMade: 0.01,
+    });
+    await matches[0]?.answer(null);
+
+    segment({
+      text: "What would you want to build with us this summer?",
+      final: true,
+      turnEnd: true,
+      speaker: 1,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    await decisions[1]?.answer({
+      speaker: "them",
+      speakerProbability: 0.95,
+      kind: "question",
+      needsLine: 0.92,
+      turnedAgainst: 0.02,
+      askMade: 0.02,
+    });
+    await matches[1]?.answer(null);
+
+    expect(cueCalls).toHaveLength(1);
+    expect(cueCalls[0]?.input.ledger).toBe(
+      "Wearer already covered: I built StudyLoop for my classmates.",
+    );
+  });
 });

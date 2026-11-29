@@ -863,7 +863,10 @@ export function createLiveService(deps: LiveDeps): LiveService {
     conversation.turns = conversation.turns.map((other, at) =>
       at === index ? { ...turn, speaker: decision.speaker } : other,
     );
-    entry.ledger = extractLedgerUpdate(entry.ledger, conversation.turns, conversation.brief);
+    entry.ledger = extractLedgerUpdate(entry.ledger, conversation.turns, conversation.brief, {
+      wearerName: conversation.wearer?.name ?? "",
+      wearerSummary: conversation.wearer?.summary ?? "",
+    });
     entry.tally.decidedBy[decision.by] += 1;
     entry.voices = learn(entry.voices, facts.voice, decision);
     if (announce) {
