@@ -1,0 +1,57 @@
+# The hosted relay behind Caddy. docs/hosting.md walks through it.
+# Run from this directory, next to a .env file that holds the relay's variables:
+#   docker compose up -d --build
+
+name: wingman
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
+services:
+  relay:
+    build:
+      context: ..
+    image: wingman-relay
+    restart: unless-stopped
+    env_file: .env
+    # These win over .env, so a line copied from the development setup cannot move the database
+    # off its volume, change the port Caddy forwards to, or turn the dev routes on.
+    environment:
+      PORT: "8787"
+      DATABASE_PATH: /data/wingman.db
+      DEV_ROUTES: "0"
+    volumes:
+      - relay-data:/data
+    # Reachable only from Caddy; no port is published on the host.
+    expose:
+      - "8787"
+    # The relay closes its sockets and the database on SIGTERM. A phone that never answers the
+    # close is dropped after 30 seconds.
+    stop_grace_period: 40s
+    logging: *logging
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - relay
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL in deploy/.env, such as https://wingman.example.com}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Certificates. Keep this volume, or Caddy asks for new ones on every start.
+      - caddy-data:/data
+      - caddy-config:/config
+    logging: *logging
+
+volumes:
+  relay-data:
+  caddy-data:
+  caddy-config:

@@ -1,0 +1,137 @@
+# Hosting
+
+How to run one relay on your own server for everyone who installs the plugin. People sign up from the plugin's phone page, can connect their own Notion, and get a daily allowance. You pay for the models with your own keys.
+
+Run on Nov 29 on a Mac with Docker: the image build, the relay behind Caddy with a local certificate, `/health`, a WebSocket through Caddy, and the backup and restore below. Not tried yet: a real server with a real domain and a Let's Encrypt certificate, the Notion sign-in, and the plugin upload. Steps marked unverified come from the Notion and Docker docs.
+
+## What you need
+
+- A Linux server you control, with Docker Engine and the Compose plugin (`docker compose version` prints a version).
+- A domain with an A record that points at the server, such as `wingman.example.com`. Ports 80 and 443 must be open to the internet. Caddy uses them to get the certificate and to serve the relay.
+- The model keys: Deepgram for speech, Anthropic for briefs and intents, Exa for research. `.env.example` lists the optional ones, such as the endpoint that writes live cues.
+- This repository cloned on the server.
+
+Unverified: if the domain also has an AAAA record and Docker's IPv6 is off, the relay sees every IPv6 client as the same address. Leave the AAAA record out unless you have turned IPv6 on in Docker.
+
+## The environment file
+
+Create `deploy/.env`. Git ignores it. Run `chmod 600 deploy/.env` so only you can read it. Compose passes it to the relay, and reads `PUBLIC_URL` from it for Caddy.
+
+```sh
+PUBLIC_URL=https://wingman.example.com
+
+DEEPGRAM_API_KEY=
+ANTHROPIC_API_KEY=
+EXA_API_KEY=
+
+NOTION_OAUTH_CLIENT_ID=
+NOTION_OAUTH_CLIENT_SECRET=
+SECRETS_KEY=
+
+DAILY_BRIEFS=20
+DAILY_LIVE_MINUTES=120
+DAILY_UTTERANCES=300
+DAILY_TOTAL_BRIEFS=200
+DAILY_TOTAL_LIVE_MINUTES=1200
+```
+
+Put a value that contains `$` in single quotes, or Compose reads the `$` as a variable.
+
+| Variable | What it does |
+| --- | --- |
+| `PUBLIC_URL` | The relay's public https origin. Caddy gets a certificate for its host. Notion sends the browser back to `${PUBLIC_URL}/notion/callback`. |
+| Model keys | The same variables as in `.env.example`, which explains each one. A key left out runs a fake instead, and `/health` shows it. |
+| `NOTION_OAUTH_CLIENT_ID`, `NOTION_OAUTH_CLIENT_SECRET` | From the Notion connection you register below. Set both, with `SECRETS_KEY` and `PUBLIC_URL`, or neither. With neither, the phone page does not offer Connect Notion. |
+| `SECRETS_KEY` | 32 random bytes in base64. Print one with `openssl rand -base64 32`. It encrypts each user's Notion tokens in the database. Required with the Notion client id. If you lose it, every user has to connect Notion again. |
+| `DAILY_BRIEFS`, `DAILY_LIVE_MINUTES`, `DAILY_UTTERANCES` | Each user's allowance for one day. Defaults are 20, 120, and 300. A day runs from midnight UTC. |
+| `DAILY_TOTAL_BRIEFS`, `DAILY_TOTAL_LIVE_MINUTES` | Ceilings for all users together. Unset means no ceiling. Set them, because anyone can sign up and these cap what a day can cost you. The values above are ten users' worth. |
+| `DEFAULT_TIME_ZONE` | Optional. The container's clock is UTC, so the dates the relay writes to Notion are UTC dates unless you set an IANA zone here. |
+
+Leave these out. They belong to the single-user development setup:
+
+- `WEARER_NAME`.
+- `NOTION_TOKEN` and every `NOTION_*_ID` variable.
+- `PORT`, `DATABASE_PATH`, and `DEV_ROUTES`. `deploy/compose.yaml` sets them and overrides the file, so the database stays on its volume and the dev routes stay off.
+
+## Register the Notion connection
+
+Skip this section to run without Notion. Users then type their profile on the phone page.
+
+Unverified, from the Notion developer docs:
+
+1. In Notion, switch to the workspace that should own the connection. It becomes the connection's development workspace and cannot be changed later.
+2. Open the developer portal at `https://app.notion.com/developers/connections`. On the Developer connections tab, select New connection.
+3. Enter a name. Under Authentication method, choose OAuth.
+4. Add the redirect URI `https://wingman.example.com/notion/callback`, with your own domain. It must match `PUBLIC_URL` plus `/notion/callback` exactly.
+5. Set Installable in to Any workspace, then select Create connection. This choice cannot be changed later either.
+6. On the connection's Configuration tab, choose the capabilities Read content, Update content, and Insert content. The relay needs no comment or user information capabilities.
+7. Copy the OAuth client ID and the OAuth client secret from the same tab into `deploy/.env`.
+8. Run `openssl rand -base64 32` and put the result in `SECRETS_KEY`.
+
+The connection works without a Marketplace listing and without a review by Notion. Each user picks the pages to share when they connect. If you change the capabilities later, every user has to connect again.
+
+## Start it
+
+Run these from `deploy/`.
+
+1. Build and start with `docker compose up -d --build`. The first run downloads the base images. Caddy gets the certificate when it starts.
+2. Check both containers with `docker compose ps`. The relay shows `healthy` within half a minute.
+3. Check from outside with `curl https://wingman.example.com/health`. It answers `"ok":true` and lists each adapter as `live` or `fake`. A `fake` means its key is missing.
+
+Read the logs with `docker compose logs -f relay`. At start the relay prints which adapters are live. If a variable is wrong, it prints `[relay] config:` with the variable's name and stops, and Docker starts it again, so a relay that keeps restarting has a line like that in its logs. `docker compose logs caddy` shows certificate problems. Docker keeps the last 50 MB of logs for each container.
+
+Both containers start again after a reboot. Stop them with `docker compose down`. The database and the certificates stay in their volumes. `docker compose down -v` deletes them.
+
+## Update to a new version
+
+```sh
+git pull
+cd deploy
+docker compose up -d --build
+```
+
+The relay applies database changes when it starts. The restart ends conversations that are live at that moment, so pick a quiet time. Back up first.
+
+## Back up and restore
+
+The database is one SQLite file, `/data/wingman.db`, in the `relay-data` volume.
+
+Back up while the relay runs, from `deploy/`:
+
+```sh
+docker compose exec relay node -e "new (require('node:sqlite').DatabaseSync)('/data/wingman.db').exec(\"VACUUM INTO '/data/backup.db'\")"
+docker compose cp relay:/data/backup.db "wingman-$(date +%F).db"
+docker compose exec relay rm /data/backup.db
+```
+
+The first command writes a consistent copy inside the volume. Node prints a warning that SQLite is experimental; ignore it. Keep the copies somewhere other than the server.
+
+Keep a copy of `deploy/.env` too, away from the database copies. A restored database is no use for Notion without the `SECRETS_KEY` it was written with.
+
+Restore a copy, from `deploy/`:
+
+```sh
+docker compose stop relay
+docker compose run --rm -v "$PWD/wingman-2026-11-29.db:/backup.db:ro" relay sh -c "rm -f /data/wingman.db-wal /data/wingman.db-shm && cp /backup.db /data/wingman.db"
+docker compose start relay
+```
+
+## Build the plugin against the hosted relay
+
+On your own computer, in this repository:
+
+```sh
+VITE_RELAY_URL=https://wingman.example.com pnpm --filter @wingman/glasses run pack
+```
+
+The pack talks to that origin and nothing else. To move the relay to another domain, pack and upload again.
+
+`docs/phone-setup.md` covers the rest. "Pack the plugin" explains what the pack checks, and "Install the pack" explains the upload to Even Hub. "Set up on the phone" is what each new user does: enter a name, write a few lines about themselves, and optionally connect Notion.
+
+## What is stored where
+
+- The `relay-data` volume holds the SQLite database: accounts and their paired devices, the profile a user typed, lessons for users without Notion, briefs, a list of recent conversations (who, their company, the goal, the outcome, and when), and each user's usage for the day.
+- The same database holds each user's Notion connection, encrypted with `SECRETS_KEY`: the tokens and the ids of the pages the relay reads and writes.
+- A user's debriefs, people, and playbook live in their own Notion workspace, not on the server.
+- Audio and conversation transcripts are never written to disk or to the logs. They pass through the relay to the speech and model providers whose keys you set.
+- The `caddy-data` volume holds the certificate. Caddy keeps no request log.

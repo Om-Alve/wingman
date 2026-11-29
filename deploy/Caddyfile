@@ -1,0 +1,9 @@
+# PUBLIC_URL is the relay's https origin, the same value the relay reads, such as
+# https://wingman.example.com. Caddy gets a certificate for that host, renews it, and redirects
+# http to https.
+{$PUBLIC_URL} {
+	# Forwards every path, the WebSocket at /ws included: Caddy passes an upgrade through as it is.
+	# It sets X-Forwarded-For to the address of the client that connected and drops any value the
+	# client sent, so the relay can trust that header as the client's IP.
+	reverse_proxy relay:8787
+}
