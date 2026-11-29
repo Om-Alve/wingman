@@ -12,3 +12,4 @@ date	commit	dirty	label	set	degrade	decider	mode	conversations	headline	headline
 2026-11-29	386c9d7	clean	closed-dev-386c9d7	dev	none	on	closed	98	55.8	47.9..63.2	0.29	1.6	-0.06	-0.33..0.21	0.06	0.00	0.05	0.97	1.6
 2026-11-29	5602d04	dirty	closed-recall-wearer	dev	none	on	closed	98	50.6	42.6..58.3	0.27	1.6	0.02	-0.29..0.35	0.08	0.02	0.03	0.98	1.6
 2026-11-29	f48dee4	clean	base-f48dee4	dev	none	on	replay	147	43.2	36.7..49.1	0.50	1.7	-	-	0.08	0.00	0.04	0.97	1.7
+2026-11-29	8c22ba7	clean	base-notap	dev	none	on	replay	147	41.5	34.7..47.8	0.50	1.7	-	-	0.09	0.00	0.03	0.97	1.7
