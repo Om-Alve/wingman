@@ -4,6 +4,7 @@
 
 Wingman is a conversation coach for Even Realities G2 glasses. You say who is in front of you and what you want from them. It researches the person, shows you a brief on the lens, suggests lines while you talk, and afterwards writes down what to do better next time.
 
+- [Online demo](https://wingman.omalve.com/)
 - Demo video: https://youtu.be/WuJDaIuqiF4
 - DoraHacks submission: https://dorahacks.io/build/52557
 - Tested on real hardware: I ran it on G2 glasses on November 29, 2026, as well as in the Even Hub simulator.
