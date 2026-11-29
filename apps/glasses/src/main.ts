@@ -35,7 +35,7 @@ import { createWsLink } from "./relay/ws-link";
 const TICK_MS = 250;
 const FIXTURE_DELAY_MS = 400;
 const DEFAULT_RELAY_URL = import.meta.env.VITE_RELAY_URL || "http://localhost:8787";
-const SAMPLE_STATUS = "Playing a sample conversation. Enter your name to use Wingman yourself.";
+const SAMPLE_STATUS = "Playing a sample conversation. Tap Get started to use Wingman yourself.";
 
 type Connection = {
   send(message: ClientMessage): void;
@@ -321,6 +321,11 @@ async function main(): Promise<void> {
   });
   if (pairing === null) account.showSignedOut("");
   else account.showSignedIn(pairing);
+  // Not awaited: the call is untried on a phone, and the page must not wait on it.
+  void bridge
+    .getUserInfo()
+    .then((user) => account.suggestName(user.name))
+    .catch((error: unknown) => console.warn(`[wingman] getUserInfo failed: ${String(error)}`));
   document.querySelector("#try-sample")?.addEventListener("click", startSample);
 
   const stageForm = document.querySelector<HTMLFormElement>("#stage-form");

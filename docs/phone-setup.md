@@ -46,7 +46,7 @@ The app asks for the microphone permission the first time it uses it.
 The plugin talks to the relay it was built against, `VITE_RELAY_URL`. There is no address or code to type.
 
 1. Open the plugin's phone page in the Even app.
-2. Enter your name and tap Get started. The relay makes your account, and the glasses connect.
+2. Tap Get started. Your name is filled in from your Even account, and you can change it first. The relay makes your account, and the glasses connect.
 3. Under Your account, write a few lines in About you: who you are, what you do, what you have built, what you want. Briefs and cues are grounded in it. Tap Save.
 4. Optional: tap Connect Notion. Notion opens in the browser; allow access, then come back to the Even app. Wingman makes a page named Wingman in your Notion with About me, Playbook, Conversations, and People inside, and reads your profile from About me from then on. The button shows only when the relay has Notion sign-in set up; see `docs/hosting.md`.
 

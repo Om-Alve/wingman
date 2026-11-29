@@ -196,7 +196,7 @@ describe("the account routes", () => {
     expect(await saveProfile(PAIRING, { name: "Om", profile: "" }, fetchImpl)).toEqual({
       ok: false,
       signedOut: true,
-      message: "This phone is no longer signed in. Enter your name to start again.",
+      message: "This phone is no longer signed in. Tap Get started to start again.",
     });
   });
 

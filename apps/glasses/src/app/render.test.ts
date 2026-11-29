@@ -1952,7 +1952,7 @@ describe("link status", () => {
       body: [
         "Not set up yet.",
         "On your phone, open Wingman in the Even app and",
-        "enter your name.",
+        "tap Get started.",
         "",
         "Or tap to try a sample conversation first.",
       ],

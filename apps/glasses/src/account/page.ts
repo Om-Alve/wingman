@@ -14,6 +14,8 @@ import { accountView, awaitingNotion, CONNECT_POLL_MS } from "./view";
 export type AccountSection = {
   showSignedIn(pairing: Pairing): void;
   showSignedOut(message: string): void;
+  // Fills the sign-up field with a name unless the wearer has typed one, so starting is one tap.
+  suggestName(name: string): void;
   // Reads the account again, for whenever the relay may have changed it.
   refresh(): void;
 };
@@ -73,6 +75,11 @@ export function mountAccount(options: AccountOptions): AccountSection {
   let pairing: Pairing | null = null;
   let account: Account | null = null;
   let connect: { startedAtMs: number; poll: ReturnType<typeof setInterval> } | null = null;
+  let suggestedName = "";
+
+  const offerName = () => {
+    if (signupName.value === "") signupName.value = suggestedName;
+  };
 
   const say = (message: string) => {
     status.textContent = message;
@@ -116,6 +123,7 @@ export function mountAccount(options: AccountOptions): AccountSection {
     pairing = next;
     account = null;
     askSignOut(false);
+    if (next === null) offerName();
     say(message);
     draw();
   };
@@ -223,6 +231,10 @@ export function mountAccount(options: AccountOptions): AccountSection {
   return {
     showSignedIn: (next) => show(next, ""),
     showSignedOut: (message) => show(null, message),
+    suggestName: (name) => {
+      suggestedName = name.trim().slice(0, ACCOUNT_LIMITS.nameChars);
+      if (pairing === null) offerName();
+    },
     refresh: () => run(refresh()),
   };
 }

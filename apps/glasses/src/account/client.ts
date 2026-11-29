@@ -20,7 +20,7 @@ export type AccountResult = { ok: true; account: Account } | AccountFailure;
 export type NotionConnectResult = { ok: true; url: string } | AccountFailure;
 
 export const SIGNED_OUT_MESSAGE =
-  "This phone is no longer signed in. Enter your name to start again.";
+  "This phone is no longer signed in. Tap Get started to start again.";
 
 const ERRORS: Record<AccountError, string> = {
   bad_request: "Wingman did not accept that. Check what you typed and try again.",
