@@ -4,7 +4,7 @@
 
 Wingman is a conversation coach for Even Realities G2 glasses. You say who is in front of you and what you want from them. It researches the person, shows you a brief on the lens, suggests lines while you talk, and afterwards writes down what to do better next time.
 
-- Demo video: TODO(om): add the demo video link.
+- Demo video: https://youtu.be/WuJDaIuqiF4
 - DoraHacks submission: TODO(om): add the BUIDL link.
 
 I built this for the [Even Realities Heads Up Hackathon](https://dorahacks.io/hackathon/even-realities/), in Track 04, AI Assistants & Work. It uses Claude and Notion from the track's listed services, with Deepgram for speech and Exa and the X API for public research. TODO(om): state when work on the project started, as in the OnCall HUD README.
