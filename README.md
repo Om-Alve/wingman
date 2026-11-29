@@ -1,5 +1,7 @@
 # Wingman
 
+![Wingman](docs/img/wingman-lockup.png)
+
 Wingman is a conversation coach for Even Realities G2 glasses. You say who is in front of you and what you want from them. It researches the person, shows you a brief on the lens, suggests lines while you talk, and afterwards writes down what to do better next time.
 
 - Demo video: TODO(om): add the demo video link.
