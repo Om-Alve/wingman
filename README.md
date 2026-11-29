@@ -1,35 +1,104 @@
 # Wingman
 
-Wingman is a goal-driven conversation coach for the Even Realities G2 glasses. Say who is in front of you and what you want from them, and it researches them, briefs you on the lens, cues you during the conversation, and writes down what to do better next time; `spec.md` describes it.
+Wingman is a conversation coach for Even Realities G2 glasses. You say who is in front of you and what you want from them. It researches the person, shows you a brief on the lens, suggests lines while you talk, and afterwards writes down what to do better next time.
+
+- Demo video: TODO(om): add the demo video link.
+- DoraHacks submission: TODO(om): add the BUIDL link.
+
+I built this for the [Even Realities Heads Up Hackathon](https://dorahacks.io/hackathon/even-realities/), in Track 04, AI Assistants & Work. It uses Claude and Notion from the track's listed services, with Deepgram for speech and Exa and the X API for public research. TODO(om): state when work on the project started, as in the OnCall HUD README.
+
+## How it works
+
+1. Hold on the ring or glasses and say a person, a company and a goal, such as "Tim Cook from Apple, I want an internship."
+2. The relay reads your profile and your playbook of past lessons from Notion, and researches the person on the public web through Exa and the X API. Each source is optional; a missing one makes the brief thinner.
+3. Claude writes a brief for you and this goal. The lens shows it as a few short pages: who they are, what they said recently, your angle, what to say first, and what to avoid.
+4. Tap to start the conversation. The glasses stream the microphone, speech-to-text splits the turns, and after the other person speaks the relay decides whether a line would help. If it would, the lens shows one short line. Silence is a valid answer.
+5. Double tap to end. Claude writes a debrief: the outcome, what went well, what to do differently, and the next step. The lens lists the Notion writes it will make (the conversation page, the person's page, and new playbook lessons), and you can switch any of them off before a 5-second undo runs out.
+
+The next brief reads those lessons, so the advice follows how you actually do. [`spec.md`](spec.md) describes the product in full.
+
+```text
+G2 glasses and R1 ring
+   | BLE
+Even Hub plugin (apps/glasses): the lens, and a phone page for pairing and sign-up
+   | HTTPS and WebSocket
+Relay (apps/relay): pairing, SQLite, every third-party call
+   +-- Notion      profile, playbook, people, conversations
+   +-- Exa, X API  public research on the person
+   +-- Claude      intents, briefs, cues, debriefs
+   +-- Deepgram    streaming speech-to-text
+```
+
+Every outside service sits behind a port with a fake and a live adapter. A key left out of `.env` runs the fake, so the whole loop works offline.
+
+## On the lens
+
+TODO(om): add simulator screenshots of the home screen, a brief page, a live cue and the debrief, as OnCall HUD does under "On the lens".
 
 ## Try it
 
-1. Put your keys in `.env` at the repository root, using `.env.example` as the guide. A real brief needs `ANTHROPIC_API_KEY`, `EXA_API_KEY`, `NOTION_TOKEN`, and `NOTION_PROFILE_PAGE_ID`. Each one left out runs a fake instead.
-2. Run `pnpm install`.
-3. Run `pnpm demo`. It starts the relay, the plugin, and the glasses simulator already paired, and lists which adapters are live.
-4. In the simulator, press Long Press, say a person, a company, and a goal, such as "Tim Cook from Apple, I want an internship", and press Long Press Release.
-5. Scroll through the brief, then click to start a conversation. Press Ctrl-C to stop everything.
-6. To have someone to talk to while alone, open the stand-in page the demo prints. Space or a click says the other person's next line through your speakers, and the microphone hears it like a voice in the room. The person and the lines are in `apps/glasses/scripts/stand-in.json`.
+You need Node 22 or later and pnpm 11.24.0.
 
-On the first screen a click starts a conversation with no brief. Lines that wait there, such as a brief that is ready, are opened by scrolling down to one and clicking.
+```
+pnpm install
+cp .env.example .env   # optional: every key left out runs a fake
+pnpm check             # lint, typecheck and tests across every package
+pnpm demo              # relay, plugin and Even Hub simulator, already paired
+```
 
-To run it on real glasses with your phone, follow `docs/phone-setup.md`. To host one relay for many wearers, who sign up from the plugin's phone page and can each connect their own Notion, follow `docs/hosting.md`.
+`pnpm demo` lists which adapters are live. In the simulator:
+
+1. Press Long Press, say a person, a company and a goal, and press Long Press Release.
+2. Scroll through the brief, then click to start a conversation.
+3. To have someone to talk to while alone, open the stand-in page the demo prints. Space or a click says the other person's next line through your speakers, and the microphone hears it. The person and the lines are in `apps/glasses/scripts/stand-in.json`.
+
+On the first screen a click starts a conversation with no brief. `pnpm demo --trace` also writes everything the relay heard, decided and showed to a file under `apps/glasses/.sim/traces/`. The file holds the other person's words, so delete it afterwards.
+
+A real brief needs `ANTHROPIC_API_KEY`, `EXA_API_KEY`, `NOTION_TOKEN` and `NOTION_PROFILE_PAGE_ID`. [Demo script](docs/demo-script.md) walks through a three-minute run with live keys.
+
+## On your glasses
+
+[Phone setup](docs/phone-setup.md) covers running the plugin on real glasses through the Even Realities app. [Hosting](docs/hosting.md) covers running one relay for many wearers with Docker and Caddy (`deploy/`); wearers sign up from the plugin's phone page and can connect their own Notion.
+
+## Configuration
+
+Every variable the relay reads is in [`.env.example`](.env.example), with what it does and what happens when it is unset. Keys live in `.env`, which git ignores.
+
+`pnpm --filter @wingman/relay voice:model` fetches an optional speaker verification model that lets the relay tell your voice from the other person's, and prints the `.env` line that turns it on.
+
+## Privacy
+
+The app listens to a person who has not agreed to it, so it keeps as little as it can.
+
+- It stores no audio. With the voice model on, the relay holds the last minute of sound in memory during a conversation and keeps only your voice, as numbers.
+- The transcript stays in memory and reaches Notion only if you leave that write on in the debrief.
+- Research uses only public pages and public posts.
+- Nothing is written without the preview and the 5-second undo.
+
+## Testing
+
+`pnpm check` runs Biome, the TypeScript checks and the Vitest suites in every package, with no keys or network. The relay also has smoke scripts and evals that call live services; see the `scripts` in `apps/relay/package.json` and the comments in `.env.example`.
 
 ## Layout
 
 | Path | Owns |
 | --- | --- |
-| `packages/shared` | Domain types, wire protocol, and pure logic shared by every app. |
+| `packages/shared` | Domain types, the wire protocol and pure logic shared by every app. |
 | `apps/relay` | Node backend: HTTP, WebSocket hub, SQLite, pairing, third-party calls. |
-| `apps/glasses` | Even Hub plugin for the G2 lens. |
+| `apps/glasses` | Even Hub plugin for the G2 lens, and the simulator scripts. |
 | `apps/site` | Landing page with a simulator that runs the plugin in the browser. |
-| `docs` | Build plan, SDK notes, setup and demo instructions. |
+| `deploy` | Docker Compose and Caddy files for a hosted relay. |
+| `docs` | Setup, hosting, demo script, Even Hub SDK notes, UI principles, the build plan and the decisions log. |
 
-## Commands
+## Docs
 
-- `pnpm install` installs the workspace. Needs Node 22 and pnpm 11.
-- `pnpm check` runs lint, typecheck, and tests across every package.
-- `pnpm demo` starts the relay, the plugin, and the simulator, paired, for trying the product by voice. `pnpm demo --trace` also writes everything the relay heard, decided, wrote, and showed, with the words, to a file under `apps/glasses/.sim/traces/`, for finding a bug in the coach. The file holds the other person's words, so delete it afterwards.
-- `pnpm --filter @wingman/relay voice:model` fetches the model that lets the relay tell your voice from the other person's, and prints the `.env` line that turns it on. The relay learns your voice from each instruction you hold the glasses to say.
-- `pnpm --filter @wingman/relay smoke` starts throwaway relays with no keys and walks them as the glasses and a new wearer do.
-- The build plan lives in `docs/build-plan.md`; the product spec is `spec.md`.
+- [Phone setup](docs/phone-setup.md): the plugin on real glasses.
+- [Hosting](docs/hosting.md): one relay for many wearers.
+- [Demo script](docs/demo-script.md): a three-minute run with live keys.
+- [Even Hub SDK notes](docs/even-hub-sdk-notes.md): what I learned about the SDK and the simulator.
+- [UI principles](docs/ui-principles.md): how the lens is laid out.
+- [Build plan](docs/build-plan.md) and [decisions log](docs/decisions.tsv): how it was built.
+
+## License
+
+[MIT](LICENSE)

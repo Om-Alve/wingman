@@ -1,6 +1,6 @@
 # Wingman build plan, version 2
 
-The product changed on Nov 26 from warm intros to a goal-driven conversation coach. `spec.md` describes it. This plan turns it into commits on top of what exists. The first plan, with its design decisions, is `docs/build-plan-v1.md`. Those decisions still hold unless this file says otherwise.
+The product changed on Nov 26 from warm intros to a goal-driven conversation coach. `spec.md` describes it. This plan turns it into commits on top of what exists. The first plan, for the earlier warm-intro product, was removed from the repository; its design decisions still hold unless this file says otherwise.
 
 Done means this demo runs against real accounts. Say "Tim Cook from Apple, I want an internship." The lens shows a brief built from the wearer's Notion profile and public research. Start the conversation and cues appear while two people talk. End it, confirm, and a Notion page with the transcript, the debrief, and new playbook lessons exists. Ask for a second brief and it quotes a lesson from the first conversation.
 

@@ -2,8 +2,6 @@
 
 Say who is in front of you and what you want from them. Wingman researches them, tells you how to approach them given who you are, coaches you through the conversation, and afterwards writes down what happened and what to do better next time.
 
-This replaces the warm-intro product in `docs/spec-v1-warm-intros.md`. The earlier build plan is `docs/build-plan-v1.md`.
-
 ## The moment
 
 You see Tim Cook across the room and you want an internship. You press and hold on your glasses and say "Tim Cook from Apple, I want an internship." You do not take out your phone.
