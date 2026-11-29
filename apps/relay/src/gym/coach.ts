@@ -157,6 +157,11 @@ function bestMatch(match: QuestionMatch | null): DecisionRecord["match"] {
   };
 }
 
+// The brief's opener as the lens shows it before the wearer has spoken.
+export function openerDraft(brief: Pick<Brief, "opener">): CueDraft {
+  return { kind: "say", text: brief.opener };
+}
+
 type Feed = (segment: LiveSegment) => void;
 
 function gymStt(): { port: SttPort; opened: Promise<Feed> } {
@@ -195,6 +200,12 @@ export type Coach = {
   open(
     turn: Pick<TurnRecord, "index" | "speaker" | "text" | "voiceId" | "replyDelayMs">,
   ): TurnRecord;
+  // The brief's opener as the line the lens held for a turn of theirs that no cue reached before
+  // the wearer first spoke, at byMs. The lens shows what it is thinking about until the coach
+  // ends the wait, so the opener was back on it only if a no_cue for the turn came by then. Null
+  // otherwise, when the brief has no opener, and when the coach told the lens the turn was the
+  // wearer's, which takes the opener off it.
+  opener(turn: TurnRecord, byMs: number): CueRecord | null;
   // One final segment. pieceEnd ends the turn as the recogniser would; last says the gym turn
   // is over, which is the same unless the turn is split.
   hear(turn: TurnRecord, said: string, pieceEnd: boolean, last: boolean): void;
@@ -346,6 +357,29 @@ export async function startCoach(setup: CoachSetup): Promise<Coach> {
       };
       turns.push(turn);
       return turn;
+    },
+    opener(turn, byMs) {
+      if (brief.opener === "" || turn.decidedSpeaker === "me") return null;
+      const waitEnded = noCues.some(
+        (ended) => ended.turn === turn.index && ended.atMs >= turn.endedAtMs && ended.atMs <= byMs,
+      );
+      if (!waitEnded) return null;
+      const record: CueRecord = {
+        id: `${setup.scenarioId}-opener-${turn.index + 1}`,
+        ...openerDraft(brief),
+        followsTurn: turn.index,
+        coachTurn: null,
+        askedAtMs: null,
+        answeredAtMs: null,
+        receivedAtMs: turn.endedAtMs,
+        prepared: false,
+        opener: true,
+        ...timeCue(turn, turn.endedAtMs),
+      };
+      // The opener was on the lens before any cue that came too late for the turn.
+      const later = cues.findIndex((cue) => cue.receivedAtMs > record.receivedAtMs);
+      cues.splice(later === -1 ? cues.length : later, 0, record);
+      return record;
     },
     hear(turn, said, pieceEnd, last) {
       if (said !== "") {

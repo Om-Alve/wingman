@@ -66,10 +66,19 @@ const FROZEN: FrozenConversation = {
 };
 
 const LINE = "Say the release checks you shipped cut their rollback time.";
+const OPENER = "Hi Dana.";
+const OPENER_ID = "job-interview-2-opener-1";
 
+// The cue model answers the first request with first, by default LINE as a line for them, and
+// every later one with nothing.
 async function replay(
   cueMs: number,
-  options: { split?: boolean; brief?: "with prepared" } = {},
+  options: {
+    split?: boolean;
+    brief?: "with prepared";
+    first?: CueAnswer;
+    conversation?: FrozenConversation;
+  } = {},
 ): Promise<{ record: ConversationRecord; asked: CueInput[] }> {
   if (SCENARIO === undefined) throw new Error("job-interview-2 is missing from the scenario set");
   const asked: CueInput[] = [];
@@ -78,8 +87,8 @@ async function replay(
       makeCue: () => ({
         cue: (input: CueInput) => {
           asked.push(input);
-          const answer: CueAnswer | null =
-            asked.length === 1 ? { who: "them", cue: { kind: "say", text: LINE } } : null;
+          const first = options.first ?? { who: "them", cue: { kind: "say", text: LINE } };
+          const answer: CueAnswer | null = asked.length === 1 ? first : null;
           return new Promise((resolve) => setTimeout(() => resolve(answer), cueMs));
         },
       }),
@@ -89,7 +98,7 @@ async function replay(
       nowMs: () => Date.now(),
     },
     SCENARIO,
-    FROZEN,
+    options.conversation ?? FROZEN,
     {
       id: "brief-job-interview-2",
       person: { name: "Dana", company: "Acme", headline: "Platform lead" },
@@ -97,7 +106,7 @@ async function replay(
       hooks: [],
       history: [],
       angle: [],
-      opener: "Hi Dana.",
+      opener: OPENER,
       ask: "",
       avoid: [],
       lessons: [],
@@ -184,8 +193,103 @@ test("a cue is in time up to the frozen reply delay plus the steering grace, and
     2_800,
     true,
   ]);
-  const after = (await replay(1_951)).record.cues[0];
+  const after = (await replay(1_951)).record.cues.find((cue) => cue.text === LINE);
   expect([after?.receivedAtMs, after?.latencyMs, after?.inTime]).toEqual([5_201, 2_801, false]);
+});
+
+const NOTHING: CueAnswer = { who: "them", cue: null };
+
+test("their turn before the frozen wearer's first words that no cue reached takes the opener as its cue", async () => {
+  const { record } = await replay(0, { first: NOTHING });
+  expect(record.cues).toEqual([
+    {
+      id: OPENER_ID,
+      kind: "say",
+      text: OPENER,
+      followsTurn: 0,
+      coachTurn: null,
+      askedAtMs: null,
+      answeredAtMs: null,
+      receivedAtMs: 3_000,
+      latencyMs: 600,
+      inTime: true,
+      prepared: false,
+      opener: true,
+    },
+  ]);
+  expect(record.turns.map((turn) => [turn.shownCueId, turn.usedCue])).toEqual([
+    [null, false],
+    [OPENER_ID, false],
+    [null, false],
+  ]);
+});
+
+test("a cue in time for that turn is its line, and the opener is not recorded", async () => {
+  const { record } = await replay(1_950);
+  expect(record.cues.map(({ text, inTime, opener }) => [text, inTime, opener])).toEqual([
+    [LINE, true, undefined],
+  ]);
+  expect(record.turns[1]?.shownCueId).toBe(record.cues[0]?.id);
+});
+
+// The late cue reaches the lens at 5,201 ms, before the frozen wearer starts at 5,600 ms.
+// Until that cue came the lens showed what the coach was thinking about, not the opener.
+test("a cue too late for that turn leaves it with no opener", async () => {
+  const { record } = await replay(1_951);
+  expect(
+    record.cues.map(({ text, followsTurn, receivedAtMs, inTime }) => [
+      text,
+      followsTurn,
+      receivedAtMs,
+      inTime,
+    ]),
+  ).toEqual([[LINE, 0, 5_201, false]]);
+  expect(record.turns[1]?.shownCueId).toBe(null);
+});
+
+test("a turn of theirs after the wearer has spoken never gets the opener", async () => {
+  const again = "Happy to send our release notes.";
+  const conversation: FrozenConversation = {
+    ...FROZEN,
+    endReason: "max_turns",
+    turns: [
+      ...FROZEN.turns,
+      {
+        speaker: "wearer",
+        text: again,
+        segments: [{ text: again, atMs: 14_000 }],
+        voiceId: 1,
+        startedAtMs: 12_000,
+        endedAtMs: 14_000,
+        replyDelayMs: null,
+        need: null,
+      },
+    ],
+  };
+  const { record } = await replay(0, { first: NOTHING, conversation });
+  expect(record.cues.map(({ id, followsTurn }) => [id, followsTurn])).toEqual([[OPENER_ID, 0]]);
+  expect(record.turns.map((turn) => turn.shownCueId)).toEqual([null, OPENER_ID, null, null]);
+});
+
+test("split, the opener is still the cue of the whole turn, on the lens when its last piece ended", async () => {
+  const { record } = await replay(0, { first: NOTHING, split: true });
+  expect(
+    record.cues.map(({ id, followsTurn, receivedAtMs, latencyMs, inTime }) => [
+      id,
+      followsTurn,
+      receivedAtMs,
+      latencyMs,
+      inTime,
+    ]),
+  ).toEqual([[OPENER_ID, 0, 4_000, 600, true]]);
+  expect(record.turns[1]?.shownCueId).toBe(OPENER_ID);
+});
+
+test("a turn of theirs the coach took for the wearer's has no opener: the lens dropped it", async () => {
+  const { record } = await replay(1_000, { first: { who: "me", cue: null } });
+  expect(record.turns[0]?.decidedSpeaker).toBe("me");
+  expect(record.cues).toEqual([]);
+  expect(record.turns[1]?.shownCueId).toBe(null);
 });
 
 const judged = (label: JudgedCue["label"]): JudgedCue => ({

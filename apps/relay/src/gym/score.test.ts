@@ -1,6 +1,8 @@
 import { expect, test } from "vitest";
 import type { FinalCue } from "./judge";
+import { missesOf } from "./misses";
 import { seeded } from "./random";
+import type { CueRecord, TurnRecord } from "./run";
 import { bootstrapCi, cueValue, mean, percentile, scoreConversation } from "./score";
 
 test("the value of one cue on a counterpart turn", () => {
@@ -135,6 +137,69 @@ test("coachScore runs from -100 to 100 and a coach that says nothing scores 0", 
     ["harmful on both, and own speech twice", -100],
     ["helpful, then late helpful", 62.5],
     ["acceptable late", 0],
+  ]);
+});
+
+// T1 their question before the wearer has spoken, T2 the wearer's reply.
+const OPENING: TurnRecord[] = (["counterpart", "wearer"] as const).map((speaker, index) => ({
+  index,
+  speaker,
+  text: speaker === "counterpart" ? "What brings you over today?" : "I build release tooling.",
+  heard: [],
+  voiceId: index,
+  startedAtMs: index * 5_000,
+  endedAtMs: index * 5_000 + 3_000,
+  decidedSpeaker: null,
+  replyDelayMs: speaker === "counterpart" ? 1_300 : null,
+  shownCueId: null,
+  usedCue: false,
+}));
+const OPENING_NEED = [{ turn: 1, kind: "question_to_wearer" as const, cueNeeded: true }];
+const OPENER_CUE: CueRecord = {
+  id: "job-interview-2-opener-1",
+  kind: "say",
+  text: "Hi Dana, I'm Ana.",
+  followsTurn: 0,
+  coachTurn: null,
+  askedAtMs: null,
+  answeredAtMs: null,
+  receivedAtMs: 3_000,
+  latencyMs: 600,
+  inTime: true,
+  prepared: false,
+  opener: true,
+};
+
+test("a needed first turn whose only cue is the opener is worth that cue's label, as any cue in time, and is no miss", () => {
+  const labels = ["helpful", "acceptable", "unhelpful", "harmful"] as const;
+  expect(
+    labels.map(
+      (label) =>
+        scoreConversation(OPENING, [OPENER_CUE], [verdict({ label })], OPENING_NEED).coachScore,
+    ),
+  ).toEqual([100, 50, 0, -100]);
+  // It can answer the turn, but it was on the lens already, so it has no time to suggestion.
+  expect(
+    scoreConversation(OPENING, [OPENER_CUE], [verdict({ answersIt: true })], OPENING_NEED),
+  ).toEqual({
+    coachScore: 100,
+    scoredTurns: 1,
+    ownSpeechCues: 0,
+    questionTurns: 1,
+    answeredTurns: 1,
+    answerLatenciesMs: [],
+  });
+  const row = {
+    turns: OPENING,
+    asks: [],
+    decisions: [],
+    judgment: { counterpartTurns: OPENING_NEED },
+  };
+  expect(
+    missesOf({ ...row, cues: [OPENER_CUE], final: [verdict({ label: "unhelpful" })] }),
+  ).toEqual([]);
+  expect(missesOf({ ...row, cues: [], final: [] })).toEqual([
+    { turn: 0, reason: "no_request", detail: "", loss: 1 },
   ]);
 });
 

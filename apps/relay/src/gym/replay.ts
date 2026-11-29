@@ -255,7 +255,11 @@ export async function runReplay(
       const asked = turns.at(-2);
       if (turn.speaker === "wearer" && asked !== undefined) {
         const since = turns.at(-3)?.endedAtMs ?? 0;
-        turn.shownCueId = shownCue(cues, since, deadlineOf(asked))?.id ?? null;
+        const firstWords = !turns.slice(0, -1).some((earlier) => earlier.speaker === "wearer");
+        const shown =
+          shownCue(cues, since, deadlineOf(asked)) ??
+          (firstWords ? coach.opener(asked, deadlineOf(asked)) : null);
+        turn.shownCueId = shown?.id ?? null;
       }
       for (const segment of planned.segments) {
         await sleep(segment.atMs - now());

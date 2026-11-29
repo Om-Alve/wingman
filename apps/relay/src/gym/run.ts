@@ -10,7 +10,7 @@ import type { Fetch } from "../ports/fetch";
 import type { LlmPort } from "../ports/llm";
 import type { Finding, PersonFinding, WearerProfile } from "../ports/research";
 import { sentences as splitSentences } from "../text";
-import { startCoach } from "./coach";
+import { openerDraft, startCoach } from "./coach";
 import {
   applyNoise,
   MAX_TURNS,
@@ -93,6 +93,9 @@ export type CueRecord = {
   // A prepared answer of the brief, sent without a cue request. It follows the newest turn of
   // theirs that had finished when it reached the lens.
   prepared: boolean;
+  // The brief's opener, which the lens holds until the wearer has spoken while no cue is on it.
+  // It is the line for a turn of theirs that no cue reached before the wearer's first reply.
+  opener?: true;
 };
 
 export type EndReason = "counterpart_ended" | "max_turns" | "wall_time";
@@ -339,18 +342,24 @@ export async function runConversation(
         continue;
       }
       const asked = turns.at(-1);
+      const firstWords = !turns.some((turn) => turn.speaker === "wearer");
       let shown: CueRecord | null = null;
       if (asked !== undefined) {
         await sleep(deadlineOf(asked) - now());
         const since = turns.at(-2)?.endedAtMs ?? 0;
-        shown = shownCue(cues, since, deadlineOf(asked));
+        shown =
+          shownCue(cues, since, deadlineOf(asked)) ??
+          (firstWords ? coach.opener(asked, deadlineOf(asked)) : null);
       }
+      // A wearer who speaks first has the opener on the lens too, as no turn's cue.
+      const onLens: CueDraft | null =
+        shown ?? (asked === undefined && brief.opener !== "" ? openerDraft(brief) : null);
       const coin = mixedRandom();
-      const use = shown !== null && (policy === "follows" || (policy === "mixed" && coin < 0.5));
+      const use = onLens !== null && (policy === "follows" || (policy === "mixed" && coin < 0.5));
       const line = await deps.people.wearer(
         scenario,
         spoken,
-        use && shown !== null ? { kind: shown.kind, text: shown.text } : null,
+        use && onLens !== null ? { kind: onLens.kind, text: onLens.text } : null,
       );
       spoken.push({ speaker, text: line });
       pending = deps.people.counterpart(scenario, [...spoken]);

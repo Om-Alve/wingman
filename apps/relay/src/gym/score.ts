@@ -2,7 +2,12 @@ import type { CueLabel, FinalCue, TurnKind } from "./judge";
 import type { Random } from "./random";
 
 export type ScoreTurn = { index: number; speaker: "wearer" | "counterpart" };
-export type ScoreCue = { followsTurn: number | null; inTime: boolean; latencyMs: number | null };
+export type ScoreCue = {
+  followsTurn: number | null;
+  inTime: boolean;
+  latencyMs: number | null;
+  opener?: true;
+};
 export type ScoreJudgedTurn = { turn: number; kind: TurnKind; cueNeeded: boolean };
 
 export type ConversationScore = {
@@ -60,7 +65,10 @@ export function scoreConversation(
       );
       if (answer !== undefined) {
         answeredTurns++;
-        if (answer.cue.latencyMs !== null) answerLatenciesMs.push(answer.cue.latencyMs);
+        // The opener was on the lens before the turn, so it has no time to suggestion.
+        if (answer.cue.latencyMs !== null && answer.cue.opener !== true) {
+          answerLatenciesMs.push(answer.cue.latencyMs);
+        }
       }
     }
     if (mine.length === 0 && !needed) continue;

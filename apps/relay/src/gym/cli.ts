@@ -220,6 +220,7 @@ const StoredRowSchema = z.looseObject({
       askedAtMs: z.number().nullable().default(null),
       answeredAtMs: z.number().nullable().default(null),
       prepared: z.boolean().default(false),
+      opener: z.literal(true).optional(),
     }),
   ),
   asks: z
@@ -616,7 +617,11 @@ export function showConversation(row: StoredConversation, scenario: Scenario | u
       ...(judged === undefined ? [] : [`${judged.kind}${judged.cueNeeded ? ", cue needed" : ""}`]),
       ...(turn.replyDelayMs === null ? [] : [`reply after ${turn.replyDelayMs} ms`]),
       ...(turn.usedCue
-        ? [`used C${row.cues.findIndex((cue) => cue.id === turn.shownCueId) + 1}`]
+        ? [
+            turn.shownCueId === null
+              ? "used the opener on the lens"
+              : `used C${row.cues.findIndex((cue) => cue.id === turn.shownCueId) + 1}`,
+          ]
         : turn.shownCueId === null
           ? []
           : [
@@ -663,8 +668,8 @@ export function showConversation(row: StoredConversation, scenario: Scenario | u
           ? `, held ${cue.receivedAtMs - cue.answeredAtMs} ms`
           : "";
       lines.push(
-        `  >> C${index + 1} ${cue.kind.toUpperCase()}${cue.prepared ? " (prepared answer)" : ""}: ${cue.text}`,
-        cue.prepared
+        `  >> C${index + 1} ${cue.kind.toUpperCase()}${cue.prepared ? " (prepared answer)" : cue.opener === true ? " (the opener, already on the lens)" : ""}: ${cue.text}`,
+        cue.prepared || cue.opener === true
           ? `     [no request; on the lens ${seconds(cue.receivedAtMs)}]`
           : `     [asked ${seconds(cue.askedAtMs)} about coach turn ${cue.coachTurn ?? "-"}, answered ${seconds(cue.answeredAtMs)}, on the lens ${seconds(cue.receivedAtMs)}${held}]`,
         `     [${cue.latencyMs === null ? "-" : `${cue.latencyMs} ms`}, ${cue.inTime ? "in time" : "not in time"}; ${verdictText}]`,

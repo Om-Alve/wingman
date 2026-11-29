@@ -7,7 +7,7 @@ import { applyOverrides, type JudgedCue, type Judgment } from "./judge";
 import { missesOf } from "./misses";
 import { newCallCounter } from "./models";
 import { metricsOf, type RunMeta, type StoredConversation, summaryMarkdown } from "./report";
-import { type ConversationRecord, runConversation, WALL_LIMIT_MS } from "./run";
+import { briefFor, type ConversationRecord, runConversation, WALL_LIMIT_MS } from "./run";
 import { ScenarioSetSchema } from "./scenario";
 import { scoreConversation } from "./score";
 
@@ -22,6 +22,9 @@ type Script = {
   // Each cue request's answer and how long the model takes to give it.
   cues: Array<{ answer: CueAnswer | null; ms: number }>;
   decide?: (input: DeciderInput) => TurnDecision | null;
+  // The brief's opener. Without one the lens is blank until a cue reaches it, so a turn of theirs
+  // before the wearer's first words that no cue reached is a miss like any other.
+  opener?: string;
 };
 
 async function play(script: Script): Promise<ConversationRecord> {
@@ -57,6 +60,7 @@ async function play(script: Script): Promise<ConversationRecord> {
     SCENARIO,
     "follows",
     "none",
+    { ...briefFor(SCENARIO).brief, opener: script.opener ?? "" },
   );
   await vi.advanceTimersByTimeAsync(WALL_LIMIT_MS);
   return done;
@@ -184,8 +188,9 @@ const REPEAT_OF_LATE_CUE = "Start with the flaky release checks.";
 
 // The first turn of theirs gets nothing, the second a cue that comes late, and the third a line
 // that repeats that cue.
-async function offConversation(): Promise<ConversationRecord> {
+async function offConversation(opener = ""): Promise<ConversationRecord> {
   return play({
+    opener,
     counterpart: [
       { line: "Hi there, I run the platform team. What brings you over today?", ended: false },
       { line: "What would you change first on our team?", ended: false },
@@ -352,6 +357,67 @@ test("without the decider, each miss is explained by what the coach did with the
     { turn: 2, reason: "late", detail: "by 6.8 s", loss: 0.75 },
     { turn: 4, reason: "repeat_cue", detail: "", loss: 1 },
   ]);
+});
+
+const OPENER = "Hi Cillian, I'm Elowen.";
+
+test("the opener the lens held is the line for their first turn, which is then no miss", async () => {
+  const record = await offConversation(OPENER);
+  expect(
+    record.cues.map(({ text, followsTurn, latencyMs, inTime, opener }) => [
+      text,
+      followsTurn,
+      latencyMs,
+      inTime,
+      opener,
+    ]),
+  ).toEqual([
+    [OPENER, 0, 600, true, true],
+    [LATE_CUE, 2, 8_850, false, undefined],
+  ]);
+  expect(record.turns.map((turn) => [turn.shownCueId, turn.usedCue])).toEqual([
+    [null, false],
+    ["job-interview-2-opener-1", true],
+    [null, false],
+    [null, false],
+    [null, false],
+    [null, false],
+    [null, false],
+  ]);
+  const row = stored(record, OFF_NEEDS, [
+    { ...HELPFUL, label: "acceptable", reason: "generic", why: "It introduces the wearer." },
+    { ...HELPFUL, cue: "C2" },
+  ]);
+  // The opener is acceptable and in time, the late cue helpful, and the objection got nothing:
+  // (0.5 + 0.25 + 0) over three turns. The opener answers its turn with no time to suggestion.
+  expect(row.score).toEqual({
+    coachScore: 25,
+    scoredTurns: 3,
+    ownSpeechCues: 0,
+    questionTurns: 3,
+    answeredTurns: 1,
+    answerLatenciesMs: [],
+  });
+  expect(missesOf(row)).toEqual([
+    { turn: 2, reason: "late", detail: "by 6.8 s", loss: 0.75 },
+    { turn: 4, reason: "repeat_cue", detail: "", loss: 1 },
+  ]);
+  const metrics = metricsOf([row]);
+  expect([
+    metrics.cues,
+    metrics.openerCues,
+    metrics.inTimeRate,
+    metrics.latencyMedianMs,
+    metrics.latencyP90Ms,
+    metrics.answerMedianMs,
+  ]).toEqual([2, 1, 0, 8_850, 8_850, null]);
+  const summary = summaryMarkdown(META, [row]).split("\n");
+  expect(summary).toContain(
+    "- Turns of theirs before the wearer spoke whose line was the opener the lens held: 1",
+  );
+  expect(summary).toContain(
+    "Of 3 turns of theirs that needed a cue (the judge's need, or a question or objection), 2 got none in time. Points are headline points the turns would add with a helpful cue in time instead.",
+  );
 });
 
 const META: RunMeta = {

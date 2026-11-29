@@ -48,6 +48,8 @@ export type Metrics = {
   // the turn they followed, with recognition time.
   preparedCues: number;
   preparedMedianMs: number | null;
+  // Turns of theirs whose line was the opener the lens already held.
+  openerCues: number;
   harmfulRate: number | null;
   ownSpeechPerConversation: number | null;
   repeatRate: number | null;
@@ -227,11 +229,13 @@ export function metricsOf(rows: readonly StoredConversation[]): Metrics {
   );
   const counted = (test: (verdict: FinalCue) => boolean) =>
     cues.filter(({ verdict }) => verdict !== undefined && test(verdict)).length;
-  const onTheirTurns = cues.filter(
+  // Timing figures cover the cues that had to reach the lens, which the opener did not.
+  const sent = cues.filter(({ cue }) => cue.opener !== true);
+  const onTheirTurns = sent.filter(
     ({ cue, row }) =>
       cue.followsTurn !== null && row.turns[cue.followsTurn]?.speaker === "counterpart",
   );
-  const latencies = cues.flatMap(({ cue }) => (cue.latencyMs === null ? [] : [cue.latencyMs]));
+  const latencies = sent.flatMap(({ cue }) => (cue.latencyMs === null ? [] : [cue.latencyMs]));
   const prepared = cues.filter(({ cue }) => cue.prepared === true);
   const turns = rows.flatMap((row) => row.turns);
   const truth = (turn: (typeof turns)[number]) => (turn.speaker === "wearer" ? "me" : "them");
@@ -267,6 +271,7 @@ export function metricsOf(rows: readonly StoredConversation[]): Metrics {
     pairs: diffs.length,
     cues: cues.length,
     preparedCues: prepared.length,
+    openerCues: cues.length - sent.length,
     preparedMedianMs: percentile(
       prepared.flatMap(({ cue }) => (cue.latencyMs === null ? [] : [cue.latencyMs])),
       0.5,
@@ -449,6 +454,7 @@ export function callLines(metrics: Metrics): string[] {
         ]),
     `- Their turns that ended in no_cue: ${metrics.noCueTurns} of ${metrics.theirTurns}, median ${ms(metrics.noCueMedianMs)} from the end of the turn, with recognition time`,
     `- Prepared answers on the lens: ${metrics.preparedCues}, median ${ms(metrics.preparedMedianMs)} from the end of the turn, with recognition time`,
+    `- Turns of theirs before the wearer spoke whose line was the opener the lens held: ${metrics.openerCues}`,
   ];
 }
 
