@@ -17,7 +17,7 @@ const Text = z.string().trim().min(1);
 // A typed sentence naming one person, their company, and the goal.
 export const STAGE_TEXT_MAX = 300;
 
-export const ClientMessageSchema = z.discriminatedUnion("type", [
+const ClientMessageSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("hello"),
     protocol: z.literal(PROTOCOL_VERSION),
@@ -48,7 +48,7 @@ export const ClientMessageSchema = z.discriminatedUnion("type", [
 ]);
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 
-export const ErrorCodeSchema = z.enum([
+const ErrorCodeSchema = z.enum([
   "unauthorized",
   "bad_message",
   "not_found",
@@ -103,7 +103,7 @@ export type ServerMessage = z.infer<typeof ServerMessageSchema>;
 export type SpeakerRole = "unknown" | "self" | "other";
 
 // A role-tagged live frame is this byte, the index of its role, followed by the PCM.
-export const SPEAKER_ROLE_BYTES: readonly SpeakerRole[] = ["unknown", "self", "other"];
+const SPEAKER_ROLE_BYTES: readonly SpeakerRole[] = ["unknown", "self", "other"];
 
 export function speakerRoleOf(value: unknown): SpeakerRole {
   return value === "self" || value === "other" ? value : "unknown";

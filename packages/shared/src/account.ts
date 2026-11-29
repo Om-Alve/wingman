@@ -17,7 +17,6 @@ export const ACCOUNT_LIMITS = { nameChars: 60, profileChars: 6000 } as const;
 const Name = z.string().trim().min(1).max(ACCOUNT_LIMITS.nameChars);
 
 export const SignupRequestSchema = z.object({ name: Name });
-export type SignupRequest = z.infer<typeof SignupRequestSchema>;
 
 // What the wearer typed about themselves. Briefs and cues read it until Notion is connected, and
 // again if Notion is disconnected.
@@ -29,7 +28,7 @@ export type ProfileUpdate = z.infer<typeof ProfileUpdateSchema>;
 
 // unavailable: this relay has no Notion sign-in set up. expired: Notion no longer accepts the
 // connection, so the wearer has to connect again, and until then the typed profile is used.
-export const NotionStatusSchema = z.discriminatedUnion("state", [
+const NotionStatusSchema = z.discriminatedUnion("state", [
   z.object({ state: z.literal("unavailable") }),
   z.object({ state: z.literal("disconnected") }),
   z.object({ state: z.literal("expired") }),
@@ -42,18 +41,18 @@ export const NotionStatusSchema = z.discriminatedUnion("state", [
 ]);
 export type NotionStatus = z.infer<typeof NotionStatusSchema>;
 
-export const UsageKindSchema = z.enum(["briefs", "live_minutes"]);
+const UsageKindSchema = z.enum(["briefs", "live_minutes"]);
 export type UsageKind = z.infer<typeof UsageKindSchema>;
 
 // What the wearer has used today of each daily allowance. A day runs from midnight UTC.
-export const UsageSchema = z.object({
+const UsageSchema = z.object({
   kind: UsageKindSchema,
   used: z.number().int().nonnegative(),
   limit: z.number().int().nonnegative(),
 });
 export type Usage = z.infer<typeof UsageSchema>;
 
-export const AccountSchema = z.object({
+const AccountSchema = z.object({
   name: z.string(),
   profile: z.string(),
   notion: NotionStatusSchema,
@@ -62,7 +61,7 @@ export const AccountSchema = z.object({
 });
 export type Account = z.infer<typeof AccountSchema>;
 
-export const AccountErrorSchema = z.enum(["bad_request", "unauthorized", "notion_unavailable"]);
+const AccountErrorSchema = z.enum(["bad_request", "unauthorized", "notion_unavailable"]);
 export type AccountError = z.infer<typeof AccountErrorSchema>;
 
 const Failed = z.object({ ok: z.literal(false), error: AccountErrorSchema });
@@ -71,14 +70,12 @@ export const SignupReplySchema = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(true), deviceToken: z.string().min(1) }),
   Failed,
 ]);
-export type SignupReply = z.infer<typeof SignupReplySchema>;
 
 // GET /me, PUT /me/profile, and DELETE /me/notion all answer with the account as it now is.
 export const AccountReplySchema = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(true), account: AccountSchema }),
   Failed,
 ]);
-export type AccountReply = z.infer<typeof AccountReplySchema>;
 
 // POST /me/notion/connect answers with the Notion page to open in a browser. Notion sends the
 // browser back to the relay, not to the plugin, so the phone page reads GET /me again to see the
@@ -87,4 +84,3 @@ export const NotionConnectReplySchema = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(true), url: z.httpUrl() }),
   Failed,
 ]);
-export type NotionConnectReply = z.infer<typeof NotionConnectReplySchema>;

@@ -9,7 +9,7 @@ export const PlannedActionSchema = z.discriminatedUnion("kind", [
 ]);
 export type PlannedAction = z.infer<typeof PlannedActionSchema>;
 
-export const PlanItemSchema = z.object({
+const PlanItemSchema = z.object({
   id: z.string(),
   enabled: z.boolean(),
   action: PlannedActionSchema,

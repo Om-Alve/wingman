@@ -65,11 +65,11 @@ export const DEBRIEF_LIMITS = {
 
 export const RECENT_CONVERSATIONS_MAX = 5;
 
-export const CoverageSchema = z.enum(["rich", "partial", "thin"]);
+const CoverageSchema = z.enum(["rich", "partial", "thin"]);
 export type Coverage = z.infer<typeof CoverageSchema>;
 
 // A question the other person is likely to ask, and the line the wearer can say back.
-export const IfAskedSchema = z.object({
+const IfAskedSchema = z.object({
   question: Text.max(IF_ASKED_LIMITS.question),
   answer: Text.max(IF_ASKED_LIMITS.answer),
 });

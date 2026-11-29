@@ -1,7 +1,6 @@
 import { z } from "zod";
 
-export const ContactSourceSchema = z.enum(["notion", "gmail", "calendar"]);
-export type ContactSource = z.infer<typeof ContactSourceSchema>;
+const ContactSourceSchema = z.enum(["notion", "gmail", "calendar"]);
 
 export const ContactDossierSchema = z.object({
   id: z.string(),
