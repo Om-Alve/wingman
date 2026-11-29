@@ -22,6 +22,7 @@ To run it on real glasses with your phone, follow `docs/phone-setup.md`. To host
 | `packages/shared` | Domain types, wire protocol, and pure logic shared by every app. |
 | `apps/relay` | Node backend: HTTP, WebSocket hub, SQLite, pairing, third-party calls. |
 | `apps/glasses` | Even Hub plugin for the G2 lens. |
+| `apps/site` | Landing page with a simulator that runs the plugin in the browser. |
 | `docs` | Build plan, SDK notes, setup and demo instructions. |
 
 ## Commands
