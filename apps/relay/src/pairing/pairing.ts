@@ -4,6 +4,7 @@ import { type Database, transaction } from "../db/database";
 
 export type PairingDeps = {
   now: () => Date;
+  newId: () => string;
   randomCode: () => string;
   randomToken: () => string;
 };
@@ -17,6 +18,8 @@ export type RedeemResult = { ok: true; deviceToken: string } | { ok: false; reas
 export type DeviceSummary = { count: number; lastSeenAtIso: string | null };
 
 export type Pairing = {
+  // A new wearer and the first device of theirs, which is the one that asked.
+  signUp(name: string): { uid: string; deviceToken: string };
   // Creates the user, or renames them when the configured name changed.
   ensureUser(uid: string, name: string): void;
   userName(uid: string): string | null;
@@ -100,7 +103,22 @@ export function createPairing(db: Database, deps: PairingDeps): Pairing {
     throw new Error(`No free pairing code after ${MAX_CODE_DRAWS} draws`);
   };
 
+  const addDevice = (uid: string, nowIso: string): string => {
+    const deviceToken = deps.randomToken();
+    insertDevice.run(hashToken(deviceToken), uid, nowIso, nowIso);
+    return deviceToken;
+  };
+
   return {
+    signUp(name) {
+      return transaction(db, () => {
+        const uid = deps.newId();
+        const nowIso = deps.now().toISOString();
+        upsertUser.run(uid, name, nowIso);
+        return { uid, deviceToken: addDevice(uid, nowIso) };
+      });
+    },
+
     ensureUser(uid, name) {
       upsertUser.run(uid, name, deps.now().toISOString());
     },
@@ -132,10 +150,8 @@ export function createPairing(db: Database, deps: PairingDeps): Pairing {
         const state = classifyCode(readCode(code), now);
         if (state.kind === "rejected") return { ok: false, reason: state.reason };
         const nowIso = now.toISOString();
-        const deviceToken = deps.randomToken();
         markRedeemed.run(nowIso, code);
-        insertDevice.run(hashToken(deviceToken), state.uid, nowIso, nowIso);
-        return { ok: true, deviceToken };
+        return { ok: true, deviceToken: addDevice(state.uid, nowIso) };
       });
     },
 

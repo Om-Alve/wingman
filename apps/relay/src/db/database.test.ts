@@ -27,6 +27,19 @@ function open(path: string): Database {
   return db;
 }
 
+const EVERY_MIGRATION = MIGRATIONS.map((migration) => migration.id);
+const TABLES = [
+  "briefs",
+  "contacts",
+  "conversations",
+  "devices",
+  "lessons",
+  "pairing_codes",
+  "plans",
+  "schema_migrations",
+  "users",
+];
+
 function tableNames(db: Database): string[] {
   return db
     .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
@@ -42,17 +55,8 @@ afterEach(() => {
 describe("openDatabase", () => {
   test.each([":memory:", "file"])("migrates %s to the current schema", (kind) => {
     const db = open(kind === "file" ? tempDbPath() : ":memory:");
-    expect(tableNames(db)).toEqual([
-      "briefs",
-      "contacts",
-      "conversations",
-      "devices",
-      "pairing_codes",
-      "plans",
-      "schema_migrations",
-      "users",
-    ]);
-    expect(appliedMigrationIds(db)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(tableNames(db)).toEqual(TABLES);
+    expect(appliedMigrationIds(db)).toEqual(EVERY_MIGRATION);
   });
 
   test("enables foreign keys", () => {
@@ -76,9 +80,9 @@ describe("openDatabase", () => {
     first.close();
 
     const second = open(path);
-    expect(appliedMigrationIds(second)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(appliedMigrationIds(second)).toEqual(EVERY_MIGRATION);
     expect(second.prepare("SELECT COUNT(*) AS count FROM schema_migrations").get()).toEqual({
-      count: 10,
+      count: EVERY_MIGRATION.length,
     });
     expect(second.prepare("SELECT id FROM contacts").all()).toEqual([{ id: "c1" }]);
   });
@@ -141,7 +145,7 @@ const AT = "2026-11-25T09:00:00.000Z";
 // paired wearer signed in through the Mini App, a bot chat, a follow-up plan, and a saved talk.
 function previousSchemaFile(): string {
   const path = tempDbPath();
-  const before = MIGRATIONS.slice(0, -1);
+  const before = MIGRATIONS.filter((migration) => migration.id <= 9);
   expect(before.map((migration) => migration.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
   mkdirSync(dirname(path), { recursive: true });
   const old = new DatabaseSync(path, { enableForeignKeyConstraints: true });
@@ -225,18 +229,9 @@ describe("upgrading a database from before the Telegram removal", () => {
     const db = open(previousSchemaFile());
     const deps = fakeDeps("2026-11-26T09:00:00.000Z");
 
-    expect(appliedMigrationIds(db)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-    expect(tableNames(db)).toEqual([
-      "briefs",
-      "contacts",
-      "conversations",
-      "devices",
-      "pairing_codes",
-      "plans",
-      "schema_migrations",
-      "users",
-    ]);
-    expect(columnsOf(db, "users")).toEqual(["uid", "name", "created_at"]);
+    expect(appliedMigrationIds(db)).toEqual(EVERY_MIGRATION);
+    expect(tableNames(db)).toEqual(TABLES);
+    expect(columnsOf(db, "users")).toEqual(["uid", "name", "created_at", "profile"]);
     expect(columnsOf(db, "contacts")).toEqual([
       "id",
       "owner_uid",

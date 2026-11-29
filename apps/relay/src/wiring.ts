@@ -7,9 +7,8 @@ export type WiredRelay = { hub: Hub; execution: PlanExecution };
 export function wireRelay(services: Services): WiredRelay {
   const execution = createPlanExecution({
     plans: services.plans,
-    crm: services.crm,
+    records: services.records,
     debriefs: services.debriefs,
-    profile: services.profile,
     conversations: services.conversations,
     now: services.now,
     timeZone: services.timeZone,

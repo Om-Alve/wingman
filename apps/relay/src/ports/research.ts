@@ -19,7 +19,7 @@ export interface ProfilePort {
   // Newest lesson first.
   playbook(uid: string): Promise<string[]>;
   // Called after lessons are written, so the next brief reads them.
-  invalidatePlaybook(): void;
+  invalidatePlaybook(uid: string): void;
 }
 
 export interface ResearchPort {

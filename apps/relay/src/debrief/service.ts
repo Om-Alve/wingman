@@ -20,6 +20,8 @@ export type DebriefServiceDeps = {
   live: Pick<LiveService, "takeEnded">;
   llm: Pick<LlmPort, "debrief">;
   profile: Pick<ProfilePort, "wearerProfile" | "playbook">;
+  // Whether the wearer's records keep people as pages, which only Notion does.
+  keepsPeople(uid: string): boolean;
   plans: Pick<PlanStore, "save">;
   newId(): string;
   now(): Date;
@@ -87,6 +89,7 @@ export type DebriefPlanInput = {
   goal: string;
   endedAt: Date;
   timeZone: string;
+  keepsPeople: boolean;
 };
 
 export function conversationTitle({ brief, goal, endedAt, timeZone }: DebriefPlanInput): string {
@@ -104,7 +107,7 @@ export function debriefPlan(input: DebriefPlanInput): ActionPlan {
       enabled: true,
       action: { kind: "NOTION_SAVE_CONVERSATION", title: conversationTitle(input) },
     },
-    ...(person === null
+    ...(person === null || !input.keepsPeople
       ? []
       : [
           {
@@ -152,7 +155,7 @@ function describe(cause: unknown): string {
 }
 
 export function createDebriefService(deps: DebriefServiceDeps): DebriefService {
-  const { live, llm, profile, plans, newId, now, timeZone } = deps;
+  const { live, llm, profile, keepsPeople, plans, newId, now, timeZone } = deps;
   const entries = new Map<string, Entry>();
 
   async function draftFor(uid: string, conversation: Conversation, minutes: number) {
@@ -204,6 +207,7 @@ export function createDebriefService(deps: DebriefServiceDeps): DebriefService {
       goal,
       endedAt: now(),
       timeZone,
+      keepsPeople: keepsPeople(uid),
     });
     plans.save({ uid, plan });
     const entry: Entry = {

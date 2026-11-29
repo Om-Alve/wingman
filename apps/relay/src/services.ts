@@ -1,5 +1,5 @@
 import { type BriefService, createBriefService } from "./briefs/service";
-import type { Config } from "./config";
+import { type Config, OWNER_UID } from "./config";
 import type { Database } from "./db/database";
 import { createDebriefService, type DebriefService } from "./debrief/service";
 import { createIntentService, type IntentService } from "./intents/service";
@@ -12,16 +12,19 @@ import {
   type Fakes,
 } from "./ports/adapters";
 import type { CalendarPort } from "./ports/calendar";
-import type { CrmPort } from "./ports/crm";
 import type { LlmPort } from "./ports/llm";
 import type { NotionCleanup } from "./ports/notion-cleanup";
 import type { ProfilePort } from "./ports/research";
 import type { SttPort } from "./ports/stt";
+import { localRecords } from "./records/local";
+import { profileOver, type Records, type RecordsFor } from "./records/records";
 import { createBriefStore } from "./stores/briefs";
 import { type ContactStore, createContactStore } from "./stores/contacts";
 import { type ConversationStore, createConversationStore } from "./stores/conversations";
 import type { StoreDeps } from "./stores/deps";
+import { createLessonStore } from "./stores/lessons";
 import { createPlanStore, type PlanStore } from "./stores/plans";
+import { createProfileStore, type ProfileStore } from "./stores/profiles";
 
 export type Services = {
   db: Database;
@@ -37,8 +40,10 @@ export type Services = {
   pairing: Pairing;
   calendar: CalendarPort;
   llm: LlmPort;
-  crm: CrmPort;
+  records: RecordsFor;
+  // Every wearer's records behind one port, for what reads by uid.
   profile: ProfilePort;
+  profiles: ProfileStore;
   stt: SttPort;
   adapterModes: AdapterModes;
   fakes: Fakes;
@@ -56,7 +61,17 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
   const adapters = createAdapters(config, deps.now);
   const contacts = createContactStore(db, deps);
   const plans = createPlanStore(db, deps);
-  const { llm, profile, research, social } = adapters.ports;
+  const { llm, research, social } = adapters.ports;
+  const profiles = createProfileStore(db);
+  const local = localRecords({ profiles, lessons: createLessonStore(db), now: deps.now });
+  // The dev wearer's records are the ones .env names, or the fakes, as before there were accounts.
+  const dev: Records = {
+    profile: adapters.ports.profile,
+    lessons: adapters.ports.crm,
+    pages: adapters.ports.crm,
+  };
+  const records: RecordsFor = (uid) => (uid === OWNER_UID ? dev : local(uid));
+  const profile = profileOver(records);
   const briefs = createBriefService({
     profile,
     research,
@@ -96,6 +111,7 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
       live,
       llm,
       profile,
+      keepsPeople: (uid) => records(uid).pages !== null,
       plans,
       newId: deps.newId,
       now: deps.now,
@@ -104,8 +120,9 @@ export function createServices(db: Database, deps: ServiceDeps, config: ServiceC
     pairing,
     calendar: adapters.ports.calendar,
     llm,
-    crm: adapters.ports.crm,
+    records,
     profile,
+    profiles,
     stt: adapters.ports.stt,
     adapterModes: adapters.modes,
     fakes: adapters.fakes,

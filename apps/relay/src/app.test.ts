@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "vitest";
 import { createApp } from "./app";
 import { openDatabase } from "./db/database";
 import { createServices, type Services } from "./services";
-import { type FakeDeps, fakeDeps } from "./testing";
+import { type FakeDeps, fakeDeps, OFFLINE_CONFIG } from "./testing";
 
 let deps: FakeDeps;
 let services: Services;
@@ -30,19 +30,7 @@ function postJson(body: unknown): RequestInit {
 
 beforeEach(() => {
   deps = fakeDeps("2026-11-25T10:01:30.900Z", { codes: ["482913"], tokens: ["tok_demo"] });
-  services = createServices(openDatabase(":memory:"), deps, {
-    deepgram: null,
-    anthropic: null,
-    openAiCompat: null,
-    exa: null,
-    notion: null,
-    x: null,
-    timeZone: "Asia/Dubai",
-    researchTimeoutMs: 8_000,
-    live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
-    demoMeeting: true,
-    briefWriter: { provider: "claude" },
-  });
+  services = createServices(openDatabase(":memory:"), deps, OFFLINE_CONFIG);
 });
 
 describe("relay app", () => {
@@ -385,7 +373,9 @@ describe("relay app", () => {
     const refused = await app.request("/dev/debrief/lessons", postJson({ lessons: [""] }));
     expect(refused.status).toBe(400);
 
-    await services.crm.addLessons({ lessons: ["Ask early."], dateIso: "2026-11-26", about: "Tim" });
+    await services
+      .records(OWNER.uid)
+      .lessons.addLessons({ lessons: ["Ask early."], dateIso: "2026-11-26", about: "Tim" });
     const coach = await app.request("/dev/crm/coach");
     expect(await coach.json()).toEqual({
       ok: true,

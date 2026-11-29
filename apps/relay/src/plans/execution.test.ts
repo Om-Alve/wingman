@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { openDatabase } from "../db/database";
 import type { PendingDebrief } from "../debrief/service";
 import { type CrmPort, createFakeCrm, type FakeCrm } from "../ports/crm";
+import type { ProfilePort } from "../ports/research";
 import { type ConversationStore, createConversationStore } from "../stores/conversations";
 import { createPlanStore, type PlanStore } from "../stores/plans";
 import { fakeDeps, TIM_BRIEF } from "../testing";
@@ -94,20 +95,25 @@ describe("debrief plans", () => {
     plans.save({ uid: UID, plan: PLAN });
   });
 
-  function debriefExecution(overrides: { crm?: CrmPort; refreshRadar?: () => Promise<void> } = {}) {
+  function debriefExecution(
+    overrides: { crm?: CrmPort | null; refreshRadar?: () => Promise<void> } = {},
+  ) {
+    const pages = overrides.crm === undefined ? crm : overrides.crm;
+    const profile: ProfilePort = {
+      wearerProfile: async () => null,
+      playbook: async () => [],
+      invalidatePlaybook: () => {
+        invalidated++;
+      },
+    };
     return createPlanExecution({
       plans,
-      crm: overrides.crm ?? crm,
+      records: () => ({ profile, lessons: pages ?? crm, pages }),
       debriefs: {
         pending: (uid, planId) => (uid === UID ? (pending.get(planId) ?? null) : null),
         drop: (_uid, planId) => {
           dropped.push(planId);
           pending.delete(planId);
-        },
-      },
-      profile: {
-        invalidatePlaybook: () => {
-          invalidated++;
         },
       },
       conversations,
@@ -212,6 +218,22 @@ describe("debrief plans", () => {
     expect([crm.conversations.length, crm.people.length, crm.lessons.length]).toEqual([0, 0, 0]);
     expect(invalidated).toBe(0);
     expect(conversations.recent(UID)).toEqual([]);
+  });
+
+  test("without Notion the conversation is kept as the relay's summary, lessons are written, and a person is refused", async () => {
+    const executed = await debriefExecution({ crm: null }).execute(UID, PLAN.id, ALL_ITEMS);
+    expect(executed).toEqual({
+      type: "executed",
+      planId: PLAN.id,
+      results: [
+        { itemId: "save_conversation", ok: true },
+        { itemId: "update_person", ok: false, detail: "Notion is not connected" },
+        { itemId: "add_lessons", ok: true },
+      ],
+    });
+    expect([crm.conversations.length, crm.people.length]).toEqual([0, 0]);
+    expect(crm.lessons).toEqual(["Nov 26 (Tim Cook): Name the decider early."]);
+    expect(conversations.recent(UID).map((talk) => talk.conversationId)).toEqual(["conv-1"]);
   });
 
   test("a plan run with nothing selected keeps no row but still forgets the debrief", async () => {

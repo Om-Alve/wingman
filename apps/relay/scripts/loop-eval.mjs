@@ -9,7 +9,8 @@ import { createPlanExecution } from "../src/plans/execution.ts";
 import { createNotionClient, listChildren } from "../src/ports/notion-api.ts";
 import { createServices } from "../src/services.ts";
 
-const UID = "loop-eval";
+// The dev wearer, whose records are the Notion pages .env names.
+const UID = "demo";
 const TEST_PREFIX = "[test] ";
 const FIRST = {
   person: "Satya Nadella",
@@ -272,10 +273,13 @@ async function run() {
   const execution = createPlanExecution({
     plans: services.plans,
     contacts: services.contacts,
-    crm: timedCrm(services.crm),
+    records: (uid) => {
+      const records = services.records(uid);
+      const crm = timedCrm({ ...records.pages, ...records.lessons });
+      return { profile: records.profile, lessons: crm, pages: crm };
+    },
     calendar: services.calendar,
     debriefs: services.debriefs,
-    profile: services.profile,
     conversations: services.conversations,
     now: services.now,
     timeZone: services.timeZone,

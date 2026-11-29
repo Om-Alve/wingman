@@ -181,4 +181,19 @@ export const MIGRATIONS: readonly Migration[] = [
       ALTER TABLE conversations DROP COLUMN notion_url;
     `,
   },
+  {
+    id: 11,
+    // A relay with many wearers keeps what each one types about themselves, and the lessons of
+    // a wearer who has no Notion playbook to write them to.
+    sql: `
+      ALTER TABLE users ADD COLUMN profile TEXT NOT NULL DEFAULT '';
+      CREATE TABLE lessons (
+        id INTEGER PRIMARY KEY,
+        uid TEXT NOT NULL REFERENCES users (uid),
+        line TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX lessons_uid ON lessons (uid, id);
+    `,
+  },
 ];

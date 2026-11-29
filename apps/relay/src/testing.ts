@@ -5,10 +5,25 @@ import { fixtureContact } from "./dev/seed";
 import type { UtteranceSession } from "./intents/service";
 import type { PlanExecutionDeps } from "./plans/execution";
 import type { Finding, PersonFinding } from "./ports/research";
-import type { ServiceDeps } from "./services";
+import type { ServiceConfig, ServiceDeps } from "./services";
 
 export const ELENA = fixtureContact("elena-volkova");
 export const ALEX = fixtureContact("alex-chen");
+
+// A relay with no keys: every adapter is its fake.
+export const OFFLINE_CONFIG: ServiceConfig = {
+  deepgram: null,
+  anthropic: null,
+  openAiCompat: null,
+  exa: null,
+  notion: null,
+  x: null,
+  timeZone: "Asia/Dubai",
+  researchTimeoutMs: 8_000,
+  live: { resumeGraceMs: 120_000, maxMinutes: 30, cueDebounceMs: 250, cueMinGapMs: 4_000 },
+  demoMeeting: true,
+  briefWriter: { provider: "claude" },
+};
 
 export type FakeDeps = ServiceDeps & { setNow(iso: string): void; advance(ms: number): void };
 
@@ -138,8 +153,7 @@ export const TIM_BRIEF: Brief = {
 };
 
 // Plan execution for flows that never execute a debrief.
-export const NO_DEBRIEFS: Pick<PlanExecutionDeps, "debriefs" | "profile" | "conversations"> = {
+export const NO_DEBRIEFS: Pick<PlanExecutionDeps, "debriefs" | "conversations"> = {
   debriefs: { pending: () => null, drop: () => undefined },
-  profile: { invalidatePlaybook: () => undefined },
   conversations: { save: () => undefined },
 };

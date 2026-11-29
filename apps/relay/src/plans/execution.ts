@@ -1,8 +1,8 @@
 import type { PlannedAction, ServerMessage } from "@wingman/shared";
 import { LINKEDIN_PROFILE } from "../briefs/service";
 import type { DebriefService, PendingDebrief } from "../debrief/service";
-import type { CrmPort, SavedPage } from "../ports/crm";
-import type { ProfilePort } from "../ports/research";
+import type { SavedPage } from "../ports/crm";
+import type { RecordsFor } from "../records/records";
 import type { ConversationStore } from "../stores/conversations";
 import type { PlanStore } from "../stores/plans";
 import { zonedIso } from "../time-zone";
@@ -13,9 +13,8 @@ export type Outcome = { ok: true } | { ok: false; detail: string };
 
 export type PlanExecutionDeps = {
   plans: PlanStore;
-  crm: CrmPort;
+  records: RecordsFor;
   debriefs: Pick<DebriefService, "pending" | "drop">;
-  profile: Pick<ProfilePort, "invalidatePlaybook">;
   conversations: Pick<ConversationStore, "save">;
   now: () => Date;
   timeZone: string;
@@ -39,6 +38,7 @@ type ExecutedResults = Extract<ServerMessage, { type: "executed" }>["results"];
 
 const OK: Outcome = { ok: true };
 const EXPIRED: Outcome = { ok: false, detail: "Debrief expired" };
+const NO_NOTION: Outcome = { ok: false, detail: "Notion is not connected" };
 const UNKNOWN_PERSON = "Unknown";
 
 export function linkedinUrlOf(brief: PendingDebrief["brief"]): string | null {
@@ -46,8 +46,8 @@ export function linkedinUrlOf(brief: PendingDebrief["brief"]): string | null {
 }
 
 export function createPlanExecution(deps: PlanExecutionDeps): PlanExecution {
-  const { plans, crm, now, timeZone, refreshRadar } = deps;
-  const { debriefs, profile, conversations } = deps;
+  const { plans, records, now, timeZone, refreshRadar } = deps;
+  const { debriefs, conversations } = deps;
   // The Notion page each debrief plan saved, so the person's page can link it.
   const savedPages = new Map<string, SavedPage>();
 
@@ -61,9 +61,13 @@ export function createPlanExecution(deps: PlanExecutionDeps): PlanExecution {
   }
 
   const executors: Executors = {
+    // Without Notion the conversation is kept as the summary afterDebrief saves, which is all
+    // the relay keeps of one, so there is no page to write.
     NOTION_SAVE_CONVERSATION: (context, { title }) =>
       withDebrief(context, async ({ brief, goal, debrief, minutes, turns }) => {
-        const page = await crm.saveConversation({
+        const { pages } = records(context.uid);
+        if (pages === null) return OK;
+        const page = await pages.saveConversation({
           title,
           person: brief?.person.name ?? "",
           company: brief?.person.company ?? "",
@@ -80,7 +84,9 @@ export function createPlanExecution(deps: PlanExecutionDeps): PlanExecution {
 
     NOTION_UPDATE_PERSON: (context, { name }) =>
       withDebrief(context, async ({ brief, debrief }) => {
-        await crm.upsertPerson({
+        const { pages } = records(context.uid);
+        if (pages === null) return NO_NOTION;
+        await pages.upsertPerson({
           name,
           company: brief?.person.company ?? "",
           headline: brief?.person.headline ?? "",
@@ -94,12 +100,13 @@ export function createPlanExecution(deps: PlanExecutionDeps): PlanExecution {
 
     NOTION_ADD_LESSONS: (context, { lessons }) =>
       withDebrief(context, async ({ brief, goal }) => {
-        await crm.addLessons({
+        const { lessons: playbook, profile } = records(context.uid);
+        await playbook.addLessons({
           lessons,
           dateIso: zonedIso(now(), timeZone),
           about: brief?.person.name ?? (goal === "" ? "conversation" : goal),
         });
-        profile.invalidatePlaybook();
+        profile.invalidatePlaybook(context.uid);
         return OK;
       }),
   };

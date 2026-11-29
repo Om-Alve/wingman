@@ -315,7 +315,7 @@ describe("createNotionProfile caching and errors", () => {
     const profile = profileWith(fetch);
     await profile.wearerProfile("demo");
     expect(await profile.playbook("demo")).toEqual(["Old lesson."]);
-    profile.invalidatePlaybook();
+    profile.invalidatePlaybook("demo");
     expect(await profile.playbook("demo")).toEqual([
       "Nov 26 (Tim Cook): New lesson.",
       "Old lesson.",

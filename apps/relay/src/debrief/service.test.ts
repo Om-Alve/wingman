@@ -14,6 +14,7 @@ import {
 } from "./service";
 
 const UID = "u_wearer";
+const NO_NOTION_UID = "u_no_notion";
 const START = "2026-11-26T10:00:00.000Z";
 const WEARER: WearerProfile = { name: "Om Alve", summary: "Builds StudyLoop." };
 
@@ -76,6 +77,7 @@ beforeEach(() => {
   };
   ids = 0;
   service = createDebriefService({
+    keepsPeople: (uid) => uid !== NO_NOTION_UID,
     live: {
       takeEnded: (uid, id) => {
         const found = ended.get(id);
@@ -146,6 +148,21 @@ const FULL_PLAN: ActionPlan = {
 const DEBRIEF: Debrief = { conversationId: "conv-1", ...DRAFT };
 
 describe("debrief service", () => {
+  test("a wearer whose records keep no people is offered no person to update", async () => {
+    ended.set("conv-2", conversation("conv-2", { uid: NO_NOTION_UID }));
+    const sent: ServerMessage[] = [];
+    const done = service.run(
+      NO_NOTION_UID,
+      "conv-2",
+      (message) => sent.push(message),
+      new AbortController().signal,
+    );
+    await answer();
+    await done;
+    const plan = sent.flatMap((message) => (message.type === "debrief" ? [message.plan] : []))[0];
+    expect(plan?.items.map((item) => item.id)).toEqual(["save_conversation", "add_lessons"]);
+  });
+
   test("an ended conversation yields a debrief and its plan, saved without the transcript", async () => {
     const { sent, done } = start();
     await answer();

@@ -2,6 +2,7 @@ import { PROTOCOL_VERSION } from "@wingman/shared";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { z } from "zod";
+import { registerAccountRoutes } from "./accounts/routes";
 import type { Config } from "./config";
 import { registerNotionDevRoutes } from "./dev/notion-routes";
 import { registerResearchDevRoutes } from "./dev/research-routes";
@@ -60,6 +61,8 @@ export function createApp({ services, startedAt, devRoutes, owner, pairingSecret
     if (!result.ok) return c.json({ ok: false, error: result.reason }, 400);
     return c.json({ ok: true, deviceToken: result.deviceToken });
   });
+
+  registerAccountRoutes(app, services);
 
   const ownerCode = (): OwnerCode => {
     pairing.ensureUser(owner.uid, owner.name);
@@ -129,7 +132,7 @@ export function createApp({ services, startedAt, devRoutes, owner, pairingSecret
   }
 
   if (devRoutes) registerResearchDevRoutes(app, services);
-  if (devRoutes) registerNotionDevRoutes(app, services);
+  if (devRoutes) registerNotionDevRoutes(app, services, owner);
 
   app.notFound((c) => c.json({ ok: false, error: "not_found" }, 404));
 

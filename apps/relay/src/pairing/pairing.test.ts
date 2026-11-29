@@ -30,6 +30,15 @@ describe("pairing", () => {
     expect(pairing.authenticate(TOKEN_A)).toEqual({ uid: "u_wearer" });
   });
 
+  test("signing up makes a new wearer whose device authenticates as them", () => {
+    expect(pairing.signUp("Ada")).toEqual({ uid: "id_1", deviceToken: TOKEN_A });
+    expect(pairing.signUp("Ada")).toEqual({ uid: "id_2", deviceToken: TOKEN_B });
+    expect(pairing.authenticate(TOKEN_A)).toEqual({ uid: "id_1" });
+    expect(pairing.authenticate(TOKEN_B)).toEqual({ uid: "id_2" });
+    expect(pairing.userName("id_1")).toBe("Ada");
+    expect(pairing.deviceSummary("id_1").count).toBe(1);
+  });
+
   test("a redeemed code returns already_used and mints no second device", () => {
     pairing.issueCode("u_wearer");
     pairing.redeem("111111");
