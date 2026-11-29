@@ -23,9 +23,9 @@ const PAGE_PATH = "/?relay=fixture&script=1";
 const HOLD_MS = 1000;
 const RESEARCH_MS = 15_000;
 const SETTLE_MS = 800;
-const HOME_TITLE = "WINGMAN";
+const HOME_TITLE = "Wingman";
 const BRIEF_HINT = "Tap live  Scroll pages  Hold speak  2xTap back";
-const ELENA_TITLE = "ELENA VOLKOVA - TONX 1/6";
+const ELENA_TITLE = "Elena Volkova - TonX 1/6";
 const STEP_LABELS = [
   "Your profile",
   "Your playbook",
@@ -113,12 +113,12 @@ try {
   const researchingLines = toBrief.filter((line) => line.kind === "researching");
   const bodies = [...new Set(researchingLines.map((line) => line.body.join("\n")))];
   check(
-    "01 a hold goes LISTENING, THINKING, then RESEARCHING",
-    toBrief.findIndex((line) => line.title === "LISTENING") >= 0 &&
-      toBrief.findIndex((line) => line.title === "THINKING") >
-        toBrief.findIndex((line) => line.title === "LISTENING") &&
-      toBrief.findIndex((line) => line.title === "RESEARCHING") >
-        toBrief.findIndex((line) => line.title === "THINKING"),
+    "01 a hold goes Listening, Thinking, then Researching",
+    toBrief.findIndex((line) => line.title === "Listening") >= 0 &&
+      toBrief.findIndex((line) => line.title === "Thinking") >
+        toBrief.findIndex((line) => line.title === "Listening") &&
+      toBrief.findIndex((line) => line.title === "Researching") >
+        toBrief.findIndex((line) => line.title === "Thinking"),
     [...new Set(toBrief.map((line) => line.title))].join(" -> "),
   );
   check(
@@ -136,8 +136,8 @@ try {
   // 2
   await shoot(live, "brief-02-page1-before-answers.png");
   check(
-    "02 the brief opens at once on page 1 of 5 titled TIM COOK - APPLE, before its prepared answers",
-    lens.title === "TIM COOK - APPLE 1/5" && lens.hint === BRIEF_HINT,
+    "02 the brief opens at once on page 1 of 5 titled Tim Cook - Apple, before its prepared answers",
+    lens.title === "Tim Cook - Apple 1/5" && lens.hint === BRIEF_HINT,
     describeLens(lens),
   );
   const bare = lens;
@@ -145,7 +145,7 @@ try {
   await shoot(live, "brief-02-page1-after-answers.png");
   check(
     "02 the answers arrive and the same page now reads 1/7, with the same body and hint",
-    lens.title === "TIM COOK - APPLE 1/7" &&
+    lens.title === "Tim Cook - Apple 1/7" &&
       lens.body.join("\n") === bare.body.join("\n") &&
       lens.hint === BRIEF_HINT,
     `${describeLens(bare)} -> ${describeLens(lens)}`,
@@ -155,7 +155,7 @@ try {
     lens.body[0]?.startsWith("Runs ecosystem and Demo Day selection") === true &&
       lens.body.includes("TonX funds and mentors early teams building on TON") &&
       lens.body.includes("Goal: an internship") &&
-      lens.body.includes("BELIEFS") &&
+      lens.body.includes("Beliefs") &&
       !lens.body.some((line) => line.endsWith("...")),
     lens.body.join(" / "),
   );
@@ -166,16 +166,16 @@ try {
     [
       "2",
       (page) =>
-        page.body[0] === "RECENT" &&
+        page.body[0] === "Recent" &&
         page.body[1]?.startsWith("- ") === true &&
         !page.body.some((row) => row.endsWith("...") || row.endsWith(")")),
     ],
-    ["3", (page) => page.body[0] === "YOUR ANGLE"],
-    ["4", (page) => page.body[0] === "OPEN WITH" && page.body.includes("ASK")],
+    ["3", (page) => page.body[0] === "Your angle"],
+    ["4", (page) => page.body[0] === "Open with" && page.body.includes("Ask")],
     [
       "5",
       (page) =>
-        page.title === "IF ASKED - TIM COOK - APPLE 5/7" &&
+        page.title === "If asked - Tim Cook - Apple 5/7" &&
         page.body.length === 7 &&
         page.body[0] === "Q: What retention do you have, not just users?" &&
         page.body[3] === "" &&
@@ -185,14 +185,14 @@ try {
     [
       "6",
       (page) =>
-        page.title === "IF ASKED - TIM COOK - APPLE 6/7" &&
+        page.title === "If asked - Tim Cook - Apple 6/7" &&
         page.body[0] === "Q: Who else is on the team?" &&
         page.body[4] === "Q: Is this a token project?",
     ],
     [
       "7",
       (page) =>
-        (page.body[0] === "AVOID" || page.body.includes("FROM YOUR PLAYBOOK")) &&
+        (page.body[0] === "Avoid" || page.body.includes("From your playbook")) &&
         page.body.at(-1)?.startsWith("Research: ") === true,
     ],
   ];
@@ -221,7 +221,7 @@ try {
   lens = await gesture(live, onPage7.id, ["up"]);
   await shoot(live, "brief-03-up.png");
   check(
-    "03 up returns to page 6, the second IF ASKED page",
+    "03 up returns to page 6, the second If asked page",
     lens.kind === "brief" && pageOf(lens) === "6" && lens.body[0] === "Q: Who else is on the team?",
     describeLens(lens),
   );

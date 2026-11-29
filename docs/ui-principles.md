@@ -56,6 +56,7 @@ tap for back or exit.
 **L7. Sentence case for titles and labels; capitals only for a short section tag.** Hinty, IRIS,
 Books, Weather, Navigaze, and Messages title in sentence or lower case. Thought Partner and Echo use
 capitals for menus of one or two words. On this lens capitals also cost about 15% of every line.
+Wingman uses none: every title and section label is sentence case (decided 2026-11-29).
 
 **L8. Every gesture gets a visible response, and a first run explains itself on the glasses.**
 Even's rubric: "Every gesture has a visible response", and when setup is needed "on-glasses
@@ -85,7 +86,9 @@ phone exactly what the glasses will show.
 ## C. Audit of our screens
 
 What the wearer sees, what they must remember or decide, and which principle or owner rule each
-problem breaks. "Fixed" names the commit on this branch; "Open" is a recommendation below.
+problem breaks. "Fixed" names the commit on this branch; "Open" is a recommendation below;
+"Decided" is one of the owner's three decisions of 2026-11-29, done in the change that followed
+this audit: no tap for a cue, sentence case, and double tap on the debrief means back.
 
 ### Pairing and first run
 
@@ -99,10 +102,12 @@ problem breaks. "Fixed" names the commit on this branch; "Open" is a recommendat
 
 ### Home
 
-- "NEXT (8m): ALEX CHEN - SEQUOIA", "Last: Elena - Progress", then the menu "> Brief Alex / Speak /
+- "Next (8m): Alex Chen - Sequoia", "Last: Elena - Progress", then the menu "> Brief Alex / Speak /
   Coach me now / Recent talks (3)". Hint "Tap choose  Hold speak  2xTap exit".
-- The meeting line is body text in capitals (L7). **Open**: sentence case; the simulator walks
-  match the capitals, so they change with it.
+- The meeting line was body text in capitals, "NEXT (8m): ALEX CHEN - SEQUOIA" (L7). **Decided**:
+  sentence case, with the name and the company as they are written.
+- A debrief the wearer went back from without saving is offered as "Unsaved debrief", just above
+  "Recent talks", until it is saved (see Debrief).
 - "Speak" does not say what speaking does, and "Hold speak" teaches a second way to do the same
   thing. Hold is also the gesture the OS claims for its menu after a tap (Even device docs), so it
   is the least reliable one to teach. **Open**: name the item "Say who you're meeting", and drop
@@ -110,12 +115,12 @@ problem breaks. "Fixed" names the commit on this branch; "Open" is a recommendat
 
 ### Speaking a command
 
-- LISTENING, "Speak now", "Tap stop  2xTap cancel"; then THINKING with the transcript. Clear and
-  short. No change.
+- "Listening", "Speak now", "Tap stop  2xTap cancel"; then "Thinking" with the transcript. Clear
+  and short. No change but the case of the titles.
 
 ### Brief loading
 
-- RESEARCHING with "Your profile: done", "LinkedIn: ...", "Writing brief: ...". The "..." marks a
+- "Researching" with "Your profile: done", "LinkedIn: ...", "Writing brief: ...". The "..." marks a
   step in progress but reads like a cut line (owner rule). **Open**: show steps in progress with
   no marker, and only done steps with their detail.
 
@@ -126,6 +131,9 @@ problem breaks. "Fixed" names the commit on this branch; "Open" is a recommendat
   owner's "orient first" rule; the restructure in flight adds person and company lines, beliefs,
   a recent page, and whole lines. Hint "Tap live  Scroll pages  Hold speak  2xTap back" names four
   gestures (L5); "Hold speak" again duplicates Home.
+- The capitals break L7. **Decided**: the title is the name and the company as they are written,
+  "Elena Volkova - TonX 1/5", and the section labels are sentence case: "Beliefs", "Recent", "Your
+  angle", "Open with", "Ask", "Avoid", "From your playbook".
 
 ### Live conversation
 
@@ -139,12 +147,20 @@ problem breaks. "Fixed" names the commit on this branch; "Open" is a recommendat
   **Fixed** in 722e606: the cue leaves the lens and the next step returns.
 - **Hint.** "Tap words now  Scroll brief  2xTap end" did not say what a tap gets; "cue" appeared
   in notices though the wearer never sees the word; a tap that got nothing said "No cue" or "No
-  line for that" depending on why. Breaks L5. **Fixed** in ccdfa4d.
+  line for that" depending on why. Breaks L5. **Fixed** in ccdfa4d, which named the tap "Tap for
+  a line".
+- **Tap for a cue.** A tap asked the relay for another line and put "ANALYZING..." over the card
+  until it came. The owner's rule is that the wearer never asks. **Decided**: a tap during a
+  conversation does nothing, the plugin no longer sends `cue_request`, and the hint is "Scroll
+  brief  2xTap end", or "2xTap end" when there is no brief to scroll to.
 - **Hearing bar.** Long turns showed "Hearing: ...and who is it really for", a line that opens cut
   off. **Fixed** in a378d78: newest whole words, no marker.
 - **Brightness.** Title, body, and hint were all full brightness, so "SAY THIS" in capitals and a
   line of gesture names competed with a 3 to 5 word cue. Breaks L1. **Fixed** in 1da2458 (title
   3, hint 2; untried on real glasses).
+- **Capitals.** Every title was in capitals: "SAY THIS", "RECOVER - SAY THIS", "LISTENING - TIM
+  COOK", "ANALYZING...". Breaks L7. **Decided**: sentence case, "Say this", "Ask this", "Use this",
+  "Steer", "Recover - say this", "Listening - Tim Cook", "Analyzing...", with "(earlier)" as before.
 - **Timing.** Every rendered page was written to the lens in order. Words heard change the body
   several times a second, so on a slow link a backlog could delay the cue. **Fixed** in 7188707:
   a page still queued when a newer one comes is skipped.
@@ -161,21 +177,24 @@ problem breaks. "Fixed" names the commit on this branch; "Open" is a recommendat
   full lines, the longest text the wearer sees mid-conversation. The owner's 3 to 5 word rule
   applies to cues only, but this is read in the same glance. **Open**: a short form of the opener
   and ask in the brief (relay, brief schema).
-- **Ending.** After the second double tap the title still says "LISTENING - <NAME>" while the bar
-  says "Ending...". **Open**: title "ENDING", or go straight to WRAPPING UP.
-- **Brief view mid-conversation.** Title "LIVE - <NAME> 3m", hint "Scroll up to return  2xTap
+- **Ending.** After the second double tap the title still says "Listening - <name>" while the bar
+  says "Ending...". **Open**: title "Ending", or go straight to "Wrapping up".
+- **Brief view mid-conversation.** Title "Live - <name> 3m", hint "Scroll up to return  2xTap
   end", and a new cue says "New line - scroll up". Fine.
 
 ### Debrief, save, countdown
 
-- Debrief pages: "DEBRIEF - PROGRESS 1/4", recap cut to 4 lines with "...", "Next:" cut to 3, and
+- Debrief pages: "Debrief - progress 1/4", recap cut to 4 lines with "...", "Next:" cut to 3, and
   bullets cut to the lines left. Breaks L4. **Open**: the debrief has no length limits on its
   recap or next step (`DEBRIEF_LIMITS`), so the fix is a limit at the source plus whole-item
   stacking on the lens; the whole-line helper the brief restructure adds should serve both.
-- Hint "Tap save  Scroll more  2xTap discard": double tap discards here (armed, "2xTap again to
-  discard") but means back everywhere else. Breaks L6. **Open**: double tap goes back home and
-  keeps the debrief recoverable from Recent talks, or asks before discarding with a page, not a
-  notice.
+- Hint "Tap save  Scroll more  2xTap discard": double tap discarded here (armed, "2xTap again to
+  discard") but means back everywhere else. Breaks L6. **Decided**: the hint is "Tap save  Scroll
+  more  2xTap back", and one double tap goes back home and discards nothing. Recent talks lists
+  only saved talks and opens none, so the debrief is kept on the home menu instead, as "Unsaved
+  debrief" with the cursor on it, and a tap reopens it. It leaves the menu when it is saved. The
+  lens keeps one: going back from a newer debrief replaces it, and only then is the relay told to
+  discard the older plan.
 - Preview "Tap select  Hold 2s send  2xTap cancel" relies on hold, which the OS may claim; the
   "Send (5s undo)" row covers it. Countdown said "ANY INPUT = CANCEL" in capitals. **Fixed** in
   ccdfa4d ("Touch to cancel").
@@ -208,10 +227,15 @@ Relay and shared:
    step to 3, in `DEBRIEF_LIMITS`, enforced like `IF_ASKED_LIMITS`.
 3. A 3 to 5 word form of the opener and the ask in the brief, for the idle card (after the brief
    restructure lands).
+4. Delete `cue_request` from the protocol and the relay's side of it (`requestCue` and its
+   tests): the plugin no longer sends it.
+5. Tell the lens which debriefs can still be saved. The relay drops a pending debrief after 30
+   minutes and resends only one that never arrived, so an "Unsaved debrief" older than that fails
+   when saved, and one left on the lens is lost when the plugin restarts.
 
 Product decisions for the owner:
-4. Whether tap on a card should ask for another line. It does today; the owner's rule says no
-   "give me another". This branch only stops advertising it on the hint.
-5. Whether the cue titles should be sentence case ("Say this"), per L7. The dimmer title softens
-   them; the owner named them in capitals, so they are unchanged.
-6. The brightness levels 3 and 2 need a look on real glasses, in daylight.
+6. Whether tap on a card should ask for another line. **Decided** 2026-11-29: no. A tap during a
+   conversation does nothing.
+7. Whether the cue titles should be sentence case ("Say this"), per L7. **Decided** 2026-11-29:
+   yes, for every title and section label on the lens.
+8. The brightness levels 3 and 2 need a look on real glasses, in daylight.

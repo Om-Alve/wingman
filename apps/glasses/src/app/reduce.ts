@@ -7,14 +7,13 @@ import {
   type ErrorCode,
   echoes,
   enabledItemIds,
-  type RadarSnapshot,
   type ServerMessage,
   STAGE_TEXT_MAX,
   type StagedBrief,
   togglePlanItem,
 } from "@wingman/shared";
 import type { InputType } from "../input/input";
-import { cueStale, dwelling, hearing, requestPending, turnAwaiting } from "./coach";
+import { cueStale, dwelling, hearing, turnAwaiting } from "./coach";
 import { addStaging, loseInFlight, onStageMessage } from "./staging";
 import {
   type AppState,
@@ -30,6 +29,7 @@ import {
   debriefPages,
   END_CONFIRM_MS,
   HOLD_TO_SEND_MS,
+  type HomeItem,
   type HomeScreen,
   homeMenu,
   type LinkStatus,
@@ -132,7 +132,7 @@ const moveHomeCursor =
   (state, screen) =>
     goTo(state, {
       ...screen,
-      cursor: clampCursor(screen.cursor + delta, homeMenu(state.radar).length),
+      cursor: clampCursor(screen.cursor + delta, homeMenu(state).length),
     });
 
 const moveRecentCursor =
@@ -143,15 +143,18 @@ const moveRecentCursor =
       cursor: clampCursor(screen.cursor + delta, state.radar.recent.length),
     });
 
-// Back on the Recent talks item, or on the first item if a snapshot emptied the list.
-const leaveRecent: Gesture<RecentScreen> = (state) =>
+// Back on the home item the wearer came in by, or on the first item if the menu has lost it.
+const backToItem = (state: AppState, kind: HomeItem["kind"], effects: Effect[] = []): Step =>
   backHome(
     state,
     Math.max(
       0,
-      homeMenu(state.radar).findIndex((item) => item.kind === "recent"),
+      homeMenu(state).findIndex((item) => item.kind === kind),
     ),
+    effects,
   );
+
+const leaveRecent: Gesture<RecentScreen> = (state) => backToItem(state, "recent");
 
 const turnBriefPage =
   (delta: number): Gesture<BriefScreen> =>
@@ -170,7 +173,7 @@ const leaveBrief: Gesture<BriefScreen> = (state, screen) => {
 };
 
 const activateHomeItem: Gesture<HomeScreen> = (state, screen) => {
-  const item = homeMenu(state.radar)[screen.cursor];
+  const item = homeMenu(state)[screen.cursor];
   switch (item?.kind) {
     case "brief":
       return prepareFor(state, screen, item.person);
@@ -180,6 +183,8 @@ const activateHomeItem: Gesture<HomeScreen> = (state, screen) => {
       return startListening(state, screen);
     case "coach":
       return startLive(state, null, screen);
+    case "debrief":
+      return goTo(state, { kind: "debrief", ...item.unsaved, page: 0 });
     case "recent":
       return goTo(state, { kind: "recent", cursor: 0 });
     case undefined:
@@ -243,8 +248,8 @@ const finishHold: Gesture<PreviewScreen> = (state, screen) =>
     ? startCountdown(state, screen)
     : goTo(withNotice(state, "Hold 2s to send"), { ...screen, holdStartedAtMs: null });
 
-// A debrief's plan stays on the relay while its debrief is open, so cancelling its preview only
-// goes back. The debrief's own double tap discards it.
+// A debrief's plan stays on the relay while its debrief can still be saved, so cancelling its
+// preview only goes back.
 const discardPlan: Gesture<PreviewScreen> = (state, screen) => {
   const { returnTo, plan } = screen;
   return returnTo.kind === "debrief" && returnTo.plan.id === plan.id
@@ -280,7 +285,6 @@ function startLive(state: AppState, brief: Brief | null, from: BaseScreen): Step
       view: { kind: "cue" },
       cue: null,
       pendingCue: null,
-      cueRequestedAtMs: null,
       heard: null,
       turn: null,
       lastThem: null,
@@ -295,14 +299,6 @@ function startLive(state: AppState, brief: Brief | null, from: BaseScreen): Step
     ],
   );
 }
-
-const requestCue: Gesture<LiveScreen> = (state, screen) => {
-  if (screen.cueRequestedAtMs !== null) return stay(state);
-  if (!canSend(state.link)) return stay(withNotice(state, "Offline"));
-  return goTo(state, { ...screen, cueRequestedAtMs: state.nowMs }, [
-    { type: "send", message: { type: "cue_request" } },
-  ]);
-};
 
 // The cue view sits just above brief page 0, so one scroll range covers both.
 const scrollLive =
@@ -339,16 +335,6 @@ const leaveLive = (state: AppState, next: Screen): Step =>
 const reopenMic = (state: AppState): Step => stay(state, [{ type: "mic", open: true }]);
 const closeMic = (state: AppState): Step => stay(state, [{ type: "mic", open: false }]);
 
-const LIVE_COMMON: Gestures<LiveScreen> = {
-  scroll_up: scrollLive(-1),
-  scroll_down: scrollLive(1),
-  double_tap: endLive,
-  foreground_enter: reopenMic,
-  exit: closeMic,
-};
-
-const DISCARD_ARMED_NOTICE = "2xTap again to discard";
-
 const turnDebriefPage =
   (delta: number): Gesture<DebriefScreen> =>
   (state, screen) =>
@@ -366,13 +352,18 @@ const previewDebrief: Gesture<DebriefScreen> = (state, screen) =>
     returnTo: screen,
   });
 
-const discardDebrief: Gesture<DebriefScreen> = (state, screen) =>
-  armedWithin(screen.discardArmedAtMs, state.nowMs)
-    ? backHome(state, 0, [{ type: "send", message: { type: "discard", planId: screen.plan.id } }])
-    : goTo(withNotice(state, DISCARD_ARMED_NOTICE), {
-        ...screen,
-        discardArmedAtMs: state.nowMs,
-      });
+// Going back keeps the debrief: home offers it until it is saved. Home keeps one, so an older
+// one it replaces can no longer be saved, and the relay is told to drop that one.
+const leaveDebrief: Gesture<DebriefScreen> = (state, { debrief, plan }) => {
+  const replaced = state.unsaved?.plan.id;
+  return backToItem(
+    { ...state, unsaved: { debrief, plan } },
+    "debrief",
+    replaced === undefined || replaced === plan.id
+      ? []
+      : [{ type: "send", message: { type: "discard", planId: replaced } }],
+  );
+};
 
 const PREVIEW: Gestures<PreviewScreen> = {
   scroll_up: movePreviewCursor(-1),
@@ -392,8 +383,7 @@ const GESTURES: {
   preview: Gestures<PreviewScreen>;
   holding: Gestures<PreviewScreen>;
   countdown: Gestures<CountdownScreen>;
-  live_cue: Gestures<LiveScreen>;
-  live_brief: Gestures<LiveScreen>;
+  live: Gestures<LiveScreen>;
   ending: Gestures<LiveScreen>;
   wrapping: Gestures<WrappingScreen>;
   debrief: Gestures<DebriefScreen>;
@@ -442,8 +432,14 @@ const GESTURES: {
     foreground_exit: cancelCountdown,
     exit: cancelCountdown,
   },
-  live_cue: { ...LIVE_COMMON, tap: requestCue },
-  live_brief: LIVE_COMMON,
+  // Cues come on their own, so a tap asks for nothing.
+  live: {
+    scroll_up: scrollLive(-1),
+    scroll_down: scrollLive(1),
+    double_tap: endLive,
+    foreground_enter: reopenMic,
+    exit: closeMic,
+  },
   // A relay that never confirms the end must not trap the wearer.
   ending: {
     double_tap: (state, screen) => leaveLive(state, screen.returnTo),
@@ -455,25 +451,18 @@ const GESTURES: {
     scroll_up: turnDebriefPage(-1),
     scroll_down: turnDebriefPage(1),
     tap: previewDebrief,
-    double_tap: discardDebrief,
+    double_tap: leaveDebrief,
   },
 };
 
-function liveGestures(screen: LiveScreen): Gestures<LiveScreen> {
-  if (screen.phase === "ending") return GESTURES.ending;
-  return screen.view.kind === "cue" ? GESTURES.live_cue : GESTURES.live_brief;
-}
+const liveGestures = (screen: LiveScreen): Gestures<LiveScreen> =>
+  screen.phase === "ending" ? GESTURES.ending : GESTURES.live;
 
-// Any input but a double tap disarms a pending confirmation, even one the screen otherwise
-// ignores. `disarmed` is null when nothing is armed.
-function runConfirmable<S extends LiveScreen | DebriefScreen>(
-  gesture: Gesture<S> | undefined,
-  state: AppState,
-  screen: S,
-  input: InputType,
-  disarmed: S | null,
-): Step {
-  if (input === "double_tap" || disarmed === null) return run(gesture, state, screen);
+// Any input but a double tap disarms a pending end, even one the screen otherwise ignores.
+function runLive(state: AppState, screen: LiveScreen, input: InputType): Step {
+  const gesture = liveGestures(screen)[input];
+  if (input === "double_tap" || screen.endArmedAtMs === null) return run(gesture, state, screen);
+  const disarmed = { ...screen, endArmedAtMs: null };
   return run(gesture, { ...state, notice: null, screen: disarmed }, disarmed);
 }
 
@@ -515,23 +504,11 @@ function onGesture(state: AppState, input: InputType): Step {
     case "countdown":
       return run(GESTURES.countdown[input], state, screen);
     case "live":
-      return runConfirmable(
-        liveGestures(screen)[input],
-        state,
-        screen,
-        input,
-        screen.endArmedAtMs === null ? null : { ...screen, endArmedAtMs: null },
-      );
+      return runLive(state, screen, input);
     case "wrapping":
       return run(GESTURES.wrapping[input], state, screen);
     case "debrief":
-      return runConfirmable(
-        GESTURES.debrief[input],
-        state,
-        screen,
-        input,
-        screen.discardArmedAtMs === null ? null : { ...screen, discardArmedAtMs: null },
-      );
+      return run(GESTURES.debrief[input], state, screen);
   }
 }
 
@@ -567,8 +544,6 @@ const olderThan = (atMs: number | null, nowMs: number, limitMs: number): boolean
   atMs !== null && nowMs - atMs > limitMs;
 
 const NEW_CUE_NOTICE = "New line - scroll up";
-// A tap that gets nothing, whether the relay says so or never answers.
-const NO_LINE_NOTICE = "No line for that";
 
 // A cue goes on the lens when it is shown, not when it arrived. One that waited answers an older
 // line if they have spoken since.
@@ -586,15 +561,12 @@ function tickLive(state: AppState, screen: LiveScreen): Step {
   const { cue, turn, heard, pendingCue } = screen;
   const cleared = cue !== null && cueStale(cue, nowMs);
   const promoted = pendingCue !== null && (cue === null || !dwelling(cue, nowMs));
-  const unanswered =
-    screen.cueRequestedAtMs !== null && !requestPending(screen.cueRequestedAtMs, nowMs);
   const expired = olderThan(screen.endArmedAtMs, nowMs, END_CONFIRM_MS);
   const settled = turn?.awaiting === true && !turnAwaiting(turn, nowMs);
   const quiet = heard !== null && hearing(heard, nowMs) === null;
-  if (!cleared && !promoted && !unanswered && !expired && !settled && !quiet) return stay(state);
-  const notice = unanswered
-    ? NO_LINE_NOTICE
-    : promoted && screen.view.kind === "brief"
+  if (!cleared && !promoted && !expired && !settled && !quiet) return stay(state);
+  const notice =
+    promoted && screen.view.kind === "brief"
       ? NEW_CUE_NOTICE
       : expired && state.notice === END_ARMED_NOTICE
         ? null
@@ -605,18 +577,11 @@ function tickLive(state: AppState, screen: LiveScreen): Step {
       ...screen,
       ...(cleared ? { cue: null } : {}),
       ...(promoted ? { cue: shownNow(pendingCue, nowMs, screen.lastThem), pendingCue: null } : {}),
-      ...(unanswered ? { cueRequestedAtMs: null } : {}),
       ...(expired ? { endArmedAtMs: null } : {}),
       ...(settled ? { turn: { ...turn, awaiting: false } } : {}),
       ...(quiet ? { heard: null } : {}),
     },
   );
-}
-
-function tickDebrief(state: AppState, screen: DebriefScreen): Step {
-  if (!olderThan(screen.discardArmedAtMs, state.nowMs, END_CONFIRM_MS)) return stay(state);
-  const notice = state.notice === DISCARD_ARMED_NOTICE ? null : state.notice;
-  return goTo({ ...state, notice }, { ...screen, discardArmedAtMs: null });
 }
 
 const tickWrapping = (state: AppState, screen: WrappingScreen): Step =>
@@ -632,8 +597,6 @@ function onTick(state: AppState, nowMs: number): Step {
       return tickCountdown(state, ticked, screen);
     case "live":
       return tickLive(ticked, screen);
-    case "debrief":
-      return tickDebrief(ticked, screen);
     case "wrapping":
       return tickWrapping(ticked, screen);
     case "home":
@@ -642,48 +605,49 @@ function onTick(state: AppState, nowMs: number): Step {
     case "listening":
     case "researching":
     case "preview":
+    case "debrief":
       return stay(ticked);
   }
 }
 
-const clampHome = (screen: HomeScreen, radar: RadarSnapshot): HomeScreen => ({
-  ...screen,
-  cursor: clampCursor(screen.cursor, homeMenu(radar).length),
-});
+// The home menu follows the radar and the unsaved debrief, and the recent list the radar, so a
+// cursor is clamped when either changes.
+type Listed = Pick<AppState, "radar" | "unsaved">;
 
-function clampBase(screen: BaseScreen, radar: RadarSnapshot): BaseScreen {
+function clampBase(screen: BaseScreen, listed: Listed): BaseScreen {
   switch (screen.kind) {
     case "home":
-      return clampHome(screen, radar);
+      return { ...screen, cursor: clampCursor(screen.cursor, homeMenu(listed).length) };
     case "recent":
-      return { ...screen, cursor: clampCursor(screen.cursor, radar.recent.length) };
+      return { ...screen, cursor: clampCursor(screen.cursor, listed.radar.recent.length) };
     case "debrief":
       return screen;
     case "brief":
-      return { ...screen, returnTo: clampBase(screen.returnTo, radar) };
+      return { ...screen, returnTo: clampBase(screen.returnTo, listed) };
   }
 }
 
-function clampScreen(screen: Screen, radar: RadarSnapshot): Screen {
+function clampScreen(screen: Screen, listed: Listed): Screen {
   switch (screen.kind) {
     case "home":
     case "recent":
     case "brief":
     case "debrief":
-      return clampBase(screen, radar);
+      return clampBase(screen, listed);
     case "listening":
     case "researching":
     case "preview":
     case "countdown":
     case "live":
     case "wrapping":
-      return { ...screen, returnTo: clampBase(screen.returnTo, radar) };
+      return { ...screen, returnTo: clampBase(screen.returnTo, listed) };
   }
 }
 
-function withRadar(state: AppState, radar: RadarSnapshot): AppState {
-  return { ...state, radar, screen: clampScreen(state.screen, radar) };
-}
+const clamped = (state: AppState): AppState => ({
+  ...state,
+  screen: clampScreen(state.screen, state),
+});
 
 type ExecuteResult = Extract<ServerMessage, { type: "executed" }>["results"][number];
 
@@ -845,19 +809,16 @@ function onLiveMessage(state: AppState, message: LiveMessage): Step {
         : stay(state);
     case "heard":
       return goTo(state, onHeard(screen, message, state.nowMs));
-    // A cue answers the pending request and the turn that awaited it. A different cue the wearer
-    // did not ask for waits while the one on the lens is still being read, unless it is a
-    // recovery.
+    // A cue answers the turn that awaited it. A different cue waits while the one on the lens is
+    // still being read, unless it is a recovery.
     case "cue": {
       const { turn, cue } = screen;
       const incoming: PendingCue = { cue: message.cue, re: screen.lastThem };
       const answered: LiveScreen = {
         ...screen,
-        cueRequestedAtMs: null,
         turn: turn === null ? null : { ...turn, awaiting: false },
       };
       const waits =
-        screen.cueRequestedAtMs === null &&
         message.cue.risk !== true &&
         cue !== null &&
         cue.cue.id !== message.cue.id &&
@@ -872,19 +833,15 @@ function onLiveMessage(state: AppState, message: LiveMessage): Step {
         ? goTo(withNotice(state, NEW_CUE_NOTICE), cued)
         : goTo(state, cued);
     }
-    // Nothing is coming for the turn or the tap, so the lens stops analyzing at once and keeps
-    // any suggestion it shows. A cue still waiting answers an older line, so it is dropped.
+    // Nothing is coming for the turn, so the lens stops analyzing at once and keeps any
+    // suggestion it shows. A cue still waiting answers an older line, so it is dropped.
     case "no_cue": {
       const { turn } = screen;
-      const ended: LiveScreen = {
+      return goTo(state, {
         ...screen,
         pendingCue: null,
-        cueRequestedAtMs: null,
         turn: turn === null ? null : { ...turn, awaiting: false },
-      };
-      return screen.cueRequestedAtMs === null
-        ? goTo(state, ended)
-        : goTo(withNotice(state, NO_LINE_NOTICE), ended);
+      });
     }
   }
 }
@@ -914,20 +871,25 @@ function onError(state: AppState, code: ErrorCode, notice: string): Step {
 // Only a wearer waiting for this conversation's debrief gets it.
 function onDebrief(state: AppState, debrief: Debrief, plan: ActionPlan): Step {
   const { screen } = state;
-  const next: DebriefScreen = { kind: "debrief", debrief, plan, page: 0, discardArmedAtMs: null };
+  const next: DebriefScreen = { kind: "debrief", debrief, plan, page: 0 };
   if (screen.kind === "wrapping") return goTo(state, next);
   if (screen.kind === "live" && screen.phase === "ending") return leaveLive(state, next);
   return stay(state);
 }
 
-// A saved debrief is done with, so the wearer lands back home.
+// A saved debrief is done with: home stops offering it, and a wearer still on it lands back home.
 function onExecuted(state: AppState, planId: string, results: ExecuteResult[]): Step {
-  const { screen } = state;
-  const saved =
-    screen.kind === "debrief" && screen.plan.id === planId && results.every((result) => result.ok);
-  return saved
-    ? backHome(withNotice(state, `Saved ${results.length}/${results.length}`), 0)
-    : stay(withNotice(state, resultNotice(results)));
+  const { screen, unsaved } = state;
+  const open = screen.kind === "debrief" && screen.plan.id === planId;
+  const kept = unsaved?.plan.id === planId;
+  if (!(open || kept) || !results.every((result) => result.ok)) {
+    return stay(withNotice(state, resultNotice(results)));
+  }
+  const saved = withNotice(
+    clamped({ ...state, unsaved: kept ? null : unsaved }),
+    `Saved ${results.length}/${results.length}`,
+  );
+  return open ? backHome(saved, 0) : stay(saved);
 }
 
 const HOLDING: ReadonlySet<Screen["kind"]> = new Set(["countdown", "live", "wrapping", "debrief"]);
@@ -938,7 +900,7 @@ function onServer(state: AppState, message: ServerMessage): Step {
   const _holding = HOLDING.has(state.screen.kind);
   switch (message.type) {
     case "snapshot":
-      return stay(withRadar(state, message.radar));
+      return stay(clamped({ ...state, radar: message.radar }));
     case "transcript":
       return state.screen.kind === "listening"
         ? goTo(state, { ...state.screen, transcript: message.text })

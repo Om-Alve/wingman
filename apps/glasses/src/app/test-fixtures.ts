@@ -85,6 +85,7 @@ export function stateOn(screen: Screen, overrides: Partial<AppState> = {}): AppS
     notice: null,
     dismissedResearch: false,
     staging: [],
+    unsaved: null,
     ...overrides,
   };
 }

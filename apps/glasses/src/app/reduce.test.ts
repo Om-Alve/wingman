@@ -121,7 +121,7 @@ describe("home menu", () => {
     ["recent talks only", RECENT_ONLY, ["Speak", "Coach me now", "Recent talks (3)"]],
     ["neither", NO_MEETING, ["Speak", "Coach me now"]],
   ] as const)("with %s", (_, radar, labels) => {
-    expect(homeMenu(radar).map(homeItemLabel)).toEqual(labels);
+    expect(homeMenu({ radar, unsaved: null }).map(homeItemLabel)).toEqual(labels);
   });
 
   test.each([
@@ -145,7 +145,9 @@ const STAGED = [TIM_STAGED, stagedAs("Jony Ive", "brief-jony"), stagedAs("Eddy C
 
 describe("staged briefs on the home menu", () => {
   test("the two newest follow the meeting's Brief item, by full name", () => {
-    expect(homeMenu({ ...WITH_RECENT, staged: STAGED }).map(homeItemLabel)).toEqual([
+    expect(
+      homeMenu({ radar: { ...WITH_RECENT, staged: STAGED }, unsaved: null }).map(homeItemLabel),
+    ).toEqual([
       "Brief Alex",
       "Ready: Tim Cook",
       "Ready: Jony Ive",
@@ -153,11 +155,11 @@ describe("staged briefs on the home menu", () => {
       "Coach me now",
       "Recent talks (3)",
     ]);
-    expect(homeMenu({ ...NO_MEETING, staged: [TIM_STAGED] }).map(homeItemLabel)).toEqual([
-      "Ready: Tim Cook",
-      "Speak",
-      "Coach me now",
-    ]);
+    expect(
+      homeMenu({ radar: { ...NO_MEETING, staged: [TIM_STAGED] }, unsaved: null }).map(
+        homeItemLabel,
+      ),
+    ).toEqual(["Ready: Tim Cook", "Speak", "Coach me now"]);
   });
 
   test("tap opens the staged brief by id, waiting where a spoken brief does", () => {
@@ -783,8 +785,8 @@ describe("a brief sent again with its prepared answers", () => {
     const after = receive(before, { type: "brief", brief: answered(4) });
     expect(after).toEqual(unchanged(stateOn(briefOn(homeAt(1), 6, answered(4)))));
     expect([titleOf(before), titleOf(after.state)]).toEqual([
-      "TIM COOK - APPLE 5/5",
-      "TIM COOK - APPLE 7/7",
+      "Tim Cook - Apple 5/5",
+      "Tim Cook - Apple 7/7",
     ]);
     expect(render(after.state).texts.slice(1)).toEqual(render(before).texts.slice(1));
   });
@@ -793,8 +795,8 @@ describe("a brief sent again with its prepared answers", () => {
     const before = stateOn(briefOn(homeAt(1), 0, BARE));
     const after = receive(before, { type: "brief", brief: answered(3) }).state;
     expect([titleOf(before), titleOf(after)]).toEqual([
-      "TIM COOK - APPLE 1/5",
-      "TIM COOK - APPLE 1/7",
+      "Tim Cook - Apple 1/5",
+      "Tim Cook - Apple 1/7",
     ]);
     expect(render(after).texts.slice(1)).toEqual(render(before).texts.slice(1));
   });
@@ -967,7 +969,6 @@ const liveOn = (overrides: Partial<LiveScreen> = {}): LiveScreen => ({
   view: { kind: "cue" },
   cue: null,
   pendingCue: null,
-  cueRequestedAtMs: null,
   heard: null,
   turn: null,
   lastThem: null,
@@ -985,7 +986,6 @@ const LIVE_START: Effect = {
   message: { type: "live_start", briefId: "brief-tim-cook", roleTagged: true },
 };
 const LIVE_STOP: Effect = { type: "send", message: { type: "live_stop" } };
-const CUE_REQUEST: Effect = { type: "send", message: { type: "cue_request" } };
 const ARMED = "2xTap again to end";
 const heardOf = (
   text: string,
@@ -1030,7 +1030,6 @@ const debriefOn = (overrides: Partial<DebriefScreen> = {}): DebriefScreen => ({
   debrief: FIXTURE_DEBRIEF,
   plan: DEBRIEF_PLAN,
   page: 0,
-  discardArmedAtMs: null,
   ...overrides,
 });
 
@@ -1203,27 +1202,6 @@ describe("no_cue", () => {
     expect(coachState(liveScreen(step.state), NOW_MS)).toEqual({ kind: "listening" });
   });
 
-  test("after a tap it clears the request and says No line for that", () => {
-    const tapped = stateOn(
-      liveOn({ cueRequestedAtMs: NOW_MS - 1500, turn: settledTurn(QUESTION, NOW_MS - 5000) }),
-    );
-    expect(receive(tapped, NO_CUE)).toEqual(
-      unchanged(
-        stateOn(liveOn({ turn: settledTurn(QUESTION, NOW_MS - 5000) }), {
-          notice: "No line for that",
-        }),
-      ),
-    );
-  });
-
-  test("the notice stays until the next input, which clears it", () => {
-    const told = stateOn(liveOn(), { notice: "No line for that" });
-    expect(tick(told, NOW_MS + 250)).toEqual(
-      unchanged(stateOn(liveOn(), { nowMs: NOW_MS + 250, notice: "No line for that" })),
-    );
-    expect(press(told, "scroll_up")).toEqual(unchanged(stateOn(liveOn())));
-  });
-
   test("with nothing pending it changes nothing", () => {
     const state = stateOn(liveOn({ cue: shown(SAY_CUE) }));
     expect(receive(state, NO_CUE)).toEqual(unchanged(state));
@@ -1272,10 +1250,8 @@ describe("the wearer saying the cue", () => {
 });
 
 describe("cue", () => {
-  test("a cue is stored with its arrival time and their newest line, and answers a pending request", () => {
-    const state = stateOn(liveOn({ cueRequestedAtMs: NOW_MS - 2000, lastThem: QUESTION }), {
-      nowMs: NOW_MS + 500,
-    });
+  test("a cue is stored with its arrival time and their newest line", () => {
+    const state = stateOn(liveOn({ lastThem: QUESTION }), { nowMs: NOW_MS + 500 });
     expect(receive(state, { type: "cue", cue: ASK_CUE })).toEqual(
       unchanged(
         stateOn(
@@ -1526,21 +1502,10 @@ describe("cue dwell", () => {
     );
   });
 
-  test("the cue the wearer tapped for replaces the cue on the lens at once", () => {
+  test("a tap does not hurry a cue past the one being read", () => {
     const tapped = press(reading(NOW_MS + 200), "tap", NOW_MS + 300).state;
-    expect(coachState(liveScreen(tapped), NOW_MS + 300).kind).toBe("analyzing");
-    const step = receive({ ...tapped, nowMs: NOW_MS + 600 }, { type: "cue", cue: ASK_CUE });
-    expect(step).toEqual(
-      unchanged(
-        stateOn(
-          liveOn({
-            cue: shown(ASK_CUE, NOW_MS + 600, { re: LATER }),
-            turn: settledTurn(LATER, NOW_MS + 500),
-            lastThem: LATER,
-          }),
-          { nowMs: NOW_MS + 600 },
-        ),
-      ),
+    expect(receive({ ...tapped, nowMs: NOW_MS + 600 }, { type: "cue", cue: ASK_CUE })).toEqual(
+      unchanged(waiting(NOW_MS + 600)),
     );
   });
 
@@ -1630,58 +1595,55 @@ describe("live timeouts on a tick", () => {
   });
 });
 
-describe("asking for a cue", () => {
-  test("tap in the cue view sends cue_request and records when", () => {
-    expect(press(stateOn(liveOn({ cue: shown(SAY_CUE, NOW_MS) })), "tap", NOW_MS + 300)).toEqual({
-      state: stateOn(liveOn({ cue: shown(SAY_CUE, NOW_MS), cueRequestedAtMs: NOW_MS + 300 }), {
-        nowMs: NOW_MS + 300,
-      }),
-      effects: [CUE_REQUEST],
-    });
-  });
+// The wearer never asks for a cue: cues come on their own or not at all.
+describe("a tap while live", () => {
+  const cue = shown(SAY_CUE, NOW_MS, { re: QUESTION });
+  const VIEWS: [string, LiveScreen][] = [
+    ["starting", liveOn({ phase: "starting", wearerSpoke: false })],
+    ["listening with no cue", liveOn({ heard: { text: "So what", atMs: NOW_MS } })],
+    ["analyzing a turn", liveOn({ turn: awaitingTurn(QUESTION), lastThem: QUESTION })],
+    ["a cue", liveOn({ cue, lastThem: QUESTION })],
+    ["a cue with a newer one waiting", liveOn({ cue, pendingCue: { cue: ASK_CUE, re: null } })],
+    ["no brief", liveOn({ brief: null, briefId: null, cue })],
+    ["a brief page", liveOn({ cue, view: { kind: "brief", page: 1 } })],
+    ["ending", liveOn({ phase: "ending", cue })],
+  ];
 
-  test("tap in phase starting also asks", () => {
-    expect(press(stateOn(liveOn({ phase: "starting" })), "tap").effects).toEqual([CUE_REQUEST]);
-  });
-
-  test("a second tap while a request is pending does nothing", () => {
-    const state = stateOn(liveOn({ cueRequestedAtMs: NOW_MS - 1000 }));
-    expect(press(state, "tap")).toEqual(unchanged(state));
-  });
-
-  test.each<LinkStatus>(["offline", "connecting"])(
-    "tap while %s asks for nothing and says Offline",
-    (status) => {
-      expect(press(stateOn(liveOn(), { link: status }), "tap")).toEqual(
-        unchanged(stateOn(liveOn(), { link: status, notice: "Offline" })),
+  test.each(VIEWS)("on %s it sends nothing and changes nothing", (_, screen) => {
+    for (const link of ["online", "fixture", "offline", "connecting"] as const) {
+      const state = stateOn(screen, { link, notice: "New line - scroll up" });
+      const step = press(state, "tap", NOW_MS + 300);
+      expect(step).toEqual(unchanged({ ...state, nowMs: NOW_MS + 300 }));
+      expect(coachState(liveScreen(step.state), NOW_MS + 300)).toEqual(
+        coachState(screen, NOW_MS + 300),
       );
-    },
-  );
-
-  test("tap on a brief page does nothing", () => {
-    const state = stateOn(liveOn({ view: { kind: "brief", page: 1 } }));
-    expect(press(state, "tap")).toEqual(unchanged(state));
+    }
   });
 
-  test.each([
-    ["8000 ms", 8000, liveOn({ cueRequestedAtMs: NOW_MS }), null],
-    ["8001 ms", 8001, liveOn(), "No line for that"],
-  ])("a request unanswered for %s after a tick", (_, ageMs, screen, notice) => {
-    const state = stateOn(liveOn({ cueRequestedAtMs: NOW_MS }), { nowMs: NOW_MS + ageMs - 250 });
-    expect(tick(state, NOW_MS + ageMs)).toEqual(
-      unchanged(stateOn(screen, { nowMs: NOW_MS + ageMs, notice })),
-    );
-  });
-
-  test("after a timeout the next tap asks again", () => {
-    const timedOut = tick(
-      stateOn(liveOn({ cueRequestedAtMs: NOW_MS }), { nowMs: NOW_MS + 8000 }),
-      NOW_MS + 8001,
-    ).state;
-    expect(press(timedOut, "tap", NOW_MS + 8100)).toEqual({
-      state: stateOn(liveOn({ cueRequestedAtMs: NOW_MS + 8100 }), { nowMs: NOW_MS + 8100 }),
-      effects: [CUE_REQUEST],
-    });
+  test("no gesture on any live view sends anything but live_stop", () => {
+    const inputs: InputType[] = [
+      "tap",
+      "double_tap",
+      "scroll_up",
+      "scroll_down",
+      "hold_start",
+      "hold_end",
+    ];
+    for (const [, screen] of VIEWS) {
+      for (const input of inputs) {
+        const armed = stateOn({ ...screen, endArmedAtMs: NOW_MS });
+        for (const state of [stateOn(screen), armed]) {
+          const sent = press(state, input, NOW_MS + 300).effects.filter(
+            (effect) => effect.type === "send",
+          );
+          expect(sent).toEqual(
+            input === "double_tap" && state === armed && screen.phase !== "ending"
+              ? [LIVE_STOP]
+              : [],
+          );
+        }
+      }
+    }
   });
 });
 
@@ -1776,7 +1738,7 @@ describe("ending a live conversation", () => {
   });
 
   test.each<[InputType, LiveScreen, Effect[]]>([
-    ["tap", liveOn({ cueRequestedAtMs: NOW_MS + 500 }), [CUE_REQUEST]],
+    ["tap", liveOn(), []],
     ["scroll_up", liveOn(), []],
     ["scroll_down", liveOn({ view: { kind: "brief", page: 0 } }), []],
     ["hold_start", liveOn(), []],
@@ -2012,8 +1974,9 @@ describe("messages a debrief does not take", () => {
   });
 });
 
-const DISCARD_ARMED = "2xTap again to discard";
-const DISCARD_DEBRIEF: Effect = { type: "send", message: { type: "discard", planId: "plan-2" } };
+const UNSAVED = { debrief: FIXTURE_DEBRIEF, plan: DEBRIEF_PLAN };
+// Home with a debrief left unsaved: Brief Alex, Speak, Coach me now, Unsaved debrief.
+const UNSAVED_ITEM = 3;
 
 describe("debrief gestures", () => {
   test.each([
@@ -2067,64 +2030,62 @@ describe("debrief gestures", () => {
     expect(press(cancelled, "double_tap")).toEqual(unchanged(stateOn(debriefOn())));
   });
 
-  test("the first double_tap arms the discard", () => {
-    expect(press(stateOn(debriefOn()), "double_tap", NOW_MS + 100)).toEqual(
-      unchanged(
-        stateOn(debriefOn({ discardArmedAtMs: NOW_MS + 100 }), {
-          nowMs: NOW_MS + 100,
-          notice: DISCARD_ARMED,
-        }),
-      ),
+  test.each([0, 1, 2, 3])(
+    "double_tap on page %i goes back home, onto the item that reopens it, and discards nothing",
+    (page) => {
+      expect(
+        press(stateOn(debriefOn({ page }), { notice: "Failed: Notion down" }), "double_tap"),
+      ).toEqual(unchanged(stateOn(homeAt(UNSAVED_ITEM), { unsaved: UNSAVED })));
+    },
+  );
+
+  test("home lists the debrief left unsaved above Recent talks, and a tap reopens it at page 1", () => {
+    const home = press(stateOn(debriefOn({ page: 2 }), { radar: WITH_RECENT }), "double_tap").state;
+    expect(homeMenu(home).map(homeItemLabel)).toEqual([
+      "Brief Alex",
+      "Speak",
+      "Coach me now",
+      "Unsaved debrief",
+      "Recent talks (3)",
+    ]);
+    expect(press(home, "tap")).toEqual(
+      unchanged(stateOn(debriefOn(), { radar: WITH_RECENT, unsaved: UNSAVED })),
     );
   });
 
-  test("a second double_tap 3000 ms later discards the plan and returns home", () => {
-    const armed = stateOn(debriefOn({ discardArmedAtMs: NOW_MS }), { notice: DISCARD_ARMED });
-    expect(press(armed, "double_tap", NOW_MS + 3000)).toEqual({
-      state: stateOn(homeAt(0), { nowMs: NOW_MS + 3000 }),
-      effects: [DISCARD_DEBRIEF],
-    });
-  });
-
-  test("a second double_tap 3001 ms later only arms again", () => {
-    const armed = stateOn(debriefOn({ discardArmedAtMs: NOW_MS }), { notice: DISCARD_ARMED });
-    expect(press(armed, "double_tap", NOW_MS + 3001)).toEqual(
-      unchanged(
-        stateOn(debriefOn({ discardArmedAtMs: NOW_MS + 3001 }), {
-          nowMs: NOW_MS + 3001,
-          notice: DISCARD_ARMED,
-        }),
-      ),
+  test("going back again from the reopened debrief keeps it and still discards nothing", () => {
+    const reopened = stateOn(debriefOn({ page: 1 }), { unsaved: UNSAVED });
+    expect(press(reopened, "double_tap")).toEqual(
+      unchanged(stateOn(homeAt(UNSAVED_ITEM), { unsaved: UNSAVED })),
     );
   });
 
-  test.each([
-    ["3000 ms keeps the arm", 3000, debriefOn({ discardArmedAtMs: NOW_MS }), DISCARD_ARMED],
-    ["3001 ms expires it and clears its notice", 3001, debriefOn(), null],
-  ])("a tick after %s", (_, ageMs, screen, notice) => {
-    const armed = stateOn(debriefOn({ discardArmedAtMs: NOW_MS }), {
-      nowMs: NOW_MS + ageMs - 250,
-      notice: DISCARD_ARMED,
+  test("home keeps one: going back from a newer debrief drops the older one on the relay", () => {
+    const older = { debrief: FIXTURE_DEBRIEF, plan: { ...DEBRIEF_PLAN, id: "plan-1" } };
+    expect(press(stateOn(debriefOn(), { unsaved: older }), "double_tap")).toEqual({
+      state: stateOn(homeAt(UNSAVED_ITEM), { unsaved: UNSAVED }),
+      effects: DISCARD,
     });
-    expect(tick(armed, NOW_MS + ageMs)).toEqual(
-      unchanged(stateOn(screen, { nowMs: NOW_MS + ageMs, notice })),
-    );
   });
 
-  test.each<[InputType, Screen, Effect[]]>([
-    ["tap", previewOf({ plan: DEBRIEF_PLAN, returnTo: debriefOn() }), []],
-    ["scroll_down", debriefOn({ page: 1 }), []],
-    ["scroll_up", debriefOn(), []],
-    ["hold_start", debriefOn(), []],
-    ["foreground_enter", debriefOn(), [{ type: "reconnect" }]],
-    ["exit", debriefOn(), []],
-  ])("%s disarms the discard and clears its notice", (input, screen, effects) => {
-    const armed = stateOn(debriefOn({ discardArmedAtMs: NOW_MS }), { notice: DISCARD_ARMED });
-    expect(press(armed, input, NOW_MS + 500)).toEqual({
-      state: stateOn(screen, { nowMs: NOW_MS + 500 }),
-      effects,
-    });
+  test("with every other item, the unsaved debrief takes the second ready brief's line", () => {
+    const listed = { radar: { ...WITH_RECENT, staged: STAGED }, unsaved: UNSAVED };
+    expect(homeMenu(listed).map(homeItemLabel)).toEqual([
+      "Brief Alex",
+      "Ready: Tim Cook",
+      "Speak",
+      "Coach me now",
+      "Unsaved debrief",
+      "Recent talks (3)",
+    ]);
   });
+
+  test.each(["hold_start", "hold_end", "foreground_exit", "exit"] as const)(
+    "%s does nothing",
+    (input) => {
+      expect(press(stateOn(debriefOn()), input)).toEqual(unchanged(stateOn(debriefOn())));
+    },
+  );
 });
 
 describe("saving a debrief", () => {
@@ -2160,6 +2121,35 @@ describe("saving a debrief", () => {
   test("every item ok says Saved and goes home", () => {
     expect(receive(stateOn(debriefOn(), { notice: "Sending..." }), executed(ALL_OK))).toEqual(
       unchanged(stateOn(homeAt(0), { notice: "Saved 3/3" })),
+    );
+  });
+
+  test("a reopened debrief that is saved is no longer offered at home", () => {
+    const reopened = stateOn(debriefOn(), { notice: "Sending...", unsaved: UNSAVED });
+    expect(receive(reopened, executed(ALL_OK))).toEqual(
+      unchanged(stateOn(homeAt(0), { notice: "Saved 3/3" })),
+    );
+  });
+
+  test("a save that lands after the wearer went back takes the debrief off home", () => {
+    const left = stateOn(homeAt(4), { radar: WITH_RECENT, notice: "Sending...", unsaved: UNSAVED });
+    expect(receive(left, executed(ALL_OK))).toEqual(
+      unchanged(stateOn(homeAt(3), { radar: WITH_RECENT, notice: "Saved 3/3" })),
+    );
+  });
+
+  test("a failed save keeps the debrief on home", () => {
+    const left = stateOn(homeAt(UNSAVED_ITEM), { unsaved: UNSAVED });
+    const results = [{ itemId: "conversation", ok: false, detail: "Notion down" }];
+    expect(receive(left, executed(results))).toEqual(
+      unchanged(stateOn(homeAt(UNSAVED_ITEM), { notice: "Failed: Notion down", unsaved: UNSAVED })),
+    );
+  });
+
+  test("saving a newer debrief keeps the older one left unsaved", () => {
+    const older = { debrief: FIXTURE_DEBRIEF, plan: { ...DEBRIEF_PLAN, id: "plan-1" } };
+    expect(receive(stateOn(debriefOn(), { unsaved: older }), executed(ALL_OK))).toEqual(
+      unchanged(stateOn(homeAt(0), { notice: "Saved 3/3", unsaved: older })),
     );
   });
 

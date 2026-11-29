@@ -34,7 +34,7 @@ The brief states how much public material it found. A thin brief says so.
 
 The wearer taps to start. The glasses stream the microphone. Deepgram transcribes with speaker labels. After each thing the other person says, Claude decides whether a cue would help and, if so, writes one of at most two lines. A cue is a suggested reply, a question to ask, a fact from the brief, or a nudge back toward the goal. Silence is a valid answer. The lens shows the current cue and the last line heard.
 
-A tap asks for a cue right now. A scroll flips back to the brief. A double tap ends the conversation.
+Cues come on their own or not at all: the wearer never asks for one, and a tap does nothing. A scroll flips back to the brief. A double tap ends the conversation.
 
 ### 3. Debrief, after you walk away
 
@@ -65,7 +65,7 @@ Track 04, AI Assistants and Work. Listed services used: Claude, Notion. Supporti
 | Usefulness on G2 | 30% | The exact moment where a phone is rude and a glance is not. |
 | Read and write | 25% | Reads Notion (profile, playbook, people), the public web, X, and live audio. Writes a Notion conversation page, a Notion person page that links each conversation, and playbook lessons. |
 | Technical execution | 20% | Parallel research with graceful degradation, streaming speech with speaker labels, low-latency cue generation, a flicker-free lens. |
-| UX for display and voice | 15% | Short pages, one cue at a time, tap for a cue, a 5-second undo before anything is written or sent. |
+| UX for display and voice | 15% | Short pages, one cue at a time that arrives without being asked for, a 5-second undo before anything is written or sent. |
 | Business and safety | 10% | See below. |
 
 ## Safety

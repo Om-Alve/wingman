@@ -2,7 +2,6 @@ import type { Cue } from "@wingman/shared";
 import {
   ANALYZING_TIMEOUT_MS,
   CUE_MIN_DWELL_MS,
-  CUE_REQUEST_TIMEOUT_MS,
   CUE_STALE_MS,
   type EndedTurn,
   HEARING_CLEAR_MS,
@@ -21,9 +20,6 @@ export type Coach =
   | { kind: "suggestion_earlier"; cue: Cue; re: string | null; thinking: boolean }
   | { kind: "recover"; cue: Cue; re: string | null; thinking: boolean };
 
-export const requestPending = (requestedAtMs: number | null, nowMs: number): boolean =>
-  requestedAtMs !== null && nowMs - requestedAtMs <= CUE_REQUEST_TIMEOUT_MS;
-
 export const turnAwaiting = (turn: EndedTurn | null, nowMs: number): boolean =>
   turn?.awaiting === true && nowMs - turn.endedAtMs < ANALYZING_TIMEOUT_MS;
 
@@ -39,14 +35,10 @@ export const hearing = (heard: HeardTail | null, nowMs: number): string | null =
 const LISTENING: Coach = { kind: "listening" };
 const ANALYZING: Coach = { kind: "analyzing" };
 
-// A pending tap comes first because the wearer just asked. A cue still to be said stays on the
-// lens while the next turn is analyzed, so the wearer's eyes can stay on the other person. A
-// stale cue counts as cleared even before a tick clears it.
+// A cue still to be said stays on the lens while the next turn is analyzed, so the wearer's eyes
+// can stay on the other person. A stale cue counts as cleared even before a tick clears it.
 export function coachState(screen: LiveScreen, nowMs: number): Coach {
   const { cue, turn } = screen;
-  if (requestPending(screen.cueRequestedAtMs, nowMs)) {
-    return ANALYZING;
-  }
   if (cue !== null && !cueStale(cue, nowMs)) {
     const thinking = turnAwaiting(turn, nowMs) || screen.pendingCue !== null;
     if (cue.cue.risk === true) return { kind: "recover", cue: cue.cue, re: cue.re, thinking };

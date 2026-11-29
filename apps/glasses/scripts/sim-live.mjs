@@ -21,7 +21,7 @@ import {
 // Line 1 of the fixture's audio script is the Tim Cook request, so the first hold plays it.
 // The day has no meeting coming up, so home opens on Speak.
 const PAGE_PATH = "/?relay=fixture&script=1&meeting=none";
-const HOME_TITLE = "WINGMAN";
+const HOME_TITLE = "Wingman";
 const NO_MEETING_LINE = "Say who you are about to meet and what you want.";
 const HOLD_MS = 1000;
 const RESEARCH_MS = 15_000;
@@ -30,7 +30,7 @@ const RESEARCH_MS = 15_000;
 const SCRIPT_MS = 15_000;
 const ANSWER_MS = 5000;
 // The fixture decides a speaker 900 ms after the line ends. A line of theirs that gets no cue is
-// told so with its speaker, and the lens must leave ANALYZING... within a second of that, not
+// told so with its speaker, and the lens must leave Analyzing... within a second of that, not
 // after its 6 s timeout.
 const ATTRIBUTION_MS = 900;
 const NO_CUE_MS = 1000;
@@ -38,12 +38,14 @@ const DISARM_WAIT_MS = 4000;
 // 100 ms of 16 kHz signed 16-bit mono PCM.
 const FRAME_BYTES = 3200;
 const MIN_FRAMES = 20;
-const LIVE_TITLE = "LIVE - TIM COOK";
-const LISTENING_TITLE = "LISTENING - TIM COOK";
-const LIVE_HINT = "Tap for a line  Scroll brief  2xTap end";
+const LIVE_TITLE = "Live - Tim Cook";
+const LISTENING_TITLE = "Listening - Tim Cook";
+const ANALYZING_TITLE = "Analyzing...";
+const EARLIER_TITLE = "Ask this (earlier)";
+const LIVE_HINT = "Scroll brief  2xTap end";
 const BRIEF_VIEW_HINT = "Scroll up to return  2xTap end";
 const ARMED = "2xTap again to end";
-const DEBRIEF_HINT = "Tap save  Scroll more  2xTap discard";
+const DEBRIEF_HINT = "Tap save  Scroll more  2xTap back";
 const COUNTDOWN_MS = 5000;
 // The countdown redraws every second, so its screenshot waits at most this long to settle.
 const COUNTDOWN_SHOT_MS = 1000;
@@ -57,8 +59,6 @@ const OBJECTION = "Honestly, glasses like these feel creepy to the people around
 const RISK_TEXT = "Fair. Nothing is recorded or stored, and I tell people before we start.";
 const LATE = "How would you get it in front of real users?";
 const LATE_TEXT = "Ask if they would pilot it with one team for a month.";
-const LAST = "And who would pay for it, the team or each person?";
-const TAPPED_TEXT = "Mention the 1,200 weekly app users.";
 const ASK_LINE = "Your ask:";
 const SHOT_STABLE_MS = 600;
 const AUDIO_LINE = /^\[wingman\] audio sent (\d+) frames (\d+) bytes$/;
@@ -116,7 +116,7 @@ const shows = (lens, title, text) =>
   lens.kind === "live" && lens.title === title && card(lens) === text;
 
 /**
- * ANALYZING..., and when `about` is given, with the end of that turn still in the hearing bar.
+ * Analyzing..., and when `about` is given, with the end of that turn still in the hearing bar.
  * @param {Lens} lens
  * @param {string} [about]
  */
@@ -124,7 +124,7 @@ const analyzing = (lens, about) => {
   const bar = lens.body[0] ?? "";
   return (
     lens.kind === "live" &&
-    lens.title === "ANALYZING..." &&
+    lens.title === ANALYZING_TITLE &&
     (about === undefined ||
       (bar.startsWith("Hearing: ") && about.endsWith(bar.slice("Hearing: ".length))))
   );
@@ -175,7 +175,7 @@ try {
   check(
     "00 down and click on Coach me now start a conversation with no brief",
     lens.kind === "live" &&
-      lens.title === "LISTENING" &&
+      lens.title === "Listening" &&
       ["Starting...", ""].includes(lens.body[0] ?? ""),
     describeLens(lens),
   );
@@ -191,7 +191,7 @@ try {
     (line) => line.id <= lens.id,
   );
   check(
-    "00 two double_clicks end it, WRAPPING UP reports Too short to debrief, and home returns",
+    "00 two double_clicks end it, Wrapping up reports Too short to debrief, and home returns",
     coachTrail.some((line) => line.kind === "wrapping") &&
       lens.title === HOME_TITLE &&
       lens.body.includes("> Speak"),
@@ -213,13 +213,13 @@ try {
   lens = await waitForLens(
     live,
     listening.id,
-    (line) => line.title === "TIM COOK - APPLE 1/7",
+    (line) => line.title === "Tim Cook - Apple 1/7",
     RESEARCH_MS,
   );
   await shoot(live, "live-01-brief.png");
   check(
     "01 a hold opens the Tim Cook brief",
-    lens.title === "TIM COOK - APPLE 1/7",
+    lens.title === "Tim Cook - Apple 1/7",
     describeLens(lens),
   );
   const briefPage1 = lens.body;
@@ -227,7 +227,7 @@ try {
   lens = await gesture(live, beforeStart, ["click"]);
   await shoot(live, "live-01-live.png");
   check(
-    "01 click on the brief starts the conversation, LISTENING with the wearer's ask",
+    "01 click on the brief starts the conversation, Listening with the wearer's ask",
     lens.kind === "live" &&
       lens.title === LISTENING_TITLE &&
       ["Starting...", ""].includes(lens.body[0] ?? "") &&
@@ -252,7 +252,7 @@ try {
   );
   await shoot(live, "live-02-hearing.png");
   check(
-    "02 the hearing bar grows as words arrive, under LISTENING",
+    "02 the hearing bar grows as words arrive, under Listening",
     firstWords.title === LISTENING_TITLE && moreWords.title === LISTENING_TITLE,
     `${describeLens(firstWords)} => ${describeLens(moreWords)}`,
   );
@@ -264,19 +264,19 @@ try {
   );
   await live.screenshot("live-02-analyzing.png");
   check(
-    "02 ANALYZING... once the question ends, with the ask still on the card",
+    "02 Analyzing... once the question ends, with the ask still on the card",
     card(thinking).startsWith(ASK_LINE),
     describeLens(thinking),
   );
   const suggested = await waitForLens(
     live,
     thinking.id,
-    (line) => shows(line, "SAY THIS", SAY_TEXT),
+    (line) => shows(line, "Say this", SAY_TEXT),
     SCRIPT_MS,
   );
   await shoot(live, "live-02-say.png", SHOT_STABLE_MS);
   check(
-    "02 SAY THIS shows the line and the question it answers",
+    "02 Say this shows the line and the question it answers",
     re(suggested) === QUESTION && suggested.hint === LIVE_HINT,
     describeLens(suggested),
   );
@@ -288,7 +288,7 @@ try {
   );
   await shoot(live, "live-02-said.png", SHOT_STABLE_MS);
   check(
-    "02 the wearer reading the line out clears it, back to LISTENING with the ask",
+    "02 the wearer reading the line out clears it, back to Listening with the ask",
     card(said).startsWith(ASK_LINE),
     describeLens(said),
   );
@@ -301,17 +301,17 @@ try {
   const afterStatement = await waitForLens(
     live,
     statement.id,
-    (line) => line.kind === "live" && line.title !== "ANALYZING...",
+    (line) => line.kind === "live" && line.title !== ANALYZING_TITLE,
     ANSWER_MS,
   );
   await shoot(live, "live-02-statement.png", SHOT_STABLE_MS);
   check(
-    "02 the wearer's plain statement: ANALYZING..., then LISTENING with no card",
+    "02 the wearer's plain statement: Analyzing..., then Listening with no card",
     afterStatement.title === LISTENING_TITLE && card(afterStatement).startsWith(ASK_LINE),
     `${describeLens(statement)} => ${describeLens(afterStatement)}`,
   );
   /**
-   * The lens leaves ANALYZING... for `about` after a no_cue, and how long that took.
+   * The lens leaves Analyzing... for `about` after a no_cue, and how long that took.
    * @param {number} sinceId
    * @param {string} about
    * @param {(line: Lens) => boolean} done
@@ -338,80 +338,71 @@ try {
   const quiet = await toldNoCue(
     afterStatement.id,
     THEIRS,
-    (line) => line.kind === "live" && line.title !== "ANALYZING...",
+    (line) => line.kind === "live" && line.title !== ANALYZING_TITLE,
   );
   await shoot(live, "live-02-no-cue.png", SHOT_STABLE_MS);
   check(
-    `02 their plain statement gets no_cue, and the lens leaves ANALYZING... for LISTENING within ${NO_CUE_MS} ms`,
+    `02 their plain statement gets no_cue, and the lens leaves Analyzing... for Listening within ${NO_CUE_MS} ms`,
     quiet.left.title === LISTENING_TITLE &&
       card(quiet.left).startsWith(ASK_LINE) &&
       quiet.told === 1 &&
       quiet.afterNoCueMs >= 0 &&
       quiet.afterNoCueMs <= NO_CUE_MS &&
       quiet.analyzingMs <= ATTRIBUTION_MS + NO_CUE_MS,
-    `${quiet.told} no_cue; ${quiet.afterNoCueMs} ms after it, ${quiet.analyzingMs} ms after ANALYZING...: ${describeLens(quiet.left)}`,
+    `${quiet.told} no_cue; ${quiet.afterNoCueMs} ms after it, ${quiet.analyzingMs} ms after Analyzing...: ${describeLens(quiet.left)}`,
   );
   const recover = await waitForLens(
     live,
     quiet.left.id,
-    (line) => shows(line, "RECOVER - SAY THIS", RISK_TEXT),
+    (line) => shows(line, "Recover - say this", RISK_TEXT),
     SCRIPT_MS,
   );
   await shoot(live, "live-02-recover.png", SHOT_STABLE_MS);
   check(
-    "02 the objection gets RECOVER - SAY THIS with the objection as its Re: line",
+    "02 the objection gets Recover - say this with the objection as its Re: line",
     OBJECTION.startsWith(re(recover) ?? "-"),
     describeLens(recover),
   );
   const late = await waitForLens(
     live,
     recover.id,
-    (line) => shows(line, "ASK THIS", LATE_TEXT),
+    (line) => shows(line, "Ask this", LATE_TEXT),
     SCRIPT_MS,
   );
   await live.screenshot("live-02-late.png");
   check(
-    "02 a late cue answers its own line while the next line is being heard",
-    re(late) === LATE && (late.body[0] ?? "").startsWith("Hearing: And who"),
+    "02 a late cue answers its own line, and the next line's words stay off the bar beside it",
+    re(late) === LATE && late.body[0] === "",
     describeLens(late),
   );
-  const last = await toldNoCue(
+  // A card being read is not wiped for Analyzing..., so the last line shows only as the card
+  // turning into an earlier one.
+  const earlier = await waitForLens(
+    live,
     late.id,
-    LAST,
-    (line) => line.kind === "live" && line.title !== "ANALYZING...",
+    (line) => shows(line, EARLIER_TITLE, LATE_TEXT),
+    SCRIPT_MS,
   );
-  const earlier = last.left;
+  const lastTold = (await logged(late.id, NO_CUE_LINE)).filter((entry) => entry.id < earlier.id);
+  const afterLastMs = lastTold[0] === undefined ? -1 : earlier.ts - lastTold[0].ts;
   await shoot(live, "live-02-earlier.png", SHOT_STABLE_MS);
   check(
-    `02 their last line gets no_cue, and within ${NO_CUE_MS} ms the cue before it shows as ASK THIS (earlier)`,
-    shows(earlier, "ASK THIS (earlier)", LATE_TEXT) &&
-      re(earlier) === LATE &&
-      last.told === 1 &&
-      last.afterNoCueMs >= 0 &&
-      last.afterNoCueMs <= NO_CUE_MS &&
-      last.analyzingMs <= ATTRIBUTION_MS + NO_CUE_MS,
-    `${last.told} no_cue; ${last.afterNoCueMs} ms after it, ${last.analyzingMs} ms after ANALYZING...: ${describeLens(earlier)}`,
+    `02 their last line gets no_cue, and within ${NO_CUE_MS} ms the cue before it shows as Ask this (earlier)`,
+    re(earlier) === LATE && lastTold.length === 1 && afterLastMs >= 0 && afterLastMs <= NO_CUE_MS,
+    `${lastTold.length} no_cue; ${afterLastMs} ms after it: ${describeLens(earlier)}`,
   );
   lens = earlier;
 
   // 03
-  const tapped = await gesture(live, lens.id, ["click"]);
-  await live.screenshot("live-03-analyzing.png");
-  const answered = await waitForLens(
-    live,
-    tapped.id,
-    (line) => shows(line, "SAY THIS", TAPPED_TEXT),
-    ANSWER_MS,
-  );
-  lens = answered;
-  await shoot(live, "live-03-cue.png");
-  const requests = await logged(earlier.id, "[wingman] send cue_request");
+  await live.input("click");
+  await sleep(SETTLE_MS);
+  const afterClick = await lastLens();
+  const requests = await logged(-1, "[wingman] send cue_request");
   check(
-    "03 click shows ANALYZING... and then a suggestion",
-    analyzing(tapped) && re(answered) === LAST,
-    `${describeLens(tapped)} => ${describeLens(answered)}`,
+    "03 a click asks for nothing: the cue stays as it was and no cue_request is ever sent",
+    afterClick.id === earlier.id && requests.length === 0,
+    `${describeLens(afterClick)}; ${requests.length} cue_request sent`,
   );
-  check("03 one cue_request was sent", requests.length === 1, `${requests.length} sent`);
 
   // 04
   const briefView = await gesture(live, lens.id, ["down"]);
@@ -428,7 +419,7 @@ try {
   await shoot(live, "live-04-cue.png");
   check(
     "04 up returns to the cue",
-    shows(lens, "SAY THIS", TAPPED_TEXT) && lens.hint === LIVE_HINT,
+    shows(lens, EARLIER_TITLE, LATE_TEXT) && lens.hint === LIVE_HINT,
     describeLens(lens),
   );
 
@@ -489,13 +480,13 @@ try {
   lens = await waitForLens(live, wrapping.id, (line) => line.kind === "debrief", ANSWER_MS);
   await shoot(live, "live-07-debrief.png");
   check(
-    "07 WRAPPING UP appears, then the debrief",
-    wrapping.kind === "wrapping" && wrapping.title === "WRAPPING UP",
+    "07 Wrapping up appears, then the debrief",
+    wrapping.kind === "wrapping" && wrapping.title === "Wrapping up",
     `${describeLens(wrapping)} => ${describeLens(lens)}`,
   );
   check(
     "07 debrief page 1 has the outcome in the title, the recap, and the next step, none cut",
-    lens.title === "DEBRIEF - PROGRESS 1/4" &&
+    lens.title === "Debrief - progress 1/4" &&
       lens.body[0]?.startsWith("Elena liked the G2 demo") === true &&
       lens.body.at(-1)?.startsWith("Next: ") === true &&
       !lens.body.some((line) => line.endsWith("...")) &&
@@ -508,17 +499,17 @@ try {
   await shoot(live, "live-08-notes.png");
   check(
     "08 down shows what went well and what to do differently",
-    lens.title === "DEBRIEF - PROGRESS 2/4" &&
-      lens.body[0] === "WENT WELL" &&
-      lens.body.includes("DO DIFFERENTLY"),
+    lens.title === "Debrief - progress 2/4" &&
+      lens.body[0] === "Went well" &&
+      lens.body.includes("Do differently"),
     describeLens(lens),
   );
   lens = await gesture(live, lens.id, ["down"]);
   await shoot(live, "live-08-promised.png");
   check(
     "08 down again shows the commitments",
-    lens.title === "DEBRIEF - PROGRESS 3/4" &&
-      lens.body[0] === "PROMISED" &&
+    lens.title === "Debrief - progress 3/4" &&
+      lens.body[0] === "Promised" &&
       lens.body.slice(1).every((line) => /^(Me|Them): /.test(line)),
     describeLens(lens),
   );
@@ -526,9 +517,29 @@ try {
   await shoot(live, "live-08-playbook.png");
   check(
     "08 down once more shows the playbook page",
-    lens.title === "DEBRIEF - PROGRESS 4/4" &&
-      lens.body[0] === "FOR YOUR PLAYBOOK" &&
+    lens.title === "Debrief - progress 4/4" &&
+      lens.body[0] === "For your playbook" &&
       lens.body[1]?.startsWith("- ") === true,
+    describeLens(lens),
+  );
+
+  lens = await gesture(live, lens.id, ["double_click"]);
+  await shoot(live, "live-08-back.png");
+  const discards = await logged(-1, "[wingman] send discard");
+  check(
+    "08 double_click goes back home, which now offers the unsaved debrief, and discards nothing",
+    lens.kind === "home" &&
+      lens.body.join(" / ") ===
+        [NO_MEETING_LINE, "  Speak", "  Coach me now", "> Unsaved debrief"].join(" / ") &&
+      discards.length === 0,
+    `${describeLens(lens)}; ${discards.length} discard sent`,
+  );
+  lens = await gesture(live, lens.id, ["click"]);
+  check(
+    "08 click on Unsaved debrief reopens it at page 1",
+    lens.kind === "debrief" &&
+      lens.title === "Debrief - progress 1/4" &&
+      lens.hint === DEBRIEF_HINT,
     describeLens(lens),
   );
 
@@ -537,9 +548,9 @@ try {
   await shoot(live, "live-09-preview.png");
   const checked = lens.body.filter((line) => line.includes("[x]"));
   check(
-    "09 click opens DEBRIEF - SAVE? with three checked items",
+    "09 click opens Debrief - save? with three checked items",
     lens.kind === "preview" &&
-      lens.title === "DEBRIEF - SAVE?" &&
+      lens.title === "Debrief - save?" &&
       lens.body[0] === "> Send (5s undo)" &&
       checked.length === 3,
     describeLens(lens),
@@ -556,7 +567,7 @@ try {
   await shoot(live, "live-09-countdown.png", COUNTDOWN_SHOT_MS);
   check(
     "09 up and click on Send start the countdown",
-    lens.kind === "countdown" && lens.title === "SENDING IN 5s" && lens.body.length === 3,
+    lens.kind === "countdown" && lens.title === "Sending in 5s" && lens.body.length === 3,
     describeLens(lens),
   );
 
@@ -606,7 +617,7 @@ try {
   check(
     "10 down twice and click open the recent talks",
     lens.kind === "recent" &&
-      lens.title === "RECENT TALKS (1)" &&
+      lens.title === "Recent talks (1)" &&
       lens.body.join(" / ") === "> Tim - Progress  today" &&
       lens.hint === "Scroll talks  2xTap back",
     describeLens(lens),

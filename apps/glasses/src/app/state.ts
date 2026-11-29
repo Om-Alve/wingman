@@ -6,6 +6,7 @@ import {
   type Cue,
   type Debrief,
   type IfAsked,
+  LENS_BODY_LINES,
   type Outcome,
   type PlanItem,
   type RadarSnapshot,
@@ -25,7 +26,6 @@ export const STALE_TICK_MS = 1500;
 export const CUE_STALE_MS = 25_000;
 // An unread cue stays put this long before a passive cue may replace it, so it can be read.
 export const CUE_MIN_DWELL_MS = 1_500;
-export const CUE_REQUEST_TIMEOUT_MS = 8000;
 export const END_CONFIRM_MS = 3000;
 export const WRAPPING_TIMEOUT_MS = 45_000;
 export const ANALYZING_TIMEOUT_MS = 6000;
@@ -38,13 +38,10 @@ export type HomeScreen = { kind: "home"; cursor: number };
 export type RecentScreen = { kind: "recent"; cursor: number };
 export type BriefScreen = { kind: "brief"; brief: Brief; page: number; returnTo: BaseScreen };
 // The preview of its plan returns here, so a cancelled save is not a lost debrief.
-export type DebriefScreen = {
-  kind: "debrief";
-  debrief: Debrief;
-  plan: ActionPlan;
-  page: number;
-  discardArmedAtMs: number | null;
-};
+export type DebriefScreen = { kind: "debrief"; debrief: Debrief; plan: ActionPlan; page: number };
+// A debrief the wearer went back from without saving. Home offers it until it is saved or the
+// wearer goes back from a newer one.
+export type UnsavedDebrief = Pick<DebriefScreen, "debrief" | "plan">;
 export type BaseScreen = HomeScreen | RecentScreen | BriefScreen | DebriefScreen;
 export type ResearchEntry = { step: ResearchStep; status: ResearchStatus; detail: string };
 // A step reported again replaces its entry and keeps its place.
@@ -103,7 +100,6 @@ export type LiveScreen = {
   view: LiveView;
   cue: ShownCue | null;
   pendingCue: PendingCue | null;
-  cueRequestedAtMs: number | null;
   heard: HeardTail | null;
   turn: EndedTurn | null;
   lastThem: string | null;
@@ -145,6 +141,7 @@ export type AppState = {
   dismissedResearch: boolean;
   // Sentences typed on the phone to research ahead of time. The lens never shows them.
   staging: Staging[];
+  unsaved: UnsavedDebrief | null;
 };
 
 export type PreviewRow = { kind: "send" } | { kind: "item"; item: PlanItem };
@@ -154,12 +151,15 @@ export type HomeItem =
   | { kind: "staged"; staged: StagedBrief }
   | { kind: "speak" }
   | { kind: "coach" }
+  | { kind: "debrief"; unsaved: UnsavedDebrief }
   | { kind: "recent"; count: number };
 
 export const EMPTY_RADAR: RadarSnapshot = { nextUp: null, recent: [], staged: [] };
 
-// With a meeting, two ready briefs, and recent talks, the menu and the line above it fill the body.
-export const HOME_STAGED_MAX = 2;
+// The line above the menu and six items fill the body. Ready briefs get the lines the other
+// items leave, two at most.
+const HOME_MENU_MAX = LENS_BODY_LINES - 1;
+const HOME_STAGED_MAX = 2;
 
 export function initialState(nowMs: number, link: LinkStatus): AppState {
   return {
@@ -170,6 +170,7 @@ export function initialState(nowMs: number, link: LinkStatus): AppState {
     notice: null,
     dismissedResearch: false,
     staging: [],
+    unsaved: null,
   };
 }
 
@@ -273,15 +274,20 @@ export function samePage(before: Brief, page: number, after: Brief): number {
   return briefPages(before)[page]?.kind === "watch" ? count - 1 : clampCursor(page, count);
 }
 
-export function homeMenu({ nextUp, recent, staged }: RadarSnapshot): HomeItem[] {
-  return [
-    ...(nextUp === null ? [] : [{ kind: "brief", person: nextUp.dossier } as const]),
-    ...staged
-      .slice(0, HOME_STAGED_MAX)
-      .map((brief) => ({ kind: "staged", staged: brief }) as const),
+export function homeMenu({ radar, unsaved }: Pick<AppState, "radar" | "unsaved">): HomeItem[] {
+  const { nextUp, recent, staged } = radar;
+  const next: HomeItem[] = nextUp === null ? [] : [{ kind: "brief", person: nextUp.dossier }];
+  const rest: HomeItem[] = [
     { kind: "speak" },
     { kind: "coach" },
+    ...(unsaved === null ? [] : [{ kind: "debrief", unsaved } as const]),
     ...(recent.length === 0 ? [] : [{ kind: "recent", count: recent.length } as const]),
+  ];
+  const room = Math.min(HOME_STAGED_MAX, HOME_MENU_MAX - next.length - rest.length);
+  return [
+    ...next,
+    ...staged.slice(0, room).map((brief) => ({ kind: "staged", staged: brief }) as const),
+    ...rest,
   ];
 }
 
@@ -299,6 +305,8 @@ export function homeItemLabel(item: HomeItem): string {
       return "Speak";
     case "coach":
       return "Coach me now";
+    case "debrief":
+      return "Unsaved debrief";
     case "recent":
       return `Recent talks (${item.count})`;
   }

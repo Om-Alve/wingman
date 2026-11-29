@@ -5,7 +5,6 @@ import {
   type ConversationSummary,
   type Cue,
   FIXTURE_BRIEF,
-  FIXTURE_CUES,
   FIXTURE_DEBRIEF,
   fixtureRadar,
   type IfAsked,
@@ -283,12 +282,7 @@ export function createFixtureLink(options: {
   let staged: { brief: Brief; summary: StagedBrief }[] = [];
   let conversationsStarted = 0;
   // `lines` counts the scripted lines the wearer has heard so far.
-  let conversation: {
-    id: string;
-    brief: Brief | null;
-    cuesRequested: number;
-    lines: number;
-  } | null = null;
+  let conversation: { id: string; brief: Brief | null; lines: number } | null = null;
   const audio: AudioTally = { frames: 0, bytes: 0 };
 
   // A second live_start, as after a reconnect, resumes the conversation without replaying it.
@@ -299,7 +293,6 @@ export function createFixtureLink(options: {
       conversation = {
         id: `conv-${conversationsStarted}`,
         brief: briefId === null ? null : findBrief(briefId),
-        cuesRequested: 0,
         lines: 0,
       };
     }
@@ -310,14 +303,6 @@ export function createFixtureLink(options: {
     });
     if (resumed) return [listening];
     return [listening, ...liveReplies(FIXTURE_LIVE_SCRIPT, timing)];
-  }
-
-  function cueRequest(): Reply[] {
-    if (conversation === null) return [];
-    const index = conversation.cuesRequested % FIXTURE_CUES.length;
-    conversation.cuesRequested += 1;
-    const cue = FIXTURE_CUES[index];
-    return cue === undefined ? [] : [immediate({ type: "cue", cue })];
   }
 
   function debriefPlan(conversationId: string, brief: Brief | null): ActionPlan {
@@ -494,13 +479,13 @@ export function createFixtureLink(options: {
         return [];
       case "live_start":
         return liveStart(message.briefId);
-      case "cue_request":
-        return cueRequest();
       case "live_stop":
         return liveStop();
       // A cancelled recording plays no script step, like the relay that never transcribes it.
+      // The lens never sends cue_request: the scripted cues come on their own.
       case "audio_start":
       case "audio_cancel":
+      case "cue_request":
         return [];
     }
   }

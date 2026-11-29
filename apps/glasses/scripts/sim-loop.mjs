@@ -39,9 +39,9 @@ import {
 
 const PREFIX = "[test] ";
 const FIRST_SAY = "Satya Nadella from Microsoft, I want to pitch a developer tool for agents";
-const FIRST_TITLE = "SATYA NADELLA - MICROSOFT";
+const FIRST_TITLE = "Satya Nadella - Microsoft";
 const SECOND_SAY = "Tim Cook from Apple, I want an internship";
-const SECOND_TITLE = "TIM COOK - APPLE";
+const SECOND_TITLE = "Tim Cook - Apple";
 const PERSON = "Satya Nadella";
 const RELAY_PORTS = { first: 8850, last: 8899 };
 const RELAY_LOG = "loop-relay";
@@ -50,7 +50,7 @@ const HOME_HINT = "Tap choose  Hold speak  2xTap exit";
 const NO_MEETING_LINE = "Say who you are about to meet and what you want.";
 const OBJECTION =
   "That is a small sample. Why wouldn't a company like ours just build this into Copilot?";
-const LIVE_HINT = "Tap for a line  Scroll brief  2xTap end";
+const LIVE_HINT = "Scroll brief  2xTap end";
 const ARMED = "2xTap again to end";
 const HOLD_MS = 1000;
 const BRIEF_MS = 45_000;
@@ -62,10 +62,10 @@ const DEBRIEF_MS = 45_000;
 const SAVE_MS = 30_000;
 const MIN_FRAMES = 150;
 // The live view's titles: a cue on the lens, then every state of the coach.
-const CUE_TITLE = /^(SAY THIS|ASK THIS|USE THIS|STEER|RECOVER - SAY THIS)( \(earlier\))?$/;
+const CUE_TITLE = /^(Say this|Ask this|Use this|Steer|Recover - say this)( \(earlier\))?$/;
 const COACH_TITLE =
-  /^(LISTENING( - .+)?|ANALYZING\.\.\.|(SAY THIS|ASK THIS|USE THIS|STEER|RECOVER - SAY THIS)( \(earlier\))?)$/;
-const ANALYZING = "ANALYZING...";
+  /^(Listening( - .+)?|Analyzing\.\.\.|(Say this|Ask this|Use this|Steer|Recover - say this)( \(earlier\))?)$/;
+const ANALYZING = "Analyzing...";
 const HEARING = "Hearing: ";
 const ROLES_LINE = /^\[wingman\] speaker roles (\{.*\})$/;
 const NO_CUE_LINE = "[wingman] receive no_cue";
@@ -84,12 +84,12 @@ const ANALYZING_TIMEOUT_MS = 6000;
 const RELAY_ROLES = /audio roles (self \d+, other \d+, unknown \d+)$/;
 /** @type {Record<string, string>} */
 const OUTCOME_LABELS = {
-  ACHIEVED: "Got it",
-  PROGRESS: "Progress",
-  MISSED: "Missed",
-  UNCLEAR: "Unclear",
+  achieved: "Got it",
+  progress: "Progress",
+  missed: "Missed",
+  unclear: "Unclear",
 };
-const DEBRIEF_TITLE = /^DEBRIEF - (ACHIEVED|PROGRESS|MISSED|UNCLEAR)(?: (\d)\/(\d))?$/;
+const DEBRIEF_TITLE = /^Debrief - (achieved|progress|missed|unclear)(?: (\d)\/(\d))?$/;
 const AUDIO_LINE = /^\[wingman\] audio sent (\d+) frames (\d+) bytes$/;
 const MODEL_CUE = /^\[relay\] live cue \(them_spoke\) (say|ask|fact|steer) in (\d+) ms$/;
 const CUE_FAILED = /^\[relay\] (cue model .* failed|live cue failed|llm cue failed)/;
@@ -244,12 +244,12 @@ const isScriptedThem = (shown) =>
   shown !== null && shown.length > 0 && THEM_TURNS.some((line) => line.startsWith(shown));
 
 /**
- * The prepared answers on the brief's IF ASKED pages: a Q: line, then the answer's lines.
+ * The prepared answers on the brief's If asked pages: a Q: line, then the answer's lines.
  * @param {readonly Lens[]} pages
  */
 const preparedAnswers = (pages) =>
   pages
-    .filter((page) => page.title.startsWith("IF ASKED - "))
+    .filter((page) => page.title.startsWith("If asked - "))
     .flatMap((page) =>
       page.body
         .join("\n")
@@ -482,17 +482,17 @@ async function askForBrief(live, base, sinceId, { step, say, title, label }) {
     pages.every((page, index) => page.title.endsWith(` ${index + 1}/${pageCount}`)) && fits.ok,
     `${pages.map((page) => page.body.length).join(", ")} body lines${fits.long.length > 0 ? `; too long: ${fits.long.join(" | ")}` : ""}`,
   );
-  const ifAsked = pages.filter((page) => page.title.startsWith("IF ASKED - "));
-  // Who, angle, say, and watch, and RECENT when the research found something to show.
-  const otherPages = pages[1]?.body[0] === "RECENT" ? 5 : 4;
+  const ifAsked = pages.filter((page) => page.title.startsWith("If asked - "));
+  // Who, angle, say, and watch, and Recent when the research found something to show.
+  const otherPages = pages[1]?.body[0] === "Recent" ? 5 : 4;
   check(
-    `${step} the IF ASKED pages show every question and answer whole`,
+    `${step} the If asked pages show every question and answer whole`,
     ifAsked.length === Number(pageCount) - otherPages &&
       ifAsked.every(
         (page) =>
           page.body[0]?.startsWith("Q: ") === true && !page.body.some((row) => row.endsWith("...")),
       ),
-    `${ifAsked.length} IF ASKED pages: ${ifAsked.map((page) => page.body.join(" / ")).join(" || ") || "none"}`,
+    `${ifAsked.length} If asked pages: ${ifAsked.map((page) => page.body.join(" / ")).join(" || ") || "none"}`,
   );
   console.log(`\nBrief ${label}, as the lens showed it:\n`);
   console.log(pages.map(printPage).join("\n\n"));
@@ -564,14 +564,14 @@ try {
     const online = await logged(live, -1, "[wingman] link online");
     check(
       "01 home from the relay with the link online",
-      lens.title === "WINGMAN" &&
+      lens.title === "Wingman" &&
         lens.body.some((line) => /^[> ] Speak$/.test(line)) &&
         online.length > 0,
       `${describeLens(lens)}; ${online.length} link online lines`,
     );
     check(
       "01 home shows no invented meeting, only the line that asks who you are about to meet",
-      lens.body[0] === NO_MEETING_LINE && !lens.body.some((line) => line.startsWith("NEXT (")),
+      lens.body[0] === NO_MEETING_LINE && !lens.body.some((line) => line.startsWith("Next (")),
       lens.body.join(" / "),
     );
 
@@ -587,9 +587,9 @@ try {
     check(
       "02 the last page carries no test lesson from the playbook, and no lesson with a date prefix",
       stale.length === 0 && datedLessons(playbookBullets(firstWatchPage)).length === 0,
-      firstWatchPage.includes("FROM YOUR PLAYBOOK")
+      firstWatchPage.includes("From your playbook")
         ? `the wearer's own lessons: ${playbookBullets(firstWatchPage).join(" | ")}`
-        : "no FROM YOUR PLAYBOOK block",
+        : "no From your playbook block",
     );
 
     // 03
@@ -607,9 +607,9 @@ try {
     const started = lens;
     await shoot(live, "loop-03-live.png");
     check(
-      `03 click on the brief starts LISTENING - ${PERSON.toUpperCase()}`,
+      `03 click on the brief starts Listening - ${PERSON}`,
       lens.kind === "live" &&
-        lens.title === `LISTENING - ${PERSON.toUpperCase()}` &&
+        lens.title === `Listening - ${PERSON}` &&
         ["Starting...", ""].includes(lens.body[0] ?? "") &&
         lens.hint === LIVE_HINT,
       describeLens(lens),
@@ -632,7 +632,7 @@ try {
       CUE_MS,
     );
     check(
-      "03 ANALYZING... once the other person's line ends, with their words in the bar",
+      "03 Analyzing... once the other person's line ends, with their words in the bar",
       CONVERSATION.some(({ text }) => text.endsWith(hearingText(analyzing) ?? "-")),
       describeLens(analyzing),
     );
@@ -650,23 +650,8 @@ try {
     );
 
     // 04
+    // Cues come on their own: a click asks for nothing. Step 05 checks that none was asked for.
     await live.input("click");
-    const thinking = await waitForLens(
-      live,
-      firstCue.id,
-      (line) => line.kind === "live" && line.title === ANALYZING,
-      ANSWER_MS,
-    );
-    const answered = await waitForLens(live, thinking.id, showsCurrentCue, ANSWER_MS);
-    await shoot(live, "loop-04-cue.png");
-    const requests = await logged(live, firstCue.id, "[wingman] send cue_request");
-    const requested = requests[0];
-    check(
-      "04 click shows ANALYZING... and then a cue, from one cue_request",
-      requests.length === 1 && showsCue(answered),
-      `${requests.length} cue_request; ${describeLens(thinking)} => ${describeLens(answered)}`,
-    );
-    if (requested !== undefined) timed("request to cue", answered.ts - requested.ts);
 
     // 05
     lens = await lastLens();
@@ -681,7 +666,7 @@ try {
     await shoot(live, "loop-05-brief.png");
     check(
       "05 down shows brief page 1 while live",
-      briefView.title === `LIVE - ${PERSON.toUpperCase()}`,
+      briefView.title === `Live - ${PERSON}`,
       describeLens(briefView),
     );
     await live.input("up");
@@ -696,6 +681,12 @@ try {
       "05 up returns to the cue view",
       cueView.hint === LIVE_HINT && COACH_TITLE.test(cueView.title),
       describeLens(cueView),
+    );
+    const requests = await logged(live, started.id, "[wingman] send cue_request");
+    check(
+      "05 the click in step 04 sent no cue_request",
+      requests.length === 0,
+      `${requests.length} cue_request`,
     );
 
     // 06
@@ -741,12 +732,12 @@ try {
       .find((match) => match !== null);
     const frames = Number(audio?.[1] ?? 0);
     check(
-      `06 two double_clicks show WRAPPING UP, and the conversation sent at least ${MIN_FRAMES} frames`,
-      wrapping.title === "WRAPPING UP" && stop !== undefined && frames >= MIN_FRAMES,
+      `06 two double_clicks show Wrapping up, and the conversation sent at least ${MIN_FRAMES} frames`,
+      wrapping.title === "Wrapping up" && stop !== undefined && frames >= MIN_FRAMES,
       `${describeLens(wrapping)}; ${audio === undefined ? "no audio sent line" : `${frames} frames, ${audio[2]} bytes`}`,
     );
 
-    // Cues over the conversation, each timed from the screen line where ANALYZING... began.
+    // Cues over the conversation, each timed from the screen line where Analyzing... began.
     const startedEntries = (await live.consolePage(started.id)).entries;
     const liveLines = lensLines(startedEntries).filter(
       (line) => line.id < wrapping.id && line.kind === "live",
@@ -762,11 +753,10 @@ try {
       if (!showsCurrentCue(line) || cueText(line) === lastCue) continue;
       lastCue = cueText(line);
       cueCount++;
-      if (line.id === answered.id) continue;
       timed(`turn end to cue #${cueCount} (${line.title})`, line.ts - analyzingSince);
     }
 
-    // Every stretch of ANALYZING... ends with a cue, the wearer's own line, or a no_cue from the
+    // Every stretch of Analyzing... ends with a cue, the wearer's own line, or a no_cue from the
     // relay, never by the lens giving up. A stretch that ends on a no_cue is a quiet turn.
     const noCues = startedEntries.filter(
       (entry) => entry.message === NO_CUE_LINE && entry.id < wrapping.id,
@@ -793,14 +783,14 @@ try {
     }
     const quiet = stretches.filter(({ noCue }) => noCue !== undefined);
     for (const { from, to, noCue } of quiet) {
-      timed(`quiet turn: ANALYZING... to ${to.title}`, to.ts - from.ts);
+      timed(`quiet turn: Analyzing... to ${to.title}`, to.ts - from.ts);
       if (noCue !== undefined) timed("  of which after the no_cue", to.ts - noCue.ts);
     }
     const timedOut = stretches.filter(({ from, to }) => to.ts - from.ts >= ANALYZING_TIMEOUT_MS);
     check(
-      "06 every ANALYZING... ends with a cue, the wearer's line, or a no_cue, never by the lens's timeout",
+      "06 every Analyzing... ends with a cue, the wearer's line, or a no_cue, never by the lens's timeout",
       stretches.length > 0 && timedOut.length === 0,
-      `${stretches.length} stretches, ${noCues.length} no_cue received, ${quiet.length} quiet; timed out: ${timedOut.map(({ from, to }) => `${to.ts - from.ts} ms after ${hearingText(from) ?? "a tap"}`).join(" | ") || "none"}`,
+      `${stretches.length} stretches, ${noCues.length} no_cue received, ${quiet.length} quiet; timed out: ${timedOut.map(({ from, to }) => `${to.ts - from.ts} ms after ${hearingText(from) ?? "nothing in the bar"}`).join(" | ") || "none"}`,
     );
 
     // A prepared answer the relay sent reaches the lens within a second of the line it answers
@@ -955,9 +945,9 @@ try {
       /^\[x\] (Notion: save conversation|Notion: update .+|Playbook: \d lessons?)$/.test(item),
     );
     check(
-      "07 click opens DEBRIEF - SAVE? with the conversation, the person, and the lessons, all checked, and nothing else",
+      "07 click opens Debrief - save? with the conversation, the person, and the lessons, all checked, and nothing else",
       lens.kind === "preview" &&
-        lens.title === "DEBRIEF - SAVE?" &&
+        lens.title === "Debrief - save?" &&
         lens.body[0] === "> Send (5s undo)" &&
         items.includes("[x] Notion: save conversation") &&
         items.includes(`[x] Notion: update ${PERSON}`) &&
@@ -970,7 +960,7 @@ try {
     await shoot(live, "loop-07-countdown.png", 1000);
     check(
       "07 click on Send starts the countdown",
-      lens.kind === "countdown" && lens.title === "SENDING IN 5s",
+      lens.kind === "countdown" && lens.title === "Sending in 5s",
       describeLens(lens),
     );
     const saved = `Saved ${items.length}/${items.length}`;
@@ -1013,7 +1003,7 @@ try {
     check(
       "08 the recent talks screen lists the talk",
       lens.kind === "recent" &&
-        lens.title === "RECENT TALKS (1)" &&
+        lens.title === "Recent talks (1)" &&
         lens.body.join(" / ") === `> Satya - ${label}  today`,
       describeLens(lens),
     );
@@ -1036,7 +1026,7 @@ try {
         conversation?.title.startsWith(`${PREFIX}${PERSON}`) === true &&
         propertyText(properties.Person) === PERSON &&
         propertyText(properties.Goal) !== "" &&
-        propertyText(properties.Outcome).toUpperCase() === outcome,
+        propertyText(properties.Outcome).toLowerCase() === outcome,
       `${conversations.length} pages; ${conversation?.title ?? "none"}; Person "${propertyText(properties.Person)}", Goal "${propertyText(properties.Goal)}", Outcome "${propertyText(properties.Outcome)}"`,
     );
     check(
@@ -1096,8 +1086,8 @@ try {
       ),
     );
     check(
-      "10 the last page shows FROM YOUR PLAYBOOK with a lesson written in step 07",
-      secondWatchPage.includes("FROM YOUR PLAYBOOK") && quoted.length > 0,
+      "10 the last page shows From your playbook with a lesson written in step 07",
+      secondWatchPage.includes("From your playbook") && quoted.length > 0,
       quoted.length > 0 ? quoted.join(" | ") : secondWatchPage.join(" / "),
     );
     const dated = datedLessons(playbookBullets(secondWatchPage));

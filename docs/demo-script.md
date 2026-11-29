@@ -17,13 +17,12 @@ A three-minute run that shows the whole loop: a brief, live coaching, a debrief,
 | 0:00 | Say what the product is in one sentence. Point at the profile page in Notion. | The wearer's real profile, which the coach reads. |
 | 0:15 | Press Long Press in the simulator. Say "Satya Nadella from Microsoft, I want to pitch a developer tool for agents." Press Long Press Release. | The lens lists each source as it reports: your profile, your playbook, LinkedIn, recent posts, the web. |
 | 0:25 | Wait. Scroll Down through the pages. | A brief that opens on who he is, what his company does, and what he believes, then his recent posts, an angle built from your profile, an opener, and an ask. The last page has no playbook lessons yet. Say so. |
-| 0:50 | Click. Start the conversation with your partner. Open with the line on the lens. | `LIVE - SATYA NADELLA`. After your partner speaks, their line appears, then usually a cue two to four seconds later. Not every line gets one: the model may decide none is needed, and cues are spaced at least four seconds apart. |
+| 0:50 | Click. Start the conversation with your partner. Open with the line on the lens. | `Listening - Satya Nadella`. After your partner speaks, their line appears, then usually a cue two to four seconds later. Not every line gets one: the model may decide none is needed, and cues are spaced at least four seconds apart. |
 | 1:20 | Have your partner ask a hard question, such as why a large company would not build this itself. Answer it badly on purpose. | A cue that suggests a better answer. |
-| 1:40 | Click once to ask for a cue. | `Thinking...`, then a cue. |
-| 1:50 | Have your partner offer a next step. Promise something by a date. Double click twice to end. | `WRAPPING UP`, then the debrief: the outcome, what went well, what to do differently, what each side promised, and one or two lessons. |
+| 1:50 | Have your partner offer a next step. Promise something by a date. Double click twice to end. | `Wrapping up`, then the debrief: the outcome, what went well, what to do differently, what each side promised, and one or two lessons. |
 | 2:15 | Click to open the save preview. Point out that each write can be switched off. Click Send and let the countdown run. | The 5-second undo, then `Saved`. |
 | 2:25 | Switch to Notion. | A new conversation page with the debrief and the full transcript. A person page. Two new dated lines in the Playbook. |
-| 2:40 | Back in the simulator, Long Press and say "Tim Cook from Apple, I want an internship." Release. Scroll to page four. | `FROM YOUR PLAYBOOK`, quoting a lesson from the conversation that just ended. |
+| 2:40 | Back in the simulator, Long Press and say "Tim Cook from Apple, I want an internship." Release. Scroll to page four. | `From your playbook`, quoting a lesson from the conversation that just ended. |
 | 2:55 | Close. | The coach changed its advice because of what happened two minutes ago. |
 
 ## What to say about safety
@@ -48,6 +47,6 @@ A three-minute run that shows the whole loop: a brief, live coaching, a debrief,
 | --- | --- | --- |
 | The lens says `Offline. Reconnecting...` | The relay stopped. | Check the terminal that runs `pnpm demo`. Restart it. The plugin pairs again by itself. |
 | A source shows `Unavailable` or `Timed out` | That service failed. | Carry on. The brief is written from the sources that answered. |
-| No cue after your partner speaks | Their line was labelled as yours. A line that comes within four seconds of the last cue gets its cue when the four seconds are up. | Click once to ask for a cue. |
+| No cue after your partner speaks | Their line was labelled as yours. A line that comes within four seconds of the last cue gets its cue when the four seconds are up. | Carry on. Cues come on their own and there is no gesture to ask for one; their next line is decided afresh. |
 | `Too short to debrief` | The conversation had fewer than two turns. | Talk longer before ending. |
 | The second brief shows no playbook lesson | The debrief produced no lessons, or the save was cancelled. | Check the Playbook page in Notion. |

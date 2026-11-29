@@ -25,9 +25,9 @@ describe("playbookBullets", () => {
   it("joins wrapped lines and drops the ellipsis of a cut bullet", () => {
     expect(
       playbookBullets([
-        "AVOID",
+        "Avoid",
         "- Do not pitch",
-        "FROM YOUR PLAYBOOK",
+        "From your playbook",
         "- Nov 26 ([test] Satya Nadella): Back a claim with data",
         "  from outside teams before you...",
         "- Ask one question first.",
@@ -37,7 +37,7 @@ describe("playbookBullets", () => {
       "Nov 26 ([test] Satya Nadella): Back a claim with data from outside teams before you",
       "Ask one question first.",
     ]);
-    expect(playbookBullets(["AVOID", "- Do not pitch", "Research: thin, 0 sources"])).toEqual([]);
+    expect(playbookBullets(["Avoid", "- Do not pitch", "Research: thin, 0 sources"])).toEqual([]);
   });
 });
 

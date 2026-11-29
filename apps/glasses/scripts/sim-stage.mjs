@@ -78,7 +78,7 @@ try {
   await shoot(live, "stage-02-brief.png");
   check(
     "02 down then click opens Tim Cook's brief on page 1, with the goal",
-    brief.title.startsWith("TIM COOK - APPLE 1/") && brief.body.includes("Goal: an internship"),
+    brief.title.startsWith("Tim Cook - Apple 1/") && brief.body.includes("Goal: an internship"),
     describeLens(brief),
   );
   const sent = (await live.consolePage(ready.id)).entries.map((entry) => entry.message);

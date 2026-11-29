@@ -12,7 +12,7 @@ function page(body: string): PageSpec {
   return {
     captureId: 2,
     texts: [
-      { id: 1, name: "header", x: 0, y: 0, width: 576, height: 48, content: "WINGMAN" },
+      { id: 1, name: "header", x: 0, y: 0, width: 576, height: 48, content: "Wingman" },
       { id: 2, name: "body", x: 0, y: 48, width: 576, height: 240, content: body },
     ],
   };
@@ -59,7 +59,7 @@ describe("sdk display", () => {
     const created = calls[0]?.[1];
     expect(created?.containerTotalNum).toBe(2);
     expect(created?.textObject).toMatchObject([
-      { containerID: 1, containerName: "header", content: "WINGMAN", isEventCapture: 0 },
+      { containerID: 1, containerName: "header", content: "Wingman", isEventCapture: 0 },
       { containerID: 2, containerName: "body", content: "Ready", isEventCapture: 1 },
     ]);
     expect(calls[1]?.[1]).toMatchObject({

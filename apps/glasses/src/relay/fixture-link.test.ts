@@ -7,7 +7,6 @@ import {
   type Cue,
   FIXTURE_BRIEF,
   FIXTURE_CONTACTS,
-  FIXTURE_CUES,
   FIXTURE_DEBRIEF,
   fixtureRadar,
   lensWrap,
@@ -148,7 +147,6 @@ const SILENT: ClientMessage[] = [
   { type: "audio_cancel" },
   { type: "discard", planId: "plan-1" },
   { type: "live_stop" },
-  { type: "cue_request" },
 ];
 
 const LISTENING_1: ServerMessage = {
@@ -270,17 +268,6 @@ describe("fixture live conversation", () => {
     expect(await link.exchange(LIVE_START)).toEqual([LISTENING_1]);
   });
 
-  test("cue_request answers the fixture cues in turn, at once", async () => {
-    const link = session();
-    await link.exchange(LIVE_START);
-    expect(await link.exchange({ type: "cue_request" })).toEqual([
-      { type: "cue", cue: FIXTURE_CUES[0] },
-    ]);
-    expect(await link.exchange({ type: "cue_request" })).toEqual([
-      { type: "cue", cue: FIXTURE_CUES[1] },
-    ]);
-  });
-
   test("live_stop ends the conversation, and a later live_start starts a new one", async () => {
     const link = session();
     await link.exchange(LIVE_START);
@@ -292,7 +279,6 @@ describe("fixture live conversation", () => {
         plan: debriefPlan("plan-1", "your contact"),
       },
     ]);
-    expect(await link.exchange({ type: "cue_request" })).toEqual([]);
     expect(await link.exchange({ type: "live_stop" })).toEqual([]);
     expect(await link.exchange({ type: "live_start", briefId: null })).toEqual([
       { ...LISTENING_1, conversationId: "conv-2" },

@@ -125,14 +125,14 @@ const selected = (lens) => lens.body.find((line) => line.startsWith("> ")) ?? "n
 
 try {
   {
-    const { lens } = await waitForLens(-1, (line) => line.body[0]?.startsWith("NEXT (") === true);
+    const { lens } = await waitForLens(-1, (line) => line.body[0]?.startsWith("Next (") === true);
     lastId = lens.id;
     writeFileSync(path.join(SIM_DIR, "01-home.png"), await waitForStableLens(sim));
-    check("01 home title", lens.title === "WINGMAN", describe(lens));
+    check("01 home title", lens.title === "Wingman", describe(lens));
     check(
       "01 home shows the next meeting, then the three items with the cursor on Brief Alex",
       lens.body.join(" / ") ===
-        ["NEXT (8m): ALEX CHEN - SEQUOIA", "> Brief Alex", "  Speak", "  Coach me now"].join(
+        ["Next (8m): Alex Chen - Sequoia", "> Brief Alex", "  Speak", "  Coach me now"].join(
           " / ",
         ) && lens.hint === "Tap choose  Hold speak  2xTap exit",
       `${lens.body.join(" / ")} | ${lens.hint}`,
@@ -158,30 +158,30 @@ try {
     const { lens } = await step("03-listening.png", ["click"], () => true);
     check(
       "03 click on Speak starts listening",
-      lens.kind === "listening" && lens.title === "LISTENING" && lens.body[0] === "Speak now",
+      lens.kind === "listening" && lens.title === "Listening" && lens.body[0] === "Speak now",
       describe(lens),
     );
     // The brief opens at once and again with its one prepared answer, as a sixth page.
     const stopped = await step(
       "04-brief.png",
       ["click"],
-      (line) => line.title === "ELENA VOLKOVA - TONX 1/6",
+      (line) => line.title === "Elena Volkova - TonX 1/6",
     );
     check(
       "04 click stops, thinks over the first scripted transcript, then researches",
       stopped.seen.some(
-        (line) => line.title === "THINKING" && line.body[0] === "Elena from TonX",
+        (line) => line.title === "Thinking" && line.body[0] === "Elena from TonX",
       ) && stopped.seen.some((line) => line.kind === "researching"),
       stopped.seen.map((line) => line.title).join(" -> "),
     );
     check(
       "04 Elena's brief opens on page 1 of 5, then reads 1/6 when its prepared answer arrives",
-      stopped.seen.some((line) => line.title === "ELENA VOLKOVA - TONX 1/5"),
+      stopped.seen.some((line) => line.title === "Elena Volkova - TonX 1/5"),
       stopped.seen.map((line) => line.title).join(" -> "),
     );
     check(
       "04 Elena's brief opens on page 1 with no goal line",
-      stopped.lens.title === "ELENA VOLKOVA - TONX 1/6" &&
+      stopped.lens.title === "Elena Volkova - TonX 1/6" &&
         stopped.lens.body[0]?.startsWith("Runs ecosystem and Demo Day selection") === true &&
         !stopped.lens.body.some((line) => line.startsWith("Goal:")) &&
         stopped.lens.hint === "Tap live  Scroll pages  Hold speak  2xTap back",
@@ -193,20 +193,20 @@ try {
     const { lens } = await step("05a-page2.png", ["down"], () => true);
     check(
       "05 down turns to page 2",
-      lens.title === "ELENA VOLKOVA - TONX 2/6" && lens.body[0] === "RECENT",
+      lens.title === "Elena Volkova - TonX 2/6" && lens.body[0] === "Recent",
       describe(lens),
     );
     const last = await step("05b-page5.png", ["down", "down", "down"], () => true);
     check(
       "05 three more downs reach page 5, the brief's one prepared answer",
-      last.lens.title === "IF ASKED - ELENA VOLKOVA - TONX 5/6" &&
+      last.lens.title === "If asked - Elena Volkova - TonX 5/6" &&
         last.lens.body[0] === "Q: What retention do you have, not just users?",
       describe(last.lens),
     );
     const up = await step("05c-page4.png", ["up"], () => true);
     check(
       "05 up returns to page 4",
-      up.lens.title === "ELENA VOLKOVA - TONX 4/6" && up.lens.body[0] === "OPEN WITH",
+      up.lens.title === "Elena Volkova - TonX 4/6" && up.lens.body[0] === "Open with",
       describe(up.lens),
     );
   }
@@ -226,7 +226,7 @@ try {
     const { lens } = await step("07a-listening-hold.png", ["long_press"], () => true);
     check(
       "07 long_press at home starts recording",
-      lens.kind === "listening" && lens.title === "LISTENING",
+      lens.kind === "listening" && lens.title === "Listening",
       describe(lens),
     );
     await sleep(Math.max(0, heldAt + HOLD_MS - Date.now()));
@@ -239,8 +239,8 @@ try {
       "07 long_press_release thinks over the second scripted transcript, then researches",
       release.seen.some(
         (line) =>
-          line.title === "THINKING" && line.body[0] === "Tim Cook from Apple, I want an internship",
-      ) && release.lens.title === "RESEARCHING",
+          line.title === "Thinking" && line.body[0] === "Tim Cook from Apple, I want an internship",
+      ) && release.lens.title === "Researching",
       release.seen.map((line) => `${line.title}: ${line.body[0]}`).join(" -> "),
     );
 
@@ -290,7 +290,7 @@ try {
     );
     check(
       "08 click on Speak starts recording again",
-      lens.kind === "listening" && lens.title === "LISTENING",
+      lens.kind === "listening" && lens.title === "Listening",
       describe(lens),
     );
     const cancelled = await step(

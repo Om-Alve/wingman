@@ -95,8 +95,8 @@ const NO_MEETING_LINE = "Say who you are about to meet and what you want.";
 function nextUpLine(nowMs: number, next: RadarSnapshot["nextUp"]): string {
   if (next === null) return NO_MEETING_LINE;
   const { name, company } = next.dossier;
-  const who = (company === "" ? name : `${name} - ${company}`).toUpperCase();
-  return `NEXT (${untilLabel(nowMs, next.startsAtIso)}): ${who}`;
+  const who = company === "" ? name : `${name} - ${company}`;
+  return `Next (${untilLabel(nowMs, next.startsAtIso)}): ${who}`;
 }
 
 // The menu always fits, so the Last line is the first to go when the body runs out of lines.
@@ -108,11 +108,11 @@ export function homeBody(head: string, last: string | null, menu: readonly strin
 function homeContent(state: AppState, screen: HomeScreen): Content {
   const { radar } = state;
   const [latest] = radar.recent;
-  const menu = homeMenu(radar).map((item, index) =>
+  const menu = homeMenu(state).map((item, index) =>
     selectable(homeItemLabel(item), index === screen.cursor),
   );
   return {
-    title: "WINGMAN",
+    title: "Wingman",
     body: homeBody(
       nextUpLine(state.nowMs, radar.nextUp),
       latest === undefined ? null : `Last: ${talkLabel(latest)}`,
@@ -132,7 +132,7 @@ function recentContent(state: AppState, screen: RecentScreen): Content {
   );
   const start = Math.max(0, screen.cursor - LENS_BODY_LINES + 1);
   return {
-    title: `RECENT TALKS (${recent.length})`,
+    title: `Recent talks (${recent.length})`,
     body: lines.length === 0 ? ["No talks yet"] : lines.slice(start, start + LENS_BODY_LINES),
     hint: "Scroll talks  2xTap back",
   };
@@ -142,7 +142,7 @@ function listeningContent(screen: ListeningScreen): Content {
   const recording = screen.phase === "recording";
   const empty = recording ? "Speak now" : "One moment";
   return {
-    title: recording ? "LISTENING" : "THINKING",
+    title: recording ? "Listening" : "Thinking",
     body: screen.transcript.trim() === "" ? [empty] : lensWrap(screen.transcript),
     hint: recording ? "Tap stop  2xTap cancel" : "2xTap cancel",
   };
@@ -167,7 +167,7 @@ function researchingContent(screen: ResearchingScreen): Content {
   const writing = screen.steps.filter((entry) => entry.step === "writing");
   const sources = screen.steps.filter((entry) => entry.step !== "writing");
   return {
-    title: "RESEARCHING",
+    title: "Researching",
     body: [...sources.slice(0, LENS_BODY_LINES - writing.length), ...writing].map(researchLine),
     hint: "2xTap cancel",
   };
@@ -257,7 +257,7 @@ function whoPage(brief: Brief): string[] {
     LENS_BODY_LINES,
   ).flat();
   const beliefs = (brief.beliefs ?? []).map((line) => slotted(line, BRIEF_SLOTS.belief));
-  return [...head, ...titled("BELIEFS", beliefs, LENS_BODY_LINES - head.length)];
+  return [...head, ...titled("Beliefs", beliefs, LENS_BODY_LINES - head.length)];
 }
 
 function recentPage(brief: Brief): string[] {
@@ -265,20 +265,20 @@ function recentPage(brief: Brief): string[] {
     ...brief.hooks.map(({ text }) => slotted(text, BRIEF_SLOTS.hook)),
     ...brief.history.map((line) => slotted(line, BRIEF_SLOTS.history)),
   ];
-  return ["RECENT", ...wholeItems(items, LENS_BODY_LINES - 1).flat()];
+  return ["Recent", ...wholeItems(items, LENS_BODY_LINES - 1).flat()];
 }
 
 function anglePage(brief: Brief): string[] {
   const items = brief.angle.map((line) => slotted(line, BRIEF_SLOTS.angle));
-  return ["YOUR ANGLE", ...wholeItems(items, LENS_BODY_LINES - 1).flat()];
+  return ["Your angle", ...wholeItems(items, LENS_BODY_LINES - 1).flat()];
 }
 
 // A blank line sets the ask apart when the page has a line to spare.
 function sayPage(brief: Brief): string[] {
   const blocks = wholeItems(
     [
-      ["OPEN WITH", ...slotted(brief.opener, BRIEF_SLOTS.opener)],
-      ...(brief.ask === "" ? [] : [["ASK", ...slotted(brief.ask, BRIEF_SLOTS.ask)]]),
+      ["Open with", ...slotted(brief.opener, BRIEF_SLOTS.opener)],
+      ...(brief.ask === "" ? [] : [["Ask", ...slotted(brief.ask, BRIEF_SLOTS.ask)]]),
     ],
     LENS_BODY_LINES,
   );
@@ -288,9 +288,9 @@ function sayPage(brief: Brief): string[] {
 
 function watchPage(brief: Brief): string[] {
   const blocks = [
-    { title: "AVOID", items: brief.avoid.map((line) => slotted(line, BRIEF_SLOTS.avoid)) },
+    { title: "Avoid", items: brief.avoid.map((line) => slotted(line, BRIEF_SLOTS.avoid)) },
     {
-      title: "FROM YOUR PLAYBOOK",
+      title: "From your playbook",
       items: brief.lessons.map((line) => slotted(line, BRIEF_SLOTS.lesson)),
     },
   ];
@@ -340,7 +340,7 @@ function briefTitle(brief: Brief, page: number): string {
   const marker = ` ${page + 1}/${pages.length}`;
   const { name, company } = brief.person;
   const who = company === "" ? name : `${name} - ${company}`;
-  const head = (pages[page]?.kind === "if_asked" ? `If asked - ${who}` : who).toUpperCase();
+  const head = pages[page]?.kind === "if_asked" ? `If asked - ${who}` : who;
   return `${fitLine(head, LENS_LINE_CHARS - marker.length)}${marker}`;
 }
 
@@ -359,10 +359,10 @@ function briefContent(screen: BriefScreen): Content {
 }
 
 const CUE_TITLES: Record<Cue["kind"], string> = {
-  say: "SAY THIS",
-  ask: "ASK THIS",
-  fact: "USE THIS",
-  steer: "STEER",
+  say: "Say this",
+  ask: "Ask this",
+  fact: "Use this",
+  steer: "Steer",
 };
 const CARD_LINES = 4;
 const STEP_LINES = 3;
@@ -376,17 +376,15 @@ const marked = (title: string, thinking: boolean): string =>
 function coachTitle(screen: LiveScreen, coach: Coach): string {
   switch (coach.kind) {
     case "listening":
-      return screen.brief === null
-        ? "LISTENING"
-        : `LISTENING - ${screen.brief.person.name.toUpperCase()}`;
+      return screen.brief === null ? "Listening" : `Listening - ${screen.brief.person.name}`;
     case "analyzing":
-      return "ANALYZING...";
+      return "Analyzing...";
     case "suggestion":
       return marked(CUE_TITLES[coach.cue.kind], coach.thinking);
     case "suggestion_earlier":
       return marked(`${CUE_TITLES[coach.cue.kind]} (earlier)`, coach.thinking);
     case "recover":
-      return marked("RECOVER - SAY THIS", coach.thinking);
+      return marked("Recover - say this", coach.thinking);
   }
 }
 
@@ -454,15 +452,16 @@ function coachBody(screen: LiveScreen, coach: Coach, nowMs: number): string[] {
 function briefViewTitle(nowMs: number, startedAtMs: number, brief: Brief): string {
   const minutes = Math.floor((nowMs - startedAtMs) / MINUTE_MS);
   const marker = minutes >= 1 ? ` ${minutes}m` : "";
-  const head = `LIVE - ${brief.person.name.toUpperCase()}`;
+  const head = `Live - ${brief.person.name}`;
   return `${fitLine(head, LENS_LINE_CHARS - marker.length)}${marker}`;
 }
 
+// Cues come on their own, so the hint names no gesture for one. Without a brief there is
+// nothing to scroll to.
 function liveHint(screen: LiveScreen): string {
   if (screen.phase === "ending") return "2xTap leave";
-  return screen.view.kind === "cue"
-    ? "Tap for a line  Scroll brief  2xTap end"
-    : "Scroll up to return  2xTap end";
+  if (screen.brief === null) return "2xTap end";
+  return screen.view.kind === "cue" ? "Scroll brief  2xTap end" : "Scroll up to return  2xTap end";
 }
 
 function liveContent(nowMs: number, screen: LiveScreen): Content {
@@ -483,7 +482,7 @@ function liveContent(nowMs: number, screen: LiveScreen): Content {
 }
 
 const WRAPPING: Content = {
-  title: "WRAPPING UP",
+  title: "Wrapping up",
   body: ["Writing your debrief..."],
   hint: "2xTap skip",
 };
@@ -503,8 +502,8 @@ function summaryPage(debrief: Debrief): string[] {
 
 function notesPage(debrief: Debrief): string[] {
   const sections = [
-    { title: "WENT WELL", texts: debrief.wentWell, mark: WENT_WELL },
-    { title: "DO DIFFERENTLY", texts: debrief.improve, mark: BULLET },
+    { title: "Went well", texts: debrief.wentWell, mark: WENT_WELL },
+    { title: "Do differently", texts: debrief.improve, mark: BULLET },
   ].filter((section) => section.texts.length > 0);
   const shares = allot(
     sections.map(({ texts, mark }) => 1 + bulletLines(texts, mark)),
@@ -519,7 +518,7 @@ function notesPage(debrief: Debrief): string[] {
 function promisedPage(debrief: Debrief): string[] {
   const owners = { me: "Me", them: "Them" } as const;
   return [
-    "PROMISED",
+    "Promised",
     ...debrief.commitments.flatMap(({ owner, text }) =>
       fitLines(lensWrap(`${owners[owner]}: ${text}`), ITEM_LINES),
     ),
@@ -527,7 +526,7 @@ function promisedPage(debrief: Debrief): string[] {
 }
 
 function playbookPage(debrief: Debrief): string[] {
-  return ["FOR YOUR PLAYBOOK", ...stackBullets(debrief.lessons, LENS_BODY_LINES - 1)];
+  return ["For your playbook", ...stackBullets(debrief.lessons, LENS_BODY_LINES - 1)];
 }
 
 const DEBRIEF_PAGE_BODIES: Record<DebriefPage, (debrief: Debrief) => string[]> = {
@@ -543,9 +542,9 @@ function debriefContent(screen: DebriefScreen): Content {
   const shown = pages[page];
   const marker = pages.length > 1 ? ` ${page + 1}/${pages.length}` : "";
   return {
-    title: `DEBRIEF - ${debrief.outcome.toUpperCase()}${marker}`,
+    title: `Debrief - ${debrief.outcome}${marker}`,
     body: shown === undefined ? [] : fitLines(DEBRIEF_PAGE_BODIES[shown](debrief), LENS_BODY_LINES),
-    hint: "Tap save  Scroll more  2xTap discard",
+    hint: "Tap save  Scroll more  2xTap back",
   };
 }
 
@@ -579,7 +578,7 @@ function previewContent(screen: PreviewScreen): Content {
   );
   const start = Math.max(0, screen.cursor - LENS_BODY_LINES + 1);
   return {
-    title: "DEBRIEF - SAVE?",
+    title: "Debrief - save?",
     body: rows.slice(start, start + LENS_BODY_LINES),
     hint: "Tap select  Hold 2s send  2xTap cancel",
   };
@@ -595,11 +594,11 @@ function countdownContent(nowMs: number, screen: CountdownScreen): Content {
   const actions = screen.plan.items
     .filter((item) => item.enabled)
     .map((item) => `-> ${actionLabel(item.action)}`);
-  return { title: `SENDING IN ${seconds}s`, body: [bar, ...actions], hint: "Touch to cancel" };
+  return { title: `Sending in ${seconds}s`, body: [bar, ...actions], hint: "Touch to cancel" };
 }
 
 const UNPAIRED: Content = {
-  title: "WINGMAN",
+  title: "Wingman",
   body: [
     "Not paired yet.",
     "On your phone, open this plugin in the Even app and",

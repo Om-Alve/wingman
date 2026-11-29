@@ -26,7 +26,6 @@ const liveOn = (overrides: Partial<LiveScreen> = {}): LiveScreen => ({
   view: { kind: "cue" },
   cue: null,
   pendingCue: null,
-  cueRequestedAtMs: null,
   heard: null,
   turn: null,
   lastThem: null,
@@ -58,30 +57,6 @@ describe("coachState", () => {
       liveOn({ turn: awaiting }),
       NOW_MS + 6000,
       LISTENING,
-    ],
-    [
-      "a tap before any turn ended is analyzing nothing in particular",
-      liveOn({ cueRequestedAtMs: NOW_MS }),
-      NOW_MS,
-      { kind: "analyzing" },
-    ],
-    [
-      "a tap 8000 ms old is analyzing the last turn",
-      liveOn({ cueRequestedAtMs: NOW_MS, turn: settled }),
-      NOW_MS + 8000,
-      THINKING,
-    ],
-    [
-      "a tap 8001 ms old is listening",
-      liveOn({ cueRequestedAtMs: NOW_MS, turn: settled }),
-      NOW_MS + 8001,
-      LISTENING,
-    ],
-    [
-      "a tap over a cue is analyzing",
-      liveOn({ cueRequestedAtMs: NOW_MS, cue: shown(SAY) }),
-      NOW_MS,
-      { kind: "analyzing" },
     ],
     [
       "a cue is a suggestion with the line it answers",
@@ -147,12 +122,6 @@ describe("coachState", () => {
     [
       "a turn ending over a stale cue is analyzing",
       liveOn({ cue: shown(SAY, NOW_MS - 25_001), turn: awaiting }),
-      NOW_MS,
-      THINKING,
-    ],
-    [
-      "a tap over a cue while a turn awaits is analyzing that turn",
-      liveOn({ cue: shown(SAY), turn: awaiting, cueRequestedAtMs: NOW_MS }),
       NOW_MS,
       THINKING,
     ],
@@ -238,34 +207,8 @@ describe("transitions", () => {
       [[6000, "tick"]],
       "listening",
     ],
-    ["listening, a tap: analyzing", liveOn(), [[0, "tap"]], "analyzing"],
-    [
-      "a tap, then a cue: suggestion",
-      liveOn(),
-      [
-        [0, "tap"],
-        [1500, sayCue],
-      ],
-      "suggestion",
-    ],
-    [
-      "a tap, a tick at 8000 ms: analyzing",
-      liveOn(),
-      [
-        [0, "tap"],
-        [8000, "tick"],
-      ],
-      "analyzing",
-    ],
-    [
-      "a tap, a tick at 8001 ms: listening",
-      liveOn(),
-      [
-        [0, "tap"],
-        [8001, "tick"],
-      ],
-      "listening",
-    ],
+    ["listening, a tap: still listening", liveOn(), [[0, "tap"]], "listening"],
+    ["analyzing, a tap: still analyzing", liveOn({ turn: awaiting }), [[900, "tap"]], "analyzing"],
     [
       "suggestion, a newer line from them: the card stays, and is earlier once it times out",
       liveOn({ cue: shown(SAY, NOW_MS, { re: QUESTION }) }),
@@ -305,10 +248,10 @@ describe("transitions", () => {
       "suggestion_earlier",
     ],
     [
-      "suggestion, a tap: analyzing at once",
+      "suggestion, a tap: the card stays",
       liveOn({ cue: shown(SAY, NOW_MS, { re: QUESTION }) }),
       [[300, "tap"]],
-      "analyzing",
+      "suggestion",
     ],
     [
       "suggestion, a risk cue 100 ms later: recover at once",

@@ -151,8 +151,10 @@ try {
     const elapsedMs = lens.ts - sentAt.ts;
     await shoot(live, "brieflive-02-brief.png");
     check(
-      `02 a brief opens within ${BRIEF_MS} ms, titled ${person.toUpperCase()}`,
-      elapsedMs <= BRIEF_MS && lens.title.startsWith(person.toUpperCase()) && pageOf(lens) === "1",
+      `02 a brief opens within ${BRIEF_MS} ms, titled ${person}`,
+      elapsedMs <= BRIEF_MS &&
+        lens.title.toLowerCase().startsWith(person.toLowerCase()) &&
+        pageOf(lens) === "1",
       `${elapsedMs} ms from send utterance to the first brief screen; ${lens.title}`,
     );
     console.log(`elapsed ${elapsedMs} ms`);
@@ -187,7 +189,7 @@ try {
 
     // 04
     lens = await gesture(live, lens.id, ["down"]);
-    const recent = lens.body[0] === "RECENT";
+    const recent = lens.body[0] === "Recent";
     if (recent) {
       await shoot(live, "brieflive-04-recent.png");
       pages.push(lens);
@@ -195,20 +197,20 @@ try {
     }
     const recentBody = recent ? (pages.at(-1)?.body ?? []) : [];
     check(
-      "04 when posts or pages were found, page 2 is RECENT with a hook, each line whole and without its source",
+      "04 when posts or pages were found, page 2 is Recent with a hook, each line whole and without its source",
       found.length === 0 ||
         (recentBody[1]?.startsWith("- ") === true &&
           !recentBody.some((line) => line.endsWith("...") || line.endsWith(")"))),
-      `found ${found.join(", ") || "nothing"}; ${recentBody.join(" / ") || "no RECENT page"}`,
+      `found ${found.join(", ") || "nothing"}; ${recentBody.join(" / ") || "no Recent page"}`,
     );
     const anglePage = recent ? 3 : 2;
     await shoot(live, `brieflive-04-page${anglePage}.png`);
     pages.push(lens);
     const angle = lens.body.slice(1);
     check(
-      `04 page ${anglePage} starts YOUR ANGLE and has at least one line`,
+      `04 page ${anglePage} starts Your angle and has at least one line`,
       pageOf(lens) === `${anglePage}` &&
-        lens.body[0] === "YOUR ANGLE" &&
+        lens.body[0] === "Your angle" &&
         angle.some((line) => line !== ""),
       angle.join(" / "),
     );
@@ -218,14 +220,14 @@ try {
     const sayPage = anglePage + 1;
     await shoot(live, `brieflive-05-page${sayPage}.png`);
     pages.push(lens);
-    const openerEnd = lens.body.findIndex((line, index) => index > 0 && ["", "ASK"].includes(line));
+    const openerEnd = lens.body.findIndex((line, index) => index > 0 && ["", "Ask"].includes(line));
     const opener = lens.body
       .slice(1, openerEnd < 0 ? undefined : openerEnd)
       .join(" ")
       .trim();
     check(
-      `05 page ${sayPage} has OPEN WITH and a non-empty opener`,
-      pageOf(lens) === `${sayPage}` && lens.body[0] === "OPEN WITH" && opener !== "",
+      `05 page ${sayPage} has Open with and a non-empty opener`,
+      pageOf(lens) === `${sayPage}` && lens.body[0] === "Open with" && opener !== "",
       opener,
     );
 
@@ -236,8 +238,8 @@ try {
       await shoot(live, `brieflive-06-page${page}.png`);
       pages.push(lens);
       check(
-        `06 page ${page} is IF ASKED with each question and answer whole`,
-        lens.title.startsWith("IF ASKED - ") &&
+        `06 page ${page} is If asked with each question and answer whole`,
+        lens.title.startsWith("If asked - ") &&
           lens.body[0]?.startsWith("Q: ") === true &&
           !lens.body.some((line) => line.endsWith("...")),
         lens.body.join(" / "),

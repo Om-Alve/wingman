@@ -156,12 +156,12 @@ const comparable = (text) => lensAscii(text).replace(/\s+/g, " ").trim().toLower
 const WRITTEN_LINE = /^[A-Z][a-z]{2} \d{1,2} \([^)]*\): (.+)$/;
 
 /**
- * The lessons a brief page shows under FROM YOUR PLAYBOOK, one per bullet, with a cut-off
+ * The lessons a brief page shows under From your playbook, one per bullet, with a cut-off
  * bullet's ellipsis removed.
  * @param {readonly string[]} body
  */
 export function playbookBullets(body) {
-  const start = body.indexOf("FROM YOUR PLAYBOOK");
+  const start = body.indexOf("From your playbook");
   if (start < 0) return [];
   /** @type {string[]} */
   const bullets = [];
