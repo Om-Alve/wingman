@@ -53,6 +53,8 @@ export const ErrorCodeSchema = z.enum([
   "bad_message",
   "not_found",
   "upstream_failed",
+  // The wearer, or the relay as a whole, has used the day's allowance of what was asked for.
+  "limit_reached",
 ]);
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;
 
