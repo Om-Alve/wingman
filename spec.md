@@ -92,15 +92,15 @@ Track 04, AI Assistants and Work. Listed services used: Claude, Notion. Supporti
 ```text
 G2 glasses and R1 ring
    | BLE
-Even Hub plugin (apps/glasses)        pair command (apps/relay)
-   | HTTPS and WebSocket                 | HTTPS, PAIRING_SECRET
-Relay (apps/relay) -------------------------------------------------
+Even Hub plugin (apps/glasses): the lens, and a phone page to sign up, type a profile, connect Notion
+   | HTTPS and WebSocket
+Relay (apps/relay), one hosted relay for every wearer, each with a daily allowance
    | ports, each with a fake and a live adapter
-   +-- ProfilePort    Notion: wearer profile, playbook
+   +-- ProfilePort    the wearer's own Notion, or the profile they typed: profile, playbook
    +-- ResearchPort   Exa: LinkedIn and web        SocialPort  X API: recent posts
    +-- LlmPort        Claude: intent, brief, cues, debrief
    +-- SttPort        Deepgram: streaming speech with speaker labels
-   +-- CrmPort        Notion: conversations, people, playbook writes
+   +-- CrmPort        the wearer's own Notion: conversations, people, playbook writes
    +-- CalendarPort   fake: the next meeting the home screen offers to brief
 ```
 

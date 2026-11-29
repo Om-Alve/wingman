@@ -12,7 +12,7 @@ Wingman is a goal-driven conversation coach for the Even Realities G2 glasses. S
 
 On the first screen a click starts a conversation with no brief. Lines that wait there, such as a brief that is ready, are opened by scrolling down to one and clicking.
 
-To run it on real glasses with your phone, follow `docs/phone-setup.md`.
+To run it on real glasses with your phone, follow `docs/phone-setup.md`. To host one relay for many wearers, who sign up from the plugin's phone page and can each connect their own Notion, follow `docs/hosting.md`.
 
 ## Layout
 
@@ -28,5 +28,5 @@ To run it on real glasses with your phone, follow `docs/phone-setup.md`.
 - `pnpm install` installs the workspace. Needs Node 22 and pnpm 11.
 - `pnpm check` runs lint, typecheck, and tests across every package.
 - `pnpm demo` starts the relay, the plugin, and the simulator, paired, for trying the product by voice.
-- `pnpm --filter @wingman/relay pair -- --url <relay URL>` prints a code that pairs real glasses with a running relay. It needs `PAIRING_SECRET` in `.env`, the same value the relay runs with.
+- `pnpm --filter @wingman/relay smoke` starts throwaway relays with no keys and walks them as the glasses and a new wearer do.
 - The build plan lives in `docs/build-plan.md`; the product spec is `spec.md`.

@@ -7,7 +7,7 @@ How to run the glasses plugin on a phone and a real G2. Nothing below has been t
 - The Even Realities App, version 2.2.10 or later. That is the floor `evenhub pack` stamps for SDK 0.0.16.
 - G2 glasses paired in the app (Devices, Add device) with current firmware.
 - Developer Mode. Sign in once at hub.evenrealities.com with the same account, then force-quit and reopen the app. A developer section with Scan QR appears in the Even Hub tab.
-- A relay the phone can reach over HTTPS, such as `cloudflared tunnel --url http://localhost:8787`. Put its URL in the root `.env` as `VITE_RELAY_URL`.
+- A relay the phone can reach over HTTPS: a hosted one (`docs/hosting.md`), or your own machine through a tunnel such as `cloudflared tunnel --url http://localhost:8787`. Put its URL in the root `.env` as `VITE_RELAY_URL`.
 - The phone and this computer on the same Wi-Fi, for dev builds only. Guest and office networks often block traffic between devices.
 
 ## Load a dev build with the QR
@@ -16,7 +16,7 @@ How to run the glasses plugin on a phone and a real G2. Nothing below has been t
 2. In a second terminal, print the QR: `pnpm --filter @wingman/glasses qr`. It uses this machine's LAN address and port 5173. Pass `--port` or `--ip` to change them.
 3. In the Even Hub tab, tap Scan QR and point the phone at the terminal.
 
-Edits reload on the glasses while the dev server runs. Locking the phone ends the session; scan the QR again. Unverified: whether the network whitelist applies to a dev server URL, and whether a dev build can reach a relay on `localhost`. Use the HTTPS relay URL when you pair.
+Edits reload on the glasses while the dev server runs. Locking the phone ends the session; scan the QR again. Unverified: whether the network whitelist applies to a dev server URL, and whether a dev build can reach a relay on `localhost`. Build with the HTTPS relay URL as `VITE_RELAY_URL`.
 
 ## Pack the plugin
 
@@ -41,16 +41,18 @@ Unverified. Per the Even Hub private testing docs:
 
 The app asks for the microphone permission the first time it uses it.
 
-## Pair with the relay
+## Set up on the phone
 
-The relay serves one wearer, named by `WEARER_NAME`.
+The plugin talks to the relay it was built against, `VITE_RELAY_URL`. There is no address or code to type.
 
-1. Set `PAIRING_SECRET` in the repository root `.env` on the machine that runs the relay, and on the machine you pair from if it is another one. Use the same value on both. Restart the relay so it reads the secret.
-2. Run `pnpm --filter @wingman/relay pair -- --url https://your-relay.example`. It prints a 6-digit code, when the code expires (after 10 minutes), and the relay URL. Without `--url` it asks `http://localhost:8787`.
-3. On the plugin's phone page, enter the relay's HTTPS URL and the code, then tap Pair. The URL must match the origin the pack whitelists.
-4. The status line reads "Paired with" and the relay URL. Pairing is stored on the phone; Unpair forgets it.
+1. Open the plugin's phone page in the Even app.
+2. Enter your name and tap Get started. The relay makes your account, and the glasses connect.
+3. Under Your account, write a few lines in About you: who you are, what you do, what you have built, what you want. Briefs and cues are grounded in it. Tap Save.
+4. Optional: tap Connect Notion. Notion opens in the browser; allow access, then come back to the Even app. Wingman makes a page named Wingman in your Notion with About me, Playbook, Conversations, and People inside, and reads your profile from About me from then on. The button shows only when the relay has Notion sign-in set up; see `docs/hosting.md`.
 
-Unverified: how the Even app shows the plugin's phone page.
+The account lives on this phone. Sign out of this phone forgets it, and it cannot be moved to another phone yet.
+
+Unverified: how the Even app shows the plugin's phone page, and whether its WebView opens Notion in the browser. If it does not, the page shows the link to tap or copy.
 
 ## What the simulator cannot test
 
