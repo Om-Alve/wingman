@@ -94,11 +94,11 @@ try {
   const homeId = lens.id;
   lens = await gesture(live, homeId, ["click"]);
   const askedFor = lens;
-  // The relay sends the brief at once, then again with its prepared answers as a fifth page.
+  // The relay sends the brief at once, then again with its prepared answers as a sixth page.
   lens = await waitForLens(
     live,
     homeId,
-    (line) => line.title === "ALEX CHEN - SEQUOIA 1/5",
+    (line) => line.title === "ALEX CHEN - SEQUOIA 1/6",
     RESEARCH_MS,
   );
   await shoot(live, "relay-03-brief-alex.png");
@@ -106,15 +106,15 @@ try {
     .filter((line) => line.id <= lens.id && line.kind === "brief")
     .map((line) => line.title);
   check(
-    "03 the brief opens at 1/4 and the same page reads 1/5 once its prepared answers arrive",
-    alexTitles.join(" -> ") === "ALEX CHEN - SEQUOIA 1/4 -> ALEX CHEN - SEQUOIA 1/5",
+    "03 the brief opens at 1/5 and the same page reads 1/6 once its prepared answers arrive",
+    alexTitles.join(" -> ") === "ALEX CHEN - SEQUOIA 1/5 -> ALEX CHEN - SEQUOIA 1/6",
     alexTitles.join(" -> "),
   );
   check(
     "03 click on Brief Alex asks the relay to prepare the meeting and opens his brief",
     askedFor.title === "THINKING" &&
       askedFor.body[0] === "Alex Chen from Sequoia, prepare me for our meeting" &&
-      lens.title === "ALEX CHEN - SEQUOIA 1/5" &&
+      lens.title === "ALEX CHEN - SEQUOIA 1/6" &&
       lens.body.includes("Goal: our meeting"),
     `${describeLens(askedFor)} => ${describeLens(lens)}`,
   );
@@ -133,27 +133,35 @@ try {
   if (!scripted.ok) throw new Error(`stt script failed: ${scripted.status}`);
   const speakId = lens.id;
   lens = await gesture(live, speakId, ["down", "click", "click"]);
-  lens = await waitForLens(live, speakId, (line) => line.title === "ELENA - TONX 1/5", RESEARCH_MS);
+  lens = await waitForLens(live, speakId, (line) => line.title === "ELENA - TONX 1/6", RESEARCH_MS);
   await shoot(live, "relay-04-brief-elena.png");
   const toBrief = lensLines((await live.consolePage(speakId)).entries).filter(
     (line) => line.id <= lens.id,
   );
   check(
     '04 down to Speak and saying "Elena from TonX" researches through the relay and opens her brief',
-    toBrief.some((line) => line.kind === "researching") && lens.title === "ELENA - TONX 1/5",
+    toBrief.some((line) => line.kind === "researching") && lens.title === "ELENA - TONX 1/6",
     `${toBrief.map((line) => line.title).join(" -> ")}; ${describeLens(lens)}`,
   );
   check(
-    "04 the brief starts from the wearer's own record of her, with no goal line",
-    lens.body.some((line) => line.startsWith("Before: TG Nov 2: \"Let's sync in Dubai")) &&
-      !lens.body.some((line) => line.startsWith("Goal:")),
+    "04 the brief opens on who she is, with no goal line",
+    !lens.body.some((line) => line.startsWith("Goal:")),
+    lens.body.join(" / "),
+  );
+  lens = await gesture(live, lens.id, ["down"]);
+  await shoot(live, "relay-04-recent-elena.png");
+  check(
+    "04 down shows what she did lately and the wearer's own record of her, every line whole",
+    lens.body[0] === "RECENT" &&
+      lens.body.some((line) => line.startsWith("Before: TG Nov 2: \"Let's sync in Dubai")) &&
+      !lens.body.some((line) => line.endsWith("...")),
     lens.body.join(" / "),
   );
   lens = await gesture(live, lens.id, ["down", "down", "down"]);
   await shoot(live, "relay-04-if-asked-elena.png");
   check(
-    "04 three downs reach the IF ASKED page with the relay's prepared answer",
-    lens.title === "IF ASKED - ELENA - TONX 4/5" &&
+    "04 three more downs reach the IF ASKED page with the relay's prepared answer",
+    lens.title === "IF ASKED - ELENA - TONX 5/6" &&
       lens.body[0] === "Q: Tell me about yourself." &&
       lens.body.length === 3,
     describeLens(lens),

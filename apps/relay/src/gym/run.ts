@@ -1,5 +1,5 @@
 import type { Brief, Speaker } from "@backchannel/shared";
-import { type BriefInput, writeBriefByRules } from "../briefs/draft";
+import { type BriefDraft, type BriefInput, writeBriefByRules } from "../briefs/draft";
 import { coverageOf, sourcesOf } from "../briefs/service";
 import type { LiveConfig } from "../config";
 import type { TurnPlan } from "../live/decider";
@@ -211,14 +211,7 @@ export function wearerOf(scenario: Scenario): WearerProfile {
 }
 
 // A brief from a draft, as the brief service assembles it.
-export function assembleBrief(
-  scenario: Scenario,
-  input: BriefInput,
-  draft: Pick<
-    Brief,
-    "person" | "hooks" | "history" | "angle" | "opener" | "ask" | "avoid" | "lessons"
-  >,
-): Brief {
+export function assembleBrief(scenario: Scenario, input: BriefInput, draft: BriefDraft): Brief {
   const { personFinding, posts, web } = input;
   return {
     ...draft,

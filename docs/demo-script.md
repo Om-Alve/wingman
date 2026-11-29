@@ -16,7 +16,7 @@ A three-minute run that shows the whole loop: a brief, live coaching, a debrief,
 | --- | --- | --- |
 | 0:00 | Say what the product is in one sentence. Point at the profile page in Notion. | The wearer's real profile, which the coach reads. |
 | 0:15 | Press Long Press in the simulator. Say "Satya Nadella from Microsoft, I want to pitch a developer tool for agents." Press Long Press Release. | The lens lists each source as it reports: your profile, your playbook, LinkedIn, recent posts, the web. |
-| 0:25 | Wait. Scroll Down through the four pages. | A brief with his recent posts and their dates, an angle built from your profile, an opener, and an ask. Page four has no playbook lessons yet. Say so. |
+| 0:25 | Wait. Scroll Down through the pages. | A brief that opens on who he is, what his company does, and what he believes, then his recent posts, an angle built from your profile, an opener, and an ask. The last page has no playbook lessons yet. Say so. |
 | 0:50 | Click. Start the conversation with your partner. Open with the line on the lens. | `LIVE - SATYA NADELLA`. After your partner speaks, their line appears, then usually a cue two to four seconds later. Not every line gets one: the model may decide none is needed, and cues are spaced at least four seconds apart. |
 | 1:20 | Have your partner ask a hard question, such as why a large company would not build this itself. Answer it badly on purpose. | A cue that suggests a better answer. |
 | 1:40 | Click once to ask for a cue. | `Thinking...`, then a cue. |

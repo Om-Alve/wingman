@@ -279,6 +279,12 @@ const spaced = (text) => text.replace(/\s+/g, " ").trim();
 /** @param {Lens} lens */
 const printPage = (lens) => [lens.title, ...lens.body.map((line) => `  ${line}`)].join("\n");
 
+/**
+ * The page count in a brief's title, 0 when it has none.
+ * @param {Lens} lens
+ */
+const pagesOf = (lens) => Number(lens.title.match(/ \d+\/(\d+)$/)?.[1] ?? 0);
+
 /** @param {readonly Lens[]} pages */
 function overflow(pages) {
   const long = pages.flatMap((page) =>
@@ -440,7 +446,7 @@ async function askForBrief(live, base, sinceId, { step, say, title, label }) {
   const answered = await waitForLens(
     live,
     lens.id,
-    (line) => line.kind === "brief" && /^[56]$/.test(line.title.match(/ 1\/(\d)$/)?.[1] ?? ""),
+    (line) => line.kind === "brief" && pagesOf(line) > pagesOf(lens),
     ANSWERS_MS,
   ).catch(() => null);
   if (answered === null) console.log(`no prepared answers within ${ANSWERS_MS} ms, ${label}`);
@@ -451,7 +457,7 @@ async function askForBrief(live, base, sinceId, { step, say, title, label }) {
     answered === null ? "none" : `${lens.title} -> ${answered.title}`,
   );
   if (answered !== null) lens = answered;
-  const pageCount = lens.title.match(/ 1\/(\d)$/)?.[1] ?? "none";
+  const pageCount = `${pagesOf(lens)}`;
   const researching = lensLines((await live.consolePage(sent.id)).entries).filter(
     (line) => line.id < lens.id && line.kind === "researching",
   );
@@ -470,7 +476,7 @@ async function askForBrief(live, base, sinceId, { step, say, title, label }) {
   );
   check(
     `${step} the brief opens titled ${title} within ${BRIEF_MS} ms of the release`,
-    lens.title.startsWith(`${title} `) && /^[456]$/.test(pageCount) && elapsed <= BRIEF_MS,
+    lens.title.startsWith(`${title} `) && Number(pageCount) >= 4 && elapsed <= BRIEF_MS,
     `${elapsed} ms; ${lens.title}`,
   );
   /** @type {Lens[]} */
@@ -488,9 +494,11 @@ async function askForBrief(live, base, sinceId, { step, say, title, label }) {
     `${pages.map((page) => page.body.length).join(", ")} body lines${fits.long.length > 0 ? `; too long: ${fits.long.join(" | ")}` : ""}`,
   );
   const ifAsked = pages.filter((page) => page.title.startsWith("IF ASKED - "));
+  // Who, angle, say, and watch, and RECENT when the research found something to show.
+  const otherPages = pages[1]?.body[0] === "RECENT" ? 5 : 4;
   check(
     `${step} the IF ASKED pages show every question and answer whole`,
-    ifAsked.length === Number(pageCount) - 4 &&
+    ifAsked.length === Number(pageCount) - otherPages &&
       ifAsked.every(
         (page) =>
           page.body[0]?.startsWith("Q: ") === true && !page.body.some((row) => row.endsWith("...")),

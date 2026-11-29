@@ -456,6 +456,7 @@ describe("Claude writeBrief", () => {
     expect(draft).toEqual<BriefDraft>({
       person: { name: "Tim Cook", company: "Apple", headline: "CEO of Apple" },
       hooks: [{ text: "Said interns asked the hardest questions", source: "X, Nov 21" }],
+      beliefs: [],
       history: ["Emailed in October"],
       angle: ["You built StudyLoop; he wants builders"],
       opener: "Hi Tim.",
@@ -491,7 +492,7 @@ describe("Claude writeBrief", () => {
     ]);
   });
 
-  test("tells the model the 95-character lens limit and the one specific avoid line, and holds it to both", async () => {
+  test("tells the model the lens limits in words and the one specific avoid line, and holds it to both", async () => {
     const client = answering(
       briefCall({
         ...VALID,
@@ -502,16 +503,54 @@ describe("Claude writeBrief", () => {
     );
     const draft = await claude(client).writeBrief(TIM_BRIEF_INPUT);
     const system = String(client.calls[0]?.request.system);
-    expect(system).toContain("each hook 95, each angle line 95");
     expect(system).toContain(
-      "The lens shows two lines of about 100 characters, so write each hook and each angle line in at most 95 characters. Aim for 12 words or fewer, because a longer line is cut off mid-sentence.",
+      "The lens is narrow: one line of it holds about 8 words. Write the headline, companyLine, and each belief in 8 words or fewer, so each takes one line. Write each hook, history line, angle line, and avoid line, and the ask, in 12 words or fewer, so each takes at most two. A longer line is cut back to its last whole sentence or clause, or left out when it has none.",
     );
+    expect(system).not.toContain("characters");
     expect(system).toContain(
       "avoid: at most 1 line on what not to do with this person, when a finding, the goal, the record, or a playbook line supports a specific one, such as a topic the findings show is sensitive for them or a mistake this goal invites. A generic warning is worse than none",
     );
-    expect(draft.angle.map((line) => line.length)).toEqual([95]);
-    expect(draft.hooks.map((hook) => hook.text.length)).toEqual([89]);
+    expect(draft.angle).toEqual(["You built StudyLoop"]);
+    expect(draft.hooks).toEqual([]);
     expect(draft.avoid).toEqual(["Do not lead with your resume"]);
+  });
+
+  test("asks for the company line and the beliefs, and keeps what the model wrote of them", async () => {
+    const client = answering(
+      briefCall({
+        ...VALID,
+        person: {
+          ...VALID.person,
+          companyLine: " Apple designs phones, computers,\nand their software. ",
+        },
+        beliefs: ["Believes privacy is a human right", " ", "Bets on students who ship", "A third"],
+      }),
+    );
+    const draft = await claude(client).writeBrief(TIM_BRIEF_INPUT);
+    const system = String(client.calls[0]?.request.system);
+    expect(system).toContain(
+      "companyLine: what the company does, in one plain factual line a newcomer would understand, starting with the company's name and taken from the findings",
+    );
+    expect(system).toContain("Empty when no finding says what the company does.");
+    expect(system).toContain(
+      "A belief never repeats a hook: a hook is something they recently said or did that the wearer can mention, and a belief is what they hold to. Empty when no finding states one.",
+    );
+    expect(system).toContain("At most 4 hooks, 2 beliefs, 3 history lines");
+    expect(client.calls[0]?.request.tools).toMatchObject([
+      {
+        input_schema: {
+          properties: {
+            person: { properties: { companyLine: { type: "string" } } },
+            beliefs: { type: "array" },
+          },
+        },
+      },
+    ]);
+    expect(draft.person.companyLine).toBe("Apple designs phones, computers, and their software.");
+    expect(draft.beliefs).toEqual([
+      "Believes privacy is a human right",
+      "Bets on students who ship",
+    ]);
   });
 
   test("keeps the role when given and falls back to the input's name and company when blank", async () => {
@@ -526,7 +565,7 @@ describe("Claude writeBrief", () => {
     });
   });
 
-  test("lists are cut to the lens limits and long lines to their character limits", async () => {
+  test("lists are cut to the lens limits, and a headline and an opener with no clause keep the words the lens has room for", async () => {
     const hook = { text: "Said interns asked the hardest questions", source: "X, Nov 21" };
     const draft = await claude(
       answering(
@@ -561,9 +600,10 @@ describe("Claude writeBrief", () => {
       angle: ["one", "two", "three"],
       avoid: ["x"],
       lessons: ["Lead with something you built.", "Ask one specific question first."],
-      headline: 77,
-      opener: 157,
+      headline: 109,
+      opener: 164,
     });
+    expect(JSON.stringify(draft)).not.toContain("...");
   });
 
   test.each<[string, MessagesClient, string]>([

@@ -1,6 +1,7 @@
 import {
   type ActionPlan,
   BRIEF_LIMITS,
+  BRIEF_SLOTS,
   type Brief,
   CUE_MAX_CHARS,
   DEBRIEF_LIMITS,
@@ -8,9 +9,12 @@ import {
   FIXTURE_BRIEF,
   FIXTURE_CUES,
   FIXTURE_DEBRIEF,
+  fitsSlot,
   IF_ASKED_LIMITS,
   LENS_BODY_LINES,
   LENS_LINE_CHARS,
+  type LensSlot,
+  lensWrap,
   type ResearchStep,
   togglePlanItem,
 } from "@backchannel/shared";
@@ -20,6 +24,7 @@ import { FIXTURE_IF_ASKED } from "../relay/fixture-link";
 import { homeBody, render } from "./render";
 import type {
   AppState,
+  BriefPage,
   BriefScreen,
   CountdownScreen,
   DebriefScreen,
@@ -29,7 +34,7 @@ import type {
   ResearchingScreen,
   Screen,
 } from "./state";
-import { relativeDay } from "./state";
+import { briefPages, relativeDay } from "./state";
 import {
   NO_MEETING,
   NOW_MS,
@@ -318,24 +323,70 @@ const briefOf = (brief: Brief, page: number): BriefScreen => ({
 
 const BRIEF_HINT = "Tap live  Scroll pages  Hold speak  2xTap back";
 
+// The brief the owner read before a real conversation, with the company line and the beliefs
+// it now carries.
+const OWNER_BRIEF: Brief = {
+  ...FIXTURE_BRIEF,
+  person: {
+    name: "Matthew Prince",
+    company: "Cloudflare",
+    headline: "Co-founder and CEO of Cloudflare",
+    companyLine:
+      "Cloudflare runs a global network that secures and speeds up websites, apps, and AI agents.",
+  },
+  goal: "an internship as an AI engineer",
+  beliefs: [
+    "Believes AI makes early-career talent more valuable",
+    "Bets the web must be rebuilt for agent traffic",
+  ],
+  hooks: [
+    {
+      text: "Cloudflare blog: one year into the goal of 1,111 interns in 2026.",
+      source: "blog.cloudflare.com, Sep 2026",
+    },
+    {
+      text: "Talked about AI agents reshaping the internet, 1,000x agent traffic.",
+      source: "X, Nov 2026",
+    },
+    {
+      text: "On TBPN: betting on young, AI-fluent talent and the Cloudflare OS initiative.",
+      source: "thepodcastsummary.com, Jun 2026",
+    },
+  ],
+  history: [],
+};
+
 describe("brief", () => {
   test.each([
     [
       0,
-      "ELENA VOLKOVA - TONX 1/4",
+      "ELENA VOLKOVA - TONX 1/5",
       [
         "Runs ecosystem and Demo Day selection at TonX, the TON",
         "accelerator",
+        "TonX funds and mentors early teams building on TON",
         "Goal: get a Demo Day slot",
-        "- Posted that TonX Demo Day wants hardware teams with",
-        "  real users (LinkedIn, Nov 18)",
-        "- Said on a panel that wearables are the next app",
-        "  surface (TOKEN2049 talk, Sep 19)...",
+        "BELIEFS",
+        "- Believes real users matter more than a polished deck",
+        "- Bets the next crypto apps will be worn, not held",
       ],
     ],
     [
       1,
-      "ELENA VOLKOVA - TONX 2/4",
+      "ELENA VOLKOVA - TONX 2/5",
+      [
+        "RECENT",
+        "- Posted that TonX Demo Day wants hardware teams with",
+        "  real users",
+        "- Said on a panel that wearables are the next app",
+        "  surface",
+        "- Asked founders to send traction before pitching, not",
+        "  after",
+      ],
+    ],
+    [
+      2,
+      "ELENA VOLKOVA - TONX 3/5",
       [
         "YOUR ANGLE",
         "- You shipped a mobile app with 1,200 weekly users, the",
@@ -345,8 +396,8 @@ describe("brief", () => {
       ],
     ],
     [
-      2,
-      "ELENA VOLKOVA - TONX 3/4",
+      3,
+      "ELENA VOLKOVA - TONX 4/5",
       [
         "OPEN WITH",
         "Elena, you said wearables are the next app surface. I",
@@ -358,8 +409,8 @@ describe("brief", () => {
       ],
     ],
     [
-      3,
-      "ELENA VOLKOVA - TONX 4/4",
+      4,
+      "ELENA VOLKOVA - TONX 5/5",
       [
         "AVOID",
         "- Do not lead with the token idea; she dislikes",
@@ -374,12 +425,46 @@ describe("brief", () => {
     expect(lens(stateOn(briefOf(FIXTURE_BRIEF, page)))).toEqual({ title, body, hint: BRIEF_HINT });
   });
 
-  test("a brief with every optional part empty keeps the headline, opener, and coverage", () => {
+  test("the owner's brief opens on who he is, what his company does, the goal, and what he believes, then what he did lately", () => {
+    expect([0, 1].map((page) => lens(stateOn(briefOf(OWNER_BRIEF, page))))).toEqual([
+      {
+        title: "MATTHEW PRINCE - CLOUDFLARE 1/5",
+        body: [
+          "Co-founder and CEO of Cloudflare",
+          "Cloudflare runs a global network that secures and speeds",
+          "up websites, apps, and AI agents.",
+          "Goal: an internship as an AI engineer",
+          "BELIEFS",
+          "- Believes AI makes early-career talent more valuable",
+          "- Bets the web must be rebuilt for agent traffic",
+        ],
+        hint: BRIEF_HINT,
+      },
+      {
+        title: "MATTHEW PRINCE - CLOUDFLARE 2/5",
+        body: [
+          "RECENT",
+          "- Cloudflare blog: one year into the goal of 1,111",
+          "  interns in 2026.",
+          "- Talked about AI agents reshaping the internet, 1,000x",
+          "  agent traffic.",
+          "- On TBPN: betting on young, AI-fluent talent and the",
+          "  Cloudflare OS initiative.",
+        ],
+        hint: BRIEF_HINT,
+      },
+    ]);
+    const shown = [0, 1].flatMap((page) => lens(stateOn(briefOf(OWNER_BRIEF, page))).body ?? []);
+    expect(shown.join("\n")).not.toMatch(/\.\.\.|thepodcastsummary|blog\.cloudflare|\(/);
+  });
+
+  test("a brief with every optional part empty has no recent page and keeps the headline, opener, and coverage", () => {
     const bare: Brief = {
       ...FIXTURE_BRIEF,
       person: { name: "Elena Volkova", company: "", headline: "Runs ecosystem at TonX" },
       goal: "",
       hooks: [],
+      beliefs: [],
       history: [],
       angle: [],
       opener: "Hi Elena.",
@@ -397,42 +482,129 @@ describe("brief", () => {
     ]);
   });
 
-  test("one source is singular, and a long opener with an ask keeps three opener lines", () => {
+  test("with no company line and no beliefs the first page is the person line and the goal, with nothing added", () => {
+    const { beliefs: _, ...stored } = FIXTURE_BRIEF;
+    const { companyLine: __, ...person } = FIXTURE_BRIEF.person;
+    const body = [
+      "Runs ecosystem and Demo Day selection at TonX, the TON",
+      "accelerator",
+      "Goal: get a Demo Day slot",
+    ];
+    expect(lens(stateOn(briefOf({ ...stored, person }, 0))).body).toEqual(body);
+    expect(lens(stateOn(briefOf({ ...stored, person, beliefs: [] }, 0))).body).toEqual(body);
+  });
+
+  test("a belief that does not fit the lines left is left off whole, and so is the heading when none fits", () => {
+    const person = {
+      ...FIXTURE_BRIEF.person,
+      companyLine: "TonX funds and mentors early teams building on TON, from Dubai and Singapore",
+    };
+    const long =
+      "Believes hardware founders should show weekly retention before they ask for a slot";
+    const head = [
+      "Runs ecosystem and Demo Day selection at TonX, the TON",
+      "accelerator",
+      "TonX funds and mentors early teams building on TON, from",
+      "Dubai and Singapore",
+      "Goal: get a Demo Day slot",
+    ];
+    expect(
+      lens(stateOn(briefOf({ ...FIXTURE_BRIEF, person, beliefs: [long, "Bets on wearables"] }, 0)))
+        .body,
+    ).toEqual([...head, "BELIEFS", "- Bets on wearables"]);
+    expect(lens(stateOn(briefOf({ ...FIXTURE_BRIEF, person, beliefs: [long] }, 0))).body).toEqual(
+      head,
+    );
+  });
+
+  test("a goal too long for its two lines is cut back to its clause, not ended with an ellipsis", () => {
+    const goal =
+      "get a five-minute Demo Day slot in December, and an introduction to the two partners who run hardware selection at TonX";
+    expect(lens(stateOn(briefOf({ ...FIXTURE_BRIEF, goal }, 0))).body?.slice(3, 5)).toEqual([
+      "Goal: get a five-minute Demo Day slot in December",
+      "BELIEFS",
+    ]);
+  });
+
+  test("a hook that does not fit the lines left is left off whole, and a later line that fits is shown", () => {
+    const [first, second, third] = OWNER_BRIEF.hooks;
+    if (first === undefined || second === undefined || third === undefined) {
+      throw new Error("the owner's brief has three hooks");
+    }
+    const brief: Brief = {
+      ...OWNER_BRIEF,
+      hooks: [
+        first,
+        second,
+        { ...third, text: `${third.text} He said it twice, and once more on stage.` },
+        third,
+      ],
+      history: ['TG Nov 2: "Let\'s sync in Dubai"'],
+    };
+    expect(lens(stateOn(briefOf(brief, 1))).body).toEqual([
+      "RECENT",
+      "- Cloudflare blog: one year into the goal of 1,111",
+      "  interns in 2026.",
+      "- Talked about AI agents reshaping the internet, 1,000x",
+      "  agent traffic.",
+      "- On TBPN: betting on young, AI-fluent talent and the",
+      "  Cloudflare OS initiative.",
+    ]);
+  });
+
+  test("history follows the hooks while lines are left, each line whole behind its mark", () => {
+    const brief: Brief = {
+      ...OWNER_BRIEF,
+      hooks: OWNER_BRIEF.hooks.slice(0, 1),
+      history: [
+        'Email Oct 1: "Thanks for the note, send me the notes on speculative decoding"',
+        "Met at the Cloudflare Connect afterparty, where he asked about the inference notes and the interns",
+        "Met at Connect",
+      ],
+    };
+    expect(lens(stateOn(briefOf(brief, 1))).body).toEqual([
+      "RECENT",
+      "- Cloudflare blog: one year into the goal of 1,111",
+      "  interns in 2026.",
+      'Before: Email Oct 1: "Thanks for the note, send me the',
+      '        notes on speculative decoding"',
+      "Before: Met at Connect",
+    ]);
+    expect(lens(stateOn(briefOf({ ...brief, hooks: [] }, 1))).title).toBe(
+      "MATTHEW PRINCE - CLOUDFLARE 2/5",
+    );
+  });
+
+  test("an opener of three lines and an ask of two fill the page whole, and one source is singular", () => {
     const brief: Brief = {
       ...FIXTURE_BRIEF,
-      opener: "word ".repeat(60).trim(),
-      ask: "ask ".repeat(60).trim(),
+      opener: "word ".repeat(33).trim(),
+      ask: "ask ".repeat(28).trim(),
       sources: FIXTURE_BRIEF.sources.slice(0, 1),
     };
-    expect(lens(stateOn(briefOf(brief, 2))).body).toEqual([
+    expect(lens(stateOn(briefOf(brief, 3))).body).toEqual([
       "OPEN WITH",
       "word word word word word word word word word word word",
       "word word word word word word word word word word word",
-      "word word word word word word word word word word...",
+      "word word word word word word word word word word word",
       "ASK",
       "ask ask ask ask ask ask ask ask ask ask ask ask ask ask",
-      "ask ask ask ask ask ask ask ask ask ask ask ask ask...",
+      "ask ask ask ask ask ask ask ask ask ask ask ask ask ask",
     ]);
-    expect(lens(stateOn(briefOf(brief, 3))).body?.at(-1)).toBe("Research: rich, 1 source");
+    expect(lens(stateOn(briefOf(brief, 4))).body?.at(-1)).toBe("Research: rich, 1 source");
   });
 
-  test("a hook too long for two lines is cut before its source, not after", () => {
+  test("an ask that does not fit under the opener is left off whole, never cut", () => {
     const brief: Brief = {
       ...FIXTURE_BRIEF,
-      goal: "",
-      hooks: [
-        {
-          text: "Opened the Ignite keynote on building a frontier ecosystem, turning AI into real-world impact for every developer",
-          source: "LinkedIn, Nov 18",
-        },
-      ],
-      history: [],
+      opener: "word ".repeat(33).trim(),
+      ask: "ask ".repeat(29).trim(),
     };
-    expect(lens(stateOn(briefOf(brief, 0))).body).toEqual([
-      "Runs ecosystem and Demo Day selection at TonX, the TON",
-      "accelerator",
-      "- Opened the Ignite keynote on building a frontier",
-      "  ecosystem, turning AI into... (LinkedIn, Nov 18)",
+    expect(lens(stateOn(briefOf(brief, 3))).body).toEqual([
+      "OPEN WITH",
+      "word word word word word word word word word word word",
+      "word word word word word word word word word word word",
+      "word word word word word word word word word word word",
     ]);
   });
 
@@ -444,7 +616,7 @@ describe("brief", () => {
         "Your harness engineering for agents fits his Build pitch for developers.",
       ],
     };
-    expect(lens(stateOn(briefOf(brief, 1))).body).toEqual([
+    expect(lens(stateOn(briefOf(brief, 2))).body).toEqual([
       "YOUR ANGLE",
       "- You build computer use, search, and evaluation systems",
       "  at TurboML, and he is building a stack for the agentic",
@@ -454,36 +626,66 @@ describe("brief", () => {
     ]);
   });
 
-  test("two 95-character angle lines are both shown whole", () => {
+  test("three angle lines of two lens lines each fill the page whole", () => {
     const angle = [
       "You build agent replay at TurboML, and he says agents need observability to be trusted at work.",
       "Three TurboML teams run your replay tool in CI, the developer adoption his Build keynote asked.",
+      "You shipped smolGPT, a small open model, and he said small models run most agent work.",
     ];
-    expect(angle.map((line) => line.length)).toEqual([95, 95]);
-    expect(lens(stateOn(briefOf({ ...FIXTURE_BRIEF, angle }, 1))).body).toEqual([
+    expect(angle.map((line) => fitsSlot(line, BRIEF_SLOTS.angle))).toEqual([true, true, true]);
+    expect(lens(stateOn(briefOf({ ...FIXTURE_BRIEF, angle }, 2))).body).toEqual([
       "YOUR ANGLE",
       "- You build agent replay at TurboML, and he says agents",
       "  need observability to be trusted at work.",
       "- Three TurboML teams run your replay tool in CI, the",
       "  developer adoption his Build keynote asked.",
+      "- You shipped smolGPT, a small open model, and he said",
+      "  small models run most agent work.",
     ]);
   });
 
-  test("angle lines that need more than the page keep the earlier ones whole and cut only the last", () => {
+  test("angle lines that need more than the page keep the earlier ones whole and leave the last off", () => {
     const angle = [
       "You build computer use, search, and evaluation systems at TurboML, and he is building a stack for the agentic era.",
       "You build agent replay at TurboML, and he says agents need observability to be trusted at work.",
       "You shipped smolGPT, a small open model, and he said small models run most agent work.",
     ];
-    expect(lens(stateOn(briefOf({ ...FIXTURE_BRIEF, angle }, 1))).body).toEqual([
+    expect(lens(stateOn(briefOf({ ...FIXTURE_BRIEF, angle }, 2))).body).toEqual([
       "YOUR ANGLE",
       "- You build computer use, search, and evaluation systems",
       "  at TurboML, and he is building a stack for the agentic",
       "  era.",
       "- You build agent replay at TurboML, and he says agents",
       "  need observability to be trusted at work.",
-      "- You shipped smolGPT, a small open model, and he...",
     ]);
+  });
+
+  test("a lesson that does not fit beside the avoid line is left off whole, and a heading with nothing under it is not shown", () => {
+    const lessons = [
+      "Led with the demo, not the deck. The partner asked a follow-up.",
+      "Bring retention numbers, not only user counts, to accelerator leads.",
+    ];
+    expect(lens(stateOn(briefOf({ ...FIXTURE_BRIEF, lessons }, 4))).body).toEqual([
+      "AVOID",
+      "- Do not lead with the token idea; she dislikes",
+      "  token-first pitches",
+      "FROM YOUR PLAYBOOK",
+      "- Led with the demo, not the deck. The partner asked a",
+      "  follow-up.",
+      "Research: rich, 3 sources",
+    ]);
+    expect(lens(stateOn(briefOf({ ...FIXTURE_BRIEF, avoid: [], lessons }, 4))).body).toEqual([
+      "FROM YOUR PLAYBOOK",
+      "- Led with the demo, not the deck. The partner asked a",
+      "  follow-up.",
+      "- Bring retention numbers, not only user counts, to",
+      "  accelerator leads.",
+      "Research: rich, 3 sources",
+    ]);
+    const huge = [`${"word ".repeat(80)}end`];
+    expect(
+      lens(stateOn(briefOf({ ...FIXTURE_BRIEF, avoid: huge, lessons: huge }, 4))).body,
+    ).toEqual(["Research: rich, 3 sources"]);
   });
 
   test("a long name is cut so the page marker stays", () => {
@@ -492,11 +694,11 @@ describe("brief", () => {
       person: { ...FIXTURE_BRIEF.person, name: "Maximiliana ".repeat(6).trim() },
     };
     expect(lens(stateOn(briefOf(brief, 1))).title).toBe(
-      "MAXIMILIANA MAXIMILIANA MAXIMILIANA MAXIMILIANA... 2/4",
+      "MAXIMILIANA MAXIMILIANA MAXIMILIANA MAXIMILIANA... 2/5",
     );
   });
 
-  test("maximum-length fields never exceed the body or line budget", () => {
+  test("fields far longer than the relay writes never exceed the body or line budget, and none is cut", () => {
     const long = (word: string) => Array.from({ length: 40 }, () => word).join(" ");
     const huge: Brief = {
       ...FIXTURE_BRIEF,
@@ -505,12 +707,14 @@ describe("brief", () => {
         company: long("Conglomerate"),
         role: long("Director"),
         headline: long("headline"),
+        companyLine: long("company"),
       },
       goal: long("goal"),
       hooks: Array.from({ length: BRIEF_LIMITS.hooks }, () => ({
         text: long("hook"),
         source: long("source"),
       })),
+      beliefs: Array.from({ length: BRIEF_LIMITS.beliefs }, () => long("belief")),
       history: Array.from({ length: BRIEF_LIMITS.history }, () => long("history")),
       angle: Array.from({ length: BRIEF_LIMITS.angle }, () => "x".repeat(400)),
       opener: long("opener"),
@@ -518,30 +722,37 @@ describe("brief", () => {
       avoid: Array.from({ length: BRIEF_LIMITS.avoid }, () => long("avoid")),
       lessons: Array.from({ length: BRIEF_LIMITS.lessons }, () => long("lesson")),
     };
-    for (const page of [0, 1, 2, 3]) {
+    for (const page of [0, 1, 2, 3, 4]) {
       const spec = render(stateOn(briefOf(huge, page), { notice: long("notice") }));
       const [title, body, hint] = spec.texts.map((box) => box.content.split("\n"));
-      expect(title).toEqual([expect.stringMatching(new RegExp(` ${page + 1}/4$`))]);
+      expect(title).toEqual([expect.stringMatching(new RegExp(` ${page + 1}/5$`))]);
       expect(hint?.length).toBe(1);
       expect(body?.length).toBeLessThanOrEqual(LENS_BODY_LINES);
+      expect(body?.join("\n")).not.toContain("...");
       for (const line of [...(title ?? []), ...(body ?? []), ...(hint ?? [])]) {
         expect(line.length).toBeLessThanOrEqual(LENS_LINE_CHARS);
       }
     }
-    const who = lens(stateOn(briefOf(huge, 0))).body ?? [];
-    expect(who.slice(0, 4)).toEqual([
-      "headline headline headline headline headline headline",
-      "headline headline headline headline headline headline...",
-      "Goal: goal goal goal goal goal goal goal goal goal goal",
-      "goal goal goal goal goal goal goal goal goal goal...",
+    expect([0, 1, 2, 3, 4].map((page) => lens(stateOn(briefOf(huge, page))).body)).toEqual([
+      lensWrap(long("headline")),
+      [
+        "RECENT",
+        "- hook hook hook hook hook hook hook hook hook hook hook",
+        "  hook hook hook hook hook hook hook hook hook hook hook",
+        "  hook hook hook hook hook hook hook hook hook hook hook",
+        "  hook hook hook hook hook hook hook",
+      ],
+      ["YOUR ANGLE"],
+      ["OPEN WITH", ...lensWrap(long("opener"))],
+      ["Research: rich, 3 sources"],
     ]);
   });
 
   test("prepared answers get IF ASKED pages, two to a page, between the say page and the watch page", () => {
     const brief: Brief = { ...TIM_BRIEF, ifAsked: [...FIXTURE_IF_ASKED] };
-    expect([3, 4, 5].map((page) => lens(stateOn(briefOf(brief, page))))).toEqual([
+    expect([4, 5, 6].map((page) => lens(stateOn(briefOf(brief, page))))).toEqual([
       {
-        title: "IF ASKED - TIM COOK - APPLE 4/6",
+        title: "IF ASKED - TIM COOK - APPLE 5/7",
         body: [
           "Q: What retention do you have, not just users?",
           "I have weekly users, not retention yet. Which number",
@@ -554,7 +765,7 @@ describe("brief", () => {
         hint: BRIEF_HINT,
       },
       {
-        title: "IF ASKED - TIM COOK - APPLE 5/6",
+        title: "IF ASKED - TIM COOK - APPLE 6/7",
         body: [
           "Q: Who else is on the team?",
           "Right now it is me. What would you need to see from a",
@@ -567,19 +778,19 @@ describe("brief", () => {
         hint: BRIEF_HINT,
       },
       {
-        title: "TIM COOK - APPLE 6/6",
-        body: lens(stateOn(briefOf(FIXTURE_BRIEF, 3))).body,
+        title: "TIM COOK - APPLE 7/7",
+        body: lens(stateOn(briefOf(FIXTURE_BRIEF, 4))).body,
         hint: BRIEF_HINT,
       },
     ]);
   });
 
   test.each([
-    [0, ["1/4", "2/4", "3/4", "4/4"]],
-    [1, ["1/5", "2/5", "3/5", "IF ASKED 4/5", "5/5"]],
-    [2, ["1/5", "2/5", "3/5", "IF ASKED 4/5", "5/5"]],
-    [3, ["1/6", "2/6", "3/6", "IF ASKED 4/6", "IF ASKED 5/6", "6/6"]],
-    [4, ["1/6", "2/6", "3/6", "IF ASKED 4/6", "IF ASKED 5/6", "6/6"]],
+    [0, ["1/5", "2/5", "3/5", "4/5", "5/5"]],
+    [1, ["1/6", "2/6", "3/6", "4/6", "IF ASKED 5/6", "6/6"]],
+    [2, ["1/6", "2/6", "3/6", "4/6", "IF ASKED 5/6", "6/6"]],
+    [3, ["1/7", "2/7", "3/7", "4/7", "IF ASKED 5/7", "IF ASKED 6/7", "7/7"]],
+    [4, ["1/7", "2/7", "3/7", "4/7", "IF ASKED 5/7", "IF ASKED 6/7", "7/7"]],
   ])("with %i prepared answers the titles are %j", (count, titles) => {
     const brief: Brief = {
       ...FIXTURE_BRIEF,
@@ -597,7 +808,7 @@ describe("brief", () => {
 
   test("an odd prepared answer has the last IF ASKED page to itself", () => {
     const brief: Brief = { ...FIXTURE_BRIEF, ifAsked: FIXTURE_IF_ASKED.slice(0, 3) };
-    expect(lens(stateOn(briefOf(brief, 4))).body).toEqual([
+    expect(lens(stateOn(briefOf(brief, 5))).body).toEqual([
       "Q: Who else is on the team?",
       "Right now it is me. What would you need to see from a",
       "solo founder?",
@@ -619,9 +830,9 @@ describe("brief", () => {
         { question, answer },
       ],
     };
-    const spec = render(stateOn(briefOf(brief, 3)));
+    const spec = render(stateOn(briefOf(brief, 4)));
     const [title, body] = spec.texts.map((box) => box.content.split("\n"));
-    expect(title).toEqual(["IF ASKED - MAXIMILIANA MAXIMILIANA MAXIMILIANA... 4/5"]);
+    expect(title).toEqual(["IF ASKED - MAXIMILIANA MAXIMILIANA MAXIMILIANA... 5/6"]);
     expect(body).toEqual([
       `Q: ${question}`,
       "word word word word word word word word word word word",
@@ -636,6 +847,20 @@ describe("brief", () => {
     }
   });
 
+  test("a prepared answer that needs a third line is shown whole, and the one after it is left off", () => {
+    const answer =
+      "I would rather show you than tell you. My interpretability notes cover speculative decoding methods.";
+    const [first, second] = FIXTURE_IF_ASKED;
+    if (first === undefined || second === undefined) throw new Error("no prepared answers");
+    const brief: Brief = { ...FIXTURE_BRIEF, ifAsked: [{ ...first, answer }, second] };
+    expect(lens(stateOn(briefOf(brief, 4))).body).toEqual([
+      "Q: What retention do you have, not just users?",
+      "I would rather show you than tell you. My",
+      "interpretability notes cover speculative decoding",
+      "methods.",
+    ]);
+  });
+
   test("the researching and brief screens use the home page's boxes", () => {
     const layout = (screen: Screen) => {
       const page = render(stateOn(screen));
@@ -644,6 +869,138 @@ describe("brief", () => {
     const home = layout({ kind: "home", cursor: 0 });
     expect(layout(researchingOf(SOURCES_STARTED))).toEqual(home);
     expect(layout(briefOf(FIXTURE_BRIEF, 2))).toEqual(home);
+  });
+});
+
+// Random briefs as the relay writes them, every line within its slot, in made-up words that no
+// two lines share. On every page each line of the brief is there whole or not there at all,
+// nothing ends in an ellipsis, and the lines the wearer cannot do without are always there.
+describe("brief pages, for any brief the relay writes", () => {
+  const BRIEFS = 400;
+  const SEED = 20261129;
+
+  function random(seed: number): () => number {
+    let state = seed >>> 0;
+    return () => {
+      state = (state + 0x6d2b79f5) >>> 0;
+      let t = state;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  const next = random(SEED);
+  const upTo = (max: number) => Math.floor(next() * (max + 1));
+  let words = 0;
+  const word = () =>
+    `z${(words++).toString(36)}${"Z".repeat(upTo(9))}${["", "", "", ",", ".", ";"][upTo(5)]}`;
+
+  // A line of up to `most` words that still fits, so some lines fill their slot to the last word.
+  function lineIn(fits: (line: string) => boolean, most = 30): string {
+    let line = word();
+    for (let count = upTo(most); count > 0; count--) {
+      const longer = `${line} ${word()}`;
+      if (!fits(longer)) break;
+      line = longer;
+    }
+    return line;
+  }
+  const slotted = (slot: LensSlot) => lineIn((line) => fitsSlot(line, slot));
+  const list = (max: number, slot: LensSlot) =>
+    Array.from({ length: upTo(max) }, () => slotted(slot));
+
+  function randomBrief(): Brief {
+    const coin = () => next() < 0.5;
+    return {
+      ...FIXTURE_BRIEF,
+      person: {
+        name: "Elena Volkova",
+        company: "TonX",
+        headline: slotted(BRIEF_SLOTS.headline),
+        ...(coin() ? { companyLine: slotted(BRIEF_SLOTS.companyLine) } : {}),
+      },
+      goal: coin() ? slotted(BRIEF_SLOTS.goal) : "",
+      hooks: list(BRIEF_LIMITS.hooks, BRIEF_SLOTS.hook).map((text) => ({ text, source: "X" })),
+      ...(coin() ? { beliefs: list(BRIEF_LIMITS.beliefs, BRIEF_SLOTS.belief) } : {}),
+      history: list(BRIEF_LIMITS.history, BRIEF_SLOTS.history),
+      angle: list(BRIEF_LIMITS.angle, BRIEF_SLOTS.angle),
+      opener: slotted(BRIEF_SLOTS.opener),
+      ask: coin() ? slotted(BRIEF_SLOTS.ask) : "",
+      avoid: list(BRIEF_LIMITS.avoid, BRIEF_SLOTS.avoid),
+      lessons: list(BRIEF_LIMITS.lessons, BRIEF_SLOTS.lesson),
+      ifAsked: Array.from({ length: upTo(5) }, () => ({
+        question: lineIn((line) => line.length <= IF_ASKED_LIMITS.question, 6),
+        answer: lineIn(
+          (line) =>
+            line.length <= IF_ASKED_LIMITS.answer &&
+            lensWrap(line).length <= IF_ASKED_LIMITS.answerLines,
+        ),
+      })),
+    };
+  }
+
+  // The lines of the brief a page is for: those it always has room for, and the rest.
+  function linesOf(brief: Brief, page: BriefPage): { always: string[]; rest: string[] } {
+    const [firstAvoid = "", ...avoid] = brief.avoid;
+    const [firstLesson = "", ...lessons] = brief.lessons;
+    switch (page.kind) {
+      case "who":
+        return {
+          always: [brief.person.headline, brief.person.companyLine ?? "", brief.goal],
+          rest: brief.beliefs ?? [],
+        };
+      case "recent":
+        return {
+          always: [brief.hooks[0]?.text ?? brief.history[0] ?? ""],
+          rest: [...brief.hooks.map(({ text }) => text), ...brief.history],
+        };
+      case "angle":
+        return { always: brief.angle, rest: [] };
+      case "say":
+        return { always: [brief.opener, brief.ask], rest: [] };
+      case "if_asked":
+        return {
+          always: page.items.flatMap(({ question, answer }) => [question, answer]),
+          rest: [],
+        };
+      case "watch":
+        return { always: [firstAvoid, firstLesson], rest: [...avoid, ...lessons] };
+    }
+  }
+
+  test("every line is whole or absent, and none ends in an ellipsis", () => {
+    const problems: string[] = [];
+    const seen = { left: 0, shown: 0, pages: new Set<string>() };
+    for (let index = 0; index < BRIEFS; index++) {
+      const brief = randomBrief();
+      for (const [number, page] of briefPages(brief).entries()) {
+        const body = lens(stateOn(briefOf(brief, number))).body ?? [];
+        const drawn = new Set(body.flatMap((line) => line.trim().split(/\s+/)));
+        const shownOf = (line: string) => line.split(" ").filter((part) => drawn.has(part)).length;
+        const where = `brief ${index} ${page.kind}: ${body.join(" / ")}`;
+        if (body.length > LENS_BODY_LINES) problems.push(`too many lines, ${where}`);
+        if (body.some((line) => line.length > LENS_LINE_CHARS)) problems.push(`too wide, ${where}`);
+        if (body.join("\n").includes("...")) problems.push(`an ellipsis, ${where}`);
+        const { always, rest } = linesOf(brief, page);
+        for (const line of always.filter((text) => text !== "")) {
+          if (shownOf(line) !== line.split(" ").length)
+            problems.push(`"${line}" missing, ${where}`);
+        }
+        for (const line of rest) {
+          const count = shownOf(line);
+          if (count !== 0 && count !== line.split(" ").length)
+            problems.push(`"${line}" cut, ${where}`);
+          if (count === 0) seen.left += 1;
+          else seen.shown += 1;
+        }
+        seen.pages.add(page.kind);
+      }
+    }
+    expect(problems).toEqual([]);
+    expect([...seen.pages].sort()).toEqual(["angle", "if_asked", "recent", "say", "watch", "who"]);
+    expect(seen.left).toBeGreaterThan(BRIEFS / 4);
+    expect(seen.shown).toBeGreaterThan(BRIEFS);
   });
 });
 
@@ -1013,7 +1370,7 @@ describe("live", () => {
   });
 
   test("a brief page shows the same body the brief screen shows, under the minutes", () => {
-    const screen = liveOf({ cue: shown(SAY_CUE), view: { kind: "brief", page: 1 } });
+    const screen = liveOf({ cue: shown(SAY_CUE), view: { kind: "brief", page: 2 } });
     expect(lens(stateOn(screen, { nowMs: NOW_MS + 61_000 }))).toEqual({
       title: "LIVE - TIM COOK 1m",
       body: [
@@ -1025,7 +1382,7 @@ describe("live", () => {
       ],
       hint: "Scroll up for cue  2xTap end",
     });
-    for (const page of [0, 1, 2, 3]) {
+    for (const page of [0, 1, 2, 3, 4]) {
       expect(lens(stateOn(liveOf({ view: { kind: "brief", page } }))).body).toEqual(
         lens(stateOn(briefOf(TIM_BRIEF, page))).body,
       );
@@ -1034,12 +1391,12 @@ describe("live", () => {
 
   test("the brief view shows the IF ASKED pages the brief screen shows", () => {
     const brief: Brief = { ...TIM_BRIEF, ifAsked: [...FIXTURE_IF_ASKED] };
-    for (const page of [0, 1, 2, 3, 4, 5]) {
+    for (const page of [0, 1, 2, 3, 4, 5, 6]) {
       expect(lens(stateOn(liveOf({ brief, view: { kind: "brief", page } }))).body).toEqual(
         lens(stateOn(briefOf(brief, page))).body,
       );
     }
-    expect(lens(stateOn(liveOf({ brief, view: { kind: "brief", page: 4 } }))).body?.[0]).toBe(
+    expect(lens(stateOn(liveOf({ brief, view: { kind: "brief", page: 5 } }))).body?.[0]).toBe(
       "Q: Who else is on the team?",
     );
   });

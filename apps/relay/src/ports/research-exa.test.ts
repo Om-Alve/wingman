@@ -210,9 +210,9 @@ describe("createExaResearch person", () => {
     expect(found?.headline).toBe("AI Engineer at Puch AI");
   });
 
-  test("cuts a long headline to the brief's headline limit", async () => {
+  test("cuts a long headline back to the part that fits the brief's headline slot, with no ellipsis", async () => {
     const long =
-      "Lead Like the Top 1% | Former Head Innovation Coach | Strategic Leadership in the Age of AI | Executive Coach";
+      "Lead Like the Top 1% | Former Head Innovation Coach at Microsoft | Strategic Leadership in the Age of AI | Executive Coach";
     const { exa } = exaWith(
       results({
         title: "J.D. Meier",
@@ -222,7 +222,7 @@ describe("createExaResearch person", () => {
     );
     const found = await exa.person({ name: "J.D. Meier", company: "" });
     expect(found?.headline).toBe(
-      "Lead Like the Top 1% | Former Head Innovation Coach | Strategic Leadership in...",
+      "Lead Like the Top 1% | Former Head Innovation Coach at Microsoft | Strategic Leadership in the Age of AI",
     );
   });
 

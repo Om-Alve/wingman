@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
-import type { Brief, ConversationSummary, Debrief } from "./index";
+import type { Brief, ConversationSummary, Debrief, LensSlot } from "./index";
 import {
   BRIEF_LIMITS,
+  BRIEF_SLOTS,
   BriefSchema,
   ConversationSummarySchema,
   CueSchema,
@@ -9,6 +10,7 @@ import {
   FIXTURE_BRIEF,
   FIXTURE_CUES,
   FIXTURE_DEBRIEF,
+  fitsSlot,
   IF_ASKED_LIMITS,
   ResearchStatusSchema,
   ResearchStepSchema,
@@ -29,13 +31,17 @@ describe("fixtures parse", () => {
     expect(FIXTURE_BRIEF.coverage).toBe("rich");
     const arrays = [
       FIXTURE_BRIEF.hooks,
+      FIXTURE_BRIEF.beliefs ?? [],
       FIXTURE_BRIEF.history,
       FIXTURE_BRIEF.angle,
       FIXTURE_BRIEF.avoid,
       FIXTURE_BRIEF.lessons,
       FIXTURE_BRIEF.sources,
     ];
-    expect(arrays.map((array) => array.length > 0)).toEqual([true, true, true, true, true, true]);
+    expect(arrays.map((array) => array.length > 0)).toEqual(arrays.map(() => true));
+    expect(FIXTURE_BRIEF.person.companyLine).toBe(
+      "TonX funds and mentors early teams building on TON",
+    );
     expect(JSON.stringify(FIXTURE_BRIEF)).toMatch(/^[\x20-\x7e]*$/);
   });
 
@@ -105,6 +111,7 @@ describe("Brief", () => {
   const source = (i: number) => ({ title: `Source ${i}`, url: `https://example.com/${i}` });
   const limits: Array<[keyof Brief, number, (i: number) => unknown]> = [
     ["hooks", 4, hook],
+    ["beliefs", 2, line],
     ["history", 3, line],
     ["angle", 3, line],
     ["avoid", 2, line],
@@ -115,6 +122,52 @@ describe("Brief", () => {
   test.each(limits)("%s holds at most %i", (field, max, make) => {
     expect(ok(BriefSchema, { ...FIXTURE_BRIEF, [field]: times(max, make) })).toBe(true);
     expect(ok(BriefSchema, { ...FIXTURE_BRIEF, [field]: times(max + 1, make) })).toBe(false);
+  });
+
+  test("a brief stored before it had a company line or beliefs still parses, without either", () => {
+    const { beliefs: _, ...stored } = FIXTURE_BRIEF;
+    const { companyLine: __, ...person } = FIXTURE_BRIEF.person;
+    const parsed = BriefSchema.parse({ ...stored, person });
+    expect(parsed).not.toHaveProperty("beliefs");
+    expect(parsed.person).not.toHaveProperty("companyLine");
+    expect(parsed.person).toEqual(person);
+  });
+
+  test("the company line and the beliefs are trimmed, and neither may be blank", () => {
+    const brief = {
+      ...FIXTURE_BRIEF,
+      person: { ...FIXTURE_BRIEF.person, companyLine: " TonX funds teams on TON " },
+      beliefs: [" Believes in real users "],
+    };
+    const parsed = BriefSchema.parse(brief);
+    expect([parsed.person.companyLine, parsed.beliefs]).toEqual([
+      "TonX funds teams on TON",
+      ["Believes in real users"],
+    ]);
+    expect(ok(BriefSchema, { ...brief, beliefs: [" "] })).toBe(false);
+    expect(ok(BriefSchema, { ...brief, person: { ...brief.person, companyLine: " " } })).toBe(
+      false,
+    );
+  });
+
+  test("every line of the fixture brief fits its slot on the lens", () => {
+    const { person } = FIXTURE_BRIEF;
+    const lines: Array<[string, LensSlot]> = [
+      [person.headline, BRIEF_SLOTS.headline],
+      [person.companyLine ?? "", BRIEF_SLOTS.companyLine],
+      [FIXTURE_BRIEF.goal, BRIEF_SLOTS.goal],
+      [FIXTURE_BRIEF.opener, BRIEF_SLOTS.opener],
+      [FIXTURE_BRIEF.ask, BRIEF_SLOTS.ask],
+      ...FIXTURE_BRIEF.hooks.map(({ text }): [string, LensSlot] => [text, BRIEF_SLOTS.hook]),
+      ...[
+        [FIXTURE_BRIEF.beliefs ?? [], BRIEF_SLOTS.belief] as const,
+        [FIXTURE_BRIEF.history, BRIEF_SLOTS.history] as const,
+        [FIXTURE_BRIEF.angle, BRIEF_SLOTS.angle] as const,
+        [FIXTURE_BRIEF.avoid, BRIEF_SLOTS.avoid] as const,
+        [FIXTURE_BRIEF.lessons, BRIEF_SLOTS.lesson] as const,
+      ].flatMap(([texts, slot]) => texts.map((text): [string, LensSlot] => [text, slot])),
+    ];
+    expect(lines.filter(([text, slot]) => !fitsSlot(text, slot))).toEqual([]);
   });
 
   test("a brief without prepared answers parses with an empty list", () => {

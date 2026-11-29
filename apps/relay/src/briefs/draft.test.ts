@@ -1,6 +1,14 @@
+import { BRIEF_SLOTS } from "@backchannel/shared";
 import { describe, expect, test } from "vitest";
-import { TIM_BRIEF_INPUT, TIM_POST } from "../testing";
-import { type BriefDraft, keepIfAsked, prepareAnswersByRules, writeBriefByRules } from "./draft";
+import { TIM_BRIEF_INPUT, TIM_POST, TIM_PROFILE_FINDING } from "../testing";
+import {
+  type BriefDraft,
+  keepIfAsked,
+  prepareAnswersByRules,
+  requiredSlotLine,
+  slotLine,
+  writeBriefByRules,
+} from "./draft";
 
 const SAID = {
   opener: "Hi Satya, I'm Om. I build agent replay tools at TurboML.",
@@ -9,6 +17,36 @@ const SAID = {
 const QUESTION = "Who uses it today?";
 const ANSWER = "Three teams run it in CI. Which team would you pilot it with?";
 const CUE = "Cite three CI teams";
+
+describe("slotLine", () => {
+  const ANGLE =
+    "You write notes on speculative decoding, LLM inference work that fits an AI engineer internship at Cloudflare.";
+  const RUN_ON = "You write notes on speculative decoding and other inference work ".repeat(2);
+
+  test("a line that fits its slot is kept whole, on one line and without wrapping quotes", () => {
+    expect(slotLine('  "You built StudyLoop;\n\nhe wants builders" ', BRIEF_SLOTS.angle)).toBe(
+      "You built StudyLoop; he wants builders",
+    );
+  });
+
+  test("a line too long for its two lens lines is cut back to its clause, with no ellipsis", () => {
+    expect(slotLine(ANGLE, BRIEF_SLOTS.angle)).toBe("You write notes on speculative decoding");
+  });
+
+  test("a line with no sentence or clause that fits is empty, so a list drops it", () => {
+    expect(slotLine(RUN_ON, BRIEF_SLOTS.angle)).toBe("");
+  });
+
+  test("a required line with no sentence or clause that fits keeps the words the lens has room for", () => {
+    expect(requiredSlotLine(ANGLE, BRIEF_SLOTS.angle)).toBe(
+      "You write notes on speculative decoding",
+    );
+    expect(requiredSlotLine(RUN_ON, BRIEF_SLOTS.headline)).toBe(
+      "You write notes on speculative decoding and other inference work You write notes on speculative decoding",
+    );
+    expect(requiredSlotLine("  ", BRIEF_SLOTS.headline)).toBe("");
+  });
+});
 
 describe("prepareAnswersByRules", () => {
   test("with a goal and a profile it prepares a concession and the profile's first sentence", () => {
@@ -158,6 +196,7 @@ describe("writeBriefByRules", () => {
           source: "Interview, Oct 2",
         },
       ],
+      beliefs: [],
       history: ['Email Oct 1: "Thanks for the note"', "Met at WWDC"],
       angle: ["You: Student who writes Swift.", "You: Built StudyLoop with 1,200 weekly users."],
       opener: "Hi Tim, I'm Demo. I saw our interns asked the hardest questions.",
@@ -190,6 +229,7 @@ describe("writeBriefByRules", () => {
     ).toEqual<BriefDraft>({
       person: { name: "Tim Cook", company: "Apple", headline: "Tim Cook at Apple" },
       hooks: [],
+      beliefs: [],
       history: [],
       angle: ["You: Student who writes Swift.", "You: Built StudyLoop with 1,200 weekly users."],
       opener: "Hi Tim, I'm Demo.",
@@ -204,20 +244,55 @@ describe("writeBriefByRules", () => {
     expect(draft.person).toEqual({ name: "Tim Cook", company: "", headline: "Tim Cook" });
   });
 
-  test("hook text is the first sentence cut to 95 characters, and at most 4 hooks", () => {
-    const long = {
+  test("a first sentence too long for the lens is cut back to its clause, one with no clause is no hook, and at most 4 hooks", () => {
+    const winners = "The Swift Student Challenge winners shipped real apps";
+    const clause = {
       ...TIM_POST,
-      text: `${"The Swift Student Challenge winners shipped real apps ".repeat(3)}today. Second sentence.`,
+      text: `${winners}, ${winners} ${winners} today. Second sentence.`,
     };
+    const none = { ...TIM_POST, text: `${winners} ${winners} ${winners} today. Second sentence.` };
     const draft = writeBriefByRules({
       ...TIM_BRIEF_INPUT,
-      posts: [long, TIM_POST, TIM_POST, TIM_POST],
+      posts: [clause, none, TIM_POST, TIM_POST, TIM_POST, TIM_POST],
       social: [],
       web: [],
     });
-    expect(draft.hooks.map((hook) => hook.text.length)).toEqual([92, 55, 55, 55]);
-    expect(draft.hooks[0]?.text).toBe(
-      "The Swift Student Challenge winners shipped real apps The Swift Student Challenge winners...",
-    );
+    expect(draft.hooks.map((hook) => hook.text)).toEqual([
+      winners,
+      "Congratulations to the Swift Student Challenge winners.",
+      "Congratulations to the Swift Student Challenge winners.",
+      "Congratulations to the Swift Student Challenge winners.",
+    ]);
+  });
+
+  test("no line the rules write ends in an ellipsis: a long ask is left out and a long lesson is dropped whole", () => {
+    const sentence = `Built ${"a tool that many teams use ".repeat(6)}every day.`;
+    const draft = writeBriefByRules({
+      ...TIM_BRIEF_INPUT,
+      goal: "word ".repeat(30).trim(),
+      profile: { name: "Demo User", summary: `${sentence} Ships weekly, and writes Swift.` },
+      playbook: [
+        `Nov 26 (Tim Cook): ${"Lead with something you built ".repeat(5)}`,
+        "Bring numbers.",
+      ],
+      personFinding: {
+        ...TIM_PROFILE_FINDING,
+        headline: `Chief executive of Apple, ${"and a board member at several companies ".repeat(4)}`,
+      },
+    });
+    expect(JSON.stringify(draft)).not.toContain("...");
+    expect(draft).toMatchObject({
+      person: { headline: "Chief executive of Apple" },
+      angle: ["You: Ships weekly, and writes Swift."],
+      ask: "",
+      lessons: ["Bring numbers."],
+    });
+  });
+
+  test("a lesson is measured without the date and name the lens leaves off", () => {
+    const lesson = `${"Bring numbers and a demo ".repeat(4)}now.`;
+    expect(lesson.length).toBe(104);
+    const line = `Nov 26 ([test] Satya Nadella): ${lesson}`;
+    expect(writeBriefByRules({ ...TIM_BRIEF_INPUT, playbook: [line] }).lessons).toEqual([line]);
   });
 });

@@ -81,7 +81,7 @@ try {
       "",
       "Try this:",
       `1. Press Long Press in the simulator, say a person, a company, and a goal, such as "${SUGGESTION}", then press Long Press Release.`,
-      "2. When the brief opens, scroll Down and Up through its four pages.",
+      "2. When the brief opens, scroll Down and Up through its pages.",
       "3. Click to start a conversation.",
       "",
       `Relay ${relay.base}, plugin ${sim.appUrl}, logs in ${SIM_DIR}.`,

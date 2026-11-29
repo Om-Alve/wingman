@@ -1,5 +1,6 @@
+import { BRIEF_SLOTS } from "@backchannel/shared";
 import { z } from "zod";
-import { BRIEF_TEXT_LIMITS } from "../briefs/draft";
+import { requiredSlotLine } from "../briefs/draft";
 import { sentences, tidy } from "../text";
 import type { Fetch } from "./fetch";
 import type { Finding, PersonFinding, PersonQuery, ResearchPort } from "./research";
@@ -252,7 +253,7 @@ function profileFinding(result: ExaResult): PersonFinding {
   const headline = headlineOf(result.text, result.title);
   const linkedIn = LINKEDIN_PROFILE_URL.test(result.url);
   return {
-    headline: tidy(headline, BRIEF_TEXT_LIMITS.headline),
+    headline: requiredSlotLine(headline, BRIEF_SLOTS.headline),
     finding: {
       title: result.title,
       url: result.url,

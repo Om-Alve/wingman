@@ -545,6 +545,33 @@ describe("brief service run", () => {
     },
   );
 
+  test("the brief carries the company line and the beliefs its writer found, and none from the rules", async () => {
+    const llm = {
+      ...createRuleBasedLlm(),
+      writeBrief: async (input) => {
+        const draft = await createRuleBasedLlm().writeBrief(input);
+        return {
+          ...draft,
+          person: { ...draft.person, companyLine: "Apple designs phones and computers." },
+          beliefs: ["Believes privacy is a human right"],
+        };
+      },
+    } satisfies LlmPort;
+    const written = start(TIM, llm);
+    await vi.advanceTimersByTimeAsync(0);
+    await written.done;
+    expect(briefOf(written.sent)).toMatchObject({
+      person: { companyLine: "Apple designs phones and computers." },
+      beliefs: ["Believes privacy is a human right"],
+    });
+
+    const rules = start();
+    await vi.advanceTimersByTimeAsync(0);
+    await rules.done;
+    expect(briefOf(rules.sent)?.person).not.toHaveProperty("companyLine");
+    expect(briefOf(rules.sent)?.beliefs).toEqual([]);
+  });
+
   test("an already aborted signal starts nothing", async () => {
     const sent: ServerMessage[] = [];
     const controller = new AbortController();

@@ -15,12 +15,17 @@ function stripWrappingQuotes(text: string): string {
   return wrapped ? text.slice(1, -1) : text;
 }
 
+// One line with single spaces, without quotes a model wrapped around it.
+export function flat(text: string): string {
+  return stripWrappingQuotes(text.trim().replace(/\s+/g, " ")).trim();
+}
+
 export function tidy(text: string, maxChars: number): string {
-  const flat = stripWrappingQuotes(text.trim().replace(/\s+/g, " ")).trim();
-  if (flat.length <= maxChars) return flat;
+  const line = flat(text);
+  if (line.length <= maxChars) return line;
   const limit = maxChars - ELLIPSIS.length;
-  const lastSpace = flat.lastIndexOf(" ", limit);
-  return `${flat.slice(0, lastSpace > 0 ? lastSpace : limit).trimEnd()}${ELLIPSIS}`;
+  const lastSpace = line.lastIndexOf(" ", limit);
+  return `${line.slice(0, lastSpace > 0 ? lastSpace : limit).trimEnd()}${ELLIPSIS}`;
 }
 
 export function tidyAll(lines: readonly string[], maxChars: number, limit: number): string[] {

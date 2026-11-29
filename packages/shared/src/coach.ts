@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { LENS_LINE_CHARS } from "./lens";
+import { LENS_LINE_CHARS, type LensSlot } from "./lens";
 import { IsoDateTimeSchema } from "./time";
 
 const Text = z.string().trim().min(1);
@@ -7,6 +7,7 @@ const MaybeEmptyText = z.string().trim();
 
 export const BRIEF_LIMITS = {
   hooks: 4,
+  beliefs: 2,
   history: 3,
   angle: 3,
   avoid: 2,
@@ -18,6 +19,24 @@ export const BRIEF_LIMITS = {
   // each kind of moment the bank covers.
   ifAsked: 12,
 } as const;
+
+// Where the lens puts each line of a brief. The relay holds every line it writes to its slot, so
+// the lens shows it whole: three items of two lines fill the angle page under its title, and an
+// opener of three lines and an ask of two fill the say page under theirs.
+const ITEM = { mark: "- ", lines: 2 } as const;
+export const BRIEF_SLOTS = {
+  headline: { mark: "", lines: 2 },
+  companyLine: { mark: "", lines: 2 },
+  goal: { mark: "Goal: ", lines: 2 },
+  belief: ITEM,
+  hook: ITEM,
+  history: { mark: "Before: ", lines: 2 },
+  angle: ITEM,
+  opener: { mark: "", lines: 3 },
+  ask: { mark: "", lines: 2 },
+  avoid: ITEM,
+  lesson: ITEM,
+} as const satisfies Record<string, LensSlot>;
 
 // The lens shows "Q: " and the question on one line, and the answer on two lines, so neither is
 // ever cut.
@@ -63,9 +82,14 @@ export const BriefSchema = z.object({
     company: MaybeEmptyText,
     role: Text.optional(),
     headline: Text,
+    // What the company does. Absent in a brief stored before the field existed, and when no
+    // finding says.
+    companyLine: Text.optional(),
   }),
   goal: MaybeEmptyText,
   hooks: z.array(z.object({ text: Text, source: Text })).max(BRIEF_LIMITS.hooks),
+  // Views the person holds to. Absent in a brief stored before the field existed.
+  beliefs: z.array(Text).max(BRIEF_LIMITS.beliefs).optional(),
   history: z.array(Text).max(BRIEF_LIMITS.history),
   angle: z.array(Text).max(BRIEF_LIMITS.angle),
   opener: Text,

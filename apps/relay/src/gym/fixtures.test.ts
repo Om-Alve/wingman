@@ -2,8 +2,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { briefChoice } from "./briefs";
-import { SCENARIOS_FILE } from "./env";
+import { briefChoice, CachedBriefsSchema } from "./briefs";
+import { BRIEFS_FILE, SCENARIOS_FILE } from "./env";
 import { freeze } from "./fixtures";
 import { ScenarioSetSchema } from "./scenario";
 
@@ -127,13 +127,23 @@ test("freeze keeps the ignores conversation of each dev scenario, without its cu
   });
 });
 
+test("the cached briefs, written before a brief had a company line or beliefs, still parse without either", () => {
+  const cached = CachedBriefsSchema.parse(JSON.parse(readFileSync(BRIEFS_FILE, "utf8")));
+  expect(cached.briefs.length).toBeGreaterThan(0);
+  for (const { brief } of cached.briefs) {
+    expect(brief.person).not.toHaveProperty("companyLine");
+    expect(brief).not.toHaveProperty("beliefs");
+  }
+});
+
 test("the coach gets the rules' brief or the cached real one, and a missing cached brief stops the run", () => {
   const scenario = SCENARIOS.find((candidate) => candidate.id === "job-interview-2");
   if (scenario === undefined) throw new Error("job-interview-2 is missing");
   const rules = briefChoice(scenario, "rules", new Map());
   expect([rules.id, rules.ask, rules.ifAsked]).toEqual([
     "brief-job-interview-2",
-    "Could we talk about get Cillian to consider me for the incident responder role even though I have not led a full...",
+    // The rules' ask for this goal does not fit the lens, so there is none, not a cut one.
+    "",
     undefined,
   ]);
   const real = { ...rules, ask: "Could I join your platform team?", ifAsked: [] };

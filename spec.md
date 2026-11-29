@@ -22,7 +22,8 @@ Claude turns that into a brief written for this wearer and this goal. The lens s
 
 | Page | Content |
 | --- | --- |
-| Who | One line on who they are. What they have said or done recently, each with its source. |
+| Who | One line on who they are and one on what their company does. The goal. What they believe. |
+| Recent | What they have said or done recently, and the wearer's own record of them. Left out when there is neither. |
 | Your angle | Why you, specifically. Each line ties something in your profile to something they care about. |
 | Say this | An opener to say first, and the concrete ask to make. |
 | Watch out | What to avoid, and any lesson from your playbook that applies. |
@@ -106,9 +107,10 @@ type Intent =
 
 type Brief = {
   id: string;
-  person: { name: string; company: string; role?: string; headline: string };
+  person: { name: string; company: string; role?: string; headline: string; companyLine?: string };
   goal: string;
   hooks: Array<{ text: string; source: string }>;
+  beliefs?: string[];
   angle: string[];
   opener: string;
   ask: string;

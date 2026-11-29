@@ -52,3 +52,31 @@ export function lensWrap(text: string, width = LENS_LINE_CHARS): string[] {
   if (line.length > 0) lines.push(line);
   return lines;
 }
+
+// Where a line sits on the lens: the mark the lens draws in front of it, which its later lines
+// are indented past, and the lines it may take.
+export type LensSlot = { mark: string; lines: number };
+
+export function fitsSlot(text: string, { mark, lines }: LensSlot): boolean {
+  return lensWrap(text, LENS_LINE_CHARS - mark.length).length <= lines;
+}
+
+// A full stop, question mark, or exclamation mark before a space, with any quote or bracket
+// closed after it. A full stop after another belongs to an ellipsis, which ends nothing.
+const SENTENCE_END = /(?<!\.)[.!?]["')\]]*(?=\s)/g;
+// A comma or semicolon before a space, a dash, bar, or bullet set off by spaces, or an em dash.
+// Not a colon: what stands before one only introduces what follows, so it is not a whole line.
+const CLAUSE_END = /[,;](?=\s)|\s[-|\u2013\u00b7\u2022](?=\s)|\s*\u2014/g;
+
+// A line a reader gets whole or not at all, never with an ellipsis. One that does not fit is cut
+// back to its last sentence that fits, or else to its last clause that fits, without the mark
+// that ended the clause. With neither it is empty.
+export function wholeLine(text: string, fits: (line: string) => boolean): string {
+  const line = text.trim();
+  if (fits(line)) return line;
+  const cutsAt = (boundary: RegExp, keep: boolean) =>
+    [...line.matchAll(boundary)]
+      .map((match) => line.slice(0, match.index + (keep ? match[0].length : 0)))
+      .reverse();
+  return [...cutsAt(SENTENCE_END, true), ...cutsAt(CLAUSE_END, false)].find(fits) ?? "";
+}

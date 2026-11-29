@@ -1,15 +1,21 @@
 import {
   BRIEF_LIMITS,
+  BRIEF_SLOTS,
   type Brief,
   type ContactDossier,
+  fitsSlot,
   IF_ASKED_LIMITS,
   type IfAsked,
+  LENS_LINE_CHARS,
+  type LensSlot,
   lensWrap,
+  wholeLine,
 } from "@backchannel/shared";
 import { repeatOf } from "../live/cues";
+import { lessonText } from "../playbook";
 import { cleanCueText, toPrintableAscii } from "../ports/cue";
 import type { Finding, PersonFinding, WearerProfile } from "../ports/research";
-import { firstWord, sentences, tidy } from "../text";
+import { firstWord, flat, sentences } from "../text";
 
 export type BriefInput = {
   person: string;
@@ -25,22 +31,36 @@ export type BriefInput = {
   social: Finding[];
 };
 
-export type BriefDraft = Pick<
-  Brief,
-  "person" | "hooks" | "history" | "angle" | "opener" | "ask" | "avoid" | "lessons"
+export type BriefDraft = Required<
+  Pick<
+    Brief,
+    "person" | "hooks" | "beliefs" | "history" | "angle" | "opener" | "ask" | "avoid" | "lessons"
+  >
 >;
 
-// Two lens lines hold about 100 characters, so hooks and angle lines stop short of that.
-export const BRIEF_TEXT_LIMITS = {
-  headline: 80,
-  hook: 95,
-  angle: 95,
-  opener: 160,
-  ask: 120,
-  avoid: 80,
-  lessons: 110,
-  history: 90,
-} as const;
+// A line of a brief as the lens shows it: whole when it fits its slot, else cut back to its last
+// sentence or clause that does, with no ellipsis. Empty when neither fits, and a list drops it.
+export function slotLine(text: string, slot: LensSlot): string {
+  return wholeLine(flat(text), (line) => fitsSlot(line, slot));
+}
+
+export function slotLines(lines: readonly string[], slot: LensSlot, limit: number): string[] {
+  return lines
+    .map((line) => slotLine(line, slot))
+    .filter((line) => line !== "")
+    .slice(0, limit);
+}
+
+// A brief cannot go without its headline or its opener. One with no sentence or clause that
+// fits, which should be rare, keeps the words the lens has room for, still with no ellipsis.
+export function requiredSlotLine(text: string, slot: LensSlot): string {
+  const room = lensWrap(flat(text), LENS_LINE_CHARS - slot.mark.length).slice(0, slot.lines);
+  return slotLine(text, slot) || room.join(" ");
+}
+
+// A lesson is the wearer's own playbook line, shown without the date and name in front of it. One
+// that does not fit whole is dropped, never cut.
+export const lessonFits = (line: string) => fitsSlot(lessonText(line), BRIEF_SLOTS.lesson);
 
 // A generic warning is worse than none, so the model writes at most one.
 export const BRIEF_AVOID_MAX = 1;
@@ -49,7 +69,7 @@ export const NO_PROFILE_ANGLE = "Add your profile in Notion for a tailored angle
 
 const ANGLE_SENTENCES = 2;
 
-const flatAscii = (text: string) => toPrintableAscii(tidy(text, Number.MAX_SAFE_INTEGER));
+const flatAscii = (text: string) => toPrintableAscii(flat(text));
 
 const questionKey = (question: string) =>
   question
@@ -101,7 +121,7 @@ function headlineOf({ person, company, personFinding }: BriefInput): string {
 function hooksOf({ posts, social, web }: BriefInput): BriefDraft["hooks"] {
   return [...newestFirst([...posts, ...social]), ...newestFirst(web)]
     .map((finding) => ({
-      text: tidy(sentences(finding.text)[0] ?? "", BRIEF_TEXT_LIMITS.hook),
+      text: slotLine(sentences(finding.text)[0] ?? "", BRIEF_SLOTS.hook),
       source: finding.label,
     }))
     .filter((hook) => hook.text !== "")
@@ -110,16 +130,22 @@ function hooksOf({ posts, social, web }: BriefInput): BriefDraft["hooks"] {
 
 function historyOf(record: ContactDossier | null): string[] {
   if (record === null) return [];
-  return [record.lastTouchpoint, record.note ?? ""]
-    .map((line) => tidy(line, BRIEF_TEXT_LIMITS.history))
-    .filter((line) => line !== "");
+  return slotLines(
+    [record.lastTouchpoint, record.note ?? ""],
+    BRIEF_SLOTS.history,
+    BRIEF_LIMITS.history,
+  );
 }
 
 function angleOf(profile: WearerProfile | null): string[] {
   if (profile === null) return [NO_PROFILE_ANGLE];
-  return sentences(profile.summary)
-    .slice(0, ANGLE_SENTENCES)
-    .map((sentence) => tidy(`You: ${sentence}`, BRIEF_TEXT_LIMITS.angle));
+  return slotLines(
+    sentences(profile.summary)
+      .slice(0, ANGLE_SENTENCES)
+      .map((sentence) => `You: ${sentence}`),
+    BRIEF_SLOTS.angle,
+    BRIEF_LIMITS.angle,
+  );
 }
 
 function lowerFirst(text: string): string {
@@ -134,7 +160,7 @@ function openerOf(input: BriefInput, hooks: BriefDraft["hooks"]): string {
   const [hook] = hooks;
   const mention =
     hook === undefined ? "" : ` I saw ${lowerFirst(hook.text.replace(/[.!?]+$/, ""))}.`;
-  return tidy(`${greeting}${mention}`, BRIEF_TEXT_LIMITS.opener);
+  return requiredSlotLine(`${greeting}${mention}`, BRIEF_SLOTS.opener);
 }
 
 // Without a model nothing can be predicted, so the rules prepare two plain questions, with
@@ -155,16 +181,18 @@ export function writeBriefByRules(input: BriefInput): BriefDraft {
     person: {
       name: input.person,
       company: input.company,
-      headline: tidy(headlineOf(input), BRIEF_TEXT_LIMITS.headline),
+      headline: requiredSlotLine(headlineOf(input), BRIEF_SLOTS.headline),
     },
     hooks,
-    history: historyOf(input.record).slice(0, BRIEF_LIMITS.history),
+    beliefs: [],
+    history: historyOf(input.record),
     angle: angleOf(input.profile),
     opener: openerOf(input, hooks),
-    ask: input.goal === "" ? "" : tidy(`Could we talk about ${input.goal}?`, BRIEF_TEXT_LIMITS.ask),
+    ask: input.goal === "" ? "" : slotLine(`Could we talk about ${input.goal}?`, BRIEF_SLOTS.ask),
     avoid: [],
     lessons: input.playbook
-      .slice(0, BRIEF_LIMITS.lessons)
-      .map((lesson) => tidy(lesson, BRIEF_TEXT_LIMITS.lessons)),
+      .map(flat)
+      .filter((lesson) => lesson !== "" && lessonFits(lesson))
+      .slice(0, BRIEF_LIMITS.lessons),
   };
 }

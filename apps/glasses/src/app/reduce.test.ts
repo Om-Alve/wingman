@@ -766,11 +766,11 @@ describe("a brief sent again with its prepared answers", () => {
   const titleOf = (state: AppState) => render(state).texts[0]?.content;
 
   test.each([
-    [4, [0, 1, 2, 5]],
-    [2, [0, 1, 2, 4]],
-    [1, [0, 1, 2, 4]],
-  ])("with %i answers, the wearer on pages 0 to 3 of 4 stays on the same page: %j", (count, to) => {
-    const pages = [0, 1, 2, 3].map(
+    [4, [0, 1, 2, 3, 6]],
+    [2, [0, 1, 2, 3, 5]],
+    [1, [0, 1, 2, 3, 5]],
+  ])("with %i answers, the wearer on pages 0 to 4 of 5 stays on the same page: %j", (count, to) => {
+    const pages = [0, 1, 2, 3, 4].map(
       (page) =>
         receive(stateOn(briefOn(homeAt(1), page, BARE)), { type: "brief", brief: answered(count) })
           .state.screen,
@@ -778,13 +778,13 @@ describe("a brief sent again with its prepared answers", () => {
     expect(pages).toEqual(to.map((page) => briefOn(homeAt(1), page, answered(count))));
   });
 
-  test("on the watch page the title goes from 4/4 to 6/6 and nothing else moves", () => {
-    const before = stateOn(briefOn(homeAt(1), 3, BARE));
+  test("on the watch page the title goes from 5/5 to 7/7 and nothing else moves", () => {
+    const before = stateOn(briefOn(homeAt(1), 4, BARE));
     const after = receive(before, { type: "brief", brief: answered(4) });
-    expect(after).toEqual(unchanged(stateOn(briefOn(homeAt(1), 5, answered(4)))));
+    expect(after).toEqual(unchanged(stateOn(briefOn(homeAt(1), 6, answered(4)))));
     expect([titleOf(before), titleOf(after.state)]).toEqual([
-      "TIM COOK - APPLE 4/4",
-      "TIM COOK - APPLE 6/6",
+      "TIM COOK - APPLE 5/5",
+      "TIM COOK - APPLE 7/7",
     ]);
     expect(render(after.state).texts.slice(1)).toEqual(render(before).texts.slice(1));
   });
@@ -793,8 +793,8 @@ describe("a brief sent again with its prepared answers", () => {
     const before = stateOn(briefOn(homeAt(1), 0, BARE));
     const after = receive(before, { type: "brief", brief: answered(3) }).state;
     expect([titleOf(before), titleOf(after)]).toEqual([
-      "TIM COOK - APPLE 1/4",
-      "TIM COOK - APPLE 1/6",
+      "TIM COOK - APPLE 1/5",
+      "TIM COOK - APPLE 1/7",
     ]);
     expect(render(after).texts.slice(1)).toEqual(render(before).texts.slice(1));
   });
@@ -802,16 +802,16 @@ describe("a brief sent again with its prepared answers", () => {
   test.each([
     [{ kind: "cue" } as const, { kind: "cue" } as const],
     [{ kind: "brief", page: 1 } as const, { kind: "brief", page: 1 } as const],
-    [{ kind: "brief", page: 3 } as const, { kind: "brief", page: 5 } as const],
+    [{ kind: "brief", page: 4 } as const, { kind: "brief", page: 6 } as const],
   ])("during a conversation the brief view on %j stays there as %j", (view, to) => {
-    const live = liveOn({ brief: BARE, view, returnTo: briefOn(homeAt(1), 3, BARE) });
+    const live = liveOn({ brief: BARE, view, returnTo: briefOn(homeAt(1), 4, BARE) });
     expect(receive(stateOn(live), { type: "brief", brief: answered(4) })).toEqual(
       unchanged(
         stateOn(
           liveOn({
             brief: answered(4),
             view: to,
-            returnTo: briefOn(homeAt(1), 5, answered(4)),
+            returnTo: briefOn(homeAt(1), 6, answered(4)),
           }),
         ),
       ),
@@ -819,15 +819,15 @@ describe("a brief sent again with its prepared answers", () => {
   });
 
   test("during a conversation the lens on the watch page does not move", () => {
-    const before = stateOn(liveOn({ brief: BARE, view: { kind: "brief", page: 3 } }));
+    const before = stateOn(liveOn({ brief: BARE, view: { kind: "brief", page: 4 } }));
     const after = receive(before, { type: "brief", brief: answered(2) }).state;
     expect(render(after)).toEqual(render(before));
   });
 
   test("a brief under the screen on top, such as a preview, gets its answers too", () => {
-    const preview = previewOf({ returnTo: briefOn(homeAt(1), 3, BARE) });
+    const preview = previewOf({ returnTo: briefOn(homeAt(1), 4, BARE) });
     expect(receive(stateOn(preview), { type: "brief", brief: answered(4) })).toEqual(
-      unchanged(stateOn({ ...preview, returnTo: briefOn(homeAt(1), 5, answered(4)) })),
+      unchanged(stateOn({ ...preview, returnTo: briefOn(homeAt(1), 6, answered(4)) })),
     );
   });
 
@@ -861,7 +861,7 @@ describe("brief gestures", () => {
   test.each([
     ["scroll_down turns to page 2", briefOn(homeAt(1), 0), "scroll_down", briefOn(homeAt(1), 1)],
     ["scroll_down turns to page 4", briefOn(homeAt(1), 2), "scroll_down", briefOn(homeAt(1), 3)],
-    ["scroll_down clamps at page 4", briefOn(homeAt(1), 3), "scroll_down", briefOn(homeAt(1), 3)],
+    ["scroll_down clamps at page 5", briefOn(homeAt(1), 4), "scroll_down", briefOn(homeAt(1), 4)],
     ["scroll_up turns back", briefOn(homeAt(1), 3), "scroll_up", briefOn(homeAt(1), 2)],
     ["scroll_up clamps at page 1", briefOn(homeAt(1), 0), "scroll_up", briefOn(homeAt(1), 0)],
     ["double_tap returns", briefOn(timPage(1), 2), "double_tap", timPage(1)],
@@ -890,17 +890,17 @@ describe("brief gestures", () => {
   });
 
   test.each([
-    [0, [0, 1, 2, 3, 3, 3, 3]],
-    [1, [0, 1, 2, 3, 4, 4, 4]],
-    [2, [0, 1, 2, 3, 4, 4, 4]],
-    [3, [0, 1, 2, 3, 4, 5, 5]],
-    [4, [0, 1, 2, 3, 4, 5, 5]],
+    [0, [0, 1, 2, 3, 4, 4, 4, 4]],
+    [1, [0, 1, 2, 3, 4, 5, 5, 5]],
+    [2, [0, 1, 2, 3, 4, 5, 5, 5]],
+    [3, [0, 1, 2, 3, 4, 5, 6, 6]],
+    [4, [0, 1, 2, 3, 4, 5, 6, 6]],
   ])(
     "with %i prepared answers scroll_down visits pages %j and stops at the last",
     (count, pages) => {
       let state = stateOn(briefOn(homeAt(1), 0, withAnswers(count)));
       const seen = [0];
-      for (let step = 0; step < 6; step++) {
+      for (let step = 0; step < 7; step++) {
         state = press(state, "scroll_down").state;
         seen.push(state.screen.kind === "brief" ? state.screen.page : -1);
       }
@@ -919,7 +919,19 @@ describe("brief gestures", () => {
         screen.kind === "live" && screen.view.kind === "brief" ? `${screen.view.page}` : "cue",
       );
     }
-    expect(seen).toEqual(["0", "1", "2", "3", "4", "5", "5", "5"]);
+    expect(seen).toEqual(["0", "1", "2", "3", "4", "5", "6", "6"]);
+  });
+
+  test("a brief with no hooks and no history has no recent page, so it has one page fewer", () => {
+    const quiet: Brief = { ...FIXTURE_BRIEF, hooks: [], history: [] };
+    const last = (brief: Brief) => {
+      let state = stateOn(briefOn(homeAt(1), 0, brief));
+      for (let step = 0; step < 8; step++) state = press(state, "scroll_down").state;
+      return state.screen.kind === "brief" ? state.screen.page : -1;
+    };
+    expect([last(FIXTURE_BRIEF), last(quiet)]).toEqual([4, 3]);
+    expect(last({ ...quiet, history: FIXTURE_BRIEF.history })).toBe(4);
+    expect(last({ ...quiet, hooks: FIXTURE_BRIEF.hooks })).toBe(4);
   });
 
   test("hold_start starts listening from the current page", () => {
@@ -1709,7 +1721,7 @@ describe("scrolling while live", () => {
   test.each([
     ["scroll_down from the cue view opens brief page 1", cueView, "scroll_down", onPage(0)],
     ["scroll_down turns to the next page", onPage(0), "scroll_down", onPage(1)],
-    ["scroll_down clamps at the last page", onPage(3), "scroll_down", onPage(3)],
+    ["scroll_down clamps at the last page", onPage(4), "scroll_down", onPage(4)],
     ["scroll_up turns back a page", onPage(2), "scroll_up", onPage(1)],
     ["scroll_up from brief page 1 returns to the cue", onPage(0), "scroll_up", cueView],
     ["scroll_up in the cue view stays", cueView, "scroll_up", cueView],

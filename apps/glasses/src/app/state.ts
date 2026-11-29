@@ -130,6 +130,7 @@ export type DebriefPage = "summary" | "notes" | "promised" | "playbook";
 
 export type BriefPage =
   | { kind: "who" }
+  | { kind: "recent" }
   | { kind: "angle" }
   | { kind: "say" }
   | { kind: "if_asked"; items: IfAsked[] }
@@ -246,15 +247,25 @@ export function debriefPages(debrief: Debrief): DebriefPage[] {
   ];
 }
 
-// The prepared answers sit between what to say and what to watch, so they are read just before
-// walking over.
+// Who the person is comes first, then what they did lately, which has no page when there is
+// nothing to show. The prepared answers sit between what to say and what to watch, so they are
+// read just before walking over.
 export function briefPages(brief: Brief): BriefPage[] {
+  const recent: BriefPage[] =
+    brief.hooks.length + brief.history.length > 0 ? [{ kind: "recent" }] : [];
   const items = brief.ifAsked ?? [];
   const ifAsked: BriefPage[] = [];
   for (let start = 0; start < items.length; start += IF_ASKED_PER_PAGE) {
     ifAsked.push({ kind: "if_asked", items: items.slice(start, start + IF_ASKED_PER_PAGE) });
   }
-  return [{ kind: "who" }, { kind: "angle" }, { kind: "say" }, ...ifAsked, { kind: "watch" }];
+  return [
+    { kind: "who" },
+    ...recent,
+    { kind: "angle" },
+    { kind: "say" },
+    ...ifAsked,
+    { kind: "watch" },
+  ];
 }
 
 // The page of a newer copy of a brief that shows what `page` showed: prepared answers go in

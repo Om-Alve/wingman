@@ -212,13 +212,13 @@ try {
   lens = await waitForLens(
     live,
     listening.id,
-    (line) => line.title === "TIM COOK - APPLE 1/6",
+    (line) => line.title === "TIM COOK - APPLE 1/7",
     RESEARCH_MS,
   );
   await shoot(live, "live-01-brief.png");
   check(
     "01 a hold opens the Tim Cook brief",
-    lens.title === "TIM COOK - APPLE 1/6",
+    lens.title === "TIM COOK - APPLE 1/7",
     describeLens(lens),
   );
   const briefPage1 = lens.body;

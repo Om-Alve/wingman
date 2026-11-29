@@ -159,6 +159,7 @@ function briefLines(brief: Brief | null): string[] {
       "Hooks",
       brief.hooks.map((hook) => `${hook.text} (${hook.source})`),
     ),
+    ...list("Beliefs", brief.beliefs ?? []),
     ...list("Angle", brief.angle),
     ...list("Avoid", brief.avoid),
     ...list("Lessons", brief.lessons),

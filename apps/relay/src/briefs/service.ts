@@ -240,6 +240,7 @@ export function createBriefService(deps: BriefServiceDeps): BriefService {
         person: draft.person,
         goal,
         hooks: draft.hooks,
+        beliefs: draft.beliefs,
         history: draft.history,
         angle: draft.angle,
         opener: draft.opener,

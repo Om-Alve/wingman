@@ -41,7 +41,6 @@ const MIN_DONE_STEPS = 4;
 // A step that ran shows its detail; these two are what a failed or slow one shows instead.
 const NOT_DONE = new Set(["...", "Timed out", "Unavailable"]);
 const FOUND = /^(Recent posts|Web|X): [1-9]\d* /;
-const SOURCE_LABEL = /\([^()]*[A-Za-z0-9][^()]*\)$/;
 /** @type {Record<string, string>} */
 const NEEDS = {
   llm: "ANTHROPIC_API_KEY",
@@ -161,7 +160,8 @@ try {
     const answered = await waitForLens(
       live,
       lens.id,
-      (line) => line.kind === "brief" && pageOf(line) === "1" && pageCountOf(line) > 4,
+      (line) =>
+        line.kind === "brief" && pageOf(line) === "1" && pageCountOf(line) > pageCountOf(lens),
       ANSWERS_MS,
     ).catch(() => null);
     console.log(
@@ -175,33 +175,48 @@ try {
     // 03
     await shoot(live, "brieflive-03-page1.png");
     const found = (lastResearch?.body ?? []).filter((line) => FOUND.test(line));
-    const hooks = lens.body.filter(
-      (line) => (line.startsWith("- ") || line.startsWith("  ")) && SOURCE_LABEL.test(line),
-    );
     const headline = lens.body[0] ?? "";
     check(
-      "03 page 1 has a headline and, when posts or pages were found, a hook with its source",
+      "03 page 1 opens on a headline, and no line of it is cut",
       headline !== "" &&
         !headline.startsWith("- ") &&
         !headline.startsWith("Goal: ") &&
-        (found.length === 0 || hooks.length > 0),
-      `headline "${headline}"; found ${found.join(", ") || "nothing"}; ${hooks.length} hook lines end in a source`,
+        !lens.body.some((line) => line.endsWith("...")),
+      `headline "${headline}"; ${lens.body.join(" / ")}`,
     );
 
     // 04
     lens = await gesture(live, lens.id, ["down"]);
-    await shoot(live, "brieflive-04-page2.png");
+    const recent = lens.body[0] === "RECENT";
+    if (recent) {
+      await shoot(live, "brieflive-04-recent.png");
+      pages.push(lens);
+      lens = await gesture(live, lens.id, ["down"]);
+    }
+    const recentBody = recent ? (pages.at(-1)?.body ?? []) : [];
+    check(
+      "04 when posts or pages were found, page 2 is RECENT with a hook, each line whole and without its source",
+      found.length === 0 ||
+        (recentBody[1]?.startsWith("- ") === true &&
+          !recentBody.some((line) => line.endsWith("...") || line.endsWith(")"))),
+      `found ${found.join(", ") || "nothing"}; ${recentBody.join(" / ") || "no RECENT page"}`,
+    );
+    const anglePage = recent ? 3 : 2;
+    await shoot(live, `brieflive-04-page${anglePage}.png`);
     pages.push(lens);
     const angle = lens.body.slice(1);
     check(
-      "04 page 2 starts YOUR ANGLE and has at least one line",
-      pageOf(lens) === "2" && lens.body[0] === "YOUR ANGLE" && angle.some((line) => line !== ""),
+      `04 page ${anglePage} starts YOUR ANGLE and has at least one line`,
+      pageOf(lens) === `${anglePage}` &&
+        lens.body[0] === "YOUR ANGLE" &&
+        angle.some((line) => line !== ""),
       angle.join(" / "),
     );
 
     // 05
     lens = await gesture(live, lens.id, ["down"]);
-    await shoot(live, "brieflive-05-page3.png");
+    const sayPage = anglePage + 1;
+    await shoot(live, `brieflive-05-page${sayPage}.png`);
     pages.push(lens);
     const openerEnd = lens.body.findIndex((line, index) => index > 0 && ["", "ASK"].includes(line));
     const opener = lens.body
@@ -209,14 +224,14 @@ try {
       .join(" ")
       .trim();
     check(
-      "05 page 3 has OPEN WITH and a non-empty opener",
-      pageOf(lens) === "3" && lens.body[0] === "OPEN WITH" && opener !== "",
+      `05 page ${sayPage} has OPEN WITH and a non-empty opener`,
+      pageOf(lens) === `${sayPage}` && lens.body[0] === "OPEN WITH" && opener !== "",
       opener,
     );
 
     // 06
     const pageCount = pageCountOf(lens);
-    for (let page = 4; page < pageCount; page++) {
+    for (let page = sayPage + 1; page < pageCount; page++) {
       lens = await gesture(live, lens.id, ["down"]);
       await shoot(live, `brieflive-06-page${page}.png`);
       pages.push(lens);

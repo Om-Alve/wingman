@@ -1,20 +1,25 @@
 import {
   BRIEF_LIMITS,
+  BRIEF_SLOTS,
   type ContactDossier,
   type IfAsked,
+  LENS_LINE_CHARS,
   MEMORY_CUE_MAX_WORDS,
   MEMORY_CUE_WORDS,
 } from "@backchannel/shared";
 import { z } from "zod";
 import { lessonText } from "../playbook";
 import type { Finding } from "../ports/research";
-import { comparable, tidy, tidyAll } from "../text";
+import { comparable, flat, tidy } from "../text";
 import {
   BRIEF_AVOID_MAX,
-  BRIEF_TEXT_LIMITS,
   type BriefDraft,
   type BriefInput,
+  lessonFits,
   NO_PROFILE_ANGLE,
+  requiredSlotLine,
+  slotLine,
+  slotLines,
 } from "./draft";
 
 // The prompt, the answer's shape, and the reader every model that writes a brief shares. Each
@@ -24,16 +29,26 @@ const FINDING_PROMPT_CHARS = 500;
 // A professional profile carries the person's experience after the headline and the about section.
 const PROFILE_PROMPT_CHARS = 1_200;
 
-// Measured on the brief model: told 95 characters, it wrote angle lines of 100 to 110.
-export const BRIEF_LINE_TARGET_WORDS = 12;
+// The model cannot count characters: told 95, it wrote angle lines of 100 to 110. It is told
+// words instead. Measured on the gym's cached briefs, a word of a brief line and the space after
+// it take 6 to 7 characters, so a lens line holds 8 words.
+const WORD_CHARS = 7;
+export const LENS_LINE_WORDS = Math.floor(LENS_LINE_CHARS / WORD_CHARS);
+// Three quarters of what a two-line slot holds, since the model overshoots: told 12 words, it
+// wrote angle lines of 13 on average and 17 at most, and two lens lines hold about 16.
+export const BRIEF_LINE_TARGET_WORDS = Math.floor(
+  (BRIEF_SLOTS.hook.lines * LENS_LINE_WORDS * 3) / 4,
+);
 
 export const BRIEF_INSTRUCTIONS = [
   "You write a brief for someone wearing smart glasses. They read it seconds before walking over to talk to a person, so every line must be short and usable at a glance.",
   "The message gives the wearer's profile verbatim, their goal, what public research found about the person (each finding with a label and a date), the wearer's own record of the person, and the wearer's playbook of lessons from earlier conversations.",
-  "Nothing may be invented. Use only facts stated in the message. When research is thin, write a short brief and leave lists empty rather than pad them with generic advice. When no finding is about this person, the headline gives only the name and company the wearer said, and hooks are empty.",
+  "Nothing may be invented. Use only facts stated in the message. When research is thin, write a short brief and leave lists empty rather than pad them with generic advice. When no finding is about this person, the headline gives only the name and company the wearer said, and hooks and beliefs are empty.",
   "Whenever a line mentions the wearer, in angle or opener, restate the profile with its own numbers and nouns. Do not add who their users are, why they built something, or any other detail the profile does not state.",
   "headline: who the person is, in one plain factual line from the findings, with no praise words. role: their job title only when a finding states it.",
+  "companyLine: what the company does, in one plain factual line a newcomer would understand, starting with the company's name and taken from the findings, where the person's profile and the web pages usually say it. Empty when no finding says what the company does.",
   "hooks: things the person said, posted, or did recently, not lines restating their profile, newest first, each taken from one finding and phrased so the wearer can mention it. source is that finding's label, copied exactly. Prefer findings from the last twelve months; use an older one only when it bears on the goal, and then give its year.",
+  "beliefs: what the person holds to. Each line is one view they have stated in a finding, a lasting principle or conviction rather than a recent event, phrased as theirs with no praise words, such as 'Believes AI makes early-career talent more valuable' or 'Bets the web must be rebuilt for agents'. A belief never repeats a hook: a hook is something they recently said or did that the wearer can mention, and a belief is what they hold to. Empty when no finding states one.",
   "history: lines from the wearer's own record of the person. Empty when there is no record.",
   "angle: each line is one sentence that speaks to the wearer as 'you' and ties one specific fact from the wearer's profile to one specific fact about the person from a finding, or, when no finding links well, to the goal. Never stretch a weak link to the person. Never state anything about the wearer that the profile does not say.",
   `When there is no profile, angle is the one line '${NO_PROFILE_ANGLE}'.`,
@@ -41,9 +56,8 @@ export const BRIEF_INSTRUCTIONS = [
   "ask: the concrete ask for the goal, one first-person question. Empty when there is no goal.",
   `avoid: at most ${BRIEF_AVOID_MAX} line on what not to do with this person, when a finding, the goal, the record, or a playbook line supports a specific one, such as a topic the findings show is sensitive for them or a mistake this goal invites. A generic warning is worse than none, so leave avoid empty rather than write one.`,
   "lessons: the playbook holds lessons about how this wearer talks, newest first, learned with other people and other goals. Copy exactly the lines whose advice could change what the wearer says in this conversation, newest first. A lesson about how to ask, answer, or back up a claim applies here even though it came from a different conversation. Empty only when no line could apply.",
-  `At most ${BRIEF_LIMITS.hooks} hooks, ${BRIEF_LIMITS.history} history lines, ${BRIEF_LIMITS.angle} angle lines, ${BRIEF_AVOID_MAX} avoid line, and ${BRIEF_LIMITS.lessons} lessons.`,
-  `Character limits: headline ${BRIEF_TEXT_LIMITS.headline}, each hook ${BRIEF_TEXT_LIMITS.hook}, each angle line ${BRIEF_TEXT_LIMITS.angle}, opener ${BRIEF_TEXT_LIMITS.opener}, ask ${BRIEF_TEXT_LIMITS.ask}, each avoid line ${BRIEF_TEXT_LIMITS.avoid}, each lesson ${BRIEF_TEXT_LIMITS.lessons}, each history line ${BRIEF_TEXT_LIMITS.history}.`,
-  `The lens shows two lines of about 100 characters, so write each hook and each angle line in at most ${BRIEF_TEXT_LIMITS.angle} characters. Aim for ${BRIEF_LINE_TARGET_WORDS} words or fewer, because a longer line is cut off mid-sentence.`,
+  `At most ${BRIEF_LIMITS.hooks} hooks, ${BRIEF_LIMITS.beliefs} beliefs, ${BRIEF_LIMITS.history} history lines, ${BRIEF_LIMITS.angle} angle lines, ${BRIEF_AVOID_MAX} avoid line, and ${BRIEF_LIMITS.lessons} lessons.`,
+  `The lens is narrow: one line of it holds about ${LENS_LINE_WORDS} words. Write the headline, companyLine, and each belief in ${LENS_LINE_WORDS} words or fewer, so each takes one line. Write each hook, history line, angle line, and avoid line, and the ask, in ${BRIEF_LINE_TARGET_WORDS} words or fewer, so each takes at most two. A longer line is cut back to its last whole sentence or clause, or left out when it has none.`,
   "Plain sentences. No emojis, no markdown.",
 ].join(" ");
 
@@ -66,8 +80,12 @@ export const BRIEF_JSON_SCHEMA: ObjectSchema = {
         company: { type: "string", description: "Empty when unknown." },
         role: { type: "string", description: "Omit unless a finding states it." },
         headline: { type: "string" },
+        companyLine: {
+          type: "string",
+          description: "Empty when no finding says what the company does.",
+        },
       },
-      required: ["name", "company", "headline"],
+      required: ["name", "company", "headline", "companyLine"],
     },
     hooks: {
       type: "array",
@@ -80,6 +98,7 @@ export const BRIEF_JSON_SCHEMA: ObjectSchema = {
         required: ["text", "source"],
       },
     },
+    beliefs: STRING_LIST,
     history: STRING_LIST,
     angle: STRING_LIST,
     opener: { type: "string" },
@@ -87,7 +106,7 @@ export const BRIEF_JSON_SCHEMA: ObjectSchema = {
     avoid: STRING_LIST,
     lessons: { ...STRING_LIST, description: "Playbook lines copied exactly." },
   },
-  required: ["person", "hooks", "history", "angle", "opener", "ask", "avoid", "lessons"],
+  required: ["person", "hooks", "beliefs", "history", "angle", "opener", "ask", "avoid", "lessons"],
 };
 
 const BriefAnswerSchema = z.object({
@@ -96,8 +115,10 @@ const BriefAnswerSchema = z.object({
     company: z.string().default(""),
     role: z.string().nullish(),
     headline: z.string(),
+    companyLine: z.string().nullish(),
   }),
   hooks: z.array(z.object({ text: z.string(), source: z.string() })).default([]),
+  beliefs: z.array(z.string()).default([]),
   history: z.array(z.string()).default([]),
   angle: z.array(z.string()).default([]),
   opener: z.string(),
@@ -159,20 +180,20 @@ export function briefMessage(input: BriefInput): string {
   ].join("\n");
 }
 
-const sourceLabel = (source: string) =>
-  tidy(source.replace(/^\[(.*)\]$/, "$1"), BRIEF_TEXT_LIMITS.hook);
+const sourceLabel = (source: string) => flat(source.replace(/^\[(.*)\]$/, "$1"));
 
 export type BriefReading = { ok: true; value: BriefDraft } | { ok: false; reason: string };
 
 // A hook must name a finding the research returned and a lesson must come from the playbook, so
-// a model cannot cite a source or a lesson that does not exist.
+// a model cannot cite a source or a lesson that does not exist. Every line is held to its slot
+// on the lens, so none reaches the wearer cut short.
 export function readBriefAnswer(answer: unknown, input: BriefInput, label: string): BriefReading {
   const parsed = BriefAnswerSchema.safeParse(answer);
   if (!parsed.success) return { ok: false, reason: `${label} failed the schema` };
   const draft = parsed.data;
 
-  const headline = tidy(draft.person.headline, BRIEF_TEXT_LIMITS.headline);
-  const opener = tidy(draft.opener, BRIEF_TEXT_LIMITS.opener);
+  const headline = requiredSlotLine(draft.person.headline, BRIEF_SLOTS.headline);
+  const opener = requiredSlotLine(draft.opener, BRIEF_SLOTS.opener);
   if (headline === "" || opener === "") return { ok: false, reason: "no headline or opener" };
 
   const labels = new Set(
@@ -183,38 +204,38 @@ export function readBriefAnswer(answer: unknown, input: BriefInput, label: strin
   // The model often copies a written line without the date and name the debrief put in front.
   const playbook = new Set(
     input.playbook.flatMap((line) =>
-      [line, lessonText(line)].map((lesson) => comparable(tidy(lesson, BRIEF_TEXT_LIMITS.lessons))),
+      [line, lessonText(line)].map((lesson) => comparable(flat(lesson))),
     ),
   );
-  const role = tidy(draft.person.role ?? "", BRIEF_TEXT_LIMITS.headline);
+  const role = slotLine(draft.person.role ?? "", BRIEF_SLOTS.headline);
+  const companyLine = slotLine(draft.person.companyLine ?? "", BRIEF_SLOTS.companyLine);
   return {
     ok: true,
     value: {
       person: {
-        name: tidy(draft.person.name, BRIEF_TEXT_LIMITS.headline) || input.person,
-        company: tidy(draft.person.company, BRIEF_TEXT_LIMITS.headline) || input.company,
+        name: slotLine(draft.person.name, BRIEF_SLOTS.headline) || input.person,
+        company: slotLine(draft.person.company, BRIEF_SLOTS.headline) || input.company,
         ...(role === "" ? {} : { role }),
         headline,
+        ...(companyLine === "" ? {} : { companyLine }),
       },
       hooks: draft.hooks
         .map((hook) => ({
-          text: tidy(hook.text, BRIEF_TEXT_LIMITS.hook),
+          text: slotLine(hook.text, BRIEF_SLOTS.hook),
           source: sourceLabel(hook.source),
         }))
         .filter((hook) => hook.text !== "" && labels.has(hook.source))
         .slice(0, BRIEF_LIMITS.hooks),
-      history: tidyAll(draft.history, BRIEF_TEXT_LIMITS.history, BRIEF_LIMITS.history),
-      angle: tidyAll(draft.angle, BRIEF_TEXT_LIMITS.angle, BRIEF_LIMITS.angle),
+      beliefs: slotLines(draft.beliefs, BRIEF_SLOTS.belief, BRIEF_LIMITS.beliefs),
+      history: slotLines(draft.history, BRIEF_SLOTS.history, BRIEF_LIMITS.history),
+      angle: slotLines(draft.angle, BRIEF_SLOTS.angle, BRIEF_LIMITS.angle),
       opener,
-      ask: tidy(draft.ask, BRIEF_TEXT_LIMITS.ask),
-      avoid: tidyAll(draft.avoid, BRIEF_TEXT_LIMITS.avoid, BRIEF_AVOID_MAX),
-      lessons: tidyAll(
-        draft.lessons.filter((lesson) =>
-          playbook.has(comparable(tidy(lesson, BRIEF_TEXT_LIMITS.lessons))),
-        ),
-        BRIEF_TEXT_LIMITS.lessons,
-        BRIEF_LIMITS.lessons,
-      ),
+      ask: slotLine(draft.ask, BRIEF_SLOTS.ask),
+      avoid: slotLines(draft.avoid, BRIEF_SLOTS.avoid, BRIEF_AVOID_MAX),
+      lessons: draft.lessons
+        .map(flat)
+        .filter((lesson) => lesson !== "" && playbook.has(comparable(lesson)) && lessonFits(lesson))
+        .slice(0, BRIEF_LIMITS.lessons),
     },
   };
 }

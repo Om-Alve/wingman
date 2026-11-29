@@ -376,6 +376,7 @@ describe("cue prompt", () => {
     expect(
       cueUserMessage({
         ...INPUT,
+        brief: { ...TIM_BRIEF, beliefs: ["Believes privacy is a human right"] },
         turns: [
           said("me", 0, "Hi Tim."),
           said("them", 1, "What do you build?"),
@@ -399,6 +400,8 @@ describe("cue prompt", () => {
         "Headline: CEO of Apple",
         "Hooks:",
         "- Praised Swift Student Challenge winners (LinkedIn, Nov 18)",
+        "Beliefs:",
+        "- Believes privacy is a human right",
         "Angle:",
         "- You: StudyLoop has 1,200 weekly users, the shipping record he asks for.",
         "Avoid:",
@@ -429,6 +432,14 @@ describe("cue prompt", () => {
         "",
         "Voice note: the newest line's voice has carried the wearer's recent lines.",
       ].join("\n"),
+    );
+  });
+
+  test("a brief with no beliefs, or stored before it had any, lists none", () => {
+    expect(cueUserMessage(INPUT)).toContain("Hooks:");
+    expect(cueUserMessage(INPUT)).not.toContain("Beliefs:");
+    expect(cueUserMessage({ ...INPUT, brief: { ...TIM_BRIEF, beliefs: [] } })).not.toContain(
+      "Beliefs:",
     );
   });
 

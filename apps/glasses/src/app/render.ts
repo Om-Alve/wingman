@@ -1,17 +1,20 @@
 import {
+  BRIEF_SLOTS,
   type Brief,
   type Cue,
   type Debrief,
   DISPLAY,
-  IF_ASKED_LIMITS,
+  fitsSlot,
   type IfAsked,
   LENS_BODY_LINES,
   LENS_LINE_CHARS,
+  type LensSlot,
   lensAscii,
   lensWrap,
   type PlannedAction,
   type RadarSnapshot,
   type ResearchStep,
+  wholeLine,
 } from "@backchannel/shared";
 import type { PageSpec, TextBox } from "../display/page-spec";
 import { type Coach, coachState, hearing } from "./coach";
@@ -166,18 +169,16 @@ function researchingContent(screen: ResearchingScreen): Content {
   };
 }
 
-// Caps keep one long field from pushing every later field off its page.
-const HEADLINE_LINES = 2;
-const GOAL_LINES = 2;
 const ITEM_LINES = 2;
-const OPENER_MIN_LINES = 3;
 const BULLET = "- ";
 
-function bullet(text: string, mark = BULLET, maxLines = ITEM_LINES): string[] {
+// The mark in front of the first line, and the later lines indented past it.
+const behindMark = (lines: readonly string[], mark: string): string[] =>
+  lines.map((line, index) => `${index === 0 ? mark : " ".repeat(mark.length)}${line}`);
+
+function bullet(text: string, mark: string, maxLines: number): string[] {
   const width = LENS_LINE_CHARS - mark.length;
-  return fitLines(lensWrap(text, width), maxLines, width).map(
-    (line, index) => `${index === 0 ? mark : " ".repeat(mark.length)}${line}`,
-  );
+  return behindMark(fitLines(lensWrap(text, width), maxLines, width), mark);
 }
 
 // Each item whole while it fits. The first that does not is cut to the lines left, on a word
@@ -214,91 +215,110 @@ function allot(sizes: readonly number[], budget: number): number[] {
   return given;
 }
 
-// A hook too long for its lines loses words from its text, not its source, so the wearer can
-// still tell where it came from.
-function sourcedHook({ text, source }: Brief["hooks"][number]): string {
-  const label = ` (${source})`;
-  const fits = (candidate: string) =>
-    lensWrap(`${candidate}${label}`, LENS_LINE_CHARS - BULLET.length).length <= ITEM_LINES;
-  if (fits(text)) return `${text}${label}`;
-  const words = lensAscii(text).trim().split(/\s+/);
-  for (let kept = words.length - 1; kept > 0; kept--) {
-    const cut = `${words
-      .slice(0, kept)
-      .join(" ")
-      .replace(/[,;:.-]+$/, "")}...`;
-    if (fits(cut)) return `${cut}${label}`;
+// A brief is read in the seconds before walking over, and a line that stops short costs more
+// than a line that is not there. So every line of a brief is an item the lens shows whole or
+// leaves out, and nothing on a brief page ends in an ellipsis.
+const slotted = (text: string, { mark }: LensSlot): string[] =>
+  behindMark(lensWrap(text, LENS_LINE_CHARS - mark.length), mark);
+
+// The items that fit the lines left, in order. One that does not fit is left out, never cut.
+function wholeItems(items: readonly string[][], budget: number): string[][] {
+  const kept: string[][] = [];
+  let left = budget;
+  for (const item of items) {
+    if (item.length === 0 || item.length > left) continue;
+    kept.push(item);
+    left -= item.length;
   }
-  return `${text}${label}`;
+  return kept;
 }
 
+// A title over the items that fit under it, and nothing when none does.
+function titled(title: string, items: readonly string[][], budget: number): string[] {
+  const shown = wholeItems(items, budget - 1).flat();
+  return shown.length === 0 ? [] : [title, ...shown];
+}
+
+// Who the person is, what their company does, and what the wearer wants come first. The relay
+// does not write the goal, so the lens is where it is held to its slot.
 function whoPage(brief: Brief): string[] {
-  const head = [
-    ...fitLines(lensWrap(brief.person.headline), HEADLINE_LINES),
-    ...(brief.goal === "" ? [] : fitLines(lensWrap(`Goal: ${brief.goal}`), GOAL_LINES)),
-  ];
-  const hooks = brief.hooks.flatMap((hook) => bullet(sourcedHook(hook)));
-  const history = brief.history.flatMap((line) =>
-    fitLines(lensWrap(`Before: ${line}`), ITEM_LINES),
-  );
-  return [...head, ...fitLines([...hooks, ...history], LENS_BODY_LINES - head.length)];
+  const { headline, companyLine = "" } = brief.person;
+  const goal = wholeLine(brief.goal, (line) => fitsSlot(line, BRIEF_SLOTS.goal));
+  const head = wholeItems(
+    [
+      slotted(headline, BRIEF_SLOTS.headline),
+      slotted(companyLine, BRIEF_SLOTS.companyLine),
+      slotted(goal, BRIEF_SLOTS.goal),
+    ],
+    LENS_BODY_LINES,
+  ).flat();
+  const beliefs = (brief.beliefs ?? []).map((line) => slotted(line, BRIEF_SLOTS.belief));
+  return [...head, ...titled("BELIEFS", beliefs, LENS_BODY_LINES - head.length)];
 }
 
-// The angle is the page's only block, so each line gets the lines it needs, in order.
+function recentPage(brief: Brief): string[] {
+  const items = [
+    ...brief.hooks.map(({ text }) => slotted(text, BRIEF_SLOTS.hook)),
+    ...brief.history.map((line) => slotted(line, BRIEF_SLOTS.history)),
+  ];
+  return ["RECENT", ...wholeItems(items, LENS_BODY_LINES - 1).flat()];
+}
+
 function anglePage(brief: Brief): string[] {
-  return ["YOUR ANGLE", ...stackBullets(brief.angle, LENS_BODY_LINES - 1)];
+  const items = brief.angle.map((line) => slotted(line, BRIEF_SLOTS.angle));
+  return ["YOUR ANGLE", ...wholeItems(items, LENS_BODY_LINES - 1).flat()];
 }
 
+// A blank line sets the ask apart when the page has a line to spare.
 function sayPage(brief: Brief): string[] {
-  const opener = lensWrap(brief.opener);
-  if (brief.ask === "") return ["OPEN WITH", ...fitLines(opener, LENS_BODY_LINES - 1)];
-  const ask = lensWrap(brief.ask);
-  const askLines = Math.min(
-    ask.length,
-    LENS_BODY_LINES - 2 - Math.min(opener.length, OPENER_MIN_LINES),
+  const blocks = wholeItems(
+    [
+      ["OPEN WITH", ...slotted(brief.opener, BRIEF_SLOTS.opener)],
+      ...(brief.ask === "" ? [] : [["ASK", ...slotted(brief.ask, BRIEF_SLOTS.ask)]]),
+    ],
+    LENS_BODY_LINES,
   );
-  const openerLines = Math.min(opener.length, LENS_BODY_LINES - 2 - askLines);
-  const blank = openerLines + askLines + 3 <= LENS_BODY_LINES ? [""] : [];
-  return [
-    "OPEN WITH",
-    ...fitLines(opener, openerLines),
-    ...blank,
-    "ASK",
-    ...fitLines(ask, askLines),
-  ];
+  const gap = blocks.flat().length + blocks.length - 1 <= LENS_BODY_LINES ? [""] : [];
+  return blocks.flatMap((block, index) => (index === 0 ? block : [...gap, ...block]));
 }
 
 function watchPage(brief: Brief): string[] {
   const blocks = [
-    brief.avoid.length === 0 ? [] : ["AVOID", ...brief.avoid.flatMap((line) => bullet(line))],
-    brief.lessons.length === 0
-      ? []
-      : ["FROM YOUR PLAYBOOK", ...brief.lessons.flatMap((line) => bullet(line))],
+    { title: "AVOID", items: brief.avoid.map((line) => slotted(line, BRIEF_SLOTS.avoid)) },
+    {
+      title: "FROM YOUR PLAYBOOK",
+      items: brief.lessons.map((line) => slotted(line, BRIEF_SLOTS.lesson)),
+    },
   ];
   const shares = allot(
-    blocks.map((block) => block.length),
+    blocks.map(({ items }) => (items.length === 0 ? 0 : 1 + items.flat().length)),
     LENS_BODY_LINES - 1,
   );
   return [
-    ...blocks.flatMap((block, index) => fitLines(block, shares[index] ?? 0)),
+    ...blocks.flatMap(({ title, items }, index) => titled(title, items, shares[index] ?? 0)),
     `Research: ${brief.coverage}, ${plural(brief.sources.length, "source")}`,
   ];
 }
 
 // The limits on a prepared answer keep the question to one line and the answer to two, so two
-// items and the blank line between them fill the body and nothing is cut.
+// items and the blank line between them fill the body.
 function ifAskedPage(items: readonly IfAsked[]): string[] {
-  return items.flatMap(({ question, answer }, index) => [
-    ...(index === 0 ? [] : [""]),
-    `Q: ${question}`,
-    ...fitLines(lensWrap(answer), IF_ASKED_LIMITS.answerLines),
-  ]);
+  return wholeItems(
+    items.map(({ question, answer }, index) => [
+      ...(index === 0 ? [] : [""]),
+      `Q: ${question}`,
+      ...lensWrap(answer),
+    ]),
+    LENS_BODY_LINES,
+  ).flat();
 }
 
 function briefPageBody(brief: Brief, page: BriefPage): string[] {
   switch (page.kind) {
     case "who":
       return whoPage(brief);
+    case "recent":
+      return recentPage(brief);
     case "angle":
       return anglePage(brief);
     case "say":
@@ -322,7 +342,7 @@ function briefTitle(brief: Brief, page: number): string {
 
 function briefPage(brief: Brief, page: number): string[] {
   const shown = briefPages(brief)[page];
-  return shown === undefined ? [] : fitLines(briefPageBody(brief, shown), LENS_BODY_LINES);
+  return shown === undefined ? [] : briefPageBody(brief, shown);
 }
 
 function briefContent(screen: BriefScreen): Content {

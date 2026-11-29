@@ -50,6 +50,7 @@ export const FIXTURE_BRIEF: Brief = {
     company: "TonX",
     role: "Head of Ecosystem",
     headline: "Runs ecosystem and Demo Day selection at TonX, the TON accelerator",
+    companyLine: "TonX funds and mentors early teams building on TON",
   },
   goal: "get a Demo Day slot",
   hooks: [
@@ -65,6 +66,10 @@ export const FIXTURE_BRIEF: Brief = {
       text: "Asked founders to send traction before pitching, not after",
       source: "X, Nov 21",
     },
+  ],
+  beliefs: [
+    "Believes real users matter more than a polished deck",
+    "Bets the next crypto apps will be worn, not held",
   ],
   history: ['TG Nov 2: "Let\'s sync in Dubai on G2 apps"', 'TG Oct 18: "Loved the G2 demo video"'],
   angle: [

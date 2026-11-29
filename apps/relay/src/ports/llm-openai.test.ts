@@ -379,6 +379,7 @@ describe("OpenAI-compatible brief writer", () => {
         { text: "Praised the Swift Student Challenge winners", source: "LinkedIn, Nov 18" },
         { text: "Said interns ask the hardest questions", source: "X, Nov 21" },
       ],
+      beliefs: [],
       history: [],
       angle: ["You built StudyLoop with 1,200 weekly users, the kind of shipping he praises."],
       opener: "Tim, I'm a student who ships Swift apps.",
